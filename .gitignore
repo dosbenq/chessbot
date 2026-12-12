@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+# Match game records are large; the summary tables next to them are committed.
+results/**/*.pgn
+# Training data and model checkpoints (added in milestone 2)
+data/
+*.pt
