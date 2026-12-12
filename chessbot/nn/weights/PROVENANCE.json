@@ -1,0 +1,50 @@
+{
+  "data_source": "Lichess evaluation database (CC0), https://database.lichess.org/#evals, prepared by scripts/build_dataset.py (#32); labels are the deepest stored evaluation, side to move's view",
+  "dataset_built": "2026-12 (see pull request #34 report)",
+  "positions_train": 15868453,
+  "positions_val": 880086,
+  "filters": "legal; side to move not in check; depth >= 20; best move not a capture/promotion; duplicates removed; split by hash of the input (90/5/5); targets clipped to +-2000 cp, mates = +-2000",
+  "architecture": "768 -> 256 (shared, sum of <=32 rows + bias, both perspectives) -> clip[0,1] -> concat 2x256 -> 1; output x400 cp",
+  "hidden": 256,
+  "parameters": 197377,
+  "loss": "MSE of sigmoid(cp/400.0) (expected result), K=400.0",
+  "training_command": "uv run --group train python scripts/train_nn.py --data-dir data --hidden 256 --epochs 80 --batch-size 16384 --lr 0.002 --k 400.0 --seed 0 --mode dense --export chessbot/nn/weights/eval_net.npz --final",
+  "seed": 0,
+  "device": "mps",
+  "train_seconds": 1977.7,
+  "final_epoch_train_loss": 0.010564999146894976,
+  "result": {
+    "final_val": {
+      "loss": 0.011551051246751827,
+      "mae_cp": 229.1482673284202,
+      "rmse_cp": 444.7402175733695,
+      "n": 880086
+    },
+    "train_seconds": 1977.7,
+    "parity": {
+      "positions": 4096,
+      "max_abs_diff_cp": 0.0007518529891967773
+    },
+    "val_references": {
+      "constant_result": 0.5262040495872498,
+      "constant_loss": 0.050709497183561325,
+      "material_scale": 1.0999999999999999,
+      "material_loss": 0.026956116780638695
+    },
+    "test": {
+      "loss": 0.01156181878793259,
+      "mae_cp": 228.88027110999067,
+      "rmse_cp": 444.12417560425445,
+      "n": 880602
+    },
+    "test_references": {
+      "constant_result": 0.5262040495872498,
+      "constant_loss": 0.05050775408744812,
+      "material_scale": 1.0999999999999999,
+      "material_loss": 0.027101196348667145,
+      "material_scale_note": "scale fitted on train only"
+    }
+  },
+  "trained_at_commit": "1396e4f1c4ec3f0c4431d39e314b262b9edbc6ca",
+  "trained_utc": "2026-12-12"
+}
