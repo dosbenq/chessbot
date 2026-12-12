@@ -4,9 +4,9 @@ Each opening has a fixed score in [0, 1], the average of A's scores in its
 two colour-reversed games. The test sees a prefix of a uniform random
 permutation of the entire pool, with no repeated openings. This requires
 per-opening outcomes (including any player RNG) to be set independently of
-the sampling order. There is no independence assumption within a pair or
-across the fixed opening outcomes. Elo here is the log-odds transform of
-the mean score on this pool with these players and settings.
+the sampling order. The games in each pair and the outcomes across the
+pool can be arbitrarily related. The random permutation supplies the
+uncertainty. Elo is the log-odds transform of the pool's mean score.
 
 Method: Waudby-Smith and Ramdas, "Estimating means of bounded random
 variables by betting", JRSSB 86 (2024), Theorem 4,
@@ -50,8 +50,8 @@ class SequentialTest:
     when the pool's true Elo <= elo0). Rejecting the second gives "no gain"
     (false no-gain risk at most beta when true Elo >= elo1). Either verdict
     can occur between the hypotheses. If both cross together, the test
-    reports "gain". Reaching max_pairs without either crossing is
-    "inconclusive"; there is no promise of deciding by that limit.
+    reports "gain". The verdict is "inconclusive" if neither crosses
+    by max_pairs.
     """
 
     def __init__(
@@ -197,6 +197,9 @@ class SequentialTest:
         """
         if not 0.0 < confidence < 1.0:
             raise ValueError("confidence must be in (0, 1)")
+        if self.pairs == self._population_size:
+            exact = self.elo_estimate
+            return exact, exact
         lo = self._total / self._population_size
         hi = (self._total + self._population_size - self.pairs) / self._population_size
         threshold = math.log(2.0) - math.log1p(-confidence)

@@ -17,6 +17,7 @@ import json
 import multiprocessing
 import subprocess
 import sys
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
@@ -60,6 +61,7 @@ def screen(a: str, b: str, *, nodes: int, elo0: float, elo1: float, alpha: float
     openings = select_openings(max_pairs, seed)
     test = SequentialTest(elo0, elo1, alpha, beta, max_pairs, len(population))
     wins = draws = losses = 0
+    forfeits = {"a": Counter(), "b": Counter()}
     trace = hashlib.sha256()
 
     # Keep the two workers alive across pairs. Do not submit a later opening
@@ -75,7 +77,10 @@ def screen(a: str, b: str, *, nodes: int, elo0: float, elo1: float, alpha: float
             points = 0.0
             for index, game in enumerate(games):
                 if game.offender is not None:
-                    raise RuntimeError(f"invalid experiment: {game.offender} forfeited ({game.termination})")
+                    # A failure during play loses the game. Attribute the loss by
+                    # seat even when both players have the same display name.
+                    a_lost = (game.result == "0-1") == (index == 0)
+                    forfeits["a" if a_lost else "b"][game.termination] += 1
                 # Read the seat, not the name, so self-play remains meaningful.
                 if game.result == "1/2-1/2":
                     draws += 1
@@ -98,7 +103,7 @@ def screen(a: str, b: str, *, nodes: int, elo0: float, elo1: float, alpha: float
         "population": len(population), "pairs": test.pairs, "wins": wins, "draws": draws,
         "losses": losses, "verdict": verdict, "score": test.mean_score,
         "elo_a_minus_b": test.elo_estimate, "confidence_sequence_95": [low, high],
-        "games_sha256": trace.hexdigest(),
+        "forfeits": forfeits, "games_sha256": trace.hexdigest(),
     }
 
 
@@ -123,6 +128,7 @@ def describe(report: dict) -> str:
         f"{report['a']} vs {report['b']} after {report['pairs']} opening pairs\n"
         f"W/D/L {report['wins']}/{report['draws']}/{report['losses']}  Verdict {report['verdict']}\n"
         f"Relative Elo (A minus B) {point}  95% confidence sequence {interval}\n"
+        f"Forfeits {json.dumps(report['forfeits'], sort_keys=True)}\n"
         f"Game digest {report['games_sha256']}"
     )
 

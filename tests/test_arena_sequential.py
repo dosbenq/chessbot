@@ -212,3 +212,22 @@ def test_runner_applies_a_single_explicit_budget():
                  "uci:solver@nodes=101", "uci:solver@nodes=100@nodes=100"):
         with pytest.raises(ValueError):
             with_budget(spec, 100)
+
+
+def test_runner_records_forfeits_in_both_colours(monkeypatch):
+    from chessbot.arena.match import GameResult
+    from scripts import run_test
+
+    def forfeit(task):
+        # The candidate returns an illegal move as White and as Black.
+        result = "0-1" if task.white == "greedy" else "1-0"
+        return GameResult(task.white, task.black, result, "illegal_move", "greedy", "",
+                          task.opening_index, task.opening, task.opening)
+
+    monkeypatch.setattr(run_test, "_run_task", forfeit)
+    report = run_test.screen("greedy", "random", nodes=100, elo0=0, elo1=20,
+                             alpha=0.025, beta=0.025, max_pairs=1, seed=2, workers=1,
+                             max_plies=300)
+    assert report["losses"] == 2
+    assert report["forfeits"] == {"a": {"illegal_move": 2}, "b": {}}
+    assert "illegal_move" in run_test.describe(report)
