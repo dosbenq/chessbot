@@ -28,8 +28,10 @@ DATASET_DIRNAME = "dataset"
 ARRAY_NAMES = ("x", "y", "white_to_move", "depth")
 
 
-def array_path(data_dir: str | Path, split: str, name: str) -> Path:
-    return Path(data_dir) / DATASET_DIRNAME / f"{split}_{name}.npy"
+def array_path(
+    data_dir: str | Path, split: str, name: str, dataset_dirname: str = DATASET_DIRNAME
+) -> Path:
+    return Path(data_dir) / dataset_dirname / f"{split}_{name}.npy"
 
 
 @dataclass(frozen=True)
@@ -50,13 +52,15 @@ class Batch(NamedTuple):
     y: np.ndarray  # (B,) int16 centipawns, side to move's point of view
 
 
-def load_split(data_dir: str | Path, split: str, mmap: bool = False) -> Split:
+def load_split(
+    data_dir: str | Path, split: str, mmap: bool = False, dataset_dirname: str = DATASET_DIRNAME
+) -> Split:
     """Load one split.  ``mmap=True`` maps the arrays instead of reading them into memory."""
     if split not in SPLITS:
         raise ValueError(f"unknown split {split!r}; expected one of {SPLITS}")
     arrays = {}
     for name in ARRAY_NAMES:
-        path = array_path(data_dir, split, name)
+        path = array_path(data_dir, split, name, dataset_dirname=dataset_dirname)
         if not path.exists():
             raise FileNotFoundError(f"{path} not found; build it with scripts/build_dataset.py")
         arrays[name] = np.load(path, mmap_mode="r" if mmap else None)
