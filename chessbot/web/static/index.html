@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Rookery - play the bot</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="preload" as="image" href="pieces/wK.svg">
+  <link rel="preload" as="image" href="pieces/bK.svg">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <img class="logo" src="logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Rookery</span>
+        <span class="brand-tag">play the bot</span>
+      </a>
+      <div id="conn" class="conn" role="alert" hidden>Connection lost. Retrying&hellip;</div>
+    </header>
+
+    <main class="layout">
+      <section class="stage">
+        <div class="strip" id="strip-top">
+          <span class="swatch"></span><span class="who"></span>
+          <span class="turn-dot" title="Side to move"></span>
+          <span class="thinking" hidden><i></i><i></i><i></i><span>thinking</span></span>
+        </div>
+
+        <div class="board-frame">
+          <div id="board" class="board" aria-label="Chess board"></div>
+          <div id="history-banner" class="history-banner" hidden>
+            <span id="history-text"></span>
+            <button id="to-live" type="button">Back to live position</button>
+          </div>
+          <div id="result" class="result" hidden>
+            <h2 id="result-title"></h2>
+            <p id="result-text"></p>
+            <p id="result-score" class="result-score"></p>
+            <div class="result-actions">
+              <button id="rematch" type="button" class="primary">Rematch</button>
+              <button id="result-close" type="button">Review game</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip" id="strip-bottom">
+          <span class="swatch"></span><span class="who"></span>
+          <span class="turn-dot" title="Side to move"></span>
+          <span class="thinking" hidden><i></i><i></i><i></i><span>thinking</span></span>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <section class="card status-card">
+          <div id="status" class="status" role="status" aria-live="polite">Loading&hellip;</div>
+        </section>
+
+        <section class="card moves-card">
+          <div class="card-head">
+            <h2>Moves</h2>
+            <div class="navbtns" role="group" aria-label="Browse moves">
+              <button id="nav-first" type="button" title="Start (Home)" aria-label="First position">&#x23EE;&#xFE0E;</button>
+              <button id="nav-prev" type="button" title="Back (Left arrow)" aria-label="Previous move">&#x25C0;&#xFE0E;</button>
+              <button id="nav-next" type="button" title="Forward (Right arrow)" aria-label="Next move">&#x25B6;&#xFE0E;</button>
+              <button id="nav-last" type="button" title="Live position (End)" aria-label="Live position">&#x23ED;&#xFE0E;</button>
+            </div>
+          </div>
+          <div id="moves" class="moves" tabindex="0" aria-label="Move list"></div>
+        </section>
+
+        <section class="card actions">
+          <button id="flip" type="button" title="Flip board (F)">Flip board</button>
+          <button id="takeback" type="button" title="Undo your last move and the reply">Take back</button>
+          <button id="resign" type="button" class="danger">Resign</button>
+        </section>
+
+        <section class="card newgame">
+          <h2>New game</h2>
+          <div class="seg" role="radiogroup" aria-label="Your colour">
+            <label><input type="radio" name="color" value="white"><span>White</span></label>
+            <label><input type="radio" name="color" value="random" checked><span>Random</span></label>
+            <label><input type="radio" name="color" value="black"><span>Black</span></label>
+          </div>
+          <label class="field">
+            <span>Opponent strength</span>
+            <select id="preset"></select>
+          </label>
+          <button id="start" type="button" class="primary wide">Start game</button>
+          <div id="score" class="score" aria-live="polite"></div>
+        </section>
+
+        <section class="card utils">
+          <button id="copy-pgn" type="button">Copy PGN</button>
+          <button id="copy-fen" type="button">Copy FEN</button>
+          <button id="sound" type="button" aria-pressed="true">Sound: on</button>
+        </section>
+        <p class="hint">Right-click or long-press drag draws arrows. Left click clears them. Arrow keys browse the moves.</p>
+      </aside>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

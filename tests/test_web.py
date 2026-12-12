@@ -163,7 +163,7 @@ def test_promotion_requires_a_piece_and_works():
     with service._lock:  # set up a position (white to move, pawn on a7)
         game = service._game
         game.board = chess.Board("7k/P7/8/8/8/8/8/4K3 w - - 0 1")
-        game.sans, game.positions = [], [game.board.board_fen()]
+        game.sans, game.positions = [], [game.board.fen()]
     state = service.state()["game"]
     assert state["promotions"] == ["a7a8"]
     with pytest.raises(PlayError) as err:
@@ -287,7 +287,7 @@ def test_draw_detection(fen, reason, tmp_path):
     with service._lock:
         game = service._game
         game.board = chess.Board(fen)
-        game.positions = [game.board.board_fen()]
+        game.positions = [game.board.fen()]
         game.sans = []
         service._after_change(game)
     status = service.state()["game"]["status"]
@@ -307,7 +307,7 @@ def setup_position(service, fen):
     with service._lock:
         game = service._game
         game.board = chess.Board(fen)
-        game.sans, game.positions = [], [game.board.board_fen()]
+        game.sans, game.positions = [], [game.board.fen()]
         game.premove = None
         service._bump()
 
@@ -488,7 +488,7 @@ def test_game_in_progress_resumes_after_restart(tmp_path):
 
 
 def test_presets_and_spec_errors():
-    presets = resolve_presets(["builtin"])
+    presets = resolve_presets(["builtin"], think_delay=0)
     assert [p.id for p in presets] == ["builtin:random", "builtin:greedy", "builtin:lookahead"]
     with pytest.raises(PresetError):
         resolve_presets(["builtin:nonsense"])
@@ -500,7 +500,7 @@ def test_presets_and_spec_errors():
 
 
 def test_builtin_opponents_always_return_legal_moves():
-    for preset in resolve_presets(["builtin"]):
+    for preset in resolve_presets(["builtin"], think_delay=0):
         for seed in range(3):
             board = chess.Board()
             rng = random.Random(seed)

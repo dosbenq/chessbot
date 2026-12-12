@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 import threading
+import time
 from dataclasses import dataclass, field
 
 import chess
@@ -117,6 +118,26 @@ class BuiltinLookahead(_SeededPlayer):
         return self._rng.choice(best)
 
 
+class Delayed:
+    """Wraps a player so it takes at least ``seconds`` to answer (for a realistic feel and for testing premoves)."""
+
+    def __init__(self, inner: Player, seconds: float) -> None:
+        self.inner = inner
+        self.seconds = seconds
+        self.name = inner.name
+
+    def new_game(self) -> None:
+        self.inner.new_game()
+
+    def choose_move(self, board: chess.Board) -> chess.Move:
+        started = time.monotonic()
+        move = self.inner.choose_move(board)
+        remaining = self.seconds - (time.monotonic() - started)
+        if remaining > 0:
+            time.sleep(remaining)
+        return move
+
+
 BUILTINS = {
     "random": (BuiltinRandom, "Builtin: random mover"),
     "greedy": (BuiltinGreedy, "Builtin: captures when it can"),
@@ -155,8 +176,13 @@ def _resolve_arena_spec(spec: str) -> Player:
     return player
 
 
-def resolve_presets(specs: list[str]) -> list[Preset]:
-    """Turn ``--player`` values into presets. Raises ``PresetError`` on any failure."""
+def resolve_presets(specs: list[str], think_delay: float | None = None) -> list[Preset]:
+    """Turn ``--player`` values into presets. Raises ``PresetError`` on any failure.
+
+    ``think_delay`` makes every opponent take at least that many seconds per move.
+    By default the built-in opponents wait half a second, so the page behaves like
+    it does with a real engine; arena players are not delayed.
+    """
     presets: list[Preset] = []
     seen: set[str] = set()
 
@@ -170,13 +196,18 @@ def resolve_presets(specs: list[str]) -> list[Preset]:
     for spec in (s.strip() for s in specs):
         if spec == "builtin":
             for key, (cls, label) in BUILTINS.items():
-                add(Preset(f"builtin:{key}", label, f"builtin:{key}", cls()))
+                add(Preset(f"builtin:{key}", label, f"builtin:{key}", _delayed(cls(), think_delay, 0.5)))
         elif spec.startswith("builtin:"):
             key = spec.split(":", 1)[1]
             if key not in BUILTINS:
                 raise PresetError(f"unknown builtin opponent {spec!r}; choose from {', '.join(BUILTINS)}")
             cls, label = BUILTINS[key]
-            add(Preset(spec, label, spec, cls()))
+            add(Preset(spec, label, spec, _delayed(cls(), think_delay, 0.5)))
         else:
-            add(Preset(spec, spec, spec, _resolve_arena_spec(spec)))
+            add(Preset(spec, spec, spec, _delayed(_resolve_arena_spec(spec), think_delay, 0.0)))
     return presets
+
+
+def _delayed(player: Player, requested: float | None, default: float) -> Player:
+    seconds = default if requested is None else requested
+    return Delayed(player, seconds) if seconds > 0 else player

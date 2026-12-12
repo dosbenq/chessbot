@@ -28,11 +28,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="opponent preset: builtin, builtin:<random|greedy|lookahead>, or an arena spec; repeatable")
     parser.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default 8765; 0 picks a free one)")
     parser.add_argument("--games-dir", default=str(ROOT / "games"), help="where finished games are saved (default: games/)")
+    parser.add_argument("--think-delay", type=float, default=None, metavar="SECONDS",
+                        help="make the opponent take at least this long per move (default: 0.5 for builtin, 0 otherwise)")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     parser.add_argument("--verbose", action="store_true", help="log every HTTP request")
     args = parser.parse_args(argv)
     try:
-        presets = resolve_presets(args.player)
+        presets = resolve_presets(args.player, think_delay=args.think_delay)
     except PresetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

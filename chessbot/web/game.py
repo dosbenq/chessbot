@@ -53,7 +53,7 @@ class _Game:
     human: chess.Color
     board: chess.Board = field(default_factory=chess.Board)
     sans: list[str] = field(default_factory=list)
-    positions: list[str] = field(default_factory=lambda: [chess.STARTING_BOARD_FEN])
+    positions: list[str] = field(default_factory=lambda: [chess.STARTING_FEN])
     resigned: bool = False
     error: str | None = None
     saved: bool = False
@@ -68,7 +68,7 @@ class _Game:
     def push(self, move: chess.Move) -> None:
         self.sans.append(self.board.san(move))
         self.board.push(move)
-        self.positions.append(self.board.board_fen())
+        self.positions.append(self.board.fen())
 
     def pop(self) -> chess.Move:
         move = self.board.pop()
@@ -105,6 +105,7 @@ class PlayService:
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._version = 1
+        self._server_id = f"{random.getrandbits(48):012x}"  # lets the browser notice a restart
         self._game: _Game | None = None
         self._game_counter = 0
         self._workers: list[threading.Thread] = []
@@ -481,7 +482,7 @@ class PlayService:
     def _snapshot(self) -> dict:
         game = self._game
         if game is None:
-            return {"version": self._version, "game": None}
+            return {"server": self._server_id, "version": self._version, "game": None}
         board = game.board
         over = self._is_over(game)
         human_turn = board.turn == game.human
@@ -509,6 +510,7 @@ class PlayService:
             status = {"over": False, "result": "*", "winner": None, "reason": None, "text": ""}
         king = board.king(board.turn)
         return {
+            "server": self._server_id,
             "version": self._version,
             "game": {
                 "id": game.id,
