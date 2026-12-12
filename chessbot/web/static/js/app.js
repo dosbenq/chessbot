@@ -580,7 +580,7 @@ function wireControls() {
   document.querySelectorAll('input[name="color"]').forEach((r) => r.addEventListener("change", () => localStorage.setItem("rookery.color", formColor())));
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest("select, input, textarea")) return;
+    if (e.target.closest?.("select, input, textarea")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const n = G ? G.moves.length : 0;
     switch (e.key) {
