@@ -10,6 +10,7 @@ from __future__ import annotations
 import atexit
 import random
 import shlex
+import weakref
 from collections.abc import Mapping, Sequence
 
 import chess
@@ -101,20 +102,100 @@ class GreedyPlayer:
         return best_move
 
 
+#: Seconds an external engine gets to start, accept its options and answer
+#: ``isready``, and to answer ``quit``. It is the only timeout in the arena. It
+#: can only *abort the run* (start-up failure is a ``EngineStartError``); it
+#: never decides a game, because ``chess.engine`` applies no timeout to a search
+#: that is limited by depth or nodes. Slow engines (large network files) may
+#: need more: pass ``startup_timeout`` to ``UciPlayer``.
+ENGINE_SETUP_TIMEOUT = 60.0
+
+
+class EngineStartError(ValueError):
+    """An external engine could not be started or failed its handshake.
+
+    This is a set-up problem, never a game result: the arena stops the run
+    instead of scoring forfeits. (It is a ``ValueError`` so the command-line
+    scripts report it as a normal error message.) Takes one argument so it
+    survives being sent back from a worker process.
+    """
+
+
+def _base_name(text: str) -> str:
+    return text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
+def uci_player_name(argv: Sequence[str], limit: chess.engine.Limit, options: Mapping[str, object]) -> str:
+    """Default name of an external engine: executable base name, limits, options.
+
+    Never contains a directory: results are published, and a path would reveal
+    where the engine lives on the machine that ran the match. Option values that
+    look like paths (``EvalFile=/home/me/net.nnue``) are cut to their last part.
+    """
+    parts = ["uci:" + _base_name(argv[0])]
+    if limit.depth is not None:
+        parts.append(f"depth={limit.depth}")
+    if limit.nodes is not None:
+        parts.append(f"nodes={limit.nodes}")
+    for key, value in options.items():
+        text = str(value)
+        if "/" in text or "\\" in text:
+            text = _base_name(text)
+        parts.append(f"{key}={text}")
+    return "@".join(parts)
+
+
+def _shut_down(engine: chess.engine.SimpleEngine) -> None:
+    """Stop an engine process whatever state it is in; never raises.
+
+    Asks politely first (``quit``, bounded by the engine's set-up timeout), then
+    closes the transport, which kills the process if it is still there.
+    """
+    try:
+        engine.quit()
+    except Exception:
+        pass
+    finally:
+        try:
+            engine.close()
+        except Exception:
+            pass
+
+
+# Engines that are running right now. A live engine has a non-daemon thread, and
+# the interpreter joins such threads *before* ``atexit`` callbacks run, so this
+# is only a last resort: every code path in the arena closes its engines itself.
+# One registration for the whole process, not one per player.
+_LIVE: weakref.WeakSet[UciPlayer] = weakref.WeakSet()
+
+
+def _close_live_players() -> None:
+    for player in list(_LIVE):
+        player.close()
+
+
+atexit.register(_close_live_players)
+
+
 class UciPlayer:
     """Any external UCI engine, driven through ``chess.engine``.
 
-    The limit is depth and/or nodes only (never time), so results do not depend
-    on the speed of the machine. The engine process starts lazily on the first
-    move and is kept between games (starting one per game would be slow);
-    ``new_game`` makes the library send ``ucinewgame`` so hash tables clear.
+    The limit is depth and/or nodes only (never a clock), so results do not
+    depend on the speed of the machine. The engine process starts lazily on the
+    first move and stays up between games of the same object (``new_game`` makes
+    the library send ``ucinewgame`` so hash tables clear). **The owner must call
+    ``close()``**: a live engine keeps its process alive. The arena does this for
+    every player it builds.
+
+    Starting is separate from playing. ``start()`` launches the process, sets the
+    options and waits for ``readyok``; any failure there raises
+    ``EngineStartError`` (the arena stops the run). A crash or illegal move while
+    playing is different: it surfaces from ``choose_move`` as an ordinary
+    exception, which the arena scores as a forfeit of that game.
 
     Note: an external engine may use several threads or its own randomness; set
     ``Threads=1`` through ``options`` if exact reproducibility matters.
     """
-
-    #: Tells the arena it may keep this object alive across games in a worker.
-    reuse_between_games = True
 
     def __init__(
         self,
@@ -122,6 +203,8 @@ class UciPlayer:
         options: Mapping[str, object] | None = None,
         limit: chess.engine.Limit | None = None,
         name: str | None = None,
+        *,
+        startup_timeout: float | None = None,
     ) -> None:
         self.argv = shlex.split(command) if isinstance(command, str) else list(command)
         if not self.argv:
@@ -135,30 +218,61 @@ class UciPlayer:
             for v in (limit.time, limit.white_clock, limit.black_clock, limit.white_inc, limit.black_inc, limit.mate, limit.remaining_moves)
         ):
             raise ValueError("wall-clock limits are not allowed: use depth or nodes only")
+        for key in ("depth", "nodes"):
+            value = getattr(limit, key)
+            # python-chess would silently turn 0 into 1; fail loudly instead.
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+                raise ValueError(f"limit {key} must be an integer of at least 1, got {value!r}")
         self.limit = limit
         self.options = dict(options or {})
-        self.name = name or "uci:" + self.argv[0].replace("\\", "/").rsplit("/", 1)[-1]
+        self.startup_timeout = startup_timeout
+        self.name = name or uci_player_name(self.argv, limit, self.options)
         self._engine: chess.engine.SimpleEngine | None = None
         self._game_token = object()
 
+    def _setup_timeout(self) -> float:
+        return ENGINE_SETUP_TIMEOUT if self.startup_timeout is None else self.startup_timeout
+
     def _ensure_started(self) -> chess.engine.SimpleEngine:
+        """Launch the engine if it is not running; raises whatever went wrong."""
         if self._engine is None:
-            engine = chess.engine.SimpleEngine.popen_uci(self.argv)
+            engine = chess.engine.SimpleEngine.popen_uci(self.argv, timeout=self._setup_timeout())
             try:
                 if self.options:
                     engine.configure(self.options)
-            except Exception:
-                engine.quit()
+                engine.ping()  # setoption has no reply; isready/readyok proves the engine took it
+            except BaseException:
+                _shut_down(engine)  # never masks the error that got us here
                 raise
             self._engine = engine
-            atexit.register(self.close)
+            _LIVE.add(self)
         return self._engine
+
+    def start(self) -> chess.engine.SimpleEngine:
+        """Start the engine and complete the handshake, or raise ``EngineStartError``."""
+        try:
+            return self._ensure_started()
+        except Exception as exc:
+            detail = str(exc)
+            if isinstance(exc, TimeoutError):
+                detail = f"no answer within the {self._setup_timeout():g} s set-up timeout" + (f" ({detail})" if detail else "")
+            raise EngineStartError(
+                f"cannot start external engine {self.name!r}: {type(exc).__name__}" + (f": {detail}" if detail else "")
+            ) from exc
+
+    def check_ready(self) -> None:
+        """Start the engine, complete the handshake, shut it down again.
+
+        Used by the arena to refuse a broken engine before any game is played.
+        """
+        self.start()
+        self.close()
 
     def new_game(self) -> None:
         self._game_token = object()  # a new token makes chess.engine send ucinewgame
 
     def choose_move(self, board: chess.Board) -> chess.Move:
-        engine = self._ensure_started()
+        engine = self.start()
         try:
             result = engine.play(board, self.limit, game=self._game_token)
         except Exception:
@@ -170,8 +284,6 @@ class UciPlayer:
 
     def close(self) -> None:
         engine, self._engine = self._engine, None
+        _LIVE.discard(self)
         if engine is not None:
-            try:
-                engine.quit()
-            except Exception:
-                engine.close()
+            _shut_down(engine)

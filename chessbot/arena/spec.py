@@ -14,7 +14,9 @@ Grammar::
                                  limit (depth, nodes) or a UCI option
 
 The spec string itself becomes the player's name, so result tables show exactly
-what was run.
+what was run. The exception is ``uci:``: its name is the executable's base name
+plus the limits and options (``uci:stockfish@depth=8@Threads=1``), never a
+directory, because results are published.
 """
 
 from __future__ import annotations
@@ -88,5 +90,5 @@ def build_player(spec: str) -> Player:
                 options[key] = value
         if not limit:
             raise SpecError(f"uci spec needs @depth=N or @nodes=N (no hidden default limit): {spec!r}")
-        return UciPlayer(command.strip(), options, chess.engine.Limit(**limit), name=spec)
+        return UciPlayer(command.strip(), options, chess.engine.Limit(**limit))
     raise SpecError(f"unknown player spec {spec!r}; expected random, greedy, engine:... or uci:...")
