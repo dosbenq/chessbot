@@ -38,6 +38,8 @@ FAKE = textwrap.dedent(
             print("option name UCI_Elo type spin default 1500 min 1320 max 3190", flush=True)
             print("option name UCI_LimitStrength type check default false", flush=True)
             print("option name Label type string default none", flush=True)
+            print("option name OnByDefault type check default true", flush=True)
+            print("option name Style type combo default Calm var Calm var Aggressive", flush=True)
             print("uciok", flush=True)
         elif cmd == "setoption":
             with open(logfile, "a") as handle:
@@ -173,16 +175,24 @@ def test_an_explicit_name_is_never_changed():
 # -- options that are not of type check keep their value exactly ---------------
 
 
-def test_a_string_option_that_looks_like_a_boolean_is_sent_unchanged(tmp_path):
+def test_a_string_option_with_ordinary_text_is_sent_unchanged(tmp_path):
     fake = Fake(tmp_path)
     player = fake.player(Label="no")
     player.start_engine()
     player.close()
     assert fake.sent() == ["Label value no"]
-    player = fake.player(Label="TRUE")
+    assert player.name.endswith("@Label=no")
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_a_non_check_option_given_exactly_true_or_false_is_allowed(tmp_path, value):
+    # Already in the canonical form, so the name equals what is sent.
+    fake = Fake(tmp_path)
+    player = fake.player(Label=value)
     player.start_engine()
     player.close()
-    assert fake.sent()[-1] == "Label value TRUE"
+    assert fake.sent() == [f"Label value {value}"]
+    assert player.name.endswith(f"@Label={value}")
 
 
 def test_a_spin_option_is_still_an_integer_option(tmp_path):
@@ -212,3 +222,87 @@ def test_bad_non_check_options_stop_the_run(tmp_path, options, needle):
     with pytest.raises(EngineStartError, match=needle):
         player.check_ready()
     assert player._engine is None
+
+
+def test_combo_and_spin_keep_their_exact_value_and_name(tmp_path):
+    fake = Fake(tmp_path)
+    player = fake.player(Threads="1", Style="Aggressive")
+    player.start_engine()
+    player.close()
+    assert fake.sent() == ["Style value Aggressive"]  # Threads=1 is the default, so not sent
+    assert player.name.endswith("@Threads=1@Style=Aggressive")
+
+
+# -- a name can never disagree with what a non-check option receives ----------
+
+
+@pytest.mark.parametrize("option", ["Threads", "Label", "Style", "UCI_Elo"])
+@pytest.mark.parametrize("value", [True, False])
+def test_a_real_bool_for_a_non_check_option_is_refused(tmp_path, option, value):
+    fake = Fake(tmp_path)
+    player = fake.player(**{option: value})
+    with pytest.raises(EngineStartError, match=rf"{option}.*{value}"):
+        player.check_ready()
+    assert fake.sent() == [] and player._engine is None
+
+
+@pytest.mark.parametrize("option", ["Label", "Style"])
+@pytest.mark.parametrize("value", ["True", "FALSE", "TRUE", " true", "false "])
+def test_a_non_canonical_boolean_text_for_a_non_check_option_is_refused(tmp_path, option, value):
+    fake = Fake(tmp_path)
+    player = fake.player(**{option: value})
+    with pytest.raises(EngineStartError, match=rf"{option}.*{value!r}"):
+        player.check_ready()
+    assert fake.sent() == [] and player._engine is None
+
+
+# -- the same player object is started again and again, as the arena does -----
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("False", []),  # the bug sent "value true" from the second start on
+        ("false", []),
+        ("FALSE", []),
+        (False, []),
+        ("True", ["UCI_LimitStrength value true"]),
+        (True, ["UCI_LimitStrength value true"]),
+    ],
+)
+def test_every_start_of_the_same_player_applies_the_option_again(tmp_path, value, expected):
+    fake = Fake(tmp_path)
+    player = fake.player(UCI_LimitStrength=value)
+    for _ in range(3):  # pre-flight, then one start per game
+        before = len(fake.sent())
+        player.check_ready()
+        assert fake.sent()[before:] == expected
+    player.close()
+
+
+# -- a check option that is on by default -------------------------------------
+# python-chess sends nothing when the value equals the engine's default, so
+# `true` sends nothing here (the engine is already on) and `false` must be sent.
+
+
+@pytest.mark.parametrize("value", [False, "false", "False", "FALSE", " false "])
+def test_false_is_sent_for_a_check_option_that_defaults_to_true(tmp_path, value):
+    fake = Fake(tmp_path)
+    player = fake.player(OnByDefault=value)
+    for _ in range(2):
+        before = len(fake.sent())
+        player.check_ready()
+        assert fake.sent()[before:] == ["OnByDefault value false"]
+
+
+@pytest.mark.parametrize("value", [True, "true", "True", "TRUE"])
+def test_true_sends_nothing_for_a_check_option_that_defaults_to_true(tmp_path, value):
+    fake = Fake(tmp_path)
+    fake.player(OnByDefault=value).check_ready()
+    assert fake.sent() == []
+
+
+@pytest.mark.parametrize("value", ["0", "no", "off"])
+def test_a_default_true_check_option_still_refuses_ambiguous_values(tmp_path, value):
+    with pytest.raises(EngineStartError, match="OnByDefault"):
+        Fake(tmp_path).player(OnByDefault=value).check_ready()

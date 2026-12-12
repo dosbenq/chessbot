@@ -257,7 +257,8 @@ class UciPlayer:
         value (``"False"``, ``"0"``, ``"no"`` would switch the option on), so a
         ``check`` option accepts only a real bool or ``true``/``false`` and is
         passed on as a real bool. Other types are left to python-chess, which
-        already rejects unknown options and bad or out-of-range ``spin`` values.
+        already rejects unknown options and bad or out-of-range ``spin`` values;
+        here they only may not be given a bool or a non-canonical ``True``/``FALSE``.
         """
         known = getattr(engine, "options", None) or {}  # test doubles may not report any
         typed: dict[str, object] = {}
@@ -268,6 +269,16 @@ class UciPlayer:
                 if flag is None:
                     raise ValueError(f"option {key!r} is a check option and needs true or false, got {value!r}")
                 value = flag
+            elif declared is not None:
+                # The name writes boolean-looking values as true/false, so such a
+                # value must already be exactly that, or the name would not match
+                # what the engine receives (and a real bool would reach a spin as 1).
+                if isinstance(value, bool):
+                    raise ValueError(f"option {key!r} is a {declared.type} option and cannot take a boolean, got {value!r}")
+                if isinstance(value, str) and as_uci_bool(value) is not None and value not in ("true", "false"):
+                    raise ValueError(
+                        f"option {key!r} is a {declared.type} option; write true or false exactly (lower case, no spaces), got {value!r}"
+                    )
             typed[key] = value
         return typed
 
