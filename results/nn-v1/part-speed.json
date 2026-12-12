@@ -1,0 +1,137 @@
+{
+  "what": "nodes per second of the engine with the network evaluation vs the hand-written one",
+  "positions": 40,
+  "position_seed": 12345,
+  "node_budget_per_position": 2000,
+  "rounds": 10,
+  "single_process": true,
+  "timing": "process CPU time (primary; wall-clock ratio also recorded)",
+  "per_round": [
+    {
+      "hce_nps_cpu": 35751.9,
+      "nn_nps_cpu": 23015.5,
+      "hce_nps_wall": 28101.0,
+      "nn_nps_wall": 18099.0,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36002.0,
+      "nn_nps_cpu": 23316.0,
+      "hce_nps_wall": 28045.8,
+      "nn_nps_wall": 18491.3,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36109.7,
+      "nn_nps_cpu": 23037.8,
+      "hce_nps_wall": 28222.6,
+      "nn_nps_wall": 17569.6,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 35970.2,
+      "nn_nps_cpu": 23117.3,
+      "hce_nps_wall": 28178.4,
+      "nn_nps_wall": 18233.6,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36186.4,
+      "nn_nps_cpu": 23268.3,
+      "hce_nps_wall": 27857.2,
+      "nn_nps_wall": 17479.3,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36642.3,
+      "nn_nps_cpu": 23407.7,
+      "hce_nps_wall": 27654.4,
+      "nn_nps_wall": 17615.8,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36803.2,
+      "nn_nps_cpu": 23454.4,
+      "hce_nps_wall": 27555.8,
+      "nn_nps_wall": 17664.6,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36535.5,
+      "nn_nps_cpu": 23225.5,
+      "hce_nps_wall": 28360.6,
+      "nn_nps_wall": 17874.4,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36758.7,
+      "nn_nps_cpu": 23536.7,
+      "hce_nps_wall": 28184.0,
+      "nn_nps_wall": 18481.6,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    },
+    {
+      "hce_nps_cpu": 36777.8,
+      "nn_nps_cpu": 23433.6,
+      "hce_nps_wall": 27966.6,
+      "nn_nps_wall": 18376.4,
+      "hce_nodes": 83600,
+      "nn_nodes": 80000
+    }
+  ],
+  "median_hce_nps_cpu": 36361,
+  "median_nn_nps_cpu": 23292,
+  "ratio_nn_over_hce_cpu": {
+    "median": 0.6396,
+    "min": 0.6357,
+    "max": 0.6476
+  },
+  "ratio_nn_over_hce_wall": {
+    "median": 0.6426,
+    "min": 0.6225,
+    "max": 0.6593
+  },
+  "load_average_1min_per_round": [
+    17.0,
+    16.7,
+    17.4,
+    18.5,
+    18.3,
+    18.7,
+    19.5,
+    19.5,
+    19.1,
+    18.3
+  ],
+  "load_average_at_end_1_5_15": [
+    18.3,
+    21.0,
+    27.5
+  ],
+  "cpu_count": 10,
+  "machine": "Darwin arm64, Python 3.12.15",
+  "idle_machine": false,
+  "caveat": "Measured on a busy machine, interleaved; re-measure on an idle machine before treating as final.",
+  "neural_nodes_for_equal_time": {
+    "5000": 3198,
+    "20000": 12791
+  },
+  "neural_nodes_pessimistic_minus20pct": {
+    "5000": 2558,
+    "20000": 10233
+  },
+  "commits": {
+    "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+    "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+  },
+  "command": "uv run python scripts/run_nn_match.py speed --positions 40 --nodes 2000 --rounds 10"
+}
