@@ -26,6 +26,9 @@ def make(fake: Fake) -> UciPlayer:
     )
 
 
+CONFIG_ATTRIBUTES = {"argv", "options", "limit", "name", "startup_timeout"}
+
+
 def config(player: UciPlayer):
     return (player.argv, player.options, player.limit, player.name, player.startup_timeout)
 
@@ -33,6 +36,7 @@ def config(player: UciPlayer):
 def test_pickle_before_a_move_keeps_configuration_and_starts_lazily(tmp_path):
     fake = Fake(tmp_path)
     player = make(fake)
+    assert set(player.__getstate__()) == CONFIG_ATTRIBUTES  # configuration only, no handles
     copy = pickle.loads(pickle.dumps(player))
     assert config(copy) == config(player)
     assert copy._engine is None
@@ -50,6 +54,7 @@ def test_pickle_after_a_move_drops_the_process(tmp_path):
     try:
         player.choose_move(START)
         assert len(fake.pids()) == 1
+        assert set(player.__getstate__()) == CONFIG_ATTRIBUTES  # no engine, finalizer or token
         copy = pickle.loads(pickle.dumps(player))  # used to raise AttributeError
         assert config(copy) == config(player)
         assert copy._engine is None
@@ -111,3 +116,18 @@ def test_pickling_leaves_the_original_untouched(tmp_path):
         assert player._game_token is token
     finally:
         player.close()
+
+
+def test_a_dropped_player_does_not_leave_its_engine_running(tmp_path):
+    """The conformance harness builds players it never closes; their engines must
+    not outlive them (a live engine thread blocks interpreter exit)."""
+    import gc
+
+    fake = Fake(tmp_path)
+    player = make(fake)
+    player.choose_move(START)
+    (pid,) = fake.pids()
+    del player
+    gc.collect()
+    assert fake.survivors(wait=10.0) == []
+    assert not _alive(pid)
