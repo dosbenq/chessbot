@@ -247,6 +247,21 @@ class UciPlayer:
         self._engine: chess.engine.SimpleEngine | None = None
         self._game_token = object()
 
+    def __getstate__(self) -> dict[str, object]:
+        """Configuration only: a live engine process cannot be serialized or shared.
+
+        The copy starts its own process on first use; this object keeps its own.
+        """
+        state = self.__dict__.copy()
+        state.pop("_engine", None)
+        state.pop("_game_token", None)
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        self.__dict__.update(state)
+        self._engine = None
+        self._game_token = object()
+
     def _setup_timeout(self) -> float:
         return ENGINE_SETUP_TIMEOUT if self.startup_timeout is None else self.startup_timeout
 
