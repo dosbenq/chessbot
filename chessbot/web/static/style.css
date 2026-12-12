@@ -94,6 +94,8 @@ body {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .panel { width: var(--bsize); margin: 0 auto; }
   .brand-tag { display: none; }
+  .status-card { order: -2; }
+  .actions { order: -1; }
 }
 
 /* -------------------------------------------------------------- strips */
@@ -188,8 +190,8 @@ body {
 /* promotion chooser */
 .promo-scrim { position: absolute; inset: 0; background: rgba(15, 17, 28, 0.45); }
 .promo-btn {
-  width: 12.5%; height: 12.5%; border: 0; padding: 0; cursor: pointer; border-radius: 50%;
-  background-color: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); background-size: 86%;
+  width: 12.5%; height: 12.5%; border: 0; padding: 0; cursor: pointer; border-radius: 50%; pointer-events: auto;
+  background-color: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); background-size: 86%; will-change: auto;
   transition: transform 0.12s, background-color 0.12s;
 }
 .promo-btn:hover, .promo-btn:focus-visible { background-color: var(--accent-soft); transform: scale(1.08); outline: none; }
@@ -197,15 +199,15 @@ body {
 /* ------------------------------------------------- banners and results */
 
 .history-banner {
-  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 8;
-  display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; max-width: 94%;
+  position: absolute; right: 0; top: calc(100% + 2px); z-index: 8;
+  display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 14px; max-width: 100%;
   background: var(--accent); color: var(--accent-ink); border-radius: 999px; font-weight: 700; font-size: 13px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); white-space: nowrap;
 }
 .history-banner[hidden], .result[hidden] { display: none; }
 .history-banner button { background: rgba(255, 255, 255, 0.55); color: inherit; border: 0; border-radius: 999px; padding: 4px 12px; font: inherit; cursor: pointer; }
 .history-banner.pulse { animation: pulse 0.7s ease-out 2; }
-@keyframes pulse { 50% { transform: translateX(-50%) scale(1.06); } }
+@keyframes pulse { 50% { transform: scale(1.06); } }
 
 .result {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 12; text-align: center;
