@@ -134,10 +134,10 @@
       "20000": 10233
     },
     "commits": {
-      "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-      "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-      "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
-    }
+      "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+      "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+    },
+    "command": "uv run python scripts/run_nn_match.py speed --positions 40 --nodes 2000 --rounds 10"
   },
   "sanity": {
     "both_complete_games": {
@@ -191,7 +191,12 @@
       }
     },
     "positions_where_players_choose_different_moves": "18 of 40",
-    "nodes_per_move": 2000
+    "nodes_per_move": 2000,
+    "command": "uv run python scripts/run_nn_match.py sanity --nodes 2000 --ref-games 40",
+    "commits": {
+      "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+      "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+    }
   },
   "comparisons": {
     "decide-n20000-m12791": {
@@ -396,7 +401,7 @@
         "baseline_nodes": 20000,
         "neural_nodes": 12791
       },
-      "command": "uv run python scripts/run_nn_match.py match decide --n 20000 --nn-nodes 12791 --workers 6 --out <games directory>",
+      "command": "uv run python scripts/run_nn_match.py match decide --n 20000 --nn-nodes 12791 --games 256 --workers 6 --seed 0",
       "seed": 0,
       "max_plies": 300,
       "workers": 6,
@@ -407,9 +412,8 @@
         9.58
       ],
       "commits": {
-        "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-        "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-        "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
+        "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+        "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
       }
     },
     "decide-n5000-m3198": {
@@ -614,7 +618,7 @@
         "baseline_nodes": 5000,
         "neural_nodes": 3198
       },
-      "command": "uv run python scripts/run_nn_match.py match decide --n 5000 --nn-nodes 3198 --workers 6 --out <games directory>",
+      "command": "uv run python scripts/run_nn_match.py match decide --n 5000 --nn-nodes 3198 --games 256 --workers 6 --seed 0",
       "seed": 0,
       "max_plies": 300,
       "workers": 6,
@@ -625,9 +629,8 @@
         20.58
       ],
       "commits": {
-        "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-        "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-        "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
+        "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+        "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
       }
     },
     "equal-depth-d4": {
@@ -833,7 +836,7 @@
         "baseline_depth": 4,
         "neural_depth": 4
       },
-      "command": "uv run python scripts/run_nn_match.py match equal-depth --depth 4 --workers 6 --out <games directory>",
+      "command": "uv run python scripts/run_nn_match.py match equal-depth --depth 4 --games 256 --workers 6 --seed 0",
       "seed": 0,
       "max_plies": 300,
       "workers": 6,
@@ -844,9 +847,8 @@
         10.2
       ],
       "commits": {
-        "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-        "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-        "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
+        "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+        "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
       }
     },
     "equal-nodes-n20000": {
@@ -1051,7 +1053,7 @@
         "baseline_nodes": 20000,
         "neural_nodes": 20000
       },
-      "command": "uv run python scripts/run_nn_match.py match equal-nodes --n 20000 --workers 6 --out <games directory>",
+      "command": "uv run python scripts/run_nn_match.py match equal-nodes --n 20000 --games 256 --workers 6 --seed 0",
       "seed": 0,
       "max_plies": 300,
       "workers": 6,
@@ -1062,9 +1064,8 @@
         10.55
       ],
       "commits": {
-        "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-        "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-        "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
+        "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+        "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
       }
     },
     "pessimistic-n20000-m10233": {
@@ -1270,7 +1271,7 @@
         "baseline_nodes": 20000,
         "neural_nodes": 10233
       },
-      "command": "uv run python scripts/run_nn_match.py match pessimistic --n 20000 --nn-nodes 10233 --workers 6 --out <games directory>",
+      "command": "uv run python scripts/run_nn_match.py match pessimistic --n 20000 --nn-nodes 10233 --games 256 --workers 6 --seed 0",
       "seed": 0,
       "max_plies": 300,
       "workers": 6,
@@ -1281,10 +1282,51 @@
         8.83
       ],
       "commits": {
-        "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-        "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-        "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
+        "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+        "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
       }
     }
+  },
+  "independent_confirmation": {
+    "reviewer": "Claude Opus 5.5",
+    "source_label": "review of pull request #44",
+    "source_url": "https://github.com/dosbenq/chessbot/pull/44#pullrequestreview-6313217192",
+    "produced_by": "the reviewer, not by this pull request's own runs; figures copied from the review",
+    "engine_commit": "540198a4b0f87697dec50d51b3df2b0c20a2296a",
+    "speed_ratio": 0.675,
+    "speed_ratio_conditions": "(neural over hand-written nodes per second, interleaved, CPU time, measured at low load, load average about 3, on four sets of 75 positions; set medians 0.671 to 0.682)",
+    "speed_qualification": "The ratio of 0.6396 above was measured under a load average of 17 to 19 on the older engine commit 201b513. On the merged engine (540198a) at low load the reviewer measured about 0.675, which implies 13,500 neural nodes for 20,000 hand-written nodes. So the 12,791 neural nodes used here for N = 20000 was about 5% below equal time, and the 'pessimistic' budget of 10,233 was about 24% below equal time, not 20%. Both errors disadvantage the neural side, so the original verdict is conservative.",
+    "comparisons": [
+      {
+        "name": "Equal time N=20000 (hand-written 20000 vs neural 13500)",
+        "wdl": "149/21/86",
+        "score": "62.3%",
+        "arena": "+87 [+46, +131]",
+        "paired": "+87 [+46, +131]"
+      },
+      {
+        "name": "Pessimistic (hand-written 20000 vs neural 10800)",
+        "wdl": "157/19/80",
+        "score": "65.0%",
+        "arena": "+108 [+66, +152]",
+        "paired": "+108 [+65, +154]"
+      },
+      {
+        "name": "Equal time N=5000 (hand-written 5000 vs neural 3375)",
+        "wdl": "166/22/68",
+        "score": "69.1%",
+        "arena": "+140 [+98, +186]",
+        "paired": "+140 [+97, +187]"
+      },
+      {
+        "name": "Equal time N=20000 at this pull request's budget (hand-written 20000 vs neural 12791)",
+        "wdl": "147/21/88",
+        "score": "61.5%",
+        "arena": "+82 [+41, +125]",
+        "paired": "+82 [+41, +125]"
+      }
+    ],
+    "games_paragraph": "In the reviewer's deciding match (256 games) every decisive game ended in checkmate (all 149 neural wins and all 86 neural losses). The neural side converted every game in which it held a material lead of three or more points for six or more plies (79 wins, 1 draw, 0 losses). In 34 of its 86 losses the network had at some point scored its own position at +500 centipawns or more; in 25 of those 34 it was behind in material (even taking the most favourable balance within 4 plies), which looks like optimism about attacking compensation for sacrificed material. That, the side-to-move offset and endgame conversion are tracked in #52.",
+    "illegal_moves_and_exceptions_each": 0
   }
 }

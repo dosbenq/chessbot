@@ -130,8 +130,8 @@
     "20000": 10233
   },
   "commits": {
-    "network_commit (first parent of the local merge)": "511dc1b534d964a9c2bda41273267f7f99cd1b99",
-    "engine_commit (second parent of the local merge)": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
-    "combined_local_tree_head": "5150859b53cdbf29df06b355bc106c73a874d046"
-  }
+    "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+    "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+  },
+  "command": "uv run python scripts/run_nn_match.py speed --positions 40 --nodes 2000 --rounds 10"
 }

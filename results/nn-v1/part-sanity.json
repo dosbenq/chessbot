@@ -50,5 +50,10 @@
     }
   },
   "positions_where_players_choose_different_moves": "18 of 40",
-  "nodes_per_move": 2000
+  "nodes_per_move": 2000,
+  "command": "uv run python scripts/run_nn_match.py sanity --nodes 2000 --ref-games 40",
+  "commits": {
+    "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+    "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+  }
 }
