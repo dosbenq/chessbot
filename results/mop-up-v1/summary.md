@@ -12,6 +12,8 @@ Terminations: {'checkmate': 203, 'fifty_moves': 9, 'threefold_repetition': 28, '
 
 Reach of the term: {'games_where_term_was_active_at_some_ply': 111, 'opening_pairs_with_different_move_lists': 60, 'opening_pairs_where_a_scored_other_than_1_of_2': 1}
 
+Opening pairs whose result changed: opening 94 favours classic.
+
 Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end, by the side ahead:
 
 | leader | fifty-move | repetition | ply cap | total | of which >= 800 | term active at the end |
@@ -28,6 +30,8 @@ Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end
 Terminations: {'fifty_moves': 10, 'insufficient_material': 14, 'checkmate': 218, 'threefold_repetition': 12, 'ply_cap': 2}
 
 Reach of the term: {'games_where_term_was_active_at_some_ply': 100, 'opening_pairs_with_different_move_lists': 58, 'opening_pairs_where_a_scored_other_than_1_of_2': 0}
+
+Opening pairs whose result changed: none.
 
 Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end, by the side ahead:
 
@@ -87,8 +91,8 @@ Declared on the issue after the first result and run afterwards. The ship rule w
 
 | depth | W | D | L | score | Elo (arena) | arena 95% | Elo (paired) | paired 95% | illegal/exceptions | pairs changed |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 2 | 114 | 34 | 108 | 0.5117 | +8.1 | [-31.5, +48.0] | +8.1 | [+0.7, +15.6] | 0 | 8 |
-| 3 | 103 | 51 | 102 | 0.502 | +1.4 | [-36.8, +39.6] | +1.4 | [-1.3, +4.0] | 0 | 1 |
+| 2 | 114 | 34 | 108 | 0.5117 | +8.1 | [-31.5, +48.0] | +8.1 | [+0.7, +15.6] | 0 | 8 (7 favour mop-up, 1 classic) |
+| 3 | 103 | 51 | 102 | 0.502 | +1.4 | [-36.8, +39.6] | +1.4 | [-1.3, +4.0] | 0 | 1 (1 favour mop-up, 0 classic) |
 
 Depth 2: terminations {'checkmate': 222, 'threefold_repetition': 18, 'insufficient_material': 5, 'fifty_moves': 9, 'stalemate': 2}; reach {'games_where_term_was_active_at_some_ply': 113, 'opening_pairs_with_different_move_lists': 72, 'opening_pairs_where_a_scored_other_than_1_of_2': 8}
 
@@ -99,16 +103,16 @@ Depth 2: terminations {'checkmate': 222, 'threefold_repetition': 18, 'insufficie
 
 Opening pairs whose result changed at depth 2 (White-perspective results; mop-up as White in the first game, classic as White in the second):
 
-| opening | mop-up as White | classic as White | term active |
-|---|---|---|---|
-| 10 | 1-0 checkmate (125 plies) | 1/2-1/2 insufficient_material (222 plies) | True |
-| 15 | 1/2-1/2 fifty_moves (218 plies) | 0-1 checkmate (130 plies) | True |
-| 43 | 1-0 checkmate (141 plies) | 1/2-1/2 fifty_moves (215 plies) | True |
-| 46 | 1/2-1/2 fifty_moves (197 plies) | 1-0 checkmate (149 plies) | True |
-| 61 | 1-0 checkmate (131 plies) | 1/2-1/2 fifty_moves (288 plies) | True |
-| 69 | 1/2-1/2 fifty_moves (191 plies) | 0-1 checkmate (94 plies) | True |
-| 86 | 1-0 checkmate (169 plies) | 1/2-1/2 fifty_moves (243 plies) | True |
-| 101 | 1/2-1/2 fifty_moves (250 plies) | 0-1 checkmate (154 plies) | True |
+| opening | mop-up as White | classic as White | favours | term active |
+|---|---|---|---|---|
+| 10 | 1-0 checkmate (125 plies) | 1/2-1/2 insufficient_material (222 plies) | mopup | True |
+| 15 | 1/2-1/2 fifty_moves (218 plies) | 0-1 checkmate (130 plies) | mopup | True |
+| 43 | 1-0 checkmate (141 plies) | 1/2-1/2 fifty_moves (215 plies) | mopup | True |
+| 46 | 1/2-1/2 fifty_moves (197 plies) | 1-0 checkmate (149 plies) | classic | True |
+| 61 | 1-0 checkmate (131 plies) | 1/2-1/2 fifty_moves (288 plies) | mopup | True |
+| 69 | 1/2-1/2 fifty_moves (191 plies) | 0-1 checkmate (94 plies) | mopup | True |
+| 86 | 1-0 checkmate (169 plies) | 1/2-1/2 fifty_moves (243 plies) | mopup | True |
+| 101 | 1/2-1/2 fifty_moves (250 plies) | 0-1 checkmate (154 plies) | mopup | True |
 
 Depth 3: terminations {'checkmate': 205, 'threefold_repetition': 36, 'fifty_moves': 7, 'insufficient_material': 8}; reach {'games_where_term_was_active_at_some_ply': 96, 'opening_pairs_with_different_move_lists': 47, 'opening_pairs_where_a_scored_other_than_1_of_2': 1}
 
@@ -119,9 +123,17 @@ Depth 3: terminations {'checkmate': 205, 'threefold_repetition': 36, 'fifty_move
 
 Opening pairs whose result changed at depth 3 (White-perspective results; mop-up as White in the first game, classic as White in the second):
 
-| opening | mop-up as White | classic as White | term active |
-|---|---|---|---|
-| 44 | 1/2-1/2 fifty_moves (243 plies) | 0-1 checkmate (162 plies) | True |
+| opening | mop-up as White | classic as White | favours | term active |
+|---|---|---|---|---|
+| 44 | 1/2-1/2 fifty_moves (243 plies) | 0-1 checkmate (162 plies) | mopup | True |
+
+## Known limitations
+
+- The conversion table (all 96 positions per depth-2 row set) used only two simple defenders: a seeded random one and one that maximises its king's distance from the edge. The result does not hold against every defender. The independent review of this pull request, with three other defenders including the engine itself defending at depth 2, found king and queen still 24/24 but king and rook 22/24 and 19/24 (pooled over five defenders: 86/240 before, 233/240 after), and king, bishop and knight at depth 3 going from 0/12 to 9/12 (figures from the reviewer, not measured by this script).
+- At depth 2 one of the 8 changed opening pairs went to classic (opening 46: mop-up drew king and rook against king by the fifty-move rule where classic mated); 7 went to mop-up. At 20,000 nodes the single changed pair (opening 94) went against mop-up.
+- Known defect, issue #53: the gate also opens for two knights and for same-coloured bishops against a bare king, which cannot force mate, and the bonus (80 to 224 cp) exceeds a pawn's value, so with minor pieces only the engine can give up its last pawn into a dead draw. The review lists five positions where classic wins and mop-up draws. The term is therefore not "never worse" and should not be made the default until #53 is resolved and re-measured. The term and its gate were not changed in this pull request, because that would invalidate every measurement here.
+- No special handling of king, bishop and knight against king (corner choice).
+- The gate needs the losing side pawnless with at most a rook of pieces, so it never fires when the loser keeps a pawn.
 
 ## Gate check against the baseline ladder's fifty-move draws (information only)
 

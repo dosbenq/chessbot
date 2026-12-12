@@ -241,10 +241,13 @@ def evaluate_classic(board: chess.Board) -> int:
 # Size: 20 cp per step of the losing king's Manhattan distance from the four
 # centre squares (0 to 6 steps) and 8 cp per step the kings are closer than the
 # furthest possible (14 minus the Manhattan distance of the kings). At most
-# about 224 cp, always less than the 500 cp lead that switches it on, so it can
-# never make giving up a rook look attractive, and large enough to outweigh
-# the endgame king table, which pulls both kings towards the centre by up to
-# about 90 cp.
+# about 224 cp. That is below the 500 cp lead that switches it on, so it cannot
+# make giving up a rook look attractive, but it is MORE than a pawn (100 cp), so
+# it can make a pawn look expendable (see issue #53: with minor pieces only, the
+# engine can give up its last pawn into a drawn ending). The bound that matters
+# for safety is a pawn, not a rook. The size is large enough to outweigh the
+# endgame king table, which pulls both kings towards the centre by up to about
+# 90 cp.
 #
 # Symmetry: the signed term is "white strong minus black strong" and is negated
 # when Black is to move, built only from material and distances that a colour

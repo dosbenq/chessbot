@@ -48,36 +48,6 @@ INACTIVE_FENS = [
 ]
 
 ACTIVE_FENS = [
-    chess.STARTING_FEN,
-    MIDDLEGAME,
-    "8/5pk1/6p1/8/8/6P1/5PK1/8 w - - 0 1",  # pawn ending, equal
-    "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1",  # king and pawn against king
-    "8/8/8/4k3/8/8/PPPPP3/4K3 w - - 0 1",  # five pawns against a bare king: lead 500, but no pieces
-    "4k3/8/8/8/8/8/4PP2/R3K3 w - - 0 1",  # rook and pawns against a bare king is mop-up territory only with pieces: see ACTIVE
-    "4k3/8/8/8/8/8/8/R2QK3 w - - 0 1",  # placeholder replaced below
-    "4k3/8/8/8/8/8/8/4K3 w - - 0 1",  # bare kings
-    "4k3/8/8/8/8/8/8/3QK3 b - - 0 1" if False else "4k2r/8/8/8/8/8/8/R3K3 w - - 0 1",  # rook against rook
-    "4k3/8/8/8/8/8/8/3QK2q w - - 0 1",  # queen against queen
-    "4k3/4n3/8/8/8/8/8/R3K3 w - - 0 1",  # rook against knight: lead only 200
-    "4k3/4r3/8/8/8/8/8/3QK3 w - - 0 1",  # queen against rook: lead 400
-    "4k3/4p3/8/8/8/8/8/R3K3 w - - 0 1",  # rook against a pawn: the weak side has a pawn
-    "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 1",  # queen against a pawn: the weak side has a pawn
-    "r3k3/pppp4/8/8/8/8/8/1Q2K2R w - - 0 1",  # up material, but the loser still has pawns and a rook
-    "4k3/8/8/8/8/8/8/RN2K3 w - - 0 1",  # rook and knight: 800 lead against bare king: ACTIVE; see below
-]
-# The two placeholder lines above that are really active positions are dropped here.
-INACTIVE_FENS = [
-    f
-    for f in INACTIVE_FENS
-    if f
-    not in (
-        "4k3/8/8/8/8/8/4PP2/R3K3 w - - 0 1",
-        "4k3/8/8/8/8/8/8/R2QK3 w - - 0 1",
-        "4k3/8/8/8/8/8/8/RN2K3 w - - 0 1",
-    )
-]
-
-ACTIVE_FENS = [
     "8/8/8/4k3/8/8/2Q5/K7 w - - 0 1",  # queen against bare king
     "8/8/8/4k3/8/8/2R5/K7 w - - 0 1",  # rook against bare king
     "8/8/8/4k3/8/8/2Q5/K7 b - - 0 1",
@@ -173,8 +143,18 @@ def test_term_is_zero_in_ordinary_games():
     assert checked > 250
 
 
-def test_default_evaluation_is_one_of_the_two():
-    assert default_evaluate in (evaluate_classic, evaluate_mopup)
+def test_default_evaluation_is_the_classic_one():
+    """Pins the default. Every published number for issue #43 assumes it.
+
+    Mop-up is NOT the default: the ship rule was not met, and the term has a known defect
+    (issue #53). If the default ever flips, change this test deliberately, together with a
+    measured decision, not as a side effect of another change.
+    """
+    assert default_evaluate is evaluate_classic
+    active = _active_positions()
+    assert all(default_evaluate(b) == evaluate_classic(b) for b in active)
+    assert any(default_evaluate(b) != evaluate_mopup(b) for b in active)
+    assert EnginePlayer(depth=1)._searcher.evaluate is evaluate_classic
 
 
 # ------------------------------------------------------------ direction

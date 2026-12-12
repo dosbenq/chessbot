@@ -392,6 +392,9 @@ def analyse_match(games: list[GameResult], a: str, b: str, max_plies: int) -> di
         "opening_pairs_with_different_move_lists": diverged,
         "opening_pairs_where_a_scored_other_than_1_of_2": changed,
     }
+    out["changed_pairs"] = changed_pairs(games, a)
+    out["changed_pairs_favouring_mopup"] = sum(c["favours"] == "mopup" for c in out["changed_pairs"])
+    out["changed_pairs_favouring_classic"] = sum(c["favours"] == "classic" for c in out["changed_pairs"])
     out["draws_while_far_ahead"] = {
         "threshold_centipawns": FAR_AHEAD,
         "note": (
@@ -428,8 +431,12 @@ def changed_pairs(games: list[GameResult], a: str) -> list[dict]:
                     return True
             return False
 
+        # Score of the mop-up version over the pair: 1.0 for identical engines.
+        pair_score = sum(g.score_for(a) for g in pair)
         rows.append({
             "opening_index": index,
+            "mopup_pair_score_of_2": pair_score,
+            "favours": "mopup" if pair_score > 1 else "classic",
             "mopup_as_white": {"result": mop_white.result, "ended": mop_white.termination, "plies": len(mop_white.moves)},
             "classic_as_white": {"result": cls_white.result, "ended": cls_white.termination, "plies": len(cls_white.moves)},
             "term_active_in_either_game": active(mop_white) or active(cls_white),
@@ -515,6 +522,24 @@ def ship_verdict(m20: dict, conv: list[dict]) -> dict:
     }
 
 
+LIMITATIONS = [
+    "The conversion table (all 96 positions per depth-2 row set) used only two simple defenders: a seeded random one and one that "
+    "maximises its king's distance from the edge. The result does not hold against every defender. The independent review of "
+    "this pull request, with three other defenders including the engine itself defending at depth 2, found king and queen "
+    "still 24/24 but king and rook 22/24 and 19/24 (pooled over five defenders: 86/240 before, 233/240 after), and king, bishop and "
+    "knight at depth 3 going from 0/12 to 9/12 (figures from the reviewer, not measured by this script).",
+    "At depth 2 one of the 8 changed opening pairs went to classic (opening 46: mop-up drew king and rook against king by the "
+    "fifty-move rule where classic mated); 7 went to mop-up. At 20,000 nodes the single changed pair (opening 94) went against mop-up.",
+    "Known defect, issue #53: the gate also opens for two knights and for same-coloured bishops against a bare king, which cannot "
+    "force mate, and the bonus (80 to 224 cp) exceeds a pawn's value, so with minor pieces only the engine can give up its last "
+    "pawn into a dead draw. The review lists five positions where classic wins and mop-up draws. The term is therefore not "
+    "\"never worse\" and should not be made the default until #53 is resolved and re-measured. The term and its gate were not "
+    "changed in this pull request, because that would invalidate every measurement here.",
+    "No special handling of king, bishop and knight against king (corner choice).",
+    "The gate needs the losing side pawnless with at most a rook of pieces, so it never fires when the loser keeps a pawn.",
+]
+
+
 def markdown(summary: dict) -> str:
     lines = ["# Mop-up evaluation experiment (issue #43)", ""]
     rule = summary["ship_rule"]
@@ -531,6 +556,8 @@ def markdown(summary: dict) -> str:
             f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
             f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] |",
             "", f"Terminations: {m['terminations']}", "", f"Reach of the term: {m['term_reach']}", "",
+            "Opening pairs whose result changed: "
+            + (", ".join(f"opening {c['opening_index']} favours {c['favours']}" for c in m["changed_pairs"]) or "none") + ".", "",
             "Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end, by the side ahead:", "",
             "| leader | fifty-move | repetition | ply cap | total | of which >= 800 | term active at the end |",
             "|---|---|---|---|---|---|---|",
@@ -569,7 +596,8 @@ def markdown(summary: dict) -> str:
                 f"| {key[-1]} | {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
                 f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
                 f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] | {len(m['forfeits'])} | "
-                f"{len(m['changed_pairs'])} |"
+                f"{len(m['changed_pairs'])} ({m['changed_pairs_favouring_mopup']} favour mop-up, "
+                f"{m['changed_pairs_favouring_classic']} classic) |"
             )
         for key, m in sup.items():
             lines += ["", f"Depth {key[-1]}: terminations {m['terminations']}; reach {m['term_reach']}", "",
@@ -579,13 +607,14 @@ def markdown(summary: dict) -> str:
                 lines.append(f"| {name} | {r['fifty_moves']} | {r['threefold_repetition']} | {r['ply_cap']} | {r['total']} | {r['total_very_far_ahead']} | {r['mopup_term_active_at_end']} |")
             lines += ["", f"Opening pairs whose result changed at depth {key[-1]} (White-perspective results; mop-up as White in the first game, classic as White in the second):", ""]
             if m["changed_pairs"]:
-                lines += ["| opening | mop-up as White | classic as White | term active |", "|---|---|---|---|"]
+                lines += ["| opening | mop-up as White | classic as White | favours | term active |", "|---|---|---|---|---|"]
                 for c in m["changed_pairs"]:
                     x, y = c["mopup_as_white"], c["classic_as_white"]
-                    lines.append(f"| {c['opening_index']} | {x['result']} {x['ended']} ({x['plies']} plies) | {y['result']} {y['ended']} ({y['plies']} plies) | {c['term_active_in_either_game']} |")
+                    lines.append(f"| {c['opening_index']} | {x['result']} {x['ended']} ({x['plies']} plies) | {y['result']} {y['ended']} ({y['plies']} plies) | {c['favours']} | {c['term_active_in_either_game']} |")
             else:
                 lines.append("None.")
         lines.append("")
+    lines += ["## Known limitations", ""] + [f"- {t}" for t in LIMITATIONS] + [""]
     if "ladder_gate" in summary:
         lines += ["## Gate check against the baseline ladder's fifty-move draws (information only)", "", "```", json.dumps(summary["ladder_gate"], indent=1), "```", ""]
     if "meta" in summary:
@@ -610,7 +639,6 @@ def summarize(scratch: Path, out: Path) -> None:
         games = load_games(scratch / f"games-d{depth}.jsonl")
         if games:
             m = analyse_match(games, f"mopup-d{depth}", f"classic-d{depth}", DEFAULT_MAX_PLIES)
-            m["changed_pairs"] = changed_pairs(games, f"mopup-d{depth}")
             summary.setdefault("supplementary_equal_depth", {})[f"match_d{depth}"] = m
     for name in ("ladder_gate", "conversion", "speed", "meta"):
         p = scratch / f"{name}.json"
@@ -620,6 +648,7 @@ def summarize(scratch: Path, out: Path) -> None:
         summary["ship_rule"] = ship_verdict(summary["match_n20000"], summary["conversion"])
     else:
         summary["ship_rule"] = {"verdict": "incomplete", "reason": "inputs missing"}
+    summary["known_limitations"] = LIMITATIONS
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     (out / "summary.md").write_text(markdown(summary) + "\n")
