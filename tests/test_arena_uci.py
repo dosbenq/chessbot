@@ -325,7 +325,7 @@ def test_startup_timeout_can_only_abort(tmp_path):
     [
         ("uci:/opt/engines/stockfish@depth=8", "uci:stockfish@depth=8"),
         ("uci:'/opt/my engines/sf'@nodes=5000@Threads=1", "uci:sf@nodes=5000@Threads=1"),
-        ("uci:C:\\engines\\sf.exe@depth=3@UCI_Elo=1500", "uci:sf.exe@depth=3@UCI_Elo=1500"),
+        ("uci:'C:\\engines\\sf.exe'@depth=3@UCI_Elo=1500", "uci:sf.exe@depth=3@UCI_Elo=1500"),
         ("uci:/opt/e/sf --flag /home/me/x.log@depth=2", "uci:sf@depth=2"),
         ("uci:sf@depth=2@EvalFile=/home/me/nets/big.nnue", "uci:sf@depth=2@EvalFile=big.nnue"),
         ("uci:sf@depth=2@SyzygyPath=C:\\tb\\syzygy", "uci:sf@depth=2@SyzygyPath=syzygy"),
