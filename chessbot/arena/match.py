@@ -33,7 +33,7 @@ import chess.pgn
 
 from chessbot.player import Player
 
-from .elo import EloEstimate, LadderRating, elo_difference, fit_ladder, paired_elo_difference
+from .elo import EloEstimate, LadderRating, fit_ladder, format_interval_bounds, paired_elo_difference
 from .openings import select_openings
 from .spec import build_player
 
@@ -484,8 +484,8 @@ def ladder_markdown(summary: dict) -> str:
         f"Ratings are relative to this ladder only; anchor `{summary['anchor']}` = 0. "
         "They are not Lichess or FIDE ratings.",
         f"{summary['games_per_pair']} games per pair, {summary['total_games']} games in total, "
-        f"ply cap {summary['max_plies']}. Intervals are 95%: about 100 games between two players "
-        "gives roughly +-70 Elo, and the width shrinks only with the square root of the game count.",
+        f"ply cap {summary['max_plies']}. Intervals are 95%: head-to-head intervals use opening pairs as "
+        "the independent unit and depend on the draw rate and pair-score variance.",
         "",
         "| Player | Rating | 95% interval | Score | W/D/L | Games | Illegal moves | Exceptions |",
         "|---|---|---|---|---|---|---|---|",
@@ -541,14 +541,7 @@ def match_markdown(summary: dict) -> str:
 
 def _fmt_interval(entry: dict) -> str:
     """Format an interval dict, showing unmeasured ends as open."""
-    lo, hi = entry["low"], entry["high"]
-    if lo is None and hi is None:
-        return "(-inf, +inf)"
-    left = "(" if lo is None else "["
-    right = ")" if hi is None else "]"
-    lo_s = "-inf" if lo is None else f"{lo:+.0f}"
-    hi_s = "+inf" if hi is None else f"{hi:+.0f}"
-    return f"{left}{lo_s}, {hi_s}{right}"
+    return format_interval_bounds(entry["low"], entry["high"])
 
 
 def _fmt_rating(entry: dict) -> str:

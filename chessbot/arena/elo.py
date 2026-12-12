@@ -24,6 +24,8 @@ from dataclasses import dataclass
 
 #: Two-sided 95% normal quantile.
 Z95 = 1.959963984540054
+#: One-sided 2.5% tail used for exact sweep bounds (two-sided 95%).
+_TAIL = 0.025
 #: Cap used for bounded stand-in ratings in ``fit_ladder`` (never used to clamp
 #: finite pairwise estimates or measured interval endpoints).
 ELO_CAP = 800.0
@@ -35,6 +37,15 @@ def _to_elo_or_none(score: float) -> float | None:
     if score <= 0.0 or score >= 1.0:
         return None
     return 400.0 * math.log10(score / (1.0 - score))
+
+
+def format_interval_bounds(low: float | None, high: float | None) -> str:
+    """Format an Elo interval, showing unmeasured ends as open (``-inf`` / ``+inf``)."""
+    lo = "-inf" if low is None else f"{low:+.0f}"
+    hi = "+inf" if high is None else f"{high:+.0f}"
+    left = "(" if low is None else "["
+    right = ")" if high is None else "]"
+    return f"{left}{lo}, {hi}{right}"
 
 
 def score_to_elo(score: float) -> float:
@@ -90,11 +101,7 @@ class EloEstimate:
 
     def format_interval(self) -> str:
         """Human interval; unmeasured ends are shown as open (``+inf`` / ``-inf``)."""
-        lo = "-inf" if self.low is None else f"{self.low:+.0f}"
-        hi = "+inf" if self.high is None else f"{self.high:+.0f}"
-        left = "(" if self.low is None else "["
-        right = ")" if self.high is None else "]"
-        return f"{left}{lo}, {hi}{right}"
+        return format_interval_bounds(self.low, self.high)
 
     def to_dict(self) -> dict:
         out = {
@@ -123,38 +130,43 @@ def _wilson_elo(
     losses: int,
     openings: int | None = None,
 ) -> EloEstimate:
-    """Variance-adjusted Wilson 95% score interval mapped to Elo.
+    """Empirical-variance effective-sample-size Wilson 95% interval mapped to Elo.
 
-    Method:
-    * Separates the observed mean score ``mean_score`` from its sampling
-      uncertainty over ``units`` independent units (openings when paired,
-      games when unpaired).
-    * Uses the Wilson score interval with effective sample size
-      ``n_eff = units / phi``, where ``phi = min(1, (ss + z^2) / (vb + z^2))``
-      compares observed sum-of-squares ``ss`` against Bernoulli variance
-      ``vb = units * mean_score * (1 - mean_score)``.
-    * Why Wilson + ``z^2``-smoothed dispersion:
-      - Draws and balanced colour splits keep scores clustered near the mean
-        (``phi < 1``), narrowing the interval honestly without collapsing
-        all-draw records to zero width.
-      - Capping ``phi <= 1`` ensures bounded scores in ``[0, 1]`` never inflate
-        uncertainty beyond the worst-case Bernoulli distribution.
-      - Smoothing ``phi`` by ``z^2`` prevents near-sweeps (e.g., 199/1/0) from
-        undercutting full sweeps (200/0/0), preserving strict monotonicity.
-      - At ``mean_score == 1`` or ``0``, Wilson leaves the unmeasured tail open
-        (``p == 1`` or ``p == 0`` -> ``None`` in Elo) while giving a finite
-        one-sided bound on the measured side.
+    Method and properties:
+    * Separates the observed ``mean_score`` from its sampling uncertainty over
+      ``units`` independent units (openings when paired, games when unpaired).
+    * For 100% and 0% sweeps, uses the exact one-sided 2.5% binomial limit
+      ``0.025 ** (1 / units)`` (and its mirror) and leaves the unmeasured tail
+      open (``None`` in Elo and JSON, ``+inf`` / ``-inf`` in text).
+    * In the interior (``0 < mean_score < 1``), estimates the variance of the
+      mean from observed deviations ``ss`` with a vanishing ``0.5 * vb`` floor
+      (``var_mean = (ss + 0.5 * vb) / (units * (units - 1))``) so all-draw
+      records stay non-degenerate without over-widening draw-heavy matches, then
+      computes a normal-approximation Wilson interval at ``n_eff = vb / var_mean``.
+    * Enforces a monotone envelope ``sw_lo * mean_score ** (1 / units)`` (and
+      mirror) near the boundaries so no near-sweep can claim a stronger bound
+      than a full sweep.
+    * Coverage is approximate and oscillates slightly with discrete ``units``;
+      intervals from only a handful of openings are indicative rather than
+      exact.
     """
-    z2 = Z95 * Z95
-    vb = units * mean_score * (1.0 - mean_score)
-    phi = 1.0 if units <= 1 else min(1.0, (ss + z2) / (vb + z2))
-    n_eff = units / phi
-    denom = 1.0 + z2 / n_eff
-    center = (mean_score + z2 / (2.0 * n_eff)) / denom
-    half = Z95 * math.sqrt(mean_score * (1.0 - mean_score) / n_eff + z2 / (4.0 * n_eff * n_eff)) / denom
-
-    p_low = 0.0 if mean_score <= 0.0 else max(0.0, center - half)
-    p_high = 1.0 if mean_score >= 1.0 else min(1.0, center + half)
+    sw_lo = _TAIL ** (1.0 / units)
+    if mean_score <= 0.0:
+        p_low, p_high = 0.0, 1.0 - sw_lo
+    elif mean_score >= 1.0:
+        p_low, p_high = sw_lo, 1.0
+    else:
+        vb = mean_score * (1.0 - mean_score)
+        var_mean = (ss + 0.5 * vb) / (units * (units - 1)) if units > 1 else vb
+        n_eff = max(1.0, vb / var_mean)
+        z2 = Z95 * Z95
+        denom = 1.0 + z2 / n_eff
+        center = (mean_score + z2 / (2.0 * n_eff)) / denom
+        half = Z95 * math.sqrt(vb / n_eff + z2 / (4.0 * n_eff * n_eff)) / denom
+        p_low = max(0.0, center - half)
+        p_high = min(1.0, center + half)
+        p_low = min(p_low, sw_lo * (mean_score ** (1.0 / units)))
+        p_high = max(p_high, 1.0 - sw_lo * ((1.0 - mean_score) ** (1.0 / units)))
 
     elo = _to_elo_or_none(mean_score)
     low = _to_elo_or_none(p_low)
@@ -225,7 +237,16 @@ def paired_elo_difference(
         if not 0.0 <= s <= 1.0:
             raise ValueError(f"opening pair score {s!r} must be in [0, 1]")
     mean_pair = sum(pair_scores) / m
-    observed_score = (w + 0.5 * d) / games if games > 0 and wins is not None else mean_pair
+    if wins is not None:
+        if games == 0 or games % m != 0:
+            raise ValueError(f"total games ({games}) must be a positive multiple of openings ({m})")
+        observed_score = (w + 0.5 * d) / games
+        if abs(observed_score - mean_pair) > 1e-12:
+            raise ValueError(
+                f"W/D/L score ({observed_score:.6f}) contradicts opening pair mean ({mean_pair:.6f})"
+            )
+    else:
+        observed_score = mean_pair
     ss = sum((s - mean_pair) ** 2 for s in pair_scores)
     return _wilson_elo(observed_score, ss, m, games, w, d, l, openings=m)
 
