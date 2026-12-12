@@ -18,7 +18,7 @@ import pytest
 
 from chessbot.engine import EnginePlayer, evaluate
 from chessbot.engine import search as search_module
-from chessbot.engine.search import MATE, MATE_BOUND, Searcher
+from chessbot.engine.search import MATE, MATE_BOUND, Searcher, position_key
 from chessbot.player import Player
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -134,6 +134,18 @@ def test_avoids_stalemate_when_winning():
         board.pop()
 
 
+def test_depth_one_sees_stalemate_at_the_horizon():
+    # Qxb6 wins a knight but is stalemate; a depth-1 search must not play it.
+    board = chess.Board("k7/2K5/1n6/8/8/8/8/1Q6 w - - 0 1")
+    stalemating = chess.Move.from_uci("b1b6")
+    board.push(stalemating)
+    assert board.is_stalemate()
+    board.pop()
+    assert not any(_is_mate_after(board, m) for m in board.legal_moves)
+    for player in (EnginePlayer(depth=1), EnginePlayer(nodes=1)):
+        assert player.choose_move(board) != stalemating
+
+
 def test_won_endgame_converts_without_stalemate_or_repetition():
     """King and queen against a randomly moving king: mate, no draw."""
     board = chess.Board("8/8/8/4k3/8/8/2Q5/K7 w - - 0 1")
@@ -151,7 +163,8 @@ def test_won_endgame_converts_without_stalemate_or_repetition():
     assert board.is_checkmate()
 
 
-def test_does_not_repeat_a_position_when_winning():
+@pytest.mark.parametrize("depth", [1, 3])
+def test_does_not_repeat_a_position_when_winning(depth):
     """Game history before the root counts: don't walk back into a repetition."""
     start = "6k1/8/6K1/8/8/8/8/Q7 w - - 0 1"
     board = chess.Board(start)
@@ -159,7 +172,7 @@ def test_does_not_repeat_a_position_when_winning():
     for uci in ("a1a2", "g8h8", "a2a1", "h8g8"):  # back to the start position
         board.push_uci(uci)
         seen.add(board._transposition_key())
-    move = EnginePlayer(depth=3).choose_move(board)
+    move = EnginePlayer(depth=depth).choose_move(board)
     board.push(move)
     assert board._transposition_key() not in seen
 
@@ -183,6 +196,30 @@ def test_repetition_in_game_history_is_scored_as_a_draw():
     assert Searcher().search(fresh, depth=3).score < -500
 
 
+def test_position_key_distinguishes_positions_python_hash_would_alias():
+    """Python hashes ints mod 2**61 - 1, so f8/g8/h8 alias a1/b1/c1 there."""
+    a = chess.Board("r7/4k3/8/8/8/8/4K3/8 b - - 0 1")
+    b = a.copy()
+    a.push_uci("a8a1")
+    b.push_uci("a8f8")
+    assert position_key(a) != position_key(b)
+    # Same position reached by different move orders gets the same key.
+    one = chess.Board()
+    two = chess.Board()
+    for uci in ("g1f3", "g8f6", "b1c3", "b8c6"):
+        one.push_uci(uci)
+    for uci in ("b1c3", "b8c6", "g1f3", "g8f6"):
+        two.push_uci(uci)
+    assert position_key(one) == position_key(two)
+    # Side to move and castling rights are part of the key.
+    assert position_key(chess.Board(chess.STARTING_FEN)) != position_key(
+        chess.Board("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1")
+    )
+    assert position_key(chess.Board("4k3/8/8/8/8/8/8/R3K3 w Q - 0 1")) != position_key(
+        chess.Board("4k3/8/8/8/8/8/8/R3K3 w - - 0 1")
+    )
+
+
 # ------------------------------------------------------ search correctness
 class _NoTableSearcher(Searcher):
     """A searcher whose transposition table never remembers anything."""
@@ -199,7 +236,17 @@ class _NoTableSearcher(Searcher):
 
 @pytest.mark.parametrize("depth", [2, 3])
 def test_transposition_table_does_not_change_the_score(depth):
-    for fen in (chess.STARTING_FEN, MIDDLEGAME, MATE_IN_2, "8/5pk1/6p1/8/3B4/6P1/5PK1/8 w - - 0 1"):
+    """Table on and table off must agree: a wrong table entry changes scores."""
+    fens = [
+        chess.STARTING_FEN,
+        MIDDLEGAME,
+        MATE_IN_2,
+        "8/5pk1/6p1/8/3B4/6P1/5PK1/8 w - - 0 1",
+        "r7/4k3/8/8/8/8/4K3/R7 w - - 0 1",  # open rook ending
+        "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+    ]
+    fens += [b.fen() for b in random_positions(24, seed=31) if b.halfmove_clock < 4]
+    for fen in fens:
         board = chess.Board(fen)
         with_tt = Searcher().search(board, depth=depth)
         without = _NoTableSearcher().search(board, depth=depth)

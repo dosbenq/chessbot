@@ -86,7 +86,7 @@ UPPER = 2  # score is an upper bound (search failed low: score <= alpha)
 
 # Table size cap. When full it is simply emptied, which keeps memory bounded
 # and the behaviour deterministic.
-TT_MAX_ENTRIES = 1_000_000
+TT_MAX_ENTRIES = 500_000
 
 # Most plies the quiescence search will spend answering checks in a row. This
 # only exists to make endless check/evasion cycles impossible.
@@ -139,15 +139,31 @@ class SearchResult:
 
 
 def position_key(board: chess.Board) -> int:
-    """A 64-bit hash of the position (pieces, side to move, castling, e.p.).
+    """An exact, collision-free integer key for the position.
 
-    python-chess already defines which positions count as "the same" for
-    repetition (en-passant only matters if a capture is actually possible);
-    we reuse its definition and hash it. Computing it this way is about 25x
-    faster than ``chess.polyglot.zobrist_hash``, which rebuilds the Zobrist
-    hash from scratch on every call and was a visible slice of node time.
+    It packs the same facts python-chess uses to decide that two positions are
+    "the same" for repetition: piece placement, side to move, castling rights
+    and the en-passant square (only when an en-passant capture is actually
+    legal). Each field gets its own fixed-width slot of one big integer, so
+    two different positions can never share a key, and the dictionary's own
+    hash does the fast lookup. (Hashing the bitboards with Python's ``hash``
+    would not be safe: ints are hashed modulo 2**61 - 1, so squares f8/g8/h8
+    alias a1/b1/c1.) Building it by hand is about 10x faster than
+    ``chess.polyglot.zobrist_hash``, which rebuilds a Zobrist hash from
+    scratch on every call.
     """
-    return hash(board._transposition_key())
+    ep = board.ep_square
+    ep = ep + 1 if ep is not None and board.has_legal_en_passant() else 0
+    key = board.pawns
+    key = (key << 64) | board.knights
+    key = (key << 64) | board.bishops
+    key = (key << 64) | board.rooks
+    key = (key << 64) | board.queens
+    key = (key << 64) | board.kings
+    key = (key << 64) | board.occupied_co[chess.WHITE]
+    key = (key << 64) | board.occupied_co[chess.BLACK]
+    key = (key << 64) | board.castling_rights
+    return (((key << 7) | ep) << 1) | board.turn
 
 
 class Searcher:
@@ -160,6 +176,7 @@ class Searcher:
 
     def __init__(self, evaluate: Callable[[chess.Board], int] | None = None):
         self.evaluate = evaluate if evaluate is not None else default_evaluate
+        self.stop_requested = False
         self._reset()
 
     # ------------------------------------------------------------------ setup
@@ -174,7 +191,6 @@ class Searcher:
         self.node_limit = 0
         self.can_abort = False
         self.board = chess.Board()
-        self.stop_requested = False
 
     def request_stop(self) -> None:
         """Ask a running search to finish (used by the UCI ``stop`` command).
@@ -210,7 +226,7 @@ class Searcher:
         # even if an abort unwinds the recursion half way through.
         self.board = board.copy(stack=False)
         self.keys = history_keys
-        self.node_limit = nodes if nodes is not None else INF
+        self.node_limit = 0 if self.stop_requested else (nodes if nodes is not None else INF)
         root_moves = list(self.board.legal_moves)
         if not root_moves:
             raise ValueError("no legal moves: the game is over")
@@ -228,8 +244,9 @@ class Searcher:
             best_move, best_score, completed = move, score, d
             if self.nodes >= self.node_limit:
                 break
-        self.board = chess.Board()  # drop the working copy
-        return SearchResult(best_move, best_score, completed, self.nodes)
+        nodes_used = self.nodes
+        self._reset()  # drop the working copy and tables (keeps pickles small)
+        return SearchResult(best_move, best_score, completed, nodes_used)
 
     @staticmethod
     def _game_history_keys(board: chess.Board) -> list[int]:
@@ -277,21 +294,21 @@ class Searcher:
 
     # ------------------------------------------------------------- main search
     def _search(self, depth: int, alpha: int, beta: int, ply: int) -> int:
-        if depth <= 0:
-            return self._qsearch(alpha, beta, ply, 0)
         if self.can_abort and self.nodes >= self.node_limit:
             raise _Abort
         self.nodes += 1
 
         board = self.board
-        key = position_key(board)
         keys = self.keys
         clock = board.halfmove_clock
+        key = None
 
-        # --- Draws. These come before the table probe on purpose: a stored
-        # score does not know which positions came before, so it could hide a
-        # repetition that this particular line has just walked into.
+        # --- Draws. These come before the horizon hand-off and the table
+        # probe on purpose: a stored (or static) score does not know which
+        # positions came before, so it could hide a repetition that this
+        # particular line has just walked into, even at depth 1.
         if clock >= 4:
+            key = position_key(board)
             n = len(keys)
             if key in keys[max(0, n - clock) : n - 3]:
                 return 0
@@ -301,6 +318,11 @@ class Searcher:
             board.pawns or board.rooks or board.queens
         ):
             return 0  # bare kings, or one minor piece: nobody can mate
+
+        if depth <= 0:
+            return self._quiesce(alpha, beta, ply, 0, True)
+        if key is None:
+            key = position_key(board)
 
         # --- Transposition table probe.
         tt_move = None
@@ -368,10 +390,22 @@ class Searcher:
 
     # ------------------------------------------------------------- quiescence
     def _qsearch(self, alpha: int, beta: int, ply: int, checks: int) -> int:
-        """Resolve captures/promotions (or check evasions) at the horizon."""
         if self.can_abort and self.nodes >= self.node_limit:
             raise _Abort
         self.nodes += 1
+        return self._quiesce(alpha, beta, ply, checks, False)
+
+    def _quiesce(
+        self, alpha: int, beta: int, ply: int, checks: int, horizon: bool
+    ) -> int:
+        """Resolve captures/promotions (or check evasions) at the horizon.
+
+        ``horizon`` is True for the node where the main search runs out of
+        depth: only there do we also look for stalemate, because the main
+        search would have caught it one ply later had it kept going. Deeper
+        quiescence nodes only consider captures, which cannot be stalemate
+        positions worth the cost of checking.
+        """
         board = self.board
 
         if board.is_check() and checks < _MAX_QCHECK_PLIES:
@@ -382,6 +416,8 @@ class Searcher:
             best_score = -INF
             checks += 1
         else:
+            if horizon and not any(board.legal_moves):
+                return 0  # stalemate (the side to move is not in check here)
             if ply >= MAX_PLY:
                 return self.evaluate(board)
             best_score = self.evaluate(board)  # "stand pat"

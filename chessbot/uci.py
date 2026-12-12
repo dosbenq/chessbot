@@ -136,6 +136,7 @@ class UciEngine:
         if self.thread is not None and self.thread.is_alive():
             self.searcher.request_stop()
         self.wait()
+        self.searcher.stop_requested = False  # a late stop must not poison the next search
 
     def wait(self) -> None:
         if self.thread is not None:
