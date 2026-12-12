@@ -9,9 +9,11 @@ Conventions
 * A game scores 1 for a win, 0.5 for a draw, 0 for a loss.
 * The logistic Elo model: expected score of A against B is
   ``1 / (1 + 10 ** (-(rA - rB) / 400))``.
-* Pairwise numbers are clamped to +-``ELO_CAP`` (800). A 100% score means the
-  maximum likelihood Elo difference is infinite; we never print or store infinity,
-  we report a *bound* instead (see ``EloEstimate.bound``).
+* Pairwise point estimates and finite confidence endpoints are never artificially
+  clamped to +-``ELO_CAP`` (800). A 100% or 0% score means the point estimate
+  and the unmeasured tail are infinite; we never print or store ``inf``, we
+  store ``None`` (``null`` in JSON) and report an open bound instead (see
+  ``EloEstimate.bound``).
 """
 
 from __future__ import annotations
@@ -22,25 +24,29 @@ from dataclasses import dataclass
 
 #: Two-sided 95% normal quantile.
 Z95 = 1.959963984540054
-#: Largest |Elo| we ever report as a number; anything beyond is shown as a bound.
+#: Cap used for bounded stand-in ratings in ``fit_ladder`` (never used to clamp
+#: finite pairwise estimates or measured interval endpoints).
 ELO_CAP = 800.0
-#: One-sided tail used for the exact bound when a score is 100% or 0%
-#: (two-sided 95% -> 2.5% in each tail).
-_TAIL = 0.025
 _K = math.log(10.0) / 400.0  # converts Elo units to the natural-log odds scale
+
+
+def _to_elo_or_none(score: float) -> float | None:
+    """Convert an expected score in (0, 1) to Elo, or ``None`` at 0 / 1."""
+    if score <= 0.0 or score >= 1.0:
+        return None
+    return 400.0 * math.log10(score / (1.0 - score))
 
 
 def score_to_elo(score: float) -> float:
     """Convert an expected score in [0, 1] to an Elo difference.
 
-    0 and 1 would be -inf/+inf, so the result is clamped to +-``ELO_CAP``.
+    0 and 1 would be -inf/+inf, so only those endpoints are clamped to +-``ELO_CAP``.
     """
     if score <= 0.0:
         return -ELO_CAP
     if score >= 1.0:
         return ELO_CAP
-    elo = 400.0 * math.log10(score / (1.0 - score))
-    return max(-ELO_CAP, min(ELO_CAP, elo))
+    return 400.0 * math.log10(score / (1.0 - score))
 
 
 def elo_to_score(elo: float) -> float:
@@ -52,38 +58,49 @@ def elo_to_score(elo: float) -> float:
 class EloEstimate:
     """Elo difference of A over B with a 95% interval.
 
-    ``bound`` is ``None`` for an ordinary estimate. It is ``">"`` when the data
-    only say "A is at least this much stronger" (100% score, or an estimate
-    beyond the cap), and ``"<"`` for the mirror image. In that case ``elo`` is
-    the capped stand-in value and the honest statement is in ``low``/``high``.
+    ``bound`` is ``None`` when both endpoints are measured. It is ``">"`` for a
+    100% score (upper end unmeasured / open: ``elo is None, high is None``),
+    ``"<"`` for a 0% score (lower end unmeasured / open: ``elo is None, low is
+    None``), and ``"?"`` when no games were played (both ends open).
     """
 
-    elo: float
-    low: float
-    high: float
+    elo: float | None
+    low: float | None
+    high: float | None
     score: float
     games: int
     wins: int
     draws: int
     losses: int
     bound: str | None = None
+    openings: int | None = None
 
     def format(self) -> str:
-        """Human text: ``+191``, ``> +340`` or ``< -340``."""
+        """Human text: ``+191``, ``> +340``, ``< -340``, or ``undetermined``."""
+        if self.bound == "?":
+            return "undetermined"
         if self.bound == ">":
+            assert self.low is not None
             return f"> {self.low:+.0f}"
         if self.bound == "<":
+            assert self.high is not None
             return f"< {self.high:+.0f}"
+        assert self.elo is not None
         return f"{self.elo:+.0f}"
 
     def format_interval(self) -> str:
-        return f"[{self.low:+.0f}, {self.high:+.0f}]"
+        """Human interval; unmeasured ends are shown as open (``+inf`` / ``-inf``)."""
+        lo = "-inf" if self.low is None else f"{self.low:+.0f}"
+        hi = "+inf" if self.high is None else f"{self.high:+.0f}"
+        left = "(" if self.low is None else "["
+        right = ")" if self.high is None else "]"
+        return f"{left}{lo}, {hi}{right}"
 
     def to_dict(self) -> dict:
-        return {
-            "elo": round(self.elo, 1),
-            "low": round(self.low, 1),
-            "high": round(self.high, 1),
+        out = {
+            "elo": None if self.elo is None else round(self.elo, 1),
+            "low": None if self.low is None else round(self.low, 1),
+            "high": None if self.high is None else round(self.high, 1),
             "bound": self.bound,
             "score": round(self.score, 4),
             "games": self.games,
@@ -91,55 +108,126 @@ class EloEstimate:
             "draws": self.draws,
             "losses": self.losses,
         }
+        if self.openings is not None:
+            out["openings"] = self.openings
+        return out
+
+
+def _wilson_elo(
+    mean_score: float,
+    ss: float,
+    units: int,
+    games: int,
+    wins: int,
+    draws: int,
+    losses: int,
+    openings: int | None = None,
+) -> EloEstimate:
+    """Variance-adjusted Wilson 95% score interval mapped to Elo.
+
+    Method:
+    * Separates the observed mean score ``mean_score`` from its sampling
+      uncertainty over ``units`` independent units (openings when paired,
+      games when unpaired).
+    * Uses the Wilson score interval with effective sample size
+      ``n_eff = units / phi``, where ``phi = min(1, (ss + z^2) / (vb + z^2))``
+      compares observed sum-of-squares ``ss`` against Bernoulli variance
+      ``vb = units * mean_score * (1 - mean_score)``.
+    * Why Wilson + ``z^2``-smoothed dispersion:
+      - Draws and balanced colour splits keep scores clustered near the mean
+        (``phi < 1``), narrowing the interval honestly without collapsing
+        all-draw records to zero width.
+      - Capping ``phi <= 1`` ensures bounded scores in ``[0, 1]`` never inflate
+        uncertainty beyond the worst-case Bernoulli distribution.
+      - Smoothing ``phi`` by ``z^2`` prevents near-sweeps (e.g., 199/1/0) from
+        undercutting full sweeps (200/0/0), preserving strict monotonicity.
+      - At ``mean_score == 1`` or ``0``, Wilson leaves the unmeasured tail open
+        (``p == 1`` or ``p == 0`` -> ``None`` in Elo) while giving a finite
+        one-sided bound on the measured side.
+    """
+    z2 = Z95 * Z95
+    vb = units * mean_score * (1.0 - mean_score)
+    phi = 1.0 if units <= 1 else min(1.0, (ss + z2) / (vb + z2))
+    n_eff = units / phi
+    denom = 1.0 + z2 / n_eff
+    center = (mean_score + z2 / (2.0 * n_eff)) / denom
+    half = Z95 * math.sqrt(mean_score * (1.0 - mean_score) / n_eff + z2 / (4.0 * n_eff * n_eff)) / denom
+
+    p_low = 0.0 if mean_score <= 0.0 else max(0.0, center - half)
+    p_high = 1.0 if mean_score >= 1.0 else min(1.0, center + half)
+
+    elo = _to_elo_or_none(mean_score)
+    low = _to_elo_or_none(p_low)
+    high = _to_elo_or_none(p_high)
+    bound: str | None = None
+    if high is None and low is not None:
+        bound = ">"
+    elif low is None and high is not None:
+        bound = "<"
+    elif low is None and high is None:
+        bound = "?"
+    return EloEstimate(elo, low, high, mean_score, games, wins, draws, losses, bound, openings)
 
 
 def elo_difference(wins: int, draws: int, losses: int) -> EloEstimate:
-    """Elo of A over B from A's wins/draws/losses, with a 95% interval.
+    """Elo of A over B from direct W/D/L counts, with a 95% interval.
 
-    Method: the mean score ``s`` of ``n`` games has a standard error taken from
-    the observed win/draw/loss mix (draws lower the variance, as they should).
-    The interval ``s +- 1.96 se`` is then mapped through the Elo formula.
-
-    Safeguards, each of which exists because a naive version breaks:
-
-    * The variance uses counts smoothed by half a game per outcome. Without
-      it, 100 draws would give a zero-width interval, which claims a certainty
-      the data cannot support.
-    * A 100% (or 0%) score has zero observed variance and an infinite Elo. We
-      instead use the exact one-sided bound: if the true score were ``p``, the
-      chance of ``n`` straight wins is ``p**n``; the lowest ``p`` that keeps
-      this above 2.5% gives the reported lower limit.
-    * Estimates beyond +-800 are clamped and flagged as bounds.
+    Assumptions: for callers without opening-pairing information, each game is
+    treated as an independent unit in ``{0, 0.5, 1}``. When both colours of
+    each opening were played against deterministic opponents, prefer
+    ``paired_elo_difference`` (used by ``MatchResult.elo`` and ladder pairs) so
+    correlated games from the same opening are not treated as independent.
     """
     if min(wins, draws, losses) < 0:
         raise ValueError("wins, draws and losses must be non-negative")
     n = wins + draws + losses
     if n == 0:
-        return EloEstimate(0.0, -ELO_CAP, ELO_CAP, 0.5, 0, 0, 0, 0)
+        return EloEstimate(None, None, None, 0.5, 0, 0, 0, 0, "?")
     score = (wins + 0.5 * draws) / n
+    ss = wins * (1.0 - score) ** 2 + draws * (0.5 - score) ** 2 + losses * score**2
+    return _wilson_elo(score, ss, n, n, wins, draws, losses)
 
-    if wins == n or losses == n:
-        p_edge = _TAIL ** (1.0 / n)
-        if wins == n:
-            return EloEstimate(ELO_CAP, score_to_elo(p_edge), ELO_CAP, score, n, wins, draws, losses, ">")
-        return EloEstimate(-ELO_CAP, -ELO_CAP, score_to_elo(1.0 - p_edge), score, n, wins, draws, losses, "<")
 
-    denom = n + 1.5
-    variance = (
-        (wins + 0.5) / denom * (1.0 - score) ** 2
-        + (draws + 0.5) / denom * (0.5 - score) ** 2
-        + (losses + 0.5) / denom * score**2
-    )
-    se = math.sqrt(variance / n)
-    low = score_to_elo(max(0.0, score - Z95 * se))
-    high = score_to_elo(min(1.0, score + Z95 * se))
-    raw = 400.0 * math.log10(score / (1.0 - score))
-    bound = None
-    if raw >= ELO_CAP:
-        bound = ">"
-    elif raw <= -ELO_CAP:
-        bound = "<"
-    return EloEstimate(score_to_elo(score), low, high, score, n, wins, draws, losses, bound)
+def paired_elo_difference(
+    pair_scores: Sequence[float],
+    wins: int | None = None,
+    draws: int | None = None,
+    losses: int | None = None,
+) -> EloEstimate:
+    """Elo of A over B using each opening pair as one independent unit.
+
+    ``pair_scores`` holds one mean score in ``[0, 1]`` per opening (typically in
+    ``{0, 1/4, 1/2, 3/4, 1}`` from playing White and Black on that opening).
+    Actual ``wins``/``draws``/``losses`` and ``games`` are preserved when
+    supplied; ``openings`` records ``len(pair_scores)``.
+
+    Assumptions: openings are independent draws from the opening distribution,
+    while the two reversed-colour games within one opening are combined into a
+    single bounded pair score before estimating uncertainty.
+    """
+    if (wins is None) != (draws is None) or (draws is None) != (losses is None):
+        raise ValueError("wins, draws and losses must all be provided or all omitted")
+    m = len(pair_scores)
+    if wins is not None:
+        assert draws is not None and losses is not None
+        if min(wins, draws, losses) < 0:
+            raise ValueError("wins, draws and losses must be non-negative")
+        games = wins + draws + losses
+        w, d, l = wins, draws, losses
+    else:
+        games = 2 * m
+        w = d = l = 0
+    if m == 0:
+        if games != 0:
+            raise ValueError("cannot have games with zero openings")
+        return EloEstimate(None, None, None, 0.5, 0, 0, 0, 0, "?", openings=0)
+    for s in pair_scores:
+        if not 0.0 <= s <= 1.0:
+            raise ValueError(f"opening pair score {s!r} must be in [0, 1]")
+    mean_pair = sum(pair_scores) / m
+    observed_score = (w + 0.5 * d) / games if games > 0 and wins is not None else mean_pair
+    ss = sum((s - mean_pair) ** 2 for s in pair_scores)
+    return _wilson_elo(observed_score, ss, m, games, w, d, l, openings=m)
 
 
 # --------------------------------------------------------------------------
