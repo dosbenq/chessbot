@@ -59,7 +59,7 @@ export class Marks {
       const [x, y] = this.center(sq);
       make("circle", { cx: x, cy: y, r: 0.44, class: cls });
     };
-    for (const sq of this.rings) ring(sq, "mark-ring");
+    for (const sq of this.rings) ring(sq, "mark mark-ring");
     const arrow = ([from, to], cls) => {
       if (from === to) return ring(from, cls + " mark-ring");
       const [x1, y1] = this.center(from);

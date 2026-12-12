@@ -245,6 +245,7 @@ def test_takeback_while_bot_thinks_discards_its_reply():
 def test_resign_ends_game_and_is_saved(tmp_path):
     service = make(Scripted(), tmp_path)
     service.new_game("white", "p")
+    play(service, "e2e4")
     state = service.resign()["game"]
     assert state["status"]["over"] and state["status"]["reason"] == "resignation"
     assert state["status"]["result"] == "0-1" and state["status"]["winner"] == "bot"
@@ -294,12 +295,78 @@ def test_draw_detection(fen, reason, tmp_path):
     assert "Draw" in status["text"]
 
 
-def test_threefold_repetition(tmp_path):
+def test_threefold_repetition_ends_exactly_when_it_happens(tmp_path):
     service = make(Scripted(["g8f6", "f6g8", "g8f6", "f6g8"]), tmp_path)
     service.new_game("white", "p")
-    for uci in ("g1f3", "f3g1", "g1f3", "f3g1"):
+    plies = []
+    for uci in ("g1f3", "f3g1", "g1f3", "f3g1", "g1f3"):
         state = play(service, uci)["game"]
-    assert state["status"]["over"] and state["status"]["reason"] == "repetition"
+        plies.append((state["ply"], state["status"]["over"]))
+        if state["status"]["over"]:
+            break
+    # start position occurred at ply 0, 4 and 8: the draw happens on ply 8 (the bot's 4th reply)
+    assert plies[:3] == [(2, False), (4, False), (6, False)]
+    assert plies[3] == (8, True) and len(plies) == 4
+    state = service.state()["game"]
+    assert state["ply"] == 8 and state["status"]["reason"] == "repetition" and state["status"]["result"] == "1/2-1/2"
+    text = (tmp_path / "games.pgn").read_text()
+    assert '[Result "1/2-1/2"]' in text and '[Termination "repetition"]' in text
+
+
+def test_a_possible_but_unplayed_repetition_is_not_a_draw():
+    # Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1: the position after 7.Ng1 has occurred only twice.
+    # The bot could repeat a third time on its next move, but that has not happened.
+    gate = Gate("g8f6")
+    service = make(gate)
+    service.new_game("white", "p")
+    service.move("g1f3")
+    gate.entered.wait(5)
+    gate.release.set()
+    service.wait_idle()
+    for uci in ("f3g1", "g1f3"):
+        play(service, uci)  # the Gate falls back to the first legal move for the bot
+    state = service.state()["game"]
+    assert not state["status"]["over"]
+    # direct check of the rule on a prepared position: second occurrence is not a draw
+    board = chess.Board()
+    for uci in ("g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1"):
+        board.push_uci(uci)
+    from chessbot.web.game import _outcome
+    assert board.is_repetition(2) and not board.is_repetition(3)
+    assert _outcome(board) is None
+    assert board.outcome(claim_draw=True) is not None  # what the old code would have declared
+    board.push_uci("f6g8")
+    assert _outcome(board).termination == chess.Termination.THREEFOLD_REPETITION
+
+
+@pytest.mark.parametrize("clock,over", [(98, False), (99, False), (100, True)])
+def test_fifty_move_rule_only_at_clock_100(clock, over, tmp_path):
+    service = make(Scripted(), tmp_path)
+    service.new_game("white", "p")
+    setup_position(service, f"7k/8/8/8/8/8/R7/K7 w - - {clock} 80")
+    with service._lock:
+        service._after_change(service._game)
+    status = service.state()["game"]["status"]
+    assert status["over"] is over
+    if over:
+        assert status["reason"] == "fifty_move_rule" and status["result"] == "1/2-1/2"
+        assert '[Termination "fifty_move_rule"]' in (tmp_path / "games.pgn").read_text()
+
+
+def test_halfmove_clock_99_move_does_not_end_the_game():
+    service = make(Scripted(["h8g8"]))
+    service.new_game("white", "p")
+    setup_position(service, "7k/8/8/8/8/8/R7/K7 w - - 98 80")
+    state = play(service, "a2b2")["game"]  # clock reaches 99 then 100 after the bot's reply
+    assert state["status"]["over"] and state["ply"] == 2  # ended only once the clock really hit 100
+
+
+def test_resigning_before_moving_is_abandoned_not_scored(tmp_path):
+    service = make(Scripted(), tmp_path)
+    service.new_game("white", "p")
+    assert service.resign()["game"]["status"]["reason"] == "resignation"
+    assert not (tmp_path / "games.pgn").exists()
+    assert service.score("p")["games"] == 0
 
 
 def setup_position(service, fen):
@@ -446,7 +513,8 @@ def test_finished_game_saved_as_pgn_and_score_summary(tmp_path):
 
     finish("white", ["e7e5", "d8h4"], ["f2f3", "g2g4"])  # loss as white
     finish("black", ["f2f3", "g2g4"], ["e7e5", "d8h4"])  # win as black (bot plays f3, g4)
-    finish("white", [], []).resign()  # loss by resignation
+    resigning = finish("white", [], ["e2e4"])
+    resigning.resign()  # loss by resignation
     stale = make(Scripted(), tmp_path)
     stale.new_game("white", "p")  # unfinished: must not count
     service = make(Scripted(), tmp_path / "other")  # the score is per directory
@@ -507,7 +575,12 @@ def test_builtin_opponents_always_return_legal_moves():
             for _ in range(30):
                 if board.is_game_over():
                     break
-                board.push(preset.player.choose_move(board) if board.turn else rng.choice(list(board.legal_moves)))
+                if board.turn:
+                    move = preset.player.choose_move(board)
+                    assert move in board.legal_moves, (preset.id, move)
+                else:
+                    move = rng.choice(list(board.legal_moves))
+                board.push(move)
     assert BuiltinLookahead(seed=0).choose_move(chess.Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")).uci() == "a1a8"
 
 

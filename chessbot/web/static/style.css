@@ -47,7 +47,7 @@
     --danger: #e0786c;
 
     --sq-light: #b9bfd2;
-    --sq-dark: #56628a;
+    --sq-dark: #6b78a3;
     --sq-light-ink: #56628a;
     --sq-dark-ink: #d7dbe8;
     --hl-last: rgba(240, 176, 74, 0.5);
@@ -58,6 +58,8 @@
     --arrow: #5fd39b;
     --shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.7);
   }
+  .piece.bK, .piece.bQ, .piece.bR, .piece.bB, .piece.bN, .piece.bP { filter: drop-shadow(0 0 1px rgba(240, 242, 252, 0.8)); }
+  .piece.bK.dragging, .piece.bQ.dragging, .piece.bR.dragging, .piece.bB.dragging, .piece.bN.dragging, .piece.bP.dragging { filter: drop-shadow(0 0 1px rgba(240, 242, 252, 0.8)) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.35)); }
 }
 
 * { box-sizing: border-box; }
@@ -229,8 +231,8 @@ body {
 .card h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 
-.status { font-size: 17px; font-weight: 700; min-height: 26px; }
-.status small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+.status { font-size: 17px; font-weight: 700; height: 66px; overflow: hidden; } /* fixed: nothing below may move when the text changes */
+.status small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.45; font-weight: 500; color: var(--muted); }
 .status.over { color: var(--accent); }
 
 .navbtns { display: flex; gap: 4px; }
@@ -255,18 +257,20 @@ button {
   border: 1px solid var(--card-edge); border-radius: 10px; padding: 7px 12px; cursor: pointer;
   transition: background-color 0.12s, transform 0.08s, border-color 0.12s;
 }
-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+button:hover:not(:disabled) { background-color: var(--accent-soft); border-color: var(--accent); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: 0.4; cursor: default; }
 button:focus-visible, select:focus-visible, .seg input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-button.primary:hover:not(:disabled) { filter: brightness(1.07); background: var(--accent); }
+button.primary:hover:not(:disabled) { filter: brightness(1.07); background-color: var(--accent); }
 button.danger { color: var(--danger); }
 button.danger.armed { background: var(--danger); border-color: var(--danger); color: #fff; }
 button.wide { width: 100%; }
 
-.actions, .utils { display: flex; gap: 8px; flex-wrap: wrap; }
-.actions button, .utils button { flex: 1 1 auto; }
+.utils { display: flex; gap: 8px; flex-wrap: wrap; }
+.utils button { flex: 1 1 auto; }
+.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.actions button { min-width: 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 
 .newgame { display: flex; flex-direction: column; gap: 10px; }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--card-edge); border-radius: 10px; overflow: hidden; }

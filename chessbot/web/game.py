@@ -238,6 +238,23 @@ def _delayed(player: Player, requested: float | None, default: float) -> Player:
 # ------------------------------------------------------------------- game
 
 
+def _outcome(board: chess.Board) -> chess.Outcome | None:
+    """The game's result if it has actually ended; never because a draw *could* be claimed.
+
+    Same endings as the arena: checkmate, stalemate, insufficient material, fivefold
+    and seventy-five-move automatically, plus a position that has really occurred
+    three times and a halfmove clock that has really reached 100.
+    """
+    outcome = board.outcome()
+    if outcome is not None:
+        return outcome
+    if board.is_repetition(3):
+        return chess.Outcome(chess.Termination.THREEFOLD_REPETITION, None)
+    if board.halfmove_clock >= 100:
+        return chess.Outcome(chess.Termination.FIFTY_MOVES, None)
+    return None
+
+
 class PlayError(Exception):
     """A request the referee refuses. ``code`` is machine readable, ``status`` the HTTP status."""
 
@@ -434,7 +451,7 @@ class PlayService:
     def takeback(self) -> dict:
         with self._lock:
             game = self._require_game()
-            if game.resigned or (game.board.outcome(claim_draw=True) is not None):
+            if game.resigned or (_outcome(game.board) is not None):
                 raise PlayError("game_over", "The game is over; start a rematch instead.", 409)
             human_plies = len(game.board.move_stack) - (0 if game.human == chess.WHITE else 1)
             if human_plies < 1:
@@ -540,7 +557,7 @@ class PlayService:
 
     @staticmethod
     def _is_over(game: _Game) -> bool:
-        return game.resigned or game.error is not None or game.board.outcome(claim_draw=True) is not None
+        return game.resigned or game.error is not None or _outcome(game.board) is not None
 
     def _bump(self, game: _Game | None = None) -> None:
         self._version += 1
@@ -549,7 +566,7 @@ class PlayService:
 
     def _after_change(self, game: _Game) -> None:
         """Called after the position changed: finish the game or start the opponent."""
-        if game.board.outcome(claim_draw=True) is not None:
+        if _outcome(game.board) is not None:
             self._finish(game)
         elif not self._is_over(game) and game.board.turn != game.human and not game.thinking:
             self._start_thinking(game)
@@ -583,7 +600,7 @@ class PlayService:
                 move = preset.player.choose_move(board)
         except Exception as exc:  # the opponent is untrusted code
             traceback.print_exc(file=sys.stderr)
-            failure = f"The opponent ({preset.label}) crashed: {type(exc).__name__}: {exc}"
+            failure = f"The opponent ({preset.label}) crashed: {type(exc).__name__}: {exc}."
         with self._lock:
             if not self._current(game, epoch):
                 return
@@ -596,7 +613,7 @@ class PlayService:
                 self._bump(game)
                 return
             game.push(move)
-            if game.board.outcome(claim_draw=True) is None and game.premove is not None:
+            if _outcome(game.board) is None and game.premove is not None:
                 premove, game.premove = game.premove, None
                 if game.board.is_legal(premove):
                     game.push(premove)
@@ -618,7 +635,7 @@ class PlayService:
         opponent = game.preset.label
         if game.resigned:
             return ("0-1" if game.human == chess.WHITE else "1-0", "resignation", f"You resigned. {opponent} wins.")
-        outcome = game.board.outcome(claim_draw=True)
+        outcome = _outcome(game.board)
         assert outcome is not None
         term = outcome.termination
         if outcome.winner is not None:
@@ -662,6 +679,9 @@ class PlayService:
         if game.saved or game.error is not None:
             return
         game.saved = True
+        human_moved = len(game.board.move_stack) - (0 if game.human == chess.WHITE else 1) >= 1
+        if game.resigned and not human_moved:
+            return  # resigning before making a move is an abandoned game: not saved, not scored
         path = self._pgn_path()
         if path is None:
             return

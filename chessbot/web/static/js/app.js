@@ -177,7 +177,9 @@ function paintHighlights() {
     last = G.last_move;
     check = G.check;
   }
-  if (!board.runner && !board.queue.length) {
+  const settled = !board.runner && !board.queue.length && !(pendingMove && n < expectedPly);
+  if (!settled && !pendingMove) board.whenIdle(paintHighlights); // paint once the queued glides are done
+  if (settled) {
     board.mark("last", last ? [last.slice(0, 2), last.slice(2, 4)] : []);
     board.mark("check", check ? [check] : []);
   }
@@ -323,28 +325,28 @@ function renderAll() {
   renderControls();
   renderBanner();
   renderResult();
-  paintPremove();
+  paintHighlights();
 }
 
 function renderStatus() {
   const s = els.status;
   s.classList.remove("over");
-  if (!G) {
-    s.textContent = "Pick a colour and a strength, then start a game.";
-    return;
-  }
+  s.replaceChildren();
+  const line = (main, detail) => {
+    s.append(main);
+    const small = document.createElement("small");
+    small.textContent = detail;
+    if (detail) small.title = detail;
+    s.append(small);
+  };
+  if (!G) return line("New game", "Pick a colour and a strength, then start.");
   if (G.status.over) {
     s.classList.add("over");
-    s.textContent = G.status.text;
-  } else if (G.thinking || pendingMove) {
-    s.innerHTML = "";
-    s.append(`${G.opponent} is thinking`);
-    const small = document.createElement("small");
-    small.textContent = "You can play a premove now.";
-    s.append(small);
-  } else {
-    s.textContent = G.check ? "Your move. You are in check." : "Your move";
+    const title = G.status.reason === "opponent_error" ? "Game stopped" : G.status.winner === "human" ? "You won" : G.status.winner === "bot" ? "You lost" : "Draw";
+    return line(title, G.status.text);
   }
+  if (G.thinking || pendingMove) return line(`${G.opponent} is thinking`, "You can play a premove now.");
+  return line("Your move", G.check ? "You are in check." : "");
 }
 
 function renderStrips() {
@@ -553,7 +555,7 @@ function wireControls() {
     }
   });
   $("resign").addEventListener("click", () =>
-    arm($("resign"), "Resign", "Resign? Click again", async () => {
+    arm($("resign"), "Resign", "Confirm?", async () => {
       try {
         applyState(await api.resign());
       } catch (err) {
