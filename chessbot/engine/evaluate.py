@@ -232,9 +232,18 @@ def evaluate_classic(board: chess.Board) -> int:
 #   3. S's total material (pieces and pawns) exceeds W's by at least 500 cp,
 #      a rook: a decisive advantage. Smaller edges (a minor piece, a pawn or
 #      two, rook against bishop) are left to the ordinary evaluation.
-#   4. S owns at least 500 cp of pieces, so it has real mating material. A
-#      pure pawn ending, or a pile of pawns against a bare king, is left to
-#      the pawn tables (promotion matters more there).
+#   4. S owns a queen or a rook (issue #53; the first version only asked for 500
+#      cp of pieces). With minor pieces only the term is exactly zero: two
+#      knights cannot force mate at all, two same-coloured bishops cannot either,
+#      and a bonus worth more than a pawn made the strong side's last pawn
+#      expendable, so the engine gave it up into a drawn or unconverted ending
+#      (positions in tests/test_engine_mopup.py). Capping the bonus below a
+#      pawn was tried and still lost those games, because the pawn is not
+#      compared with the bonus alone but with the whole change in the
+#      evaluation it brings. A queen or a rook is the material that mates a bare
+#      king by force and that the classic evaluation converts badly at low depth,
+#      which is what the term is for. A pure pawn ending, or a pile of pawns
+#      against a bare king, is left to the pawn tables (promotion matters more).
 # Any ordinary middlegame has pawns on both sides, which fails test 1 after two
 # bitboard ANDs, so the cost outside endgames is a handful of operations.
 #
@@ -258,7 +267,6 @@ def evaluate_classic(board: chess.Board) -> int:
 _PIECE_CP = (0, 100, 300, 300, 500, 900, 0)
 _MOPUP_DECISIVE = 500  # lead (cp) that switches the term on
 _MOPUP_WEAK_PIECES_MAX = 500  # most piece material (cp) the losing side may hold
-_MOPUP_STRONG_PIECES_MIN = 500  # least piece material (cp) the winning side needs
 _MOPUP_EDGE_WEIGHT = 20  # cp per step of the losing king's distance from the centre
 _MOPUP_KING_WEIGHT = 8  # cp per step the kings are closer than the maximum distance
 _MAX_KING_DISTANCE = 14  # Manhattan distance of opposite corners
@@ -289,18 +297,19 @@ def mopup_term(board: chess.Board) -> int:
         pieces_w += value * (bb & white).bit_count()
         pieces_b += value * (bb & black).bit_count()
     lead = pieces_w + 100 * white_pawns - pieces_b - 100 * black_pawns
+    heavy = board.rooks | board.queens
     if (
         lead >= _MOPUP_DECISIVE
         and not black_pawns
         and pieces_b <= _MOPUP_WEAK_PIECES_MAX
-        and pieces_w >= _MOPUP_STRONG_PIECES_MIN
+        and heavy & white
     ):
         strong_is_white = True
     elif (
         -lead >= _MOPUP_DECISIVE
         and not white_pawns
         and pieces_w <= _MOPUP_WEAK_PIECES_MAX
-        and pieces_b >= _MOPUP_STRONG_PIECES_MIN
+        and heavy & black
     ):
         strong_is_white = False
     else:
