@@ -1,0 +1,214 @@
+"""Finite-population stopping and interval checks for the arena.
+
+Run pytest -s tests/test_arena_sequential.py -k simulation to print the
+fixed-seed experiment results and average stopping times.
+"""
+
+from __future__ import annotations
+
+from itertools import product
+from math import comb, log10
+import random
+from statistics import mean
+
+import pytest
+
+from chessbot.arena.sequential import SequentialTest
+
+
+@pytest.mark.parametrize("bad_score", [-0.01, 1.01, float("inf"), float("nan")])
+def test_invalid_scores_do_not_consume_an_opening(bad_score):
+    test = SequentialTest(0, 20, 0.05, 0.05, 1, 100)
+    with pytest.raises(ValueError, match="pair_score"):
+        test.update(bad_score)
+    assert test.pairs == 0
+    assert test.mean_score is None
+    assert test.elo_estimate is None
+    assert test.interval() == (None, None)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        (0, 0, 0.05, 0.05, 1, 100),
+        (20, 0, 0.05, 0.05, 1, 100),
+        (float("-inf"), 20, 0.05, 0.05, 1, 100),
+        (0, 20, 0.0, 0.05, 1, 100),
+        (0, 20, 0.05, 1.0, 1, 100),
+        (0, 20, 0.05, 0.05, 101, 100),
+        (0, 20, 0.05, 0.05, 0, 100),
+        (0, 20, 0.05, 0.05, 1.5, 100),
+    ],
+)
+def test_invalid_settings(parameters):
+    with pytest.raises(ValueError):
+        SequentialTest(*parameters)
+
+
+def test_inconclusive_budget_stops_even_with_no_threshold_crossing():
+    test = SequentialTest(0, 20, 0.05, 0.05, 3, 100)
+    assert test.update(0.5) == "continue"
+    assert test.update(0.5) == "continue"
+    assert test.update(0.5) == "inconclusive"
+    assert test.elo_estimate == 0.0
+    with pytest.raises(RuntimeError, match="already stopped"):
+        test.update(0.5)
+
+
+def test_exact_census_rejects_an_impossible_hypothesis_and_interval_collapses():
+    test = SequentialTest(0, 20, 0.00001, 0.00001, 4, 4)
+    for score in (0.25, 0.5, 0.5):
+        assert test.update(score) == "continue"
+    assert test.update(0.75) == "no gain"
+    assert test.interval() == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("score, verdict", [(0.0, "no gain"), (1.0, "gain")])
+def test_exact_census_sweep(score, verdict):
+    test = SequentialTest(0, 20, 0.05, 0.05, 1, 1)
+    assert test.update(score) == verdict
+    assert test.mean_score == score
+    assert test.elo_estimate is None
+    assert test.interval() == (None, None)
+
+
+def test_four_pair_sweep_does_not_exclude_even_odds():
+    test = SequentialTest(0, 20, 0.05, 0.05, 4, 5000)
+    for _ in range(4):
+        test.update(1.0)
+    assert test.verdict == "inconclusive"
+    assert test.elo_estimate is None
+    low, high = test.interval()
+    assert low < 0
+    assert high is None
+
+
+def test_interval_reflects_pair_variance_and_mirrors_when_players_swap():
+    draws = SequentialTest(-10, 10, 0.00001, 0.00001, 100, 5000)
+    sweeps = SequentialTest(-10, 10, 0.00001, 0.00001, 100, 5000)
+    a = SequentialTest(-10, 10, 0.00001, 0.00001, 100, 5000)
+    b = SequentialTest(-10, 10, 0.00001, 0.00001, 100, 5000)
+    for i in range(100):
+        draws.update(0.5)
+        sweeps.update(i % 2)
+        score = (0.5, 0.5, 0.5, 0.75)[i % 4]
+        a.update(score)
+        b.update(1.0 - score)
+    draw_low, draw_high = draws.interval()
+    sweep_low, sweep_high = sweeps.interval()
+    assert draw_low < 0 < draw_high
+    assert draw_high - draw_low < (sweep_high - sweep_low) / 3
+    low, high = a.interval()
+    assert b.interval() == pytest.approx((-high, -low), abs=1e-10)
+
+
+def test_optional_stop_interval_and_verdict_under_exact_correlated_null():
+    # Uniformly sample six of 16 fixed pairs without replacement. In eight
+    # pairs A wins both games, in the other eight A loses both. Enumerate
+    # the 64 possible ordered prefixes, and test the actual stopped result.
+    false_gain = missed = 0.0
+    for path in product((0.0, 1.0), repeat=6):
+        probability = comb(10, 8 - int(sum(path))) / comb(16, 8)
+        test = SequentialTest(0, 20, 0.05, 0.05, 6, 16)
+        for score in path:
+            if test.update(score) != "continue":
+                break
+        low, high = test.interval()
+        false_gain += probability * (test.verdict == "gain")
+        missed += probability * ((low is not None and low > 0) or (high is not None and high < 0))
+    assert false_gain <= 0.05
+    assert missed <= 0.05
+
+
+@pytest.mark.parametrize(
+    "label, null_counts, gain_counts, mean_limit, seed",
+    [
+        ("perfectly correlated, no draws", (2500, 0, 0, 0, 2500),
+         (2350, 0, 0, 0, 2650), 2200, 20261212),
+        ("60% draws, mixed pair outcomes", (500, 1000, 2000, 1000, 500),
+         (350, 1000, 2000, 1000, 650), 900, 20261213),
+        ("90% draws, no decisive games paired together", (0, 500, 4000, 500, 0),
+         (0, 200, 4000, 800, 0), 220, 20261214),
+    ],
+)
+def test_simulation_error_rates_and_average_pairs(label, null_counts, gain_counts, mean_limit, seed):
+    # Scores 0/.25/.5/.75/1 represent LL, LD, DD, WD and WW respectively.
+    # Each population is exact, so only the uniform sampling order varies.
+    # A gain of 20.871... Elo corresponds to a score of 0.53.
+    size, cap, runs = 5000, 4000, 400
+    alpha = beta = 0.05
+    target = 400 * log10(0.53 / 0.47)
+    rng = random.Random(seed)
+    for true_score, counts, wrong, right in (
+        (0.5, null_counts, "gain", "no gain"),
+        (0.53, gain_counts, "no gain", "gain"),
+    ):
+        population = [score for i, count in enumerate(counts) for score in [i / 4] * count]
+        assert len(population) == size and mean(population) == true_score
+        verdicts = {"gain": 0, "no gain": 0, "inconclusive": 0}
+        pair_counts = []
+        for _ in range(runs):
+            test = SequentialTest(0, target, alpha, beta, cap, size)
+            for score in rng.sample(population, cap):
+                if test.update(score) != "continue":
+                    break
+            verdicts[test.verdict] += 1
+            pair_counts.append(test.pairs)
+        error = verdicts[wrong] / runs
+        average = mean(pair_counts)
+        true_elo = 400 * log10(true_score / (1 - true_score))
+        print(
+            f"{label}, true Elo {true_elo:.3f}: {average:.1f} mean pairs, "
+            f"{error:.2%} wrong, {verdicts['inconclusive'] / runs:.2%} inconclusive"
+        )
+        assert error <= (alpha if wrong == "gain" else beta)
+        assert verdicts[right] / runs >= 0.90
+        assert average < mean_limit
+
+
+def test_runner_orders_pairs_independently_of_worker_count(tmp_path):
+    """Exercise the CLI, both seats, deterministic random seeding and append-only logging."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    log = tmp_path / "experiments.jsonl"
+    for workers in (1, 3):
+        run = subprocess.run(
+            [sys.executable, "scripts/run_test.py", "--a", "greedy", "--b", "random",
+             "--nodes", "5000", "--elo0", "0", "--elo1", "50", "--max-pairs", "4",
+             "--seed", "81", "--workers", str(workers), "--log", str(log)],
+            cwd=root, text=True, capture_output=True, check=True, timeout=120,
+        )
+        assert "95% confidence sequence" in run.stdout and "W/D/L" in run.stdout
+    first, second = [json.loads(line) for line in log.read_text().splitlines()]
+    assert first.pop("workers") == 1 and second.pop("workers") == 3
+    assert len(first["commit"]) == 40
+    assert len(first["games_sha256"]) == 64
+    assert first == second
+    assert first["wins"] + first["draws"] + first["losses"] == 2 * first["pairs"]
+
+
+def test_runner_self_play_scores_by_seat():
+    from scripts.run_test import screen
+
+    report = screen("engine", "engine", nodes=64, elo0=0, elo1=20, alpha=0.05, beta=0.05,
+                    max_pairs=2, seed=6, workers=1, max_plies=40)
+    assert report["score"] == 0.5
+    assert report["wins"] == report["losses"]
+    assert report["pairs"] == 2 and report["verdict"] == "inconclusive"
+
+
+def test_runner_applies_a_single_explicit_budget():
+    import pytest
+    from scripts.run_test import with_budget
+
+    assert with_budget("engine", 100) == "engine:nodes=100"
+    assert with_budget("uci:solver@Threads=1", 100) == "uci:solver@Threads=1@nodes=100"
+    assert with_budget("random:seed=7", 100) == "random:seed=7"
+    for spec in ("engine:depth=3", "engine:nodes=99", "uci:solver@depth=3",
+                 "uci:solver@nodes=101", "uci:solver@nodes=100@nodes=100"):
+        with pytest.raises(ValueError):
+            with_budget(spec, 100)
