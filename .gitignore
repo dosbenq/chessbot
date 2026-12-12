@@ -8,3 +8,8 @@ results/**/*.pgn
 # Training data and model checkpoints (added in milestone 2)
 data/
 *.pt
+
+# Local agent worktrees and tool state
+.claude/
+# Games played through the local web interface
+games/
