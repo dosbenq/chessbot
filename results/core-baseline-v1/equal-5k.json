@@ -35,6 +35,8 @@
     "ply_cap": 2,
     "threefold_repetition": 12
   },
+  "opening_pairs": 128,
+  "pairs_identical_moves": 128,
   "paired_95": {
     "openings": 128,
     "method": "Hoeffding",

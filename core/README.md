@@ -63,7 +63,10 @@ positions and 260 legal playouts with varied material. They start from FEN.
 The test suite separately exercises histories that change a repetition score.
 
 Run the speed step alone on an idle machine. It interleaves 20,000-node
-searches over 15 roots in three rounds, alternating engine order. The C++
+searches over 15 roots in `--rounds` rounds (default three), alternating engine
+order. The report gives the median, minimum and maximum ratio and marks the
+figure provisional when they differ by more than 15% of the median. Each match
+report also counts the opening pairs whose two colour games have identical moves. The C++
 measurement includes the UCI round trip with a warm process. The scaled match
 uses 5,000 Python nodes and 5,000 times the median throughput ratio for C++,
 rounded to the nearest node. This is an estimate of equal thinking time.

@@ -101,7 +101,7 @@ def parity(path: Path) -> dict:
             "reference_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def speed() -> dict:
+def speed(rounds_wanted: int = 3) -> dict:
     """Alternate which engine goes first. Keep the UCI process alive.
 
     Elapsed wall time includes the native engine's UCI round trip. Neither
@@ -118,7 +118,7 @@ def speed() -> dict:
         engine.play(boards[0], limit)
         searcher = Searcher()
         searcher.search(boards[0], nodes=nodes)
-        for r in range(3):
+        for r in range(rounds_wanted):
             elapsed = {"cpp": 0.0, "python": 0.0}
             counts = {"cpp": 0, "python": 0}
             for i, board in enumerate(boards):
@@ -141,9 +141,13 @@ def speed() -> dict:
             loads.append(os.getloadavg())
     finally:
         engine.quit()
-    ratio = statistics.median(r["ratio"] for r in rounds)
+    ratios = [r["ratio"] for r in rounds]
+    ratio = statistics.median(ratios)
+    spread = (max(ratios) - min(ratios)) / ratio
     return {"nodes": nodes, "positions": len(boards), "seed": SEED, "logical_cpus": os.cpu_count(),
             "load_1_5_15": loads, "nps_rounds": rounds, "median_ratio": ratio,
+            "min_ratio": min(ratios), "max_ratio": max(ratios), "relative_spread": spread,
+            "provisional": spread > 0.15,
             "compiled_nodes_for_5000": round(5000 * ratio)}
 
 
@@ -176,13 +180,19 @@ def match(cpp_nodes: int, py_nodes: int, workers: int) -> dict:
         if first.opening != second.opening or first.white != second.black:
             raise RuntimeError("inconsistent opening or colours")
         pairs.append((first.score_for(result.a) + second.score_for(result.a)) / 2)
-    return {**match_summary(result), "paired_95": paired(pairs), "opening_scores": pairs}
+    # The same opening is played with colours swapped; two identical engines
+    # must produce the very same move list in both games.
+    identical = sum(first.moves == second.moves
+                    for first, second in zip(result.games[::2], result.games[1::2], strict=True))
+    return {**match_summary(result), "opening_pairs": len(pairs), "pairs_identical_moves": identical,
+            "paired_95": paired(pairs), "opening_scores": pairs}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=["reference", "parity", "speed", "equal-5k", "equal-20k", "scaled"])
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--rounds", type=int, default=3, help="interleaved speed rounds")
     parser.add_argument("--reference", type=Path, default=Path("core/reference.jsonl"))
     parser.add_argument("--out", type=Path, default=Path("results/core-baseline-v1"))
     args = parser.parse_args()
@@ -193,7 +203,7 @@ def main():
     if args.check == "parity":
         report = parity(args.reference)
     elif args.check == "speed":
-        report = speed()
+        report = speed(args.rounds)
     elif args.check == "scaled":
         measurement = json.loads((args.out / "speed.json").read_text())
         report = match(measurement["compiled_nodes_for_5000"], 5000, args.workers)
