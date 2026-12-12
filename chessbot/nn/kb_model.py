@@ -80,7 +80,7 @@ class KBNet(nn.Module):
 
     def _first_layer(self, idx: torch.Tensor) -> torch.Tensor:
         if self.mode == "gather":
-            return self.table[idx].sum(1) + self.bias
+            return F.embedding(idx, self.table, padding_idx=self.pad).sum(1) + self.bias
         if self.mode == "bag":
             return F.embedding_bag(idx, self.table, mode="sum", padding_idx=self.pad) + self.bias
         hot = torch.zeros(idx.shape[0], self.pad + 1, device=idx.device, dtype=self.table.dtype)

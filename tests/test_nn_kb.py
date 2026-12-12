@@ -371,3 +371,18 @@ def test_model_parameter_count_and_padding_row():
     net = KBNet(32, 4)
     assert float(net.table[-1].detach().abs().sum()) == 0.0
     assert net.parameter_count() == sum(a.size for a in net.export_arrays().values())
+
+
+def test_padding_row_never_receives_a_gradient():
+    torch = pytest.importorskip("torch", reason="PyTorch is only installed with the 'train' dependency group")
+    from chessbot.nn.kb_model import KBNet
+
+    rows = torch.from_numpy(np.stack([encode(b)[0] for b in POSITIONS[:64]]).astype(np.int64))
+    grads = []
+    for mode in ("gather", "bag", "dense"):
+        torch.manual_seed(0)
+        net = KBNet(16, 8, mode)
+        (net(rows) ** 2).mean().backward()
+        assert float(net.table.grad[-1].abs().sum()) == 0.0, mode
+        grads.append(net.table.grad[:-1].clone())
+    assert torch.allclose(grads[0], grads[1], atol=1e-2) and torch.allclose(grads[0], grads[2], atol=1e-2)

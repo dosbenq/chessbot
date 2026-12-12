@@ -86,10 +86,11 @@ def _byte_permutations() -> np.ndarray:
         rows = [first * 6 + p for p in range(6)] + [(1 - first) * 6 + p for p in range(6)]
         return np.array([r * 8 + (7 - j if flipped else j) for r in rows for j in range(8)], dtype=np.intp)
 
-    return np.stack([view(0, False), view(1, True)])  # indexed by colour: 1 = White, 0 = Black -> see _VIEW
+    return np.stack([view(0, False), view(1, True)])
 
 
 _PERM = _byte_permutations()  # row 0: White's view, row 1: Black's view
+_PAIR = {chess.WHITE: _PERM[[0, 1]], chess.BLACK: _PERM[[1, 0]]}  # (us, them) byte selections by side to move
 _BUCKET_TABLES: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
 
@@ -119,14 +120,15 @@ def board_views(board: chess.Board, num_buckets: int) -> tuple[np.ndarray, np.nd
     raw = boards.view(np.uint8)
     base_off, masks = _tables(num_buckets)
     turn = board.turn
-    out = []
-    for colour in (turn, not turn):
-        bits = np.unpackbits(raw[_PERM[0 if colour == chess.WHITE else 1]], bitorder="little")
-        nz = np.flatnonzero(bits)
-        k = board.king(colour)
-        k = k if colour == chess.WHITE else k ^ 56
-        out.append((nz ^ int(masks[k])) + int(base_off[k]))
-    return out[0], out[1], len(out[0])
+    bits = np.unpackbits(raw[_PAIR[turn]], axis=1, bitorder="little")  # (2, 768): both views in one call
+    cols = bits.nonzero()[1]  # row-major: the active inputs of the view of the side to move, then of the other
+    n = len(cols) >> 1  # both views have one input per piece
+    k0, k1 = board.king(turn), board.king(not turn)
+    if not turn:
+        k0 ^= 56
+    else:
+        k1 ^= 56
+    return (cols[:n] ^ int(masks[k0])) + int(base_off[k0]), (cols[n:] ^ int(masks[k1])) + int(base_off[k1]), n
 
 
 class KBEvaluator:
