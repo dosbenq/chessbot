@@ -5,6 +5,8 @@
 The interval targets the mean over this fixed opening set. For reproducibility
 use deterministic players. The node budget applies to engine and UCI specs.
 Greedy and random have no search budget. Both colours can run concurrently.
+Each directional test defaults to 2.5% error. With larger error rates a
+screening verdict may precede exclusion by the two-sided 95% interval.
 """
 
 from __future__ import annotations
@@ -100,8 +102,7 @@ def screen(a: str, b: str, *, nodes: int, elo0: float, elo1: float, alpha: float
     }
 
 
-def append_record(report: dict, path: Path, workers: int) -> None:
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+def append_record(report: dict, path: Path, workers: int, commit: str) -> None:
     row = json.dumps({"commit": commit, "workers": workers, **report}, allow_nan=False, sort_keys=True)
     path.parent.mkdir(exist_ok=True, parents=True)
     with path.open("a", encoding="utf-8") as handle:
@@ -114,10 +115,14 @@ def describe(report: dict) -> str:
     low, high = report["confidence_sequence_95"]
     left = f"[{low:+.1f}" if low is not None else "(-inf"
     right = f"{high:+.1f}]" if high is not None else "+inf)"
+    if report["pairs"] == report["population"] and elo is None:
+        interval = "census sweep " + ("(+inf)" if report["score"] else "(-inf)")
+    else:
+        interval = f"{left}, {right}"
     return (
         f"{report['a']} vs {report['b']} after {report['pairs']} opening pairs\n"
         f"W/D/L {report['wins']}/{report['draws']}/{report['losses']}  Verdict {report['verdict']}\n"
-        f"Relative Elo (A minus B) {point}  95% confidence sequence {left}, {right}\n"
+        f"Relative Elo (A minus B) {point}  95% confidence sequence {interval}\n"
         f"Game digest {report['games_sha256']}"
     )
 
@@ -129,8 +134,8 @@ def main() -> int:
     parser.add_argument("--nodes", type=int, required=True)
     parser.add_argument("--elo0", type=float, default=0.0)
     parser.add_argument("--elo1", type=float, required=True)
-    parser.add_argument("--alpha", type=float, default=0.05)
-    parser.add_argument("--beta", type=float, default=0.05)
+    parser.add_argument("--alpha", type=float, default=0.025)
+    parser.add_argument("--beta", type=float, default=0.025)
     parser.add_argument("--max-pairs", type=int, default=5000)
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
     parser.add_argument("--seed", type=int, default=0)
@@ -139,8 +144,9 @@ def main() -> int:
     args = vars(parser.parse_args())
     path = args.pop("log")
     try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         report = screen(**args)
-        append_record(report, path, args["workers"])
+        append_record(report, path, args["workers"], commit)
     except (ValueError, RuntimeError, OSError, EngineStartError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     print(describe(report))

@@ -31,13 +31,42 @@ the legacy pool or in the generated set.
 The generator discards terminal positions and positions with the side to move
 in check. The material difference must be at most 100 centipawns, using piece
 values of 100, 320, 330, 500 and 900. A second score adds points for minor
-pieces off their home squares, pawns in the four central squares, control of
-those squares, and a king on a castling destination. This score must also be
-within 100 centipawns of equality. The generator recalculates both scores with
-the best immediate material gain for the side to move, considering only legal
-captures and optional recaptures on the same square. Both thresholds still
-apply after that adjustment.
+piece home squares vacated (12 each), pawns in the four central squares (12
+each), central squares attacked (6 each), and a king on a castling destination
+(18). This score must also be within 100 centipawns of equality. The generator
+recalculates both scores with the best immediate material gain for the side to
+move, considering only legal captures and optional recaptures on the same
+square. Both thresholds still apply after that adjustment.
 
 This static screen measures material, development, and exchanges on a single
 square. During the local build, the generator computes these scores and
 python-chess handles legality.
+
+## Running a screen
+
+```sh
+uv run python scripts/run_test.py --a greedy --b random --nodes 5000 --elo0 0 --elo1 20 --workers 2
+```
+
+A and B are arena player specs. Use `engine` or `uci:<command>` for the
+shared node budget. Both players must give deterministic results for each
+opening and colour. The runner uses the same opening ID to seed a random
+player regardless of sampling order. External engine versions and configuration
+must also be held fixed. The runner can only enforce the requested UCI limits.
+
+The hypotheses concern A's relative Elo against B on this pool. For a
+0 versus 20 screen, “gain” rejects a mean at or below 0 Elo. “No gain”
+rejects a mean at or above 20 Elo. A result between the hypotheses can go
+either way. “Inconclusive” means neither boundary was reached at the pair
+limit. Each directional error defaults to 2.5%. The reported two-sided 95%
+confidence sequence remains valid at the stopping pair under uniform random
+sampling without replacement. It is specific to the pool. The point estimate
+may be biased by early stopping. Choose the seed before running a test.
+
+The runner waits for both games of an opening before deciding whether to
+start the next pair. Up to two workers are useful. `experiments.jsonl` records
+each completed screen, including negative and inconclusive results. Its
+digest covers the ordered moves, opening IDs, results and termination reasons.
+Use a clean checkout for recorded experiments. For scratch runs, use
+`--log` to select a temporary JSONL file. Keep the default log under version
+control alongside the data and append new runs without rewriting history.
