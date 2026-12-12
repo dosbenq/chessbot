@@ -8,6 +8,10 @@ about: A change we believe makes the engine stronger, to be proven by a match
 
 ## Change to try
 
+## Branch
+<!-- The exact branch name. Creating it on the remote is the lock for this issue. -->
+`issue-<N>-<slug>`
+
 ## Files in scope
 
 ## How it will be measured
