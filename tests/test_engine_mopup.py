@@ -45,6 +45,13 @@ INACTIVE_FENS = [
     "4k3/4p3/8/8/8/8/8/R3K3 w - - 0 1",  # rook against a pawn: the weak side has a pawn
     "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 1",  # queen against a pawn: the weak side has a pawn
     "r3k3/pppp4/8/8/8/8/8/1Q2K2R w - - 0 1",  # up material, but the loser still has pawns and a rook
+    # issue #53: minor pieces only, so the term is zero (it was 80 to 224 cp before)
+    "4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1",  # two bishops
+    "4k3/8/8/8/8/8/8/1N2KN2 w - - 0 1",  # two knights (cannot force mate)
+    "4k3/8/8/8/8/8/8/1N2KB2 w - - 0 1",  # bishop and knight
+    "4k3/8/8/8/8/8/P7/1N2KN2 b - - 0 1",  # two knights and a pawn
+    "4k3/8/8/8/8/8/8/B1B1K1N1 w - - 0 1",  # three minor pieces
+    "4k3/8/8/8/8/8/4P3/2B1KB2 b - - 0 1",  # two bishops and a pawn
 ]
 
 ACTIVE_FENS = [
@@ -53,7 +60,7 @@ ACTIVE_FENS = [
     "8/8/8/4k3/8/8/2Q5/K7 b - - 0 1",
     "4k3/8/8/8/8/8/8/R2QK3 w - - 0 1",  # queen and rook against bare king
     "4k3/8/8/8/8/8/PPP5/R2QK3 w - - 0 1",  # ... with pawns of its own
-    "4k3/8/8/8/8/8/8/2B1KB2 w - - 0 1",  # two bishops
+    "4k3/8/8/8/8/8/8/R1B1KB2 w - - 0 1",  # rook and two bishops
     "4kr2/8/8/8/8/8/8/R2QK3 w - - 0 1",  # queen and rook against a rook
     "4k3/8/8/8/8/8/4P3/R3K3 w - - 0 1",  # rook and a pawn (lead 600) against a bare king
 ]
@@ -241,3 +248,152 @@ def test_mopup_converts_what_the_classic_evaluation_does_not_at_depth_2(piece, d
     assert new_mates == len(new), [r for r in new if not r["mated"]]
     assert old_mates < len(old), "the classic evaluation was expected to fail somewhere"
     assert new_mates > old_mates
+
+
+# ------------------------------------------------------------ issue #53: the mating-material gate
+# The five positions of the review of #50. In each, the classic evaluation promotes or keeps its
+# pawn and mates; the first version of the term (``mopup_term_v1``) lets the pawn go and draws.
+# The defender is the classic evaluation at the attacker's depth ("engineD") or at depth 2.
+ISSUE_53_POSITIONS = [
+    ("8/8/4K3/1Np3Pk/8/3N4/8/8 w - - 0 1", 2),
+    ("8/8/4K3/1Np3Pk/8/3N4/8/8 w - - 0 1", 3),
+    ("8/4p3/1K6/8/6B1/3P4/1k5B/8 w - - 0 1", 2),
+    ("8/8/7N/8/5k2/8/1NK3P1/8 w - - 0 1", 3),
+    ("8/4Bp2/8/1K2P3/8/8/3Bk3/8 w - - 0 1", 2),
+    ("8/4Bp2/8/1K2P3/8/8/3Bk3/8 w - - 0 1", 3),
+    ("8/p7/1k3K2/1P6/1N6/8/2N5/8 w - - 0 1", 2),
+]
+
+
+@pytest.mark.parametrize("defender", ["engineD", "engine2"])
+@pytest.mark.parametrize("fen,depth", ISSUE_53_POSITIONS)
+def test_issue_53_positions_first_version_drew_fixed_term_mates(fen, depth, defender):
+    play = experiment.play_suite_game
+    classic = play(fen, chess.WHITE, "classic", depth, defender)
+    first = play(fen, chess.WHITE, "mopup_v1", depth, defender)
+    fixed = play(fen, chess.WHITE, "mopup", depth, defender)
+    assert classic["score"] == 1.0 and classic["termination"] == "checkmate"
+    assert first["score"] == 0.5, "the defect of the first version should reproduce"
+    assert fixed["score"] == 1.0 and fixed["termination"] == "checkmate", fixed
+
+
+def _first_version_term_from_git():
+    """The ``mopup_term`` of the first version, straight from git history (None if unavailable)."""
+    import subprocess
+    import types
+
+    try:
+        src = subprocess.run(
+            ["git", "show", "10dd6c5:chessbot/engine/evaluate.py"], capture_output=True, text=True, check=True,
+            cwd=REPO_ROOT,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    module = types.ModuleType("evaluate_first_version")
+    exec(compile(src, "evaluate_first_version", "exec"), module.__dict__)
+    return module.mopup_term
+
+
+def _gate_boards() -> list[chess.Board]:
+    boards = [chess.Board(f) for f in ACTIVE_FENS + INACTIVE_FENS]
+    for family in range(len(experiment.SUITE_FAMILIES)):
+        for index in range(0, experiment.SUITE_FAMILIES[family][6], 4):
+            boards.append(chess.Board(experiment.suite_position(family, index)[0]))
+    for piece in (chess.QUEEN, chess.ROOK):
+        boards += [experiment.random_endgame(piece, 700 + s) for s in range(10)]
+    out = []
+    for b in boards:
+        for flipped in (b, b.mirror()):
+            for turn in (chess.WHITE, chess.BLACK):
+                c = flipped.copy()
+                c.turn = turn
+                out.append(c)
+    return out + _random_playouts(100, 31)
+
+
+def test_frozen_first_version_in_the_script_equals_the_original():
+    original = _first_version_term_from_git()
+    if original is None:
+        pytest.skip("git history not available")
+    for board in _gate_boards():
+        assert experiment.mopup_term_v1(board) == original(board), board.fen()
+
+
+def test_gate_only_ever_closes_and_needs_a_queen_or_a_rook():
+    """The fixed term is the first version's where its strong side has a queen or a rook, and exactly zero
+    everywhere else; in particular zero wherever the first version's gate was closed."""
+    active_old = active_new = 0
+    for board in _gate_boards():
+        old, new = experiment.mopup_term_v1(board), mopup_term(board)
+        if old == 0:
+            assert new == 0, board.fen()
+            continue
+        active_old += 1
+        strong = chess.WHITE if (old > 0) == (board.turn == chess.WHITE) else chess.BLACK
+        has_heavy = bool((board.rooks | board.queens) & board.occupied_co[strong])
+        assert new == (old if has_heavy else 0), board.fen()
+        active_new += new != 0
+    assert active_new > 100 and active_old > active_new  # both branches were exercised
+
+
+@pytest.mark.parametrize("fen", [
+    "8/8/8/4k3/8/8/8/1N2KN2 w - - 0 1",  # two knights
+    "8/8/8/4k3/8/8/8/2B1K1B1 w - - 0 1",  # same-coloured bishops
+    "8/8/8/4k3/8/8/8/1N2KB2 w - - 0 1",  # bishop and knight
+    "8/8/4K3/1Np3Pk/8/3N4/8/8 w - - 0 1",  # the first position of the review
+    "8/4Bp2/8/1K2P3/8/8/3Bk3/8 w - - 0 1",
+])
+def test_minor_pieces_only_get_no_bonus(fen):
+    board = chess.Board(fen)
+    for turn in (chess.WHITE, chess.BLACK):
+        for b in (board, board.mirror()):
+            b = b.copy()
+            b.turn = turn
+            assert mopup_term(b) == 0 and evaluate_mopup(b) == evaluate_classic(b)
+
+
+def test_gate_still_opens_for_a_rook_or_queen_with_minor_pieces_beside_it():
+    assert mopup_term(chess.Board("4k3/8/8/8/8/8/8/R1B1KB2 w - - 0 1")) != 0
+    assert mopup_term(chess.Board("4k3/8/8/8/8/8/8/1N1QK3 w - - 0 1")) != 0
+
+
+def test_never_worse_than_classic_on_a_fixed_slice_of_the_suite():
+    """A small, fixed slice of the seeded suite of ``scripts/run_mopup_experiment.py suite`` (the first
+    positions of every family, depths 2 and 3, the engine defending at the attacker's depth and a hash-seeded
+    random defender). The full suite, with five defenders and depth 4, is run by the script.
+
+    Only the families the issue names are asserted here, on their first three positions: the minor-piece
+    endings and KRP v KP. The criterion "zero worse" is NOT met on the whole suite (19 of 8,220 cells,
+    results/mop-up-v2): the remaining worse cells are in other positions and families and are reported there."""
+    worse = []
+    for family, fam in enumerate(experiment.SUITE_FAMILIES):
+        if not fam[0].startswith(("KNNP", "KBBP", "KBNP", "KRP v KP")):
+            continue
+        for index in range(3):
+            fen, strong = experiment.suite_position(family, index)
+            seed = experiment.SUITE_SEED_BASE + family * 1000 + index
+            for depth in (2, 3):
+                for defender in ("engineD", "random"):
+                    a = experiment.play_suite_game(fen, strong, "classic", depth, defender, seed)["score"]
+                    b = experiment.play_suite_game(fen, strong, "mopup", depth, defender, seed)["score"]
+                    if b < a:
+                        worse.append((fam[0], fen, depth, defender, a, b))
+    assert not worse, worse
+
+
+def test_suite_positions_are_legal_seeded_and_cover_both_colours():
+    positions = experiment.suite_positions()
+    assert len(positions) == sum(f[6] for f in experiment.SUITE_FAMILIES)
+    assert positions == experiment.suite_positions()  # deterministic
+    for p in positions:
+        board = chess.Board(p["fen"])
+        assert board.is_valid() and board.outcome() is None
+    assert {p["strong"] for p in positions} == {"white", "black"}
+    for p in positions:
+        if "KBBP" not in p["family"]:
+            continue
+        board = chess.Board(p["fen"])
+        strong = chess.WHITE if p["strong"] == "white" else chess.BLACK
+        squares = list(board.pieces(chess.BISHOP, strong))
+        same = experiment._square_colour(squares[0]) == experiment._square_colour(squares[1])
+        assert same == ("same" in p["family"])
