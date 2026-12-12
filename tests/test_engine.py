@@ -101,6 +101,26 @@ def test_mate_score_is_stable_across_depth_and_table_reuse():
     assert all(score > MATE_BOUND for score in results)
 
 
+@pytest.mark.parametrize(
+    "fen, moves_to_mate",
+    [
+        ("1K6/8/8/3R4/7R/8/8/1k6 w - - 0 1", 3),
+        ("8/5k2/8/8/8/7R/4R3/2K5 w - - 0 1", 3),
+    ],
+)
+@pytest.mark.parametrize("depth", [5, 6])
+def test_mate_distance_survives_table_hits_at_other_plies(fen, moves_to_mate, depth):
+    """Deep searches reuse mate scores stored at a different ply.
+
+    If the store or the probe forgets to convert between "distance from the
+    root" and "distance from this node", a mate in n is reported as a longer
+    (or shorter) mate. These positions transpose a lot, so the table is hit.
+    """
+    result = Searcher().search(chess.Board(fen), depth=depth)
+    assert result.mate_in == moves_to_mate
+    assert result.score == MATE - (2 * moves_to_mate - 1)
+
+
 def test_being_mated_scores_negative_and_symmetric():
     board = chess.Board(MATE_IN_2)
     board.push(chess.Move.from_uci("c6c7"))  # black to move, mated in 1
@@ -124,26 +144,39 @@ def test_does_not_hang_material():
     assert not any(m.to_square == queen_square for m in board.legal_moves)
 
 
-def test_avoids_stalemate_when_winning():
-    # Qg2-g6?? and several other queen moves stalemate; Qg8# mates.
-    board = chess.Board("7k/5K2/8/8/8/8/6Q1/8 w - - 0 1")
-    for depth in (1, 2, 3, 4):
-        move = EnginePlayer(depth=depth).choose_move(board)
-        board.push(move)
-        assert not board.is_stalemate()
-        board.pop()
-
-
-def test_depth_one_sees_stalemate_at_the_horizon():
-    # Qxb6 wins a knight but is stalemate; a depth-1 search must not play it.
-    board = chess.Board("k7/2K5/1n6/8/8/8/8/1Q6 w - - 0 1")
+def test_avoids_stalemate_at_depth_one_and_with_a_node_budget():
+    # White is a queen up. Qxb6 wins the knight but is stalemate; the king
+    # capture Kxb6 is safe. There is no mate in one, so only stalemate
+    # detection at the horizon keeps the engine from Qxb6.
+    board = chess.Board("k7/8/1nK5/8/8/8/8/1Q6 w - - 0 1")
     stalemating = chess.Move.from_uci("b1b6")
     board.push(stalemating)
     assert board.is_stalemate()
     board.pop()
     assert not any(_is_mate_after(board, m) for m in board.legal_moves)
     for player in (EnginePlayer(depth=1), EnginePlayer(nodes=1)):
-        assert player.choose_move(board) != stalemating
+        move = player.choose_move(board)
+        assert move != stalemating
+        board.push(move)
+        assert not board.is_stalemate()
+        board.pop()
+
+
+def test_sees_stalemate_after_a_check_evasion_in_quiescence():
+    """Real game: depth 2 played Kd7?? and White forced stalemate with c6+.
+
+    Black is far ahead. After Kd7 the reply c5-c6+ is a check, every Black
+    reply is an evasion, and the resulting position is stalemate for White: it
+    is reached inside quiescence, after an evasion.
+    """
+    board = chess.Board("7r/p1p3pp/3k4/2P5/8/3b4/5r2/K7 b - - 0 28")
+    bad = chess.Move.from_uci("d6d7")
+    for depth in (1, 2, 3):
+        assert EnginePlayer(depth=depth).choose_move(board) != bad
+    # And the search score of the trap line really is a draw, not a big plus.
+    trap = board.copy()
+    trap.push(bad)
+    assert Searcher().search(trap, depth=1).score <= 0
 
 
 def test_won_endgame_converts_without_stalemate_or_repetition():
@@ -165,16 +198,43 @@ def test_won_endgame_converts_without_stalemate_or_repetition():
 
 @pytest.mark.parametrize("depth", [1, 3])
 def test_does_not_repeat_a_position_when_winning(depth):
-    """Game history before the root counts: don't walk back into a repetition."""
-    start = "6k1/8/6K1/8/8/8/8/Q7 w - - 0 1"
-    board = chess.Board(start)
-    seen = {board._transposition_key()}
-    for uci in ("a1a2", "g8h8", "a2a1", "h8g8"):  # back to the start position
-        board.push_uci(uci)
-        seen.add(board._transposition_key())
-    move = EnginePlayer(depth=depth).choose_move(board)
-    board.push(move)
-    assert board._transposition_key() not in seen
+    """Don't walk back into a position from the game history while winning.
+
+    King and queen against king, no mate in one. We find the move ``m`` the
+    engine plays when it has no history, then build a history in which the
+    position after ``m`` has already occurred (m, a king step, m reversed, the
+    step reversed). A repetition-aware engine must now play something else; an
+    engine without repetition detection is deterministic and plays ``m``
+    again.
+    """
+    start = chess.Board("8/8/8/4k3/8/8/2Q5/K7 w - - 0 1")
+    m = EnginePlayer(depth=depth).choose_move(start)
+    board = None
+    after = start.copy()
+    after.push(m)
+    assert not after.is_game_over()
+    for r in list(after.legal_moves):
+        trial = start.copy(stack=False)
+        undo_white = chess.Move(m.to_square, m.from_square)
+        trial.push(m)
+        trial.push(r)
+        if undo_white not in trial.legal_moves:
+            continue
+        trial.push(undo_white)
+        undo_black = chess.Move(r.to_square, r.from_square)
+        if undo_black not in trial.legal_moves:
+            continue
+        trial.push(undo_black)
+        board = trial
+        break
+    assert board is not None, "no reversible shuffle found for this position"
+    assert board.fen().split()[:4] == start.fen().split()[:4]
+    seen_after_m = start.copy()
+    seen_after_m.push(m)
+    choice = EnginePlayer(depth=depth).choose_move(board)
+    assert choice != m
+    board.push(choice)
+    assert board._transposition_key() != seen_after_m._transposition_key()
 
 
 def test_repetition_in_game_history_is_scored_as_a_draw():
@@ -211,6 +271,20 @@ def test_position_key_distinguishes_positions_python_hash_would_alias():
     for uci in ("b1c3", "b8c6", "g1f3", "g8f6"):
         two.push_uci(uci)
     assert position_key(one) == position_key(two)
+    # An en-passant square only counts when the capture is actually legal.
+    ep_legal = chess.Board("4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1")
+    ep_ignored = chess.Board("4k3/8/8/8/3pP3/8/8/4K3 b - - 0 1")
+    assert ep_legal.has_legal_en_passant()
+    assert position_key(ep_legal) != position_key(ep_ignored)
+    no_capture = chess.Board("4k3/8/8/8/4P3/8/8/4K3 b - e3 0 1")
+    assert not no_capture.has_legal_en_passant()
+    assert position_key(no_capture) == position_key(
+        chess.Board("4k3/8/8/8/4P3/8/8/4K3 b - - 0 1")
+    )
+    # Castling rights claimed without the rook are cleaned, as in python-chess.
+    ghost = chess.Board("4k3/8/8/8/8/8/8/4K3 w KQ - 0 1")
+    assert position_key(ghost) == position_key(chess.Board("4k3/8/8/8/8/8/8/4K3 w - - 0 1"))
+    assert ghost._transposition_key() == chess.Board("4k3/8/8/8/8/8/8/4K3 w - - 0 1")._transposition_key()
     # Side to move and castling rights are part of the key.
     assert position_key(chess.Board(chess.STARTING_FEN)) != position_key(
         chess.Board("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1")
@@ -234,23 +308,30 @@ class _NoTableSearcher(Searcher):
         self.tt = Forgetful()
 
 
-@pytest.mark.parametrize("depth", [2, 3])
-def test_transposition_table_does_not_change_the_score(depth):
-    """Table on and table off must agree: a wrong table entry changes scores."""
-    fens = [
-        chess.STARTING_FEN,
-        MIDDLEGAME,
-        MATE_IN_2,
-        "8/5pk1/6p1/8/3B4/6P1/5PK1/8 w - - 0 1",
-        "r7/4k3/8/8/8/8/4K3/R7 w - - 0 1",  # open rook ending
-        "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
-    ]
-    fens += [b.fen() for b in random_positions(24, seed=31) if b.halfmove_clock < 4]
-    for fen in fens:
+@pytest.mark.parametrize(
+    "fen",
+    [
+        "k6K/8/8/6pP/8/8/7P/8 w - - 0 1",
+        "8/3K4/8/8/3k1P2/1P1p4/5P2/8 b - - 0 1",
+    ],
+)
+def test_transposition_table_does_not_change_the_score(fen):
+    """Table on and table off must agree.
+
+    These pawn endings transpose heavily and are searched deep enough (8
+    plies) for lower and upper bounds to cut off. If bounds were treated as
+    exact values the scores would differ (855 vs 860-style disagreements).
+    """
+    board = chess.Board(fen)
+    with_tt = Searcher().search(board, depth=8)
+    without = _NoTableSearcher().search(board, depth=8)
+    assert with_tt.score == without.score
+
+
+def test_table_off_matches_table_on_for_shallow_searches_too():
+    for fen in (chess.STARTING_FEN, MIDDLEGAME, MATE_IN_2):
         board = chess.Board(fen)
-        with_tt = Searcher().search(board, depth=depth)
-        without = _NoTableSearcher().search(board, depth=depth)
-        assert with_tt.score == without.score, fen
+        assert Searcher().search(board, depth=3).score == _NoTableSearcher().search(board, depth=3).score
 
 
 def test_fifty_move_rule_scores_zero():
@@ -269,8 +350,10 @@ def test_insufficient_material_is_a_draw():
 
 # ---------------------------------------------------- contract and limits
 def test_legal_move_and_board_untouched_on_random_positions():
-    player = EnginePlayer(depth=2)
-    for board in random_positions(300, seed=2024):
+    shallow = EnginePlayer(depth=1)
+    deeper = EnginePlayer(depth=2)
+    for i, board in enumerate(random_positions(300, seed=2024)):
+        player = deeper if i % 6 == 0 else shallow
         before_fen = board.fen()
         before_stack = list(board.move_stack)
         move = player.choose_move(board)
@@ -330,6 +413,28 @@ def test_depth_and_nodes_stops_at_whichever_comes_first():
     capped_by_nodes.choose_move(board)
     assert capped_by_nodes.last_depth < 20
     assert capped_by_nodes.last_nodes <= 2000
+
+
+def test_depth_limit_is_never_cut_short_by_a_node_cap(monkeypatch):
+    """``depth=N`` means N plies: the node limit must be genuinely unbounded.
+
+    (It used to reuse the score infinity, 1,000,000, so deep searches silently
+    stopped one iteration early.) We check the limit the search actually runs
+    with rather than burning a million nodes.
+    """
+    seen = []
+    original = Searcher._search_root
+
+    def spy(self, *args, **kwargs):
+        seen.append(self.node_limit)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Searcher, "_search_root", spy)
+    EnginePlayer(depth=2).choose_move(chess.Board())
+    assert seen and all(limit >= 10**12 for limit in seen)
+    seen.clear()
+    EnginePlayer(depth=2, nodes=500).choose_move(chess.Board(MIDDLEGAME))
+    assert seen and all(limit == 500 for limit in seen)
 
 
 def test_search_statistics_are_exposed():

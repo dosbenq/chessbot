@@ -29,9 +29,11 @@ Conventions
   flipped vertically. The taper is applied *after* switching to the mover's
   perspective so integer rounding cannot break the symmetry.
 
-The tables follow the widely published "simplified evaluation function"
-layout with hand-chosen numbers; they are a baseline to be beaten, not tuned
-weights.
+The material values are the ones published with the PeSTO evaluation
+(Ronald Friederich's "PeSTO's Evaluation Function" on the Chess Programming
+Wiki); the piece-square tables use the layout and numbers of the widely
+published "simplified evaluation function", with separate endgame tables for
+pawns and kings. They are a baseline to be beaten, not tuned weights.
 """
 
 from __future__ import annotations

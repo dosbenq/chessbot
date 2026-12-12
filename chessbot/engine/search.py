@@ -62,6 +62,7 @@ the answer depend on which moves were searched earlier.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import Callable
 
@@ -71,6 +72,9 @@ from chessbot.engine.evaluate import evaluate as default_evaluate
 
 INF = 1_000_000
 MATE = 30_000
+# Node limit meaning "no node limit". Deliberately not INF (the score bound):
+# reusing that capped every depth-limited search at a million nodes.
+UNLIMITED_NODES = sys.maxsize
 # Anything with |score| above this is a forced mate (MATE minus at most
 # MAX_PLY plies).
 MAX_PLY = 128
@@ -162,7 +166,7 @@ def position_key(board: chess.Board) -> int:
     key = (key << 64) | board.kings
     key = (key << 64) | board.occupied_co[chess.WHITE]
     key = (key << 64) | board.occupied_co[chess.BLACK]
-    key = (key << 64) | board.castling_rights
+    key = (key << 64) | board.clean_castling_rights()
     return (((key << 7) | ep) << 1) | board.turn
 
 
@@ -226,7 +230,7 @@ class Searcher:
         # even if an abort unwinds the recursion half way through.
         self.board = board.copy(stack=False)
         self.keys = history_keys
-        self.node_limit = 0 if self.stop_requested else (nodes if nodes is not None else INF)
+        self.node_limit = 0 if self.stop_requested else (nodes if nodes is not None else UNLIMITED_NODES)
         root_moves = list(self.board.legal_moves)
         if not root_moves:
             raise ValueError("no legal moves: the game is over")
@@ -400,11 +404,13 @@ class Searcher:
     ) -> int:
         """Resolve captures/promotions (or check evasions) at the horizon.
 
-        ``horizon`` is True for the node where the main search runs out of
-        depth: only there do we also look for stalemate, because the main
-        search would have caught it one ply later had it kept going. Deeper
-        quiescence nodes only consider captures, which cannot be stalemate
-        positions worth the cost of checking.
+        Stalemate is looked for at the horizon node itself (``horizon`` is
+        True: the main search would have caught it one ply later had it kept
+        going) and at the node right after a check evasion (``checks > 0``),
+        because a forcing check followed by an evasion is exactly how a
+        stalemate trap is sprung. Quiescence nodes reached by captures are not
+        checked for stalemate (too costly for how rarely it matters), so a
+        stalemate created by a capture inside quiescence is still invisible.
         """
         board = self.board
 
@@ -416,8 +422,10 @@ class Searcher:
             best_score = -INF
             checks += 1
         else:
-            if horizon and not any(board.legal_moves):
-                return 0  # stalemate (the side to move is not in check here)
+            if (horizon or checks > 0) and not any(board.legal_moves) and not board.is_check():
+                # Stalemate: the side to move is not in check but has no move.
+                # Also looked for right after a check evasion (checks > 0).
+                return 0
             if ply >= MAX_PLY:
                 return self.evaluate(board)
             best_score = self.evaluate(board)  # "stand pat"
