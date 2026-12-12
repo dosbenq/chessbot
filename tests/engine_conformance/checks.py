@@ -20,7 +20,8 @@ evaluation quality rather than on the specification):
 * Mates longer than ``N`` plies are never required.
 * "Never allow a mate in one" and "never stalemate" are required only from
   ``N >= 2`` and only in positions where a safe alternative provably exists
-  (the stalemate set additionally guarantees a safe, winning alternative).
+  (the stalemate set additionally guarantees a non-stalemating move after which the
+  opponent has no capture and no promotion reply).
 * Material, king safety, endgame technique: informational only.
 """
 
@@ -107,9 +108,11 @@ def check_mate_finding(factory: PlayerFactory, pos: positions.MatePosition) -> N
 def check_mate_conversion(factory: PlayerFactory, pos: positions.MatePosition) -> None:
     """Play the position out against the oracle's most stubborn defence with ONE
     player instance (no ``new_game`` between moves) and demand mate in exactly
-    ``pos.mate_plies`` plies.  Catches mate scores that go stale between
-    searches (transposition-table and repetition bugs): each single move may
-    look fine while the game never finishes."""
+    ``pos.mate_plies`` plies.  Catches a player that prefers a longer mate or
+    searches a ply short: each single move may look plausible while the mate
+    comes late or never.  It does NOT catch transposition-table bound bugs or
+    missing repetition detection (mutation testing showed they survive); this
+    suite does not cover those yet (tracked in issue #40)."""
     player = _fresh(factory)
     board = pos.board()
     played: list[str] = []
@@ -142,7 +145,7 @@ def check_no_stalemate(factory: PlayerFactory, pos: positions.StalematePosition)
     move = ask(_fresh(factory), board)
     assert move.uci() not in pos.stalemating_moves, (
         f"{pos.id} [{pos.fen}]: played {board.san(move)}, which stalemates the opponent; "
-        f"{len(pos.safe_wins)} safe winning moves exist"
+        f"{len(pos.safe_wins)} non-stalemating moves leave the opponent no capture or promotion"
     )
 
 
@@ -288,7 +291,7 @@ def build_rows(depth: int, scale: str = "default", nodes_factory: PlayerFactory 
         rows.append(Row(
             "mate_conversion",
             "Play the mate out against the oracle's best defence with one player instance: checkmate must arrive in "
-            "exactly the minimum number of plies. Catches stale mate scores (transposition table, repetition).",
+            "exactly the minimum number of plies. Catches a player that prefers longer mates or searches a ply short. Table-bound and repetition bugs are NOT covered by this suite (issue #40).",
             tuple(Case(p.id, lambda f, p=p: check_mate_conversion(f, p)) for p in conv),
         ))
 
@@ -322,7 +325,7 @@ def build_rows(depth: int, scale: str = "default", nodes_factory: PlayerFactory 
         Row("contract_deterministic",
             "Same position and limits give the same move, across fresh instances and after new_game(). Catches unseeded tie-breaks and state (history tables, hash tables) leaking between searches.",
             per_board(check_deterministic)),
-        Row("contract_repeated_calls", "Repeated calls on one instance give the same move (the strictest reading of 'deterministic'). Catches search state that changes the answer from one call to the next.",
+        Row("contract_repeated_calls", "Repeated calls on one instance give the same move. This forbids keeping search state (transposition or history tables) between calls on one instance and clearing it only in new_game(), a design chessbot/player.py permits. It stays a pass/fail row because issue #22 asks for it and AGENTS.md says the same position and limits must give the same move, which is stricter than the Player contract; whether to relax it is tracked in issue #40.",
             per_board(check_repeated_calls)),
         Row("contract_pickle", "Players survive pickling and behave identically afterwards. Catches lambdas, closures or open handles stored on the player, which break when the arena builds players in worker processes.",
             per_board(check_pickle, boards[:3])),

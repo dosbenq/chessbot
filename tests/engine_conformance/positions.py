@@ -22,8 +22,9 @@ Three data sets, one per kind of claim:
     others do not, and the side to move has no mate in one itself.
 ``stalemates.json``
     Positions with overwhelming material where some legal moves stalemate the
-    opponent, and at least one non-stalemating move wins material safely (so
-    avoiding stalemate does not depend on how good anyone's evaluation is).
+    opponent, and at least one non-stalemating move after which the opponent has no
+    capture and no promotion reply (so the material edge cannot be erased
+    by the reply; it does not prove anything about evaluation quality).
 """
 
 from __future__ import annotations

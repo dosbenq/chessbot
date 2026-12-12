@@ -6,8 +6,8 @@ suite passes it, the expected answers are achievable.
 
 The ``Broken*`` players are the same player with ONE deliberate defect each.
 Each defect is a real class of search bug; each is the target of one category,
-and the meta-test in ``test_conformance.py`` demands that exactly that category
-(and no unrelated one) catches it.  They are slow and stupid on purpose and
+and the meta-test in ``test_conformance.py`` demands that the designed
+category catches it (other categories may fail it too).  They are slow and stupid on purpose and
 are never used as a yardstick for anything else.
 """
 
@@ -111,10 +111,11 @@ class PrefersLongestMate(ReferencePlayer):
 class DriftsAfterFirstMove(ReferencePlayer):
     """Correct on the first move of a game, but from its second move on it no
     longer prefers the faster mate.
-    Bug class: a mate score stored in a transposition table without the
-    distance-to-mate correction, so a later search reads a stale, equally
-    'winning' score.  A fresh instance per position hides it; only a
-    play-out with one instance exposes it."""
+    Models a search that stops preferring the faster mate once it has state
+    from an earlier move (for example a stale mate score).  A fresh instance
+    per position hides it; only a play-out with one instance exposes it.
+    This models the symptom; it does not claim the suite detects real
+    table-bound bugs."""
 
     def __init__(self, depth: int = 3, name: str | None = None) -> None:
         super().__init__(depth, name)
