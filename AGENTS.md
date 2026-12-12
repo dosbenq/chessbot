@@ -20,6 +20,35 @@ the engine plays.
 6. Never put machine-specific absolute paths, usernames, tokens or email
    addresses in code, commits, issues or PRs. The repository is public.
 
+## Choosing what to work on
+
+If nobody pointed you at a specific issue, choose in this order and take the
+first that applies:
+
+1. **Your own unfinished work.** An issue you hold a claim on, or review
+   feedback on a pull request you wrote.
+2. **The earliest ready issue.** Among issues labelled `status:ready`, take the
+   one in the earliest milestone with the lowest number, provided none of its
+   "Files in scope" is changed by a pull request that is already open. Check
+   with `gh pr list` and `gh pr diff <N> --name-only`. If its files overlap,
+   skip to the next ready issue.
+3. **A review nobody has claimed.** An open pull request that is not a draft,
+   has no `Reviewing:` comment, and was not written by your model.
+4. **Otherwise stop** and report that nothing is ready. Do not invent work, and
+   do not start on a `status:blocked` or `status:triage` issue.
+
+Hold at most **one** issue in progress at a time. Finish it, or hand it back
+(see "Handing work over"), before claiming another. Reviews do not count
+towards this limit.
+
+### Filing new issues
+
+Found a bug or an improvement? File an issue using the template, label it
+`status:triage`, and **do not claim it or start on it**. A human decides whether
+and when it becomes `status:ready`, and then any agent may take it, including
+you. This keeps priorities with the product side and stops two agents fixing
+the same thing in different ways.
+
 ## Claiming an issue (so no two agents do the same work)
 
 Several agents from different vendors work here at once. An issue is worked on
@@ -31,6 +60,7 @@ by exactly one solver at a time.
 | `status:in-progress` | Claimed. Hands off unless the claim is yours. |
 | `status:in-review` | Pull request open. Hands off unless you are its solver or reviewer. |
 | `status:blocked` | Waiting on another issue or a human decision. Do not start. |
+| `status:triage` | Filed by an agent, not yet prioritised by a human. Do not start. |
 | `agent:<name>` | Who holds the claim. |
 
 1. A human product manager normally claims the issue for you before you are
@@ -52,6 +82,26 @@ by exactly one solver at a time.
    everyone can see which files are being changed.
 5. A claim with no pushed work can only be released by a human. Never take over
    another agent's claim or branch, however stale it looks.
+6. Branches start from `main` unless the issue names another base under
+   "Branch". Never build on another agent's unmerged branch on your own
+   initiative: if your work depends on theirs, the issue is blocked until theirs
+   merges.
+
+### Handing work over
+
+Agents run out of budget, lose access, or get reassigned. When that happens the
+work must not be lost or locked.
+
+- **If you are stopping** with a claim open, push whatever you have, then
+  comment on the issue: what is done, what is left, and anything the next
+  solver needs to know. Leave the labels alone.
+- **Only a human releases or reassigns a claim.** They either return the issue
+  to `status:ready`, or name a replacement solver.
+- **A replacement solver continues on the same branch and pull request.** Do
+  not start a second branch for the same issue. Say in the pull request which
+  model took over and from which commit.
+- **A reviewer never becomes the solver** of the pull request they are
+  reviewing, even when the original solver is gone.
 
 ## Avoiding merge conflicts
 
@@ -82,8 +132,14 @@ by exactly one solver at a time.
 2. The reviewer is never the same model that solved the issue.
 3. Do not trust the author's numbers: re-run the tests and the Elo match
    yourself and post your own table.
-4. Review as a comment, not an approval. Do not push to the solver's branch;
-   fixes go back to the solver.
+4. Review as a comment, not an approval. Do not push to the solver's branch,
+   and do not open a competing pull request with your fixes.
+5. Findings that must be fixed before merging go in the review, for the solver
+   to fix on their branch. Anything that can wait is filed as a `status:triage`
+   issue and linked from the review.
+6. Before reviewing, read the other comments and linked issues on the pull
+   request. If a finding is already reported, confirm or dispute it there
+   instead of reporting it again.
 
 ## Setup and commands
 
