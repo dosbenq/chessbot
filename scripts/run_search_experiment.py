@@ -129,9 +129,13 @@ def widest(arena: dict, paired: dict) -> dict:
 
 
 # ------------------------------------------------------------------ matches
-def run_match(a: str, b: str, nodes: int, games: int, workers: int, seed: int, out: Path) -> dict:
+def run_match(
+    a: str, b: str, nodes: int, games: int, workers: int, seed: int, out: Path, nodes_b: int | None = None
+) -> dict:
+    """``nodes_b`` differs from ``nodes`` only for the equal-time comparison."""
+    nodes_b = nodes if nodes_b is None else nodes_b
     started = time.time()
-    match = play_match(factory(a, nodes), factory(b, nodes), games, workers, DEFAULT_MAX_PLIES, seed)
+    match = play_match(factory(a, nodes), factory(b, nodes_b), games, workers, DEFAULT_MAX_PLIES, seed)
     elapsed = time.time() - started
     wins, draws, losses = match.record()
     est = elo_difference(wins, draws, losses)
@@ -148,6 +152,7 @@ def run_match(a: str, b: str, nodes: int, games: int, workers: int, seed: int, o
         "a_player": match.a,
         "b_player": match.b,
         "nodes_per_move": nodes,
+        "nodes_per_move_b": nodes_b,
         "games": len(match.games),
         "a_wins": wins,
         "draws": draws,
@@ -163,11 +168,13 @@ def run_match(a: str, b: str, nodes: int, games: int, workers: int, seed: int, o
         "terminations": dict(sorted(_count(g.termination for g in match.games).items())),
         "openings_seed": seed,
         "per_opening_score": [round(s, 2) for s in per_opening],
-        "command": f"match --a {a} --b {b} --nodes {nodes} --games {games} --seed {seed}",
+        "command": f"match --a {a} --b {b} --nodes {nodes}"
+        + (f" --nodes-b {nodes_b}" if nodes_b != nodes else "")
+        + f" --games {games} --seed {seed}",
         "elapsed_seconds": round(elapsed, 1),
     }
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"match_{a}_vs_{b}_n{nodes}"
+    stem = f"match_{a}_vs_{b}_n{nodes}" + (f"_vs_n{nodes_b}" if nodes_b != nodes else "")
     write_pgn(match.games, out / f"{stem}.pgn")
     (out / f"{stem}.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     return summary
@@ -221,18 +228,24 @@ def run_depth(out: Path, budget: int = 20_000) -> dict:
 
 def run_speed(out: Path, budget: int = 5_000, repeats: int = 3) -> dict:
     """Wall-clock nodes per second. This is a report, not a limit: it never
-    feeds back into any search."""
+    feeds back into any search. Variants are interleaved position by position so
+    a busy machine slows them all alike."""
     boards = sample_positions(20, seed=777)
-    result = {}
-    for variant in ("full", "selective", "null-only", "lmr-only"):
-        rates = []
-        for _ in range(repeats):
-            nodes = 0
-            start = time.perf_counter()
-            for board in boards:
-                nodes += make_searcher(variant).search(board, nodes=budget).nodes
-            rates.append(nodes / (time.perf_counter() - start))
-        result[variant] = {"nodes_per_second": round(statistics.median(rates)), "runs": [round(r) for r in rates]}
+    names = ("full", "selective", "null-only", "lmr-only")
+    rates: dict[str, list[float]] = {v: [] for v in names}
+    for _ in range(repeats):
+        nodes = dict.fromkeys(names, 0)
+        seconds = dict.fromkeys(names, 0.0)
+        for board in boards:
+            for variant in names:
+                searcher = make_searcher(variant)
+                start = time.perf_counter()
+                result = searcher.search(board, nodes=budget)
+                seconds[variant] += time.perf_counter() - start
+                nodes[variant] += result.nodes
+        for variant in names:
+            rates[variant].append(nodes[variant] / seconds[variant])
+    result = {v: {"nodes_per_second": round(statistics.median(r)), "runs": [round(x) for x in r]} for v, r in rates.items()}
     summary = {"nodes_per_move": budget, "positions": len(boards), "repeats": repeats, "single_process": True, **result}
     summary["selective_vs_full_speed_ratio"] = round(
         result["selective"]["nodes_per_second"] / result["full"]["nodes_per_second"], 3
@@ -339,38 +352,58 @@ def tactical_positions(per_kind: dict[int, int], seed: int = 31337) -> dict[int,
 
 
 def run_tactics(out: Path, per_kind: dict[int, int] | None = None) -> dict:
-    per_kind = per_kind or {1: 60, 2: 150, 3: 60}
+    """Does selective search at nominal depth N miss a forced mate that the
+    full-width search at depth N finds?
+
+    Below nominal depth 4 the selective search is the plain search (its
+    techniques need three plies below the root's children), so only depths from
+    4 up are measured: a rate pooled with depths where nothing can differ would
+    only flatter the technique. "Found" means a mate score of at most k moves;
+    for mates in one or two moves the move is also checked against the exhaustive
+    proof, so a wrongly claimed mate would be counted separately."""
+    per_kind = per_kind or {1: 40, 2: 100, 3: 50}
     positions = tactical_positions(per_kind)
-    report = {}
+    rows = []
     for k, items in positions.items():
-        depth = 2 * k - 1
-        row = {"mate_in": k, "nominal_depth": depth, "positions": len(items)}
-        counts = {v: {"found": 0, "missed": 0, "false_mate": 0} for v in ("full", "selective", "null-only", "lmr-only")}
-        both_found = full_found = selective_misses_given_full = 0
-        for item in items:
-            board = chess.Board(item["fen"])
-            mates = {chess.Move.from_uci(u) for u in item["mates"]}
-            found = {}
-            for variant in counts:
-                r = make_searcher(variant).search(board, depth=depth)
-                ok = r.score > MATE_BOUND and r.move in mates
-                found[variant] = ok
-                counts[variant]["found" if ok else "missed"] += 1
-                if r.score > MATE_BOUND and r.move not in mates:
-                    counts[variant]["false_mate"] += 1
-            if found["full"]:
-                full_found += 1
-                selective_misses_given_full += not found["selective"]
-        row["by_variant"] = counts
-        row["full_width_finds"] = full_found
-        row["selective_misses_where_full_finds"] = selective_misses_given_full
-        row["miss_rate"] = round(selective_misses_given_full / full_found, 4) if full_found else None
-        report[f"mate_in_{k}"] = row
-    total_found = sum(r["full_width_finds"] for r in report.values())
-    total_miss = sum(r["selective_misses_where_full_finds"] for r in report.values())
-    summary = {"by_kind": report, "total_full_width_finds": total_found,
-               "total_selective_misses": total_miss,
-               "overall_miss_rate": round(total_miss / total_found, 4) if total_found else None}
+        for depth in sorted({d for d in (4, 5, 6) if d >= 2 * k - 1 and not (k == 1 and d > 5)}):
+            counts = {"full": 0, "selective": 0}
+            both = missed = extra = false_mate = active = 0
+            for item in items:
+                board = chess.Board(item["fen"])
+                mates = {chess.Move.from_uci(u) for u in item["mates"]}
+                outcome = {}
+                for variant in counts:
+                    searcher = make_searcher(variant)
+                    r = searcher.search(board, depth=depth)
+                    found = r.score > MATE_BOUND and r.mate_in is not None and r.mate_in <= k
+                    if found and k <= 2 and r.move not in mates:
+                        false_mate += variant == "selective"
+                        found = False
+                    outcome[variant] = found
+                    counts[variant] += found
+                    if variant == "selective":
+                        active += searcher.null_tries + searcher.lmr_reductions
+                both += outcome["full"] and outcome["selective"]
+                missed += outcome["full"] and not outcome["selective"]
+                extra += outcome["selective"] and not outcome["full"]
+            finds = both + missed
+            rows.append({
+                "mate_in": k, "nominal_depth": depth, "positions": len(items),
+                "full_finds": counts["full"], "selective_finds": counts["selective"],
+                "selective_misses_where_full_finds": missed,
+                "selective_finds_where_full_misses": extra,
+                "selective_false_mate_claims": false_mate,
+                "miss_rate": round(missed / finds, 4) if finds else None,
+                "selective_techniques_were_active": active > 0,
+            })
+    # The headline counts only rows where the techniques actually ran.
+    live = [r for r in rows if r["selective_techniques_were_active"]]
+    finds = sum(r["full_finds"] for r in live)
+    missed = sum(r["selective_misses_where_full_finds"] for r in live)
+    summary = {"rows": rows, "total_full_width_finds": finds, "total_selective_misses": missed,
+               "overall_miss_rate": round(missed / finds, 4) if finds else None,
+               "note": "depths below 4 omitted (selective search equals full-width search there); "
+                       "the totals use only rows where a null move or reduction was actually tried"}
     (out / "tactics.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     return summary
 
@@ -414,6 +447,8 @@ def build_report(out: Path) -> dict:
         data = _load(out / f"match_{a}_vs_{b}_n{nodes}.json")
         if data is not None:
             matches[label] = data
+    for path in sorted(out.glob("match_selective_vs_full_n20000_vs_n*.json")):
+        matches["equal-time"] = _load(path)  # selective's budget scaled by the measured speed ratio
     summary = {
         "issue": 49,
         "matches": matches,
@@ -425,12 +460,16 @@ def build_report(out: Path) -> dict:
     deciding, early = matches.get("deciding"), matches.get("early")
     if deciding is not None:
         low = deciding["ship_interval"]["low"]
-        no_contradiction = early is None or early["ship_interval"]["high"] > 0 and early["paired"]["mean_score"] >= 0.5
+        # "Does not contradict": the 5,000-node interval is not entirely below zero.
+        no_contradiction = early is None or early["ship_interval"]["high"] > 0
         summary["ship_rule"] = {
             "deciding_interval_entirely_above_zero": low > 0,
             "early_result_does_not_contradict": bool(no_contradiction),
-            "verdict": "ship" if low > 0 and no_contradiction else "no measurable change / do not ship"
-            if deciding["ship_interval"]["high"] >= 0 else "weaker: do not ship",
+            "verdict": (
+                "ship" if low > 0 and no_contradiction
+                else "weaker: do not ship" if deciding["ship_interval"]["high"] < 0
+                else "no measurable change: do not ship"
+            ),
         }
     REPO_RESULTS.mkdir(parents=True, exist_ok=True)
     (REPO_RESULTS / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
@@ -466,9 +505,13 @@ def markdown(s: dict) -> str:
                   + f"; selective/full = {sp['selective_vs_full_speed_ratio']}."]
     if s.get("tactics"):
         t = s["tactics"]
-        lines += ["", "Tactical safety (selective misses a mate full-width finds at the same nominal depth): "
-                      f"{t['total_selective_misses']} of {t['total_full_width_finds']} "
-                      f"({t['overall_miss_rate']})."]
+        lines += ["", "Tactical safety (selective misses a mate full-width finds at the same nominal depth, "
+                      f"depths 4 and up): {t['total_selective_misses']} of {t['total_full_width_finds']} "
+                      f"({t['overall_miss_rate']}).", "",
+                  "| mate in | depth | positions | full finds | selective finds | selective misses | miss rate |",
+                  "|---|---|---|---|---|---|---|"]
+        lines += [f"| {r['mate_in']} | {r['nominal_depth']} | {r['positions']} | {r['full_finds']} | {r['selective_finds']} "
+                  f"| {r['selective_misses_where_full_finds']} | {r['miss_rate']} |" for r in t["rows"]]
     return "\n".join(lines) + "\n"
 
 
@@ -483,13 +526,14 @@ def main() -> int:
             p.add_argument("--a", required=True, choices=sorted(VARIANTS))
             p.add_argument("--b", required=True, choices=sorted(VARIANTS))
             p.add_argument("--nodes", type=int, required=True)
+            p.add_argument("--nodes-b", type=int, default=None, help="B's budget if different (equal-time run)")
             p.add_argument("--games", type=int, default=GAMES)
             p.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "match":
-        s = run_match(args.a, args.b, args.nodes, args.games, args.workers, args.seed, out)
+        s = run_match(args.a, args.b, args.nodes, args.games, args.workers, args.seed, out, args.nodes_b)
         print(json.dumps({k: v for k, v in s.items() if k != "per_opening_score"}, indent=1))
     elif args.cmd == "depth":
         print(json.dumps(run_depth(out)["mean_depth"]))
