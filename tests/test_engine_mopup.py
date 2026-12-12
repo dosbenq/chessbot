@@ -362,9 +362,9 @@ def test_never_worse_than_classic_on_a_fixed_slice_of_the_suite():
     positions of every family, depths 2 and 3, the engine defending at the attacker's depth and a hash-seeded
     random defender). The full suite, with five defenders and depth 4, is run by the script.
 
-    Only the families the issue names are asserted here: the minor-piece endings and KRP v KP. King and
-    rook against a bare king (and endings that reduce to it) is not "never worse" at depth 2, because
-    mating there depends on the horizon for either evaluation; see results/mop-up-v2."""
+    Only the families the issue names are asserted here, on their first three positions: the minor-piece
+    endings and KRP v KP. The criterion "zero worse" is NOT met on the whole suite (19 of 8,220 cells,
+    results/mop-up-v2): the remaining worse cells are in other positions and families and are reported there."""
     worse = []
     for family, fam in enumerate(experiment.SUITE_FAMILIES):
         if not fam[0].startswith(("KNNP", "KBBP", "KBNP", "KRP v KP")):
