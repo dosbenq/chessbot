@@ -231,3 +231,106 @@ def test_runner_records_forfeits_in_both_colours(monkeypatch):
     assert report["losses"] == 2
     assert report["forfeits"] == {"a": {"illegal_move": 2}, "b": {}}
     assert "illegal_move" in run_test.describe(report)
+
+
+class _Offender:
+    """A player that breaks the contract on its first move."""
+
+    def __init__(self, mode: str) -> None:
+        self.mode, self.name = mode, f"offender-{mode}"
+
+    def new_game(self) -> None:
+        pass
+
+    def choose_move(self, board):
+        import chess
+
+        if self.mode == "raise":
+            raise RuntimeError("boom")
+        return chess.Move.from_uci("a1a8")  # never legal: a rook cannot jump its own pawn
+
+
+def _screen_with_offender(monkeypatch, mode, a, b, max_pairs=3):
+    from chessbot.arena import match
+    from chessbot.arena.spec import build_player as real_build
+    from scripts import run_test
+
+    def build(spec):
+        return _Offender(mode) if spec == "offender" else real_build(spec)
+
+    monkeypatch.setattr(match, "build_player", build)
+    monkeypatch.setattr(run_test, "build_player", build)
+    return run_test.screen(a, b, nodes=100, elo0=0, elo1=20, alpha=0.4, beta=0.4,
+                           max_pairs=max_pairs, seed=3, workers=1, max_plies=60)
+
+
+@pytest.mark.parametrize("mode, termination", [("illegal", "illegal_move"), ("raise", "exception")])
+def test_real_forfeit_inside_a_screen_is_a_loss_and_is_reported_per_seat(monkeypatch, mode, termination):
+    # Play real games (no mocked game results). The offender loses every game,
+    # and the loss is blamed on the right side in whichever seat it sits.
+    report = _screen_with_offender(monkeypatch, mode, "offender", "greedy")
+    games = 2 * report["pairs"]
+    assert report["wins"] == 0 and report["draws"] == 0 and report["losses"] == games
+    assert report["forfeits"] == {"a": {termination: games}, "b": {}}
+    assert report["score"] == 0.0
+
+    swapped = _screen_with_offender(monkeypatch, mode, "greedy", "offender")
+    assert swapped["wins"] == 2 * swapped["pairs"] and swapped["losses"] == 0
+    assert swapped["forfeits"] == {"a": {}, "b": {termination: 2 * swapped["pairs"]}}
+    assert swapped["score"] == 1.0
+
+
+def test_forfeits_are_attributed_by_seat_when_both_players_share_a_name(monkeypatch):
+    # Two identical offenders: in each game the side to move forfeits, so each
+    # seat-labelled player forfeits once per pair and the pair is level.
+    from scripts import run_test
+
+    report = _screen_with_offender(monkeypatch, "illegal", "offender", "offender", max_pairs=2)
+    assert report["pairs"] == 2 and report["score"] == 0.5
+    assert report["forfeits"] == {"a": {"illegal_move": 2}, "b": {"illegal_move": 2}}
+    assert "illegal_move" in run_test.describe(report)
+
+
+def test_forfeits_reach_the_experiment_log(monkeypatch, tmp_path):
+    import json
+
+    from scripts import run_test
+
+    report = _screen_with_offender(monkeypatch, "illegal", "offender", "greedy", max_pairs=1)
+    log = tmp_path / "log.jsonl"
+    run_test.append_record(report, log, workers=1, commit="0" * 40)
+    row = json.loads(log.read_text())
+    assert row["forfeits"] == {"a": {"illegal_move": 2}, "b": {}}
+    assert row["verdict"] == report["verdict"]
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_engine_against_a_copy_of_itself_is_level_pair_by_pair(monkeypatch, seed):
+    # Same deterministic engine on both sides: swapping colours replays the very
+    # same game, so every pair must score exactly 1/2 and nothing can look like a gain.
+    from scripts import run_test
+
+    pair_scores = []
+
+    class Spy(run_test.SequentialTest):
+        def update(self, pair_score):
+            pair_scores.append(pair_score)
+            return super().update(pair_score)
+
+    monkeypatch.setattr(run_test, "SequentialTest", Spy)
+    report = run_test.screen("engine", "engine", nodes=48, elo0=0, elo1=20, alpha=0.025,
+                             beta=0.025, max_pairs=3, seed=seed, workers=1, max_plies=60)
+    assert pair_scores == [0.5] * 3
+    assert report["verdict"] != "gain"
+    assert report["wins"] == report["losses"] and report["forfeits"] == {"a": {}, "b": {}}
+
+
+def test_level_pairs_never_reach_a_gain_verdict():
+    # The statistical half of the self-play check, at full length: a pool where
+    # every pair is level cannot be told apart from "no gain" and never "gains".
+    test = SequentialTest(0, 20, 0.025, 0.025, 4000, 5120)
+    while test.verdict == "continue":
+        test.update(0.5)
+    assert test.verdict in ("no gain", "inconclusive")
+    low, high = test.interval()
+    assert low < 0 < high
