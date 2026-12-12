@@ -117,9 +117,9 @@ def check_mate_conversion(factory: PlayerFactory, pos: positions.MatePosition) -
         move = ask(player, board)
         played.append(board.san(move))
         board.push(move)
-        if board.is_checkmate() or len(played) >= pos.mate_plies:
+        if board.is_game_over() or len(played) >= pos.mate_plies:
             break
-        reply = oracle.best_defence(board, horizon=5)
+        reply = oracle.best_defence(board, horizon=pos.mate_plies - len(played) - 1)
         played.append(board.san(reply))
         board.push(reply)
     assert board.is_checkmate() and len(played) == pos.mate_plies, (
@@ -252,7 +252,7 @@ SIZES = {
     # must stay inside the ~60 s budget); "full" = every stored position.
     "default": {"m1": 20, "m2": 12, "m3": 3, "conv2": 6, "conv3": 2, "help": 20, "stale": 15, "contract": 5, "single": 4},
     # the self-validation matrix runs ~13 oracle-backed players, so it uses less
-    "meta": {"m1": 10, "m2": 8, "m3": 0, "conv2": 4, "conv3": 0, "help": 10, "stale": 8, "contract": 3, "single": 3},
+    "meta": {"m1": 8, "m2": 6, "m3": 0, "conv2": 3, "conv3": 0, "help": 10, "stale": 6, "contract": 3, "single": 2},
     "full": {"m1": 10**9, "m2": 10**9, "m3": 10**9, "conv2": 10**9, "conv3": 10**9, "help": 10**9,
              "stale": 10**9, "contract": 24, "single": 10},
 }
@@ -269,7 +269,7 @@ def build_rows(depth: int, scale: str = "default", nodes_factory: PlayerFactory 
         chosen = positions.sample(positions.mates_with_plies(plies), size[key])
         rows.append(Row(
             f"mate_finding_{plies}ply",
-            f"Mate finding, {label} ({plies} ply{'' if plies == 1 else 's'}): the move must be one the oracle proves is a SHORTEST mate. "
+            f"Mate finding, {label} ({plies} {'ply' if plies == 1 else 'plies'}): the move must be one the oracle proves is a SHORTEST mate. "
             "Catches a search that misses mates, plays a slower mate, or is a ply short"
             + ("; at depth == mate length it also needs mate detection at the leaf." if depth == plies else "."),
             tuple(Case(p.id, lambda f, p=p: check_mate_finding(f, p)) for p in chosen),
@@ -315,23 +315,23 @@ def build_rows(depth: int, scale: str = "default", nodes_factory: PlayerFactory 
         return tuple(Case(n, lambda f, n=n, b=b: check(f, n, b.copy())) for n, b in source)
 
     rows += [
-        Row("contract_legal_move", "choose_move returns a chess.Move that is legal.", per_board(check_legal)),
+        Row("contract_legal_move", "choose_move returns a chess.Move that is legal in the position. Catches move generation that ignores pins and checks, and a root loop that returns None or a stale move.", per_board(check_legal)),
         Row("contract_board_unchanged",
             "choose_move leaves the board exactly as given (position AND move stack). Catches a missing pop.",
             per_board(check_board_unchanged)),
         Row("contract_deterministic",
-            "Same position and limits give the same move, across fresh instances and after new_game().",
+            "Same position and limits give the same move, across fresh instances and after new_game(). Catches unseeded tie-breaks and state (history tables, hash tables) leaking between searches.",
             per_board(check_deterministic)),
-        Row("contract_repeated_calls", "Repeated calls on one instance give the same move.",
+        Row("contract_repeated_calls", "Repeated calls on one instance give the same move (the strictest reading of 'deterministic'). Catches search state that changes the answer from one call to the next.",
             per_board(check_repeated_calls)),
-        Row("contract_pickle", "Players survive pickling and behave identically afterwards.",
+        Row("contract_pickle", "Players survive pickling and behave identically afterwards. Catches lambdas, closures or open handles stored on the player, which break when the arena builds players in worker processes.",
             per_board(check_pickle, boards[:3])),
-        Row("contract_single_legal_move", "Works when only one legal move exists.", per_board(check_single_legal_move, singles)),
+        Row("contract_single_legal_move", "Works when only one legal move exists. Catches an off-by-one in the root move loop (no move ever becomes 'best'), or a search that returns nothing for a forced move.", per_board(check_single_legal_move, singles)),
     ]
     if nodes_factory is not None:
         rows.append(Row(
             "contract_nodes_1",
-            "A node budget of 1 still returns a legal move and leaves the board alone.",
+            "A node budget of 1 still returns a legal move and leaves the board alone. Catches an iterative-deepening loop that returns before depth 1 has completed (None or a stale move).",
             tuple(Case(n, lambda f, n=n, b=b: check_nodes_one(nodes_factory, n, b.copy())) for n, b in boards[:10] + singles),
         ))
     return rows

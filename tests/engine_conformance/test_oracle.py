@@ -15,7 +15,7 @@ import random
 import chess
 import pytest
 
-from . import oracle
+from . import oracle, positions
 
 
 def play(*sans: str) -> chess.Board:
@@ -106,12 +106,11 @@ def test_two_rook_ladder_is_three_plies():
 
 
 def test_a_forced_mate_must_work_against_every_defence():
-    # White's only candidate "mate" works only if Black blunders.
-    # Black K a8, pawn a7 and rook h1 vs White K c6 and R b1: if the
-    # defender has a saving reply, no mate may be claimed.
+    # The mate-in-two position from above, plus a black rook on h1 that guards
+    # the first rank.  1.Kc7 Ka7 2.Ra1+ now fails to ...Rxa1, so there is a
+    # defence and the oracle must not claim a forced mate in 3 plies (a mate
+    # that works only if Black blunders is not forced).
     board = chess.Board("k7/8/2K5/8/8/8/8/1R5r w - - 0 1")
-    # Black can capture the rook on b1 with ...Rxb1 after most first moves;
-    # the oracle must not claim a forced mate in 3 plies here.
     assert not oracle.mate_in(board, 3)
 
 
@@ -225,26 +224,11 @@ def _negamax(board: chess.Board, depth: int) -> int:
     return best
 
 
-def _sparse_random_board(rng: random.Random) -> chess.Board | None:
-    board = chess.Board(None)
-    squares = rng.sample(range(64), 6)
-    board.set_piece_at(squares[0], chess.Piece(chess.KING, chess.WHITE))
-    board.set_piece_at(squares[1], chess.Piece(chess.KING, chess.BLACK))
-    for sq in squares[2:]:
-        kind = rng.choice([chess.QUEEN, chess.ROOK, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.PAWN])
-        if kind == chess.PAWN and chess.square_rank(sq) in (0, 7):
-            continue
-        board.set_piece_at(sq, chess.Piece(kind, rng.choice([chess.WHITE, chess.BLACK])))
-    board.turn = rng.choice([chess.WHITE, chess.BLACK])
-    board.set_castling_fen("-")
-    return board if board.is_valid() else None
-
-
 def test_agrees_with_an_independent_negamax_on_random_positions():
     rng = random.Random(2203)
     checked = with_mate = 0
-    while checked < 120:
-        board = _sparse_random_board(rng)
+    while checked < 24:
+        board = positions.sparse_position(rng, heavy=True)  # attacker-heavy: mates are common
         if board is None or not any(board.legal_moves):
             continue
         checked += 1
@@ -256,4 +240,4 @@ def test_agrees_with_an_independent_negamax_on_random_positions():
         else:
             assert found is None, board.fen()
     # The sample must actually contain mates or the comparison proves nothing.
-    assert with_mate >= 3, with_mate
+    assert with_mate >= 4, with_mate

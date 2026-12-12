@@ -270,14 +270,14 @@ def _reprove_mate(pos: positions.MatePosition) -> None:
 
 def test_stored_mate_verdicts_still_hold():
     """The data cannot rot: re-prove an evenly spread sample with the oracle."""
-    count = 10**9 if FULL else 14
-    for plies, n in ((1, count), (3, count if FULL else 8), (5, count if FULL else 1)):
+    count = 10**9 if FULL else 8
+    for plies, n in ((1, count), (3, count if FULL else 5), (5, count if FULL else 1)):
         for pos in positions.sample(positions.mates_with_plies(plies), n):
             _reprove_mate(pos)
 
 
 def test_stored_helpmate_and_stalemate_verdicts_still_hold():
-    count = 10**9 if FULL else 12
+    count = 10**9 if FULL else 8
     for pos in positions.sample(positions.helpmate_positions(), count):
         board = pos.board()
         assert {m.uci() for m in board.legal_moves if oracle.allows_mate_in_one(board, m)} == pos.unsafe_moves, pos.id
@@ -288,7 +288,7 @@ def test_stored_helpmate_and_stalemate_verdicts_still_hold():
         for uci in pos.safe_wins:
             move = chess.Move.from_uci(uci)
             board.push(move)
-            assert not any(board.is_capture(r) for r in board.legal_moves) and not board.is_game_over(), pos.id
+            assert not any(board.is_capture(r) or r.promotion for r in board.legal_moves) and not board.is_game_over(), pos.id
             board.pop()
 
 

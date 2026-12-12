@@ -355,7 +355,9 @@ def classify_stalemate(board: chess.Board) -> dict | None:
         work.push(move)
         if work.is_stalemate():
             stalemating.append(move.uci())
-        elif not work.is_game_over() and not any(work.is_capture(r) for r in work.legal_moves):
+        elif not work.is_game_over() and not any(work.is_capture(r) or r.promotion for r in work.legal_moves):
+            # a reply that captures OR promotes would erase the material edge,
+            # so only moves after which the opponent can do neither count
             safe_wins.append(move.uci())
     if not stalemating or not safe_wins:
         return None
@@ -388,13 +390,22 @@ def _scan_chunk(chunk: int) -> dict[str, list[dict]]:
         if mate:
             mate["source"] = source
             out["mates"].append(mate)
-    for _ in range(CHUNK // 2):
+    return out
+
+
+STALE_CHUNK = 250
+
+
+def _scan_stalemates(chunk: int) -> list[dict]:
+    rng = random.Random(f"{GENERATOR_SEED}:stale:{chunk}")
+    found = []
+    for _ in range(STALE_CHUNK):
         board = stalemate_candidate(rng)
         if board is not None:
-            stale = classify_stalemate(board)
-            if stale:
-                out["stalemates"].append(stale)
-    return out
+            record = classify_stalemate(board)
+            if record:
+                found.append(record)
+    return found
 
 
 HELP_CHUNK = 500
@@ -483,7 +494,7 @@ def _select(records: list[dict], total: int, minimums: dict[str, int], seen: set
     return chosen
 
 
-def generate(chunks: int = 120, workers: int = 4, targeted_chunks: int = 40, help_chunks: int = 30,
+def generate(chunks: int = 120, workers: int = 4, targeted_chunks: int = 40, help_chunks: int = 30, stale_chunks: int = 30,
              only: str | None = None) -> dict[str, dict]:
     """Run the scans and select the final data sets (``only`` restricts the work
     to one data set).  Deterministic: chunks are merged in index order, whatever
@@ -491,10 +502,11 @@ def generate(chunks: int = 120, workers: int = 4, targeted_chunks: int = 40, hel
     want = {only} if only else {"mates", "helpmates", "stalemates"}
     merged: dict[str, list[dict]] = {"mates": [], "helpmates": [], "stalemates": []}
     with multiprocessing.get_context("spawn").Pool(workers) as pool:
-        if want & {"mates", "stalemates"}:
+        if "mates" in want:
             results = pool.map(_scan_chunk, range(chunks))
-            for key in ("mates", "stalemates"):
-                merged[key] = [r for res in results for r in res[key]]
+            merged["mates"] = [r for res in results for r in res["mates"]]
+        if "stalemates" in want:
+            merged["stalemates"] = [r for chunk in pool.map(_scan_stalemates, range(stale_chunks)) for r in chunk]
         if "mates" in want:
             merged["mates"] += [r for chunk in pool.map(_scan_targeted, range(targeted_chunks)) for r in chunk]
         if "helpmates" in want:
@@ -520,6 +532,8 @@ def generate(chunks: int = 120, workers: int = 4, targeted_chunks: int = 40, hel
         "chunk_size": CHUNK,
         "targeted_chunks": targeted_chunks,
         "targeted_chunk_size": TARGETED_CHUNK,
+        "stalemate_chunks": stale_chunks,
+        "stalemate_chunk_size": STALE_CHUNK,
         "helpmate_chunks": help_chunks,
         "helpmate_chunk_size": HELP_CHUNK,
         "note": "FEN and verdicts come from oracle.py only; regenerate with --regenerate",

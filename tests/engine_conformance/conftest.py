@@ -14,8 +14,11 @@ Environment knobs, read by ``test_conformance.py``:
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
+
+HERE = Path(__file__).resolve().parent
 
 
 def pytest_configure(config):
@@ -27,5 +30,6 @@ def pytest_collection_modifyitems(config, items):
         return
     skip = pytest.mark.skip(reason="slow conformance check: set CONFORMANCE_FULL=1 to run")
     for item in items:
-        if "slow" in item.keywords:
+        # Only this package's tests: another suite may use its own "slow" marker.
+        if "slow" in item.keywords and HERE in Path(str(item.path)).resolve().parents:
             item.add_marker(skip)

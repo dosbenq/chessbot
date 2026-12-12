@@ -7,6 +7,8 @@
   "helpmate_chunks": 30,
   "note": "FEN and verdicts come from oracle.py only; regenerate with --regenerate",
   "seed": 22,
+  "stalemate_chunk_size": 250,
+  "stalemate_chunks": 30,
   "targeted_chunk_size": 400,
   "targeted_chunks": 40
  },
