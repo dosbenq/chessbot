@@ -360,6 +360,32 @@ def analyse_match(games: list[GameResult], a: str, b: str, max_plies: int) -> di
         row["total"] += 1
         row["total_very_far_ahead"] += abs(lead_white) >= VERY_FAR_AHEAD
         row["mopup_term_active_at_end"] += mopup_term(board) != 0
+    # How often the term mattered at all: games in which it was active at some ply, and
+    # opening pairs (same opening, colours swapped) whose two games contain different moves,
+    # i.e. where the evaluation change altered play, and whose scores for ``a`` differ from
+    # what two identical engines would give (1.0 in total: one win, one loss, or two draws).
+    active_games = 0
+    for g in games:
+        board = chess.Board()
+        for uci in g.moves:
+            board.push_uci(uci)
+            if mopup_term(board) != 0:
+                active_games += 1
+                break
+    by_opening: dict[int, list[GameResult]] = {}
+    for g in games:
+        by_opening.setdefault(g.opening_index, []).append(g)
+    diverged = changed = 0
+    for pair in by_opening.values():
+        if len(pair) == 2 and pair[0].moves != pair[1].moves:
+            diverged += 1
+        if len(pair) == 2 and abs(sum(g.score_for(a) for g in pair) - 1.0) > 1e-9:
+            changed += 1
+    out["term_reach"] = {
+        "games_where_term_was_active_at_some_ply": active_games,
+        "opening_pairs_with_different_move_lists": diverged,
+        "opening_pairs_where_a_scored_other_than_1_of_2": changed,
+    }
     out["draws_while_far_ahead"] = {
         "threshold_centipawns": FAR_AHEAD,
         "note": (
@@ -416,7 +442,7 @@ def markdown(summary: dict) -> str:
             f"| {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
             f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
             f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] |",
-            "", f"Terminations: {m['terminations']}", "",
+            "", f"Terminations: {m['terminations']}", "", f"Reach of the term: {m['term_reach']}", "",
             "Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end, by the side ahead:", "",
             "| leader | fifty-move | repetition | ply cap | total | of which >= 800 | term active at the end |",
             "|---|---|---|---|---|---|---|",

@@ -324,4 +324,9 @@ def evaluate_mopup(board: chess.Board) -> int:
 # ``chessbot.engine.evaluate`` all resolve to this name). Flipping the default
 # for issue #43 is this one line; the experiment passes both functions
 # explicitly so its result does not depend on it.
+#
+# Issue #43 result (results/mop-up-v1): at 20,000 nodes the match showed no
+# measurable Elo change and the point estimate was not positive, so the ship
+# rule is not met and the default stays the classic evaluation. To adopt the
+# mop-up term later, change this line to ``evaluate = evaluate_mopup``.
 evaluate = evaluate_classic
