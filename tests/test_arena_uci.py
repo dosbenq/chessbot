@@ -9,6 +9,7 @@ expires), so a regression fails clearly instead of blocking the run.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import shlex
@@ -86,7 +87,7 @@ FAKE_ENGINE = textwrap.dedent(
             if mode == "die_on_go":
                 sys.exit(1)
             if mode == "slow_go":
-                time.sleep(1.5)
+                time.sleep(6)
             move = sorted(board.legal_moves, key=lambda m: m.uci())[0]
             print("bestmove " + move.uci(), flush=True)
         elif cmd == "quit":
@@ -95,10 +96,27 @@ FAKE_ENGINE = textwrap.dedent(
 )
 
 
+_FAKES: list["Fake"] = []
+
+
+@pytest.fixture(autouse=True)
+def kill_leftover_fake_engines():
+    """A leaked engine owns a non-daemon thread that would keep pytest itself from
+    exiting, so whatever a test leaves behind is killed here."""
+    yield
+    for fake in _FAKES:
+        for pid in fake.pids():
+            if fake.is_mine(pid):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(pid, signal.SIGKILL)
+    _FAKES.clear()
+
+
 class Fake:
     """A fake engine on disk plus the pid file it writes."""
 
     def __init__(self, tmp_path: Path, mode: str = "normal", name: str = "fake_uci.py") -> None:
+        _FAKES.append(self)
         self.script = tmp_path / name
         self.script.write_text(FAKE_ENGINE)
         self.pidfile = tmp_path / (name + ".pids")
@@ -111,6 +129,11 @@ class Fake:
 
     def spec(self, limits: str = "depth=1") -> str:
         return f"uci:{self.command}@{limits}"
+
+    def is_mine(self, pid: int) -> bool:
+        """True if ``pid`` is still running this fake (guards against reused pids)."""
+        probe = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+        return str(self.script) in probe.stdout
 
     def pids(self) -> list[int]:
         if not self.pidfile.exists():
@@ -152,6 +175,13 @@ def run_guarded(args, timeout: float, env_extra: dict | None = None):
         proc.communicate()
         pytest.fail(f"child process still running after {timeout:.0f}s (killed): the run hangs")
     return proc.returncode, out, err
+
+
+def run_snippet(tmp_path: Path, code: str, timeout: float = 60):
+    """Run ``code`` as a script in a guarded child process."""
+    script = tmp_path / "snippet.py"
+    script.write_text(textwrap.dedent(code))
+    return run_guarded([script], timeout)
 
 
 MATCH_SCRIPT = textwrap.dedent(
@@ -210,6 +240,24 @@ def test_cli_match_with_an_engine_exits_at_two_workers(tmp_path):
     assert fake.survivors() == []
 
 
+@posix_only
+def test_cli_ladder_with_an_engine_exits_and_publishes_no_path(tmp_path):
+    fake = Fake(tmp_path)
+    out_dir = tmp_path / "ladder"
+    code, out, err = run_guarded(
+        ["scripts/run_ladder.py", "--players", "greedy", fake.spec(), "random", "--games-per-pair", "4",
+         "--workers", "2", "--max-plies", "30", "--out", out_dir],
+        timeout=120,
+    )
+    assert code == 0, err[-800:]
+    assert fake.survivors() == []
+    for name in ("games.pgn", "summary.json", "summary.md"):
+        text = (out_dir / name).read_text()
+        assert str(tmp_path) not in text, name
+        assert os.path.dirname(sys.executable) not in text, name
+        assert f"uci:{EXE}@depth=1" in text, name
+
+
 # --------------------------------------------------------------------------
 # S4: an engine that cannot start stops the run; it is never rated
 # --------------------------------------------------------------------------
@@ -251,17 +299,29 @@ def test_cli_missing_engine_exits_with_an_error_and_writes_nothing(tmp_path):
     assert "+0" not in out and "forfeit" not in out
 
 
+@posix_only
 @pytest.mark.parametrize("mode", ["exit_on_start", "stall_isready"])
-def test_failed_handshake_stops_the_run_and_closes_the_engine(tmp_path, monkeypatch, mode):
-    monkeypatch.setattr(references, "ENGINE_SETUP_TIMEOUT", 1.0)  # keep the stall short
+def test_failed_handshake_stops_the_run_and_closes_the_engine(tmp_path, mode):
     fake = Fake(tmp_path, mode)
+    code, out, err = run_snippet(
+        tmp_path,
+        f"""
+        import chessbot.arena.references as references
+        references.ENGINE_SETUP_TIMEOUT = 2.0  # keep the stall short
+        from chessbot.arena import match
+        from chessbot.arena.match import play_match
 
-    def no_games(*args, **kwargs):
-        raise AssertionError("games were started")
+        def no_games(*args, **kwargs):
+            raise AssertionError("games were started")
 
-    monkeypatch.setattr(match_module, "run_games", no_games)
-    with pytest.raises(EngineStartError):
-        play_match(fake.spec(), "greedy", games=4)
+        match.run_games = no_games
+        try:
+            play_match({fake.spec()!r}, "greedy", games=4)
+        except references.EngineStartError as exc:
+            print("START_ERROR", exc)
+        """,
+    )
+    assert code == 0 and "START_ERROR" in out, (out, err[-800:])
     assert fake.pids()
     assert fake.survivors() == []
 
@@ -293,25 +353,51 @@ def test_failure_to_start_inside_a_worker_aborts_the_run(tmp_path):
     assert fake.survivors() == []
 
 
+@posix_only
 def test_no_wall_clock_decides_a_game(tmp_path):
-    # The engine takes longer to answer than the set-up timeout. That must not
-    # cost it the game: the timeout covers start-up only.
+    # The engine takes longer to answer a move (6 s) than the set-up timeout
+    # (4 s). That must not cost it the game: the timeout covers start-up only.
     fake = Fake(tmp_path, "slow_go")
-    player = UciPlayer(fake.command, limit=chess.engine.Limit(depth=1), name="slow", startup_timeout=0.5)
-    try:
-        result = play_game(player, GreedyPlayer(), (), max_plies=1)
-    finally:
-        player.close()
-    assert result.termination == "ply_cap"
-    assert result.offender is None
-    assert len(result.moves) == 1
+    code, out, err = run_snippet(
+        tmp_path,
+        f"""
+        import chess.engine
+        from chessbot.arena.match import play_game
+        from chessbot.arena.references import GreedyPlayer, UciPlayer
+
+        player = UciPlayer({fake.command!r}, limit=chess.engine.Limit(depth=1), name="slow", startup_timeout=4.0)
+        try:
+            result = play_game(player, GreedyPlayer(), (), max_plies=1)
+        finally:
+            player.close()
+        print("RESULT", result.termination, result.offender, len(result.moves))
+        """,
+        timeout=90,
+    )
+    assert code == 0 and "RESULT ply_cap None 1" in out, (out, err[-800:])
+    assert fake.survivors() == []
 
 
+@posix_only
 def test_startup_timeout_can_only_abort(tmp_path):
     fake = Fake(tmp_path, "stall_isready")
-    player = UciPlayer(fake.command, limit=chess.engine.Limit(depth=1), name="stalled", startup_timeout=0.5)
-    with pytest.raises(EngineStartError):
-        play_game(player, GreedyPlayer(), (), max_plies=4)
+    code, out, err = run_snippet(
+        tmp_path,
+        f"""
+        import chess.engine
+        from chessbot.arena.match import play_game
+        from chessbot.arena.references import EngineStartError, GreedyPlayer, UciPlayer
+
+        player = UciPlayer({fake.command!r}, limit=chess.engine.Limit(depth=1), name="stalled", startup_timeout=2.0)
+        try:
+            play_game(player, GreedyPlayer(), (), max_plies=4)
+        except EngineStartError as exc:
+            print("START_ERROR", exc)
+        else:
+            print("RESULT recorded")
+        """,
+    )
+    assert code == 0 and "START_ERROR" in out and "RESULT" not in out, (out, err[-800:])
     assert fake.survivors() == []
 
 

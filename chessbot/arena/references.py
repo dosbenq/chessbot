@@ -187,7 +187,7 @@ class UciPlayer:
     ``close()``**: a live engine keeps its process alive. The arena does this for
     every player it builds.
 
-    Starting is separate from playing. ``start()`` launches the process, sets the
+    Starting is separate from playing. ``start_engine()`` launches the process, sets the
     options and waits for ``readyok``; any failure there raises
     ``EngineStartError`` (the arena stops the run). A crash or illegal move while
     playing is different: it surfaces from ``choose_move`` as an ordinary
@@ -248,7 +248,7 @@ class UciPlayer:
             _LIVE.add(self)
         return self._engine
 
-    def start(self) -> chess.engine.SimpleEngine:
+    def start_engine(self) -> chess.engine.SimpleEngine:
         """Start the engine and complete the handshake, or raise ``EngineStartError``."""
         try:
             return self._ensure_started()
@@ -265,14 +265,14 @@ class UciPlayer:
 
         Used by the arena to refuse a broken engine before any game is played.
         """
-        self.start()
+        self.start_engine()
         self.close()
 
     def new_game(self) -> None:
         self._game_token = object()  # a new token makes chess.engine send ucinewgame
 
     def choose_move(self, board: chess.Board) -> chess.Move:
-        engine = self.start()
+        engine = self.start_engine()
         try:
             result = engine.play(board, self.limit, game=self._game_token)
         except Exception:

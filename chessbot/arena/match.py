@@ -251,7 +251,7 @@ def _run_task(task: GameTask) -> GameResult:
         # Start external engines now, so "cannot start" is a run error and cannot
         # be mistaken for a move that failed.
         for player in players:
-            start = getattr(player, "start", None)
+            start = getattr(player, "start_engine", None)
             if start is not None:
                 start()
         return play_game(white, black, task.opening, task.max_plies, task.opening_index)
