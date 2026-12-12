@@ -1,0 +1,59 @@
+{
+  "both_complete_games": {
+    "games": 8,
+    "illegal_moves_and_exceptions": 0,
+    "terminations": {
+      "checkmate": 8
+    }
+  },
+  "same_match_twice_identical_games": true,
+  "neural_vs_references": {
+    "greedy": {
+      "w": 40,
+      "d": 0,
+      "l": 0,
+      "elo": {
+        "elo": 800.0,
+        "low": 406.0,
+        "high": 800.0,
+        "bound": ">",
+        "score": 1.0,
+        "games": 40,
+        "wins": 40,
+        "draws": 0,
+        "losses": 0
+      },
+      "forfeits": {
+        "illegal_moves": 0,
+        "exceptions": 0
+      }
+    },
+    "random": {
+      "w": 40,
+      "d": 0,
+      "l": 0,
+      "elo": {
+        "elo": 800.0,
+        "low": 406.0,
+        "high": 800.0,
+        "bound": ">",
+        "score": 1.0,
+        "games": 40,
+        "wins": 40,
+        "draws": 0,
+        "losses": 0
+      },
+      "forfeits": {
+        "illegal_moves": 0,
+        "exceptions": 0
+      }
+    }
+  },
+  "positions_where_players_choose_different_moves": "18 of 40",
+  "nodes_per_move": 2000,
+  "command": "uv run python scripts/run_nn_match.py sanity --nodes 2000 --ref-games 40",
+  "commits": {
+    "engine_commit": "201b513e0c9fd78b8f21324f1ab7b6e23fa21634",
+    "network_commit": "511dc1b534d964a9c2bda41273267f7f99cd1b99"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "reviewer": "Claude Opus 5.5",
+  "source_label": "review of pull request #44",
+  "source_url": "https://github.com/dosbenq/chessbot/pull/44#pullrequestreview-6313217192",
+  "produced_by": "the reviewer, not by this pull request's own runs; figures copied from the review",
+  "engine_commit": "540198a4b0f87697dec50d51b3df2b0c20a2296a",
+  "speed_ratio": 0.675,
+  "speed_ratio_conditions": "(neural over hand-written nodes per second, interleaved, CPU time, measured at low load, load average about 3, on four sets of 75 positions; set medians 0.671 to 0.682)",
+  "speed_qualification": "The ratio of 0.6396 above was measured under a load average of 17 to 19 on the older engine commit 201b513. On the merged engine (540198a) at low load the reviewer measured about 0.675, which implies 13,500 neural nodes for 20,000 hand-written nodes. So the 12,791 neural nodes used here for N = 20000 was about 5% below equal time, and the 'pessimistic' budget of 10,233 was about 24% below equal time, not 20%. Both errors disadvantage the neural side, so the original verdict is conservative.",
+  "comparisons": [
+    {"name": "Equal time N=20000 (hand-written 20000 vs neural 13500)", "wdl": "149/21/86", "score": "62.3%", "arena": "+87 [+46, +131]", "paired": "+87 [+46, +131]"},
+    {"name": "Pessimistic (hand-written 20000 vs neural 10800)", "wdl": "157/19/80", "score": "65.0%", "arena": "+108 [+66, +152]", "paired": "+108 [+65, +154]"},
+    {"name": "Equal time N=5000 (hand-written 5000 vs neural 3375)", "wdl": "166/22/68", "score": "69.1%", "arena": "+140 [+98, +186]", "paired": "+140 [+97, +187]"},
+    {"name": "Equal time N=20000 at this pull request's budget (hand-written 20000 vs neural 12791)", "wdl": "147/21/88", "score": "61.5%", "arena": "+82 [+41, +125]", "paired": "+82 [+41, +125]"}
+  ],
+  "games_paragraph": "In the reviewer's deciding match (256 games) every decisive game ended in checkmate (all 149 neural wins and all 86 neural losses). The neural side converted every game in which it held a material lead of three or more points for six or more plies (79 wins, 1 draw, 0 losses). In 34 of its 86 losses the network had at some point scored its own position at +500 centipawns or more; in 25 of those 34 it was behind in material (even taking the most favourable balance within 4 plies), which looks like optimism about attacking compensation for sacrificed material. That, the side-to-move offset and endgame conversion are tracked in #52.",
+  "illegal_moves_and_exceptions_each": 0
+}
