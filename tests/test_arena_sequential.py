@@ -191,6 +191,39 @@ def test_runner_orders_pairs_independently_of_worker_count(tmp_path):
     assert first["wins"] + first["draws"] + first["losses"] == 2 * first["pairs"]
 
 
+def test_runner_refuses_to_run_without_an_explicit_seed(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    log = tmp_path / "experiments.jsonl"
+    run = subprocess.run(
+        [sys.executable, "scripts/run_test.py", "--a", "greedy", "--b", "random",
+         "--nodes", "5000", "--elo1", "50", "--max-pairs", "2", "--log", str(log)],
+        cwd=root, text=True, capture_output=True, timeout=120,
+    )
+    assert run.returncode != 0
+    assert "--seed" in run.stderr and "required" in run.stderr
+    assert not log.exists()  # nothing was played or logged
+
+
+def test_runner_seed_is_written_to_the_log(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    log = tmp_path / "experiments.jsonl"
+    subprocess.run(
+        [sys.executable, "scripts/run_test.py", "--a", "greedy", "--b", "random",
+         "--nodes", "5000", "--elo1", "50", "--max-pairs", "1", "--seed", "4242", "--log", str(log)],
+        cwd=root, text=True, capture_output=True, check=True, timeout=120,
+    )
+    assert json.loads(log.read_text())["seed"] == 4242
+
+
 def test_runner_self_play_scores_by_seat():
     from scripts.run_test import screen
 

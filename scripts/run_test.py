@@ -1,12 +1,17 @@
 """Screen a candidate against a reference one colour-reversed opening at a time.
 
-    uv run python scripts/run_test.py --a greedy --b random --nodes 5000 --elo0 0 --elo1 20
+    uv run python scripts/run_test.py --a greedy --b random --nodes 5000 --elo0 0 --elo1 20 --seed 1234
 
 The interval targets the mean over this fixed opening set. For reproducibility
 use deterministic players. The node budget applies to engine and UCI specs.
 Greedy and random have no search budget. Both colours can run concurrently.
 Each directional test defaults to 2.5% error. With larger error rates a
 screening verdict may precede exclusion by the two-sided 95% interval.
+
+--seed is required. It fixes the order in which openings are played, and the
+error guarantees assume that order is random and independent of the players.
+Choose a fresh seed for each experiment, before running, and never re-roll it
+after seeing a result. The seed is recorded in the experiment log.
 """
 
 from __future__ import annotations
@@ -144,10 +149,15 @@ def main() -> int:
     parser.add_argument("--beta", type=float, default=0.025)
     parser.add_argument("--max-pairs", type=int, default=5000)
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=None,
+                        help="opening-order seed: choose a fresh one per experiment, before running, "
+                             "and never re-roll after seeing a result (it is recorded in the log)")
     parser.add_argument("--workers", type=int, default=1, help="at most two concurrent games per pair")
     parser.add_argument("--log", type=Path, default=LOG, help="append-only JSONL experiment log")
     args = vars(parser.parse_args())
+    if args["seed"] is None:
+        parser.error("--seed is required: choose a fresh seed for each experiment, before running, "
+                     "and never re-roll it after seeing a result.")
     path = args.pop("log")
     try:
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()

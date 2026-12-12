@@ -45,7 +45,7 @@ python-chess handles legality.
 ## Running a screen
 
 ```sh
-uv run python scripts/run_test.py --a greedy --b random --nodes 5000 --elo0 0 --elo1 20 --workers 2
+uv run python scripts/run_test.py --a greedy --b random --nodes 5000 --elo0 0 --elo1 20 --seed 1234 --workers 2
 ```
 
 A and B are arena player specs. Use `engine` or `uci:<command>` for the
@@ -61,7 +61,11 @@ either way. “Inconclusive” means neither boundary was reached at the pair
 limit. Each directional error defaults to 2.5%. The reported two-sided 95%
 confidence sequence remains valid at the stopping pair under uniform random
 sampling without replacement. It is specific to the pool. The point estimate
-may be biased by early stopping. Choose the seed before running a test.
+may be biased by early stopping. `--seed` is required and sets the order in which openings are played. Choose a
+fresh seed for each experiment, before running, and never re-roll it after
+seeing a result: re-using one seed, or re-rolling until a result looks good,
+breaks the error guarantee. The seed is recorded in every `experiments.jsonl`
+line.
 
 The runner waits for both games of an opening before deciding whether to
 start the next pair. Up to two workers are useful. `experiments.jsonl` records
