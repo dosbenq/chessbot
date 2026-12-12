@@ -56,6 +56,7 @@ def main() -> int:
                         help="default: an evenly spread sample; full: every stored position")
     parser.add_argument("--informational", type=int, default=6, metavar="GAMES",
                         help="games per endgame for the informational K+Q/K+R table (0 to skip)")
+    parser.add_argument("--explain", action="store_true", help="print which bug each category is designed to catch")
     parser.add_argument("--failures", type=int, default=3, help="failing cases to print per category")
     args = parser.parse_args()
 
@@ -78,6 +79,11 @@ def main() -> int:
         results.append((row, result))
         print(f"{row.name:28} {result.passed:>4}/{result.total:<4}  {'PASS' if result.ok else 'FAIL':6} {time.time() - started:6.1f}s",
               flush=True)
+
+    if args.explain:
+        print("\nWhat each category is designed to catch:")
+        for row in rows:
+            print(f"  {row.name}: {row.catches}")
 
     failing = [(row, res) for row, res in results if not res.ok]
     for row, res in failing:

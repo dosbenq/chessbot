@@ -269,7 +269,7 @@ def build_rows(depth: int, scale: str = "default", nodes_factory: PlayerFactory 
         chosen = positions.sample(positions.mates_with_plies(plies), size[key])
         rows.append(Row(
             f"mate_finding_{plies}ply",
-            f"Mate finding, {label} ({plies} plies): the move must be one the oracle proves is a SHORTEST mate. "
+            f"Mate finding, {label} ({plies} ply{'' if plies == 1 else 's'}): the move must be one the oracle proves is a SHORTEST mate. "
             "Catches a search that misses mates, plays a slower mate, or is a ply short"
             + ("; at depth == mate length it also needs mate detection at the leaf." if depth == plies else "."),
             tuple(Case(p.id, lambda f, p=p: check_mate_finding(f, p)) for p in chosen),
