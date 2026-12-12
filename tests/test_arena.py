@@ -449,6 +449,36 @@ def test_non_move_return_values_are_illegal_moves(value):
     assert result.termination == "illegal_move" and result.result == "0-1"
 
 
+@pytest.mark.parametrize(
+    "move, detail",
+    [
+        (chess.Move(64, 65), "invalid square"),
+        (chess.Move(chess.E2, 64), "invalid square"),
+        (chess.Move(chess.E2, 28.0), "invalid square"),
+        (chess.Move(chess.E2, chess.E4, drop=-7), "drop move"),
+        (chess.Move(chess.E2 - 64, chess.E4), "invalid square"),
+        (chess.Move(chess.E2, chess.E4 - 64), "invalid square"),
+        (chess.Move(chess.E2, chess.E4, promotion=99), "invalid promotion"),
+        (chess.Move(chess.E2, chess.E4, promotion=chess.KING), "invalid promotion"),
+    ],
+)
+def test_malformed_moves_are_illegal_moves_with_safe_details(move, detail):
+    result = play_game(NotAMove("broken", move), Scripted("honest"))
+    assert (result.result, result.termination, result.offender) == ("0-1", "illegal_move", "broken")
+    assert detail in result.detail
+    assert result.moves == ()
+
+
+def test_non_move_diagnostic_does_not_format_the_response():
+    class BrokenRepr:
+        def __repr__(self):
+            raise RuntimeError("cannot format response")
+
+    result = play_game(NotAMove("broken", BrokenRepr()), Scripted("honest"))
+    assert result.termination == "illegal_move"
+    assert "BrokenRepr" in result.detail
+
+
 def test_exception_is_a_loss_with_its_own_reason():
     result = play_game(Scripted("honest"), Crasher("crash"))
     assert result.termination == "exception"
@@ -496,6 +526,22 @@ def test_opening_is_played_before_the_players_take_over():
     result = play_game(Scripted("w"), Scripted("b"), opening, max_plies=len(opening) + 2)
     assert result.moves[: len(opening)] == opening
     assert result.opening == opening
+
+
+def test_null_uci_opening_move_is_rejected_before_player_reset():
+    white, black = Scripted("white"), Scripted("black")
+    with pytest.raises(ValueError, match="null move"):
+        play_game(white, black, opening=("e2e4", "0000"))
+    assert white.new_game_calls == black.new_game_calls == 0
+
+
+def test_null_san_opening_move_is_rejected(monkeypatch):
+    from chessbot.arena import openings
+
+    monkeypatch.setattr(openings, "_LINES", "e4 --")
+    # Exercise the parser regardless of whether earlier tests cached the book.
+    with pytest.raises(ValueError, match=r"bad opening line .*null move"):
+        get_openings.__wrapped__()
 
 
 # --------------------------------------------------------------------------
@@ -555,6 +601,31 @@ def test_cheating_players_are_counted_in_a_match():
     assert summary["a_wins"] == 0 and summary["a_losses"] == 10
     assert summary["elo_a_minus_b"]["bound"] == "<"
     json.dumps(summary, allow_nan=False)
+
+
+def test_match_counts_malformed_move_forfeits_and_writes_legal_pgn(tmp_path):
+    match = play_match(lambda: NotAMove("broken", chess.Move(64, 65)), "greedy", games=4)
+    assert match.record() == (0, 0, 4)
+    assert match_module.count_forfeits(match.games, "broken") == {"illegal_moves": 4, "exceptions": 0}
+    assert {g.result for g in match.games if g.white == "broken"} == {"0-1"}
+    assert {g.result for g in match.games if g.black == "broken"} == {"1-0"}
+
+    path = tmp_path / "games.pgn"
+    match_module.write_pgn(match.games, path)
+    with path.open() as handle:
+        games = list(iter(lambda: chess.pgn.read_game(handle), None))
+    assert len(games) == len(match.games)
+    for pgn, result in zip(games, match.games):
+        assert not pgn.errors
+        assert pgn.headers["Termination"] == "illegal_move"
+        assert pgn.headers["Offender"] == "broken"
+        assert pgn.headers["Result"] == result.result
+        board = pgn.board()
+        moves = tuple(pgn.mainline_moves())
+        assert tuple(move.uci() for move in moves) == result.moves
+        for move in moves:
+            assert move in board.legal_moves
+            board.push(move)
 
 
 def test_round_robin_and_ladder_summary(tmp_path):

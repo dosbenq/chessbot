@@ -78,6 +78,27 @@ def _forfeit(loser_is_white: bool) -> str:
     return "0-1" if loser_is_white else "1-0"
 
 
+def _illegal_move_detail(board: chess.Board, move: object) -> str | None:
+    """Validate the response before passing it to python-chess's legality check."""
+    if not isinstance(move, chess.Move):
+        return f"returned {type(move).__name__} instead of chess.Move"
+    # Move's constructor does not validate these fields. Bad indexes can raise
+    # in the legality check or while formatting the move.
+    for square in (move.from_square, move.to_square):
+        if type(square) is not int or not 0 <= square < len(chess.SQUARES):
+            return "returned a move with an invalid square"
+    if move.drop is not None:
+        return "returned a drop move in standard chess"
+    if move.promotion is not None and (
+        type(move.promotion) is not int
+        or move.promotion not in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+    ):
+        return "returned a move with an invalid promotion"
+    if move not in board.legal_moves:
+        return f"returned illegal move {move.uci()}"
+    return None
+
+
 def _natural_end(board: chess.Board, max_plies: int) -> tuple[str, str] | None:
     """Return (result, termination) if the game is over, else ``None``."""
     outcome = board.outcome()  # checkmate, stalemate, insufficient material, 75-move, fivefold
@@ -110,7 +131,10 @@ def play_game(
     """
     board = chess.Board()
     for uci in opening:
-        board.push_uci(uci)  # an illegal opening is a bug in the caller: raise loudly
+        move = board.parse_uci(uci)
+        if not move:  # python-chess also accepts null moves for analysis
+            raise ValueError(f"null move {uci!r} in opening")
+        board.push(move)
 
     players = (white, black)
     # new_game on *both* players before the first move, as the contract promises.
@@ -132,19 +156,20 @@ def play_game(
 
         mover = players[0] if board.turn == chess.WHITE else players[1]
         loser_is_white = board.turn == chess.WHITE
+        position = board.copy()  # player mutations cannot affect the arena board
         try:
-            # A copy: whatever the player does to it, the real board is untouched.
-            move = mover.choose_move(board.copy())
+            move = mover.choose_move(position)
         except Exception as exc:
             return _finish(
                 white, black, _forfeit(loser_is_white), EXCEPTION, mover.name,
                 f"{type(exc).__name__}: {str(exc)[:100]}", opening_index, opening, board,
             )
         # Legality is decided by the library, on the real board, for every move.
-        if not isinstance(move, chess.Move) or move not in board.legal_moves:
+        detail = _illegal_move_detail(board, move)
+        if detail is not None:
             return _finish(
                 white, black, _forfeit(loser_is_white), ILLEGAL_MOVE, mover.name,
-                f"returned {move!r}", opening_index, opening, board,
+                detail, opening_index, opening, board,
             )
         board.push(move)
         if on_move is not None:
