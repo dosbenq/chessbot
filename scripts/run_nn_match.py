@@ -11,6 +11,11 @@ One command per step; summaries go to results/nn-v1/, game records (PGN, git-ign
     uv run python scripts/run_nn_match.py match equal-depth --depth 4 --workers 6
     uv run python scripts/run_nn_match.py match pessimistic --n 20000 --nn-nodes M_LOW --workers 6
     uv run python scripts/run_nn_match.py report                      # merge parts into summary.json / summary.md
+    uv run python scripts/run_nn_match.py refresh-metadata            # rewrite only "command" and "commits" of stored parts
+
+Every step that plays or times games records which engine and network commits it measured. When the working
+tree is a local merge (this branch plus the engine branch), pass them explicitly:
+``--engine-commit <sha> --network-commit <sha>``. Each must be an ancestor of HEAD, or the script stops.
 
 ``M`` is ``round(N * nps_neural / nps_baseline)`` from the speed step (``speed`` prints it).
 The arena accepts zero-argument factories only if they pickle, so players are built by the
@@ -169,20 +174,63 @@ COMPARISONS = {
 }
 
 
-def commits() -> dict:
-    def rev(ref: str) -> str | None:
-        r = subprocess.run(["git", "rev-parse", ref], capture_output=True, text=True)
-        return r.stdout.strip() if r.returncode == 0 else None
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True)
 
-    # The local working tree is a merge: first parent = network branch tip, second parent = engine branch tip.
-    return {
-        "network_commit (first parent of the local merge)": rev("HEAD^1"),
-        "engine_commit (second parent of the local merge)": rev("HEAD^2"),
-        "combined_local_tree_head": rev("HEAD"),
+
+def head_is_merge() -> bool:
+    out = _git("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()
+    return len(out) > 2
+
+
+def resolve_commit(ref: str, label: str) -> str:
+    """Full sha of ``ref``, which must be a commit that is an ancestor of HEAD (else exit with a clear message)."""
+    r = _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if r.returncode != 0:
+        sys.exit(f"{label} {ref!r} is not a commit known to this repository")
+    full = r.stdout.strip()
+    if _git("merge-base", "--is-ancestor", full, "HEAD").returncode != 0:
+        sys.exit(f"{label} commit {full} is not an ancestor of HEAD, so this tree does not contain it")
+    return full
+
+
+def commits(args) -> dict:
+    """The engine and network commits being measured, verified; never the sha of a local merge commit."""
+    engine, network = args.engine_commit, args.network_commit
+    if head_is_merge() and (engine is None or network is None):
+        sys.exit("HEAD is a merge commit (a local combined tree): pass --engine-commit and --network-commit")
+    out = {
+        "engine_commit": resolve_commit(engine or "HEAD", "engine"),
+        "network_commit": resolve_commit(network or "HEAD", "network"),
     }
+    return out
+
+
+def match_command(kind: str, limits: dict, games: int, workers: int, seed: int, max_plies: int) -> str:
+    """The canonical command line of a comparison (commit arguments and --out are left out)."""
+    parts = ["match", kind]
+    if kind in ("decide", "pessimistic"):
+        parts += ["--n", str(limits["baseline_nodes"]), "--nn-nodes", str(limits["neural_nodes"])]
+    elif kind == "equal-nodes":
+        parts += ["--n", str(limits["baseline_nodes"])]
+    else:
+        parts += ["--depth", str(limits["baseline_depth"])]
+    parts += ["--games", str(games), "--workers", str(workers), "--seed", str(seed)]
+    if max_plies != DEFAULT_MAX_PLIES:
+        parts += ["--max-plies", str(max_plies)]
+    return "uv run python scripts/run_nn_match.py " + " ".join(parts)
+
+
+def speed_command(positions: int, nodes: int, rounds: int) -> str:
+    return f"uv run python scripts/run_nn_match.py speed --positions {positions} --nodes {nodes} --rounds {rounds}"
+
+
+def sanity_command(nodes: int, ref_games: int) -> str:
+    return f"uv run python scripts/run_nn_match.py sanity --nodes {nodes} --ref-games {ref_games}"
 
 
 def cmd_match(args) -> int:
+    recorded_commits = commits(args)  # fail before playing anything if the commits cannot be verified
     if args.kind in ("decide", "pessimistic"):
         if args.nn_nodes is None:
             sys.exit("--nn-nodes is required (the neural player's node budget M)")
@@ -210,13 +258,13 @@ def cmd_match(args) -> int:
             "comparison": args.kind,
             "tag": tag,
             "limits": limits,
-            "command": "uv run python scripts/run_nn_match.py match " + " ".join(sys.argv[2:]),
+            "command": match_command(args.kind, limits, args.games, args.workers, args.seed, args.max_plies),
             "seed": args.seed,
             "max_plies": args.max_plies,
             "workers": args.workers,
             "wall_seconds": round(elapsed),
             "load_average_at_end": [round(x, 2) for x in os.getloadavg()],
-            "commits": commits(),
+            "commits": recorded_commits,
         }
     )
     (RESULTS / f"part-{tag}.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
@@ -255,6 +303,7 @@ def make_positions(count: int, seed: int) -> list[chess.Board]:
 
 
 def cmd_speed(args) -> int:
+    recorded_commits = commits(args)
     from chessbot.engine import EnginePlayer
     from chessbot.nn.infer import NetworkEvaluator
 
@@ -328,7 +377,8 @@ def cmd_speed(args) -> int:
         "caveat": "Measured on a busy machine, interleaved; re-measure on an idle machine before treating as final.",
         "neural_nodes_for_equal_time": {str(n): round(n * ratio) for n in (5000, 20000)},
         "neural_nodes_pessimistic_minus20pct": {str(n): round(0.8 * n * ratio) for n in (5000, 20000)},
-        "commits": commits(),
+        "command": speed_command(args.positions, args.nodes, args.rounds),
+        "commits": recorded_commits,
     }
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "part-speed.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
@@ -342,6 +392,7 @@ def cmd_speed(args) -> int:
 
 
 def cmd_sanity(args) -> int:
+    recorded_commits = commits(args)
     from chessbot.engine import EnginePlayer
     from chessbot.nn.infer import NetworkEvaluator
 
@@ -368,6 +419,8 @@ def cmd_sanity(args) -> int:
     differ = sum(a.choose_move(x) != b.choose_move(x) for x in boards)
     report["positions_where_players_choose_different_moves"] = f"{differ} of {len(boards)}"
     report["nodes_per_move"] = args.nodes
+    report["command"] = sanity_command(args.nodes, args.ref_games)
+    report["commits"] = recorded_commits
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "part-sanity.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
@@ -394,6 +447,36 @@ def verdict(parts: dict) -> str:
     return "ships"
 
 
+META_KEYS = ("command", "commits")
+
+
+def cmd_refresh(args) -> int:
+    """Rewrite only the metadata ("command", "commits") of the stored part files, then rebuild the summaries.
+
+    The command is rebuilt from fields stored in the part itself; the commits are the verified ones given on the
+    command line. Any other field changing would be a bug, so it is checked and the script stops if it happens.
+    """
+    recorded_commits = commits(args)
+    for f in sorted(RESULTS.glob("part-*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        before = {k: v for k, v in d.items() if k not in META_KEYS}
+        tag = f.stem[len("part-"):]
+        if tag == "speed":
+            d["command"] = speed_command(d["positions"], d["node_budget_per_position"], d["rounds"])
+        elif tag == "sanity":
+            refs = d["neural_vs_references"]["greedy"]
+            d["command"] = sanity_command(d["nodes_per_move"], refs["w"] + refs["d"] + refs["l"])
+        else:
+            d["command"] = match_command(
+                d["comparison"], d["limits"], d["games"], d["workers"], d["seed"], d["max_plies"]
+            )
+        d["commits"] = recorded_commits
+        assert {k: v for k, v in d.items() if k not in META_KEYS} == before, f"{f.name}: a result field changed"
+        f.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+        print(f"refreshed metadata of {f.name}")
+    return cmd_report(args)
+
+
 def cmd_report(args) -> int:
     parts = {}
     for f in sorted(RESULTS.glob("part-*.json")):
@@ -409,14 +492,18 @@ def cmd_report(args) -> int:
         "sanity": sanity,
         "comparisons": parts,
     }
+    confirmation = RESULTS / "confirmation.json"
+    if confirmation.exists():
+        summary["independent_confirmation"] = json.loads(confirmation.read_text(encoding="utf-8"))
     (RESULTS / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    text = markdown(summary)
+    notes = RESULTS / "notes.md"
+    text = markdown(summary, notes.read_text(encoding="utf-8") if notes.exists() else "")
     (RESULTS / "summary.md").write_text(text, encoding="utf-8")
     print(text)
     return 0
 
 
-def markdown(s: dict) -> str:
+def markdown(s: dict, notes: str = "") -> str:
     L = [
         "# Neural evaluation vs hand-written evaluation (issue #4)",
         "",
@@ -440,6 +527,9 @@ def markdown(s: dict) -> str:
             "Re-measure on an idle machine before treating this as final.",
             "",
         ]
+        ic = s.get("independent_confirmation")
+        if ic:
+            L += [f"**Qualification.** {ic['speed_qualification']}", ""]
     L += [
         "## Comparisons (neural player first)",
         "",
@@ -467,23 +557,69 @@ def markdown(s: dict) -> str:
             f"{p['a_losses_by_termination']} | {p['a_as_white_score']:.3f} / {p['a_as_black_score']:.3f} |"
         )
     L.append("")
+    cm = (s.get("speed") or {}).get("commits")
+    if cm:
+        L += [
+            "## Commits measured by this pull request's own runs",
+            "",
+            f"Network: `{cm['network_commit']}`. Engine: `{cm['engine_commit']}` (the engine branch tip at the time of "
+            "the run). The engine has since received review fixes (depth-limited node cap, stalemate detection in the "
+            "capture search, castling-rights keys); those are not in these five comparisons. All five use this one engine "
+            "version. See the independent confirmation below for the merged engine.",
+            "",
+        ]
+    sn = s.get("sanity")
+    if sn:
+        g, r = sn["neural_vs_references"]["greedy"], sn["neural_vs_references"]["random"]
+        L += [
+            "## Sanity checks",
+            "",
+            f"{sn['both_complete_games']['games']} games between the two players finished with "
+            f"{sn['both_complete_games']['illegal_moves_and_exceptions']} illegal moves or exceptions; the same match "
+            f"played twice gave identical games: {sn['same_match_twice_identical_games']}. The neural player scored "
+            f"{g['w']}-{g['d']}-{g['l']} against `greedy` and {r['w']}-{r['d']}-{r['l']} against `random` "
+            f"({sn['nodes_per_move']} nodes per move). The two players chose different moves in "
+            f"{sn['positions_where_players_choose_different_moves']} test positions.",
+            "",
+        ]
+    if notes:
+        L += [notes.rstrip(), ""]
+    ic = s.get("independent_confirmation")
+    if ic:
+        L += [
+            "## Independent confirmation on the merged engine",
+            "",
+            f"**These numbers were produced by the reviewer ({ic['reviewer']}), not by this pull request's own runs.** "
+            f"Source: [{ic['source_label']}]({ic['source_url']}). Engine `{ic['engine_commit']}`; speed ratio "
+            f"{ic['speed_ratio']} {ic['speed_ratio_conditions']}. Each comparison is 256 games, the full opening pool, both "
+            "colours; illegal moves and exceptions were 0 in each.",
+            "",
+            "| Comparison | W/D/L (neural) | Score | Arena Elo [95%] | Paired Elo [95%] |",
+            "|---|---|---|---|---|",
+        ]
+        for c in ic["comparisons"]:
+            L.append(f"| {c['name']} | {c['wdl']} | {c['score']} | {c['arena']} | {c['paired']} |")
+        L += ["", f"**What the games show.** {ic['games_paragraph']}", ""]
     return "\n".join(L)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sp = sub.add_parser("speed")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--engine-commit", help="engine commit being measured (required when HEAD is a local merge)")
+    common.add_argument("--network-commit", help="network commit being measured (required when HEAD is a local merge)")
+    sp = sub.add_parser("speed", parents=[common])
     sp.add_argument("--positions", type=int, default=40)
     sp.add_argument("--nodes", type=int, default=2000, help="node budget per position")
     sp.add_argument("--rounds", type=int, default=8)
     sp.set_defaults(fn=cmd_speed)
-    sa = sub.add_parser("sanity")
+    sa = sub.add_parser("sanity", parents=[common])
     sa.add_argument("--nodes", type=int, default=2000)
     sa.add_argument("--ref-games", type=int, default=40)
     sa.add_argument("--workers", type=int, default=4)
     sa.set_defaults(fn=cmd_sanity)
-    m = sub.add_parser("match")
+    m = sub.add_parser("match", parents=[common])
     m.add_argument("kind", choices=sorted(COMPARISONS), help="; ".join(f"{k}: {v}" for k, v in COMPARISONS.items()))
     m.add_argument("--n", type=int, default=20000, help="baseline node budget (decide, pessimistic, equal-nodes)")
     m.add_argument("--nn-nodes", type=int, help="neural node budget (decide, pessimistic)")
@@ -496,6 +632,8 @@ def main() -> int:
     m.set_defaults(fn=cmd_match)
     r = sub.add_parser("report")
     r.set_defaults(fn=cmd_report)
+    rf = sub.add_parser("refresh-metadata", parents=[common], help=cmd_refresh.__doc__.split("\n")[0])
+    rf.set_defaults(fn=cmd_refresh)
     args = ap.parse_args()
     return args.fn(args)
 
