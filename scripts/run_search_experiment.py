@@ -434,6 +434,8 @@ MATCH_ORDER = [
     ("early", "selective", "full", 5_000),
     ("ablation-null", "null-only", "full", 5_000),
     ("ablation-lmr", "lmr-only", "full", 5_000),
+    ("ablation-null-20k", "null-only", "full", 20_000),
+    ("ablation-lmr-20k", "lmr-only", "full", 20_000),
 ]
 
 
@@ -441,7 +443,26 @@ def _load(path: Path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def build_report(out: Path) -> dict:
+def compare_runs(current: dict, previous: dict) -> dict:
+    """Opening pairs whose score for A changed between two runs of the same
+    comparison, and in which direction (computed from the stored per-opening
+    scores; each is the mean of the opening's two colour-swapped games)."""
+    now, before = current["per_opening_score"], previous["per_opening_score"]
+    better = [i for i, (x, y) in enumerate(zip(now, before)) if x > y]
+    worse = [i for i, (x, y) in enumerate(zip(now, before)) if x < y]
+    return {
+        "openings": len(now),
+        "changed": len(better) + len(worse),
+        "a_better_now": len(better),
+        "a_worse_now": len(worse),
+        "opening_indexes_a_better": better,
+        "opening_indexes_a_worse": worse,
+        "previous_record": [previous["a_wins"], previous["draws"], previous["a_losses"]],
+        "previous_score": previous["score"],
+    }
+
+
+def build_report(out: Path, previous: Path | None = None) -> dict:
     matches = {}
     for label, a, b, nodes in MATCH_ORDER:
         data = _load(out / f"match_{a}_vs_{b}_n{nodes}.json")
@@ -457,6 +478,12 @@ def build_report(out: Path) -> dict:
         "tactics": _load(out / "tactics.json"),
         "sanity": _load(out / "sanity.json"),
     }
+    if previous is not None:
+        summary["changed_vs_previous_run"] = {}
+        for label, m in matches.items():
+            old = _load(previous / f"match_{m['a']}_vs_{m['b']}_n{m['nodes_per_move']}.json")
+            if old is not None:
+                summary["changed_vs_previous_run"][label] = compare_runs(m, old)
     deciding, early = matches.get("deciding"), matches.get("early")
     if deciding is not None:
         low = deciding["ship_interval"]["low"]
@@ -512,6 +539,22 @@ def markdown(s: dict) -> str:
                   "|---|---|---|---|---|---|---|"]
         lines += [f"| {r['mate_in']} | {r['nominal_depth']} | {r['positions']} | {r['full_finds']} | {r['selective_finds']} "
                   f"| {r['selective_misses_where_full_finds']} | {r['miss_rate']} |" for r in t["rows"]]
+    if s.get("changed_vs_previous_run"):
+        lines += ["", "Opening pairs whose score changed against the run before the stalemate fix "
+                      "(A = first player):", ""]
+        for label, c in s["changed_vs_previous_run"].items():
+            lines.append(f"- {label}: {c['changed']} of {c['openings']} changed; A better in {c['a_better_now']}, "
+                         f"worse in {c['a_worse_now']}.")
+    lines += ["", "Notes (what is and is not known):",
+              "- Null-move pruning fires rarely at 5,000 nodes (the reviewer measured about 9 attempts per search, "
+              "half of searches none), so a 5,000-node null-only result says little about the technique.",
+              "- At 20,000 nodes the reviewer's own run of null-only against full gave +63 [+25, +103] (reviewer's "
+              "measurement, on the code before the stalemate fix). Where the gain comes from is therefore not settled "
+              "by the 5,000-node ablation; see the 20,000-node ablation rows above if they are present.",
+              "- Tactical safety, as measured by the reviewer on proven mates: selective misses 3 of 47 mate-in-3 "
+              "searches at equal nominal depth (late-move reductions), and a mate in 4 at depths 6 and 7; none turned a "
+              "win into a non-win, and at 20,000 nodes both modes found them. The 0 of 440 above came from an easy "
+              "position set and measures little."]
     return "\n".join(lines) + "\n"
 
 
@@ -522,6 +565,8 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--out", required=True, help="scratch directory for raw results and game records")
         p.add_argument("--workers", type=int, default=4)
+        if name == "report":
+            p.add_argument("--previous", help="directory of an earlier run, to count changed opening pairs")
         if name == "match":
             p.add_argument("--a", required=True, choices=sorted(VARIANTS))
             p.add_argument("--b", required=True, choices=sorted(VARIANTS))
@@ -544,7 +589,7 @@ def main() -> int:
     elif args.cmd == "sanity":
         print(json.dumps(run_sanity(out, args.workers), indent=1))
     else:
-        build_report(out)
+        build_report(out, Path(args.previous) if args.previous else None)
         print(markdown(json.loads((REPO_RESULTS / "summary.json").read_text())))
     return 0
 
