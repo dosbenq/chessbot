@@ -125,12 +125,28 @@ def _base_name(text: str) -> str:
     return text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 
+def as_uci_bool(value: object) -> bool | None:
+    """``True``/``False`` for a real bool or the text ``true``/``false`` (any case,
+    surrounding spaces ignored); ``None`` for anything else (``0``, ``no``, ...)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    return None
+
+
 def uci_player_name(argv: Sequence[str], limit: chess.engine.Limit, options: Mapping[str, object]) -> str:
     """Default name of an external engine: executable base name, limits, options.
 
     Never contains a directory: results are published, and a path would reveal
     where the engine lives on the machine that ran the match. Option values that
     look like paths (``EvalFile=/home/me/net.nnue``) are cut to their last part.
+
+    The name exists before the engine starts, when option types are unknown, so a
+    value that is unambiguously a boolean (a real bool, or ``true``/``false`` in
+    any case) is written in one form, ``true``/``false``: ``=False`` and
+    ``=false`` name the same player. Other spellings (``0``, ``no``) are left as
+    given; a ``check`` option with such a value is refused at start-up.
     """
     parts = ["uci:" + _base_name(argv[0])]
     if limit.depth is not None:
@@ -138,7 +154,8 @@ def uci_player_name(argv: Sequence[str], limit: chess.engine.Limit, options: Map
     if limit.nodes is not None:
         parts.append(f"nodes={limit.nodes}")
     for key, value in options.items():
-        text = str(value)
+        flag = as_uci_bool(value)
+        text = str(value) if flag is None else ("true" if flag else "false")
         if "/" in text or "\\" in text:
             text = _base_name(text)
         parts.append(f"{key}={text}")
@@ -233,13 +250,45 @@ class UciPlayer:
     def _setup_timeout(self) -> float:
         return ENGINE_SETUP_TIMEOUT if self.startup_timeout is None else self.startup_timeout
 
+    def _typed_options(self, engine: chess.engine.SimpleEngine) -> dict[str, object]:
+        """The options to send, checked against the types the engine reported.
+
+        python-chess turns any string except ``"false"`` into a true ``check``
+        value (``"False"``, ``"0"``, ``"no"`` would switch the option on), so a
+        ``check`` option accepts only a real bool or ``true``/``false`` and is
+        passed on as a real bool. Other types are left to python-chess, which
+        already rejects unknown options and bad or out-of-range ``spin`` values;
+        here they only may not be given a bool or a non-canonical ``True``/``FALSE``.
+        """
+        known = getattr(engine, "options", None) or {}  # test doubles may not report any
+        typed: dict[str, object] = {}
+        for key, value in self.options.items():
+            declared = known.get(key)
+            if declared is not None and declared.type == "check":
+                flag = as_uci_bool(value)
+                if flag is None:
+                    raise ValueError(f"option {key!r} is a check option and needs true or false, got {value!r}")
+                value = flag
+            elif declared is not None:
+                # The name writes boolean-looking values as true/false, so such a
+                # value must already be exactly that, or the name would not match
+                # what the engine receives (and a real bool would reach a spin as 1).
+                if isinstance(value, bool):
+                    raise ValueError(f"option {key!r} is a {declared.type} option and cannot take a boolean, got {value!r}")
+                if isinstance(value, str) and as_uci_bool(value) is not None and value not in ("true", "false"):
+                    raise ValueError(
+                        f"option {key!r} is a {declared.type} option; write true or false exactly (lower case, no spaces), got {value!r}"
+                    )
+            typed[key] = value
+        return typed
+
     def _ensure_started(self) -> chess.engine.SimpleEngine:
         """Launch the engine if it is not running; raises whatever went wrong."""
         if self._engine is None:
             engine = chess.engine.SimpleEngine.popen_uci(self.argv, timeout=self._setup_timeout())
             try:
                 if self.options:
-                    engine.configure(self.options)
+                    engine.configure(self._typed_options(engine))
                 engine.ping()  # setoption has no reply; isready/readyok proves the engine took it
             except BaseException:
                 _shut_down(engine)  # never masks the error that got us here
