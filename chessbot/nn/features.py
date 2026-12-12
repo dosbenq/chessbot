@@ -20,9 +20,10 @@ exactly.  Only piece placement and the side to move matter: no castling rights, 
 en-passant square, no move counters, no history.  Batches pad each list to 32 with
 ``PAD`` (768, one past the last real index).
 
-This is the "HalfKP-free" simplest layout: piece-square features of both sides, without
-the king-square bucketing of the published NNUE input.  Two perspectives and the
-side-to-move ordering follow the NNUE family; see the pull request for the comparison.
+This is the simplest published NNUE input, the 768-feature "A" set (colour x piece type x
+square, at most 32 active), with two perspectives, a vertical flip for Black and the side
+to move first, as in the Stockfish NNUE documentation.  It has no king-square term
+(HalfKP/HalfKA) and no horizontal mirroring or king buckets; see the pull request.
 
 Target
 ------
