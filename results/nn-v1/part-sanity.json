@@ -1,0 +1,54 @@
+{
+  "both_complete_games": {
+    "games": 8,
+    "illegal_moves_and_exceptions": 0,
+    "terminations": {
+      "checkmate": 8
+    }
+  },
+  "same_match_twice_identical_games": true,
+  "neural_vs_references": {
+    "greedy": {
+      "w": 40,
+      "d": 0,
+      "l": 0,
+      "elo": {
+        "elo": 800.0,
+        "low": 406.0,
+        "high": 800.0,
+        "bound": ">",
+        "score": 1.0,
+        "games": 40,
+        "wins": 40,
+        "draws": 0,
+        "losses": 0
+      },
+      "forfeits": {
+        "illegal_moves": 0,
+        "exceptions": 0
+      }
+    },
+    "random": {
+      "w": 40,
+      "d": 0,
+      "l": 0,
+      "elo": {
+        "elo": 800.0,
+        "low": 406.0,
+        "high": 800.0,
+        "bound": ">",
+        "score": 1.0,
+        "games": 40,
+        "wins": 40,
+        "draws": 0,
+        "losses": 0
+      },
+      "forfeits": {
+        "illegal_moves": 0,
+        "exceptions": 0
+      }
+    }
+  },
+  "positions_where_players_choose_different_moves": "18 of 40",
+  "nodes_per_move": 2000
+}
