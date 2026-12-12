@@ -164,6 +164,8 @@ def get_openings() -> tuple[tuple[str, ...], ...]:
         for san in text.split():
             try:
                 move = board.parse_san(san)
+                if not move:
+                    raise ValueError(f"null move {san!r}")
             except ValueError as exc:
                 raise ValueError(f"bad opening line {text!r}: {exc}") from exc
             ucis.append(move.uci())
