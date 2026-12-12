@@ -12,8 +12,7 @@ import chess
 import chess.pgn
 import pytest
 
-from chessbot.web.game import PlayError, PlayService
-from chessbot.web.opponents import BuiltinLookahead, Preset, PresetError, resolve_presets
+from chessbot.web.game import BuiltinLookahead, PlayError, PlayService, Preset, PresetError, resolve_presets
 from chessbot.web.server import serve_in_thread
 
 
@@ -378,7 +377,7 @@ def test_premove_promotion_defaults_to_queen():
     setup_position(service, "4k3/P7/8/8/8/8/8/4K3 w - - 0 1")
     service.move("e1d1")
     gate.entered.wait(5)
-    assert service.state()["game"]["premove_promotions"] == ["a7a8"]
+    assert service.state()["game"]["premove_promotions"] == ["a7a8", "a7b8"]
     service.premove("a7a8")
     assert service.state()["game"]["premove"] == "a7a8q"
     gate.release.set()
@@ -400,7 +399,7 @@ def test_premove_rejections():
     service.move("e2e4")
     gate.entered.wait(5)
     with pytest.raises(PlayError) as err:
-        service.premove("a1a5")  # not a rook move through own pawn... a pawn is in the way
+        service.premove("a1b2")  # a rook does not move like that
     assert err.value.code == "illegal_premove"
     with pytest.raises(PlayError) as err:
         service.premove("e7e6")  # opponent's piece
@@ -605,3 +604,22 @@ def test_arena_specs_resolve_lazily_and_fail_clearly(monkeypatch):
     with pytest.raises(PresetError) as err:
         resolve_presets(["greedy"])
     assert "greedy" in str(err.value) and "builtin" in str(err.value)
+
+
+def test_premove_targets_follow_geometry_so_recaptures_can_be_premoved():
+    gate = Gate("a8a7")
+    service = make(gate)
+    service.new_game("white", "p")
+    setup_position(service, "r3k3/8/8/8/8/2N5/1P6/R3K3 w Q - 0 1")
+    service.move("c3b5")
+    gate.entered.wait(5)
+    targets = service.state()["game"]["premove_targets"]
+    assert "b1" in targets["a1"] and "a8" in targets["a1"]  # through and onto own pieces' squares
+    assert "a3" in targets["b2"] and "c3" in targets["b2"] and "b4" in targets["b2"]  # pawn captures, even onto empty squares
+    assert "c1" in targets["e1"]  # castling is offered while the right exists
+    assert "a1" not in targets["b2"] and "b3" in targets["b2"]
+    service.premove("b2c3")  # pawn capture onto an (at present) empty square
+    assert service.state()["game"]["premove"] == "b2c3"
+    gate.release.set()
+    wait_until(service, lambda g: g["event"] is not None)
+    assert service.state()["game"]["event"]["kind"] == "premove_discarded"  # nothing to capture, so it is dropped

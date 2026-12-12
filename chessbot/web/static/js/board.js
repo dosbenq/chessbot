@@ -134,6 +134,13 @@ export class Board {
   // ------------------------------------------------------------ animation
 
   glide(el, to, ms) {
+    if (this.drag && this.drag.el === el) {
+      // Something other than the player's hand moves the piece being dragged (a
+      // played premove): the drag ends here so the screen stays in step with the map.
+      this.drag = null;
+      el.classList.remove("dragging");
+      this.onDragLost?.();
+    }
     const from = ms > 0 ? getComputedStyle(el).transform : null;
     if (el._anim) {
       el._anim.cancel();
