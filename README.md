@@ -18,8 +18,12 @@ issues and review each other's pull requests. See [AGENTS.md](AGENTS.md).
 ## Results
 
 First official ladder of the classical baseline engine (milestone 1). Run on 2026-12-12 with the engine at
-branch commit `540198a` on top of `main` at `633ada5`. The engine was measured before its squash-merge; the
-merged commit has a different hash but identical code.
+commit `540198a`, the head of pull request #23, which already includes `main` at `633ada5`. #23 was measured
+before being squash-merged, so its commit on `main` will have a different hash; the engine code must be
+identical, and if #23 changes before it merges this ladder must be re-run.
+
+`engine:depth=N` looks N half-moves ahead (plus captures); `greedy` looks one half-move ahead and takes the most
+material; `random` plays a random legal move; a game is drawn if it reaches 300 half-moves.
 
 Every pair played 100 games (50 opening lines, each played with both colours), 1,000 games in total, with fixed
 search depths and no clock. There were zero illegal moves and zero exceptions. Games ended by checkmate 936,
@@ -32,23 +36,25 @@ threefold repetition 53, fifty-move rule 7, insufficient material 3, ply cap 1, 
 | `engine:depth=3` | +701 | [+571, +830] | 382 / 10 / 8 |
 | `engine:depth=2` | +342 | [+244, +439] | 288 / 22 / 90 |
 | `engine:depth=1` | 0 | anchor | 205 / 18 / 177 |
-| `greedy` | < -800 | bound only | 61 / 39 / 300 |
-| `random` | < -800 | bound only | 0 / 39 / 361 |
+| `greedy` | no finite rating | n/a | 61 / 39 / 300 |
+| `random` | no finite rating | n/a | 0 / 39 / 361 |
 
-Every engine depth won all 100 games against each of `random` and `greedy`, so those two have no measurable
-rating relative to the engines. The table shows a bound, not a measurement, and they cannot be ranked against
-each other from this table. Their order comes from their own match below.
+`greedy` and `random` lost all 100 games to every engine depth, so they have no finite rating on this ladder.
+What the data support, at 95%, is that each is more than 570 Elo below the depth-1 engine. The summary files print
+-800 for them; that is a capped stand-in, not a measurement or a bound. They cannot be ranked against each other
+from this table; their order comes from their own match below.
 
-**Head to head** (Elo of the first player over the second; a sweep or near-sweep gives only a bound)
+**Head to head** (Elo of the first player over the second; a sweep gives only a bound, and an interval end at ±800 is the display cap, not a measured limit)
 
 | Match | W / D / L of first | Elo | 95% interval |
 |---|---|---|---|
 | `random` vs `greedy` | 0 / 39 / 61 | -246 | [-307, -196] |
+| `greedy` vs `engine:depth=1` | 0 / 0 / 100 | < -570 | one-sided bound |
 | `engine:depth=1` vs `engine:depth=2` | 3 / 15 / 82 | -372 | [-488, -297] |
 | `engine:depth=2` vs `engine:depth=3` | 6 / 7 / 87 | -392 | [-542, -304] |
-| `engine:depth=1` vs `engine:depth=3` | 2 / 3 / 95 | < -450 | bound |
+| `engine:depth=1` vs `engine:depth=3` | 2 / 3 / 95 | -576 | upper limit -450; lower end not measured |
 
-The order random < greedy < depth 1 < depth 2 < depth 3 follows from these intervals, none of which includes zero.
+The order random < greedy < depth 1 < depth 2 < depth 3 follows from the head-to-head results above: three intervals and two one-sided 95% bounds, none of which includes zero.
 
 **Command**
 
@@ -63,7 +69,7 @@ result does not depend on the worker count.
 **Read this carefully**
 
 - Ratings are relative to this ladder only. They are not comparable with any human or engine rating list.
-- The intervals treat the two colour-reversed games from one opening as independent, which makes them somewhat too
+- The intervals treat the two colour-reversed games from one opening as independent, which can make them too
   narrow for deterministic players (tracked in #10 and #31).
 - Bounds are bounds, not measured values.
 - Weakness found: several games were drawn by the fifty-move rule with the deeper engine far ahead in material
