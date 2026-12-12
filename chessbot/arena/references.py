@@ -259,9 +259,10 @@ class UciPlayer:
         passed on as a real bool. Other types are left to python-chess, which
         already rejects unknown options and bad or out-of-range ``spin`` values.
         """
+        known = getattr(engine, "options", None) or {}  # test doubles may not report any
         typed: dict[str, object] = {}
         for key, value in self.options.items():
-            declared = engine.options.get(key)
+            declared = known.get(key)
             if declared is not None and declared.type == "check":
                 flag = as_uci_bool(value)
                 if flag is None:
