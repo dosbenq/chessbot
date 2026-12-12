@@ -36,6 +36,14 @@ class EnginePlayer:
         (worker processes) it must be a module-level function or other
         picklable callable.
 
+    selective:
+        ``False`` (the default) is the plain full-width search: ``depth=N``
+        examines every line N plies deep. ``True`` adds null-move pruning and
+        late-move reductions, which skip or shorten lines that are probably
+        bad so the engine can look deeper for the same number of nodes. Its
+        ``depth`` is then only nominal, and it can overlook things the plain
+        search sees. Strength is judged at node budgets (issue #49).
+
     After each ``choose_move`` the statistics of that search are available as
     ``last_result`` (a :class:`SearchResult`) and through ``last_nodes``,
     ``last_depth`` and ``last_score``.
@@ -47,6 +55,7 @@ class EnginePlayer:
         nodes: int | None = None,
         name: str | None = None,
         evaluate: Callable[[chess.Board], int] | None = None,
+        selective: bool = False,
     ):
         if depth is None and nodes is None:
             raise ValueError("EnginePlayer needs a depth, a node budget, or both")
@@ -62,9 +71,10 @@ class EnginePlayer:
                 parts.append(f"d{depth}")
             if nodes is not None:
                 parts.append(f"n{nodes}")
-            name = "engine-" + "-".join(parts)
+            name = "engine-" + "-".join(parts) + ("-sel" if selective else "")
         self.name = name
-        self._searcher = Searcher(evaluate)
+        self.selective = selective
+        self._searcher = Searcher(evaluate, selective=selective)
         self.last_result: SearchResult | None = None
 
     def new_game(self) -> None:

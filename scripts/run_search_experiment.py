@@ -1,0 +1,509 @@
+"""Experiment for issue #49: is selective search (null-move pruning + late-move
+reductions) stronger than the plain search at equal node budgets?
+
+Every measurement is a sub-command and writes one JSON file into ``--out``;
+``report`` joins them into ``results/search-selective-v1/summary.{json,md}``.
+
+    uv run python scripts/run_search_experiment.py match --a selective --b full --nodes 20000 --out OUT
+    uv run python scripts/run_search_experiment.py match --a null-only --b full --nodes 5000 --out OUT
+    uv run python scripts/run_search_experiment.py depth --out OUT
+    uv run python scripts/run_search_experiment.py speed --out OUT
+    uv run python scripts/run_search_experiment.py tactics --out OUT
+    uv run python scripts/run_search_experiment.py sanity --out OUT
+    uv run python scripts/run_search_experiment.py report --out OUT
+
+Variants (the only place the two techniques are separated; the engine's public
+option is just ``selective``):
+
+    full       selective=False, the plain search
+    selective  both techniques
+    null-only  null-move pruning only
+    lmr-only   late-move reductions only
+
+All limits are node counts, never time. Both sides of a comparison get the same
+budget, the arena's full opening pool and both colours. Nothing here uses an
+outside engine.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import statistics
+import sys
+import time
+from functools import partial
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import chess  # noqa: E402
+
+from chessbot.arena.elo import elo_difference, score_to_elo  # noqa: E402
+from chessbot.arena.match import (  # noqa: E402
+    DEFAULT_MAX_PLIES,
+    count_forfeits,
+    play_match,
+    write_pgn,
+)
+from chessbot.arena.openings import get_openings, select_openings  # noqa: E402
+from chessbot.engine import EnginePlayer  # noqa: E402
+from chessbot.engine.search import MATE_BOUND, Searcher  # noqa: E402
+
+VARIANTS = {
+    # name: (selective, null-move pruning, late-move reductions)
+    "full": (False, False, False),
+    "selective": (True, True, True),
+    "null-only": (True, True, False),
+    "lmr-only": (True, False, True),
+}
+GAMES = 256
+REPO_RESULTS = Path(__file__).resolve().parents[1] / "results" / "search-selective-v1"
+
+
+# ------------------------------------------------------------------ players
+def make_searcher(variant: str) -> Searcher:
+    selective, null_move, lmr = VARIANTS[variant]
+    searcher = Searcher(selective=selective)
+    searcher._use_null_move = null_move
+    searcher._use_lmr = lmr
+    return searcher
+
+
+def make_player(variant: str, nodes: int) -> EnginePlayer:
+    """A picklable factory target: ``partial(make_player, variant, nodes)``."""
+    selective, null_move, lmr = VARIANTS[variant]
+    player = EnginePlayer(nodes=nodes, selective=selective, name=f"{variant}-n{nodes}")
+    player._searcher._use_null_move = null_move
+    player._searcher._use_lmr = lmr
+    return player
+
+
+def factory(variant: str, nodes: int):
+    return partial(make_player, variant, nodes)
+
+
+# --------------------------------------------------------------- statistics
+def t_quantile_975(df: int) -> float:
+    """Two-sided 95% Student-t quantile (Cornish-Fisher expansion, exact enough
+    for the 127 degrees of freedom used here; no SciPy needed)."""
+    z = 1.959963984540054
+    return (
+        z
+        + (z**3 + z) / (4 * df)
+        + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
+        + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * df**3)
+    )
+
+
+def paired_interval(per_opening: list[float]) -> dict:
+    """t-interval across openings of the mean per-opening score, in Elo.
+
+    Each opening is one observation (the mean of its two colour-swapped games),
+    so the two games of an opening, which share a position, are not counted as
+    independent evidence.
+    """
+    n = len(per_opening)
+    mean = statistics.fmean(per_opening)
+    sd = statistics.stdev(per_opening) if n > 1 else 0.0
+    half = t_quantile_975(n - 1) * sd / math.sqrt(n)
+    low, high = mean - half, mean + half
+    return {
+        "openings": n,
+        "mean_score": round(mean, 4),
+        "sd": round(sd, 4),
+        "elo": round(score_to_elo(mean), 1),
+        "low": round(score_to_elo(low), 1),
+        "high": round(score_to_elo(high), 1),
+    }
+
+
+def widest(arena: dict, paired: dict) -> dict:
+    """The ship rule uses the wider of the two intervals."""
+    a_width = arena["high"] - arena["low"]
+    p_width = paired["high"] - paired["low"]
+    chosen, name = (arena, "arena") if a_width >= p_width else (paired, "paired")
+    return {"which": name, "low": chosen["low"], "high": chosen["high"]}
+
+
+# ------------------------------------------------------------------ matches
+def run_match(a: str, b: str, nodes: int, games: int, workers: int, seed: int, out: Path) -> dict:
+    started = time.time()
+    match = play_match(factory(a, nodes), factory(b, nodes), games, workers, DEFAULT_MAX_PLIES, seed)
+    elapsed = time.time() - started
+    wins, draws, losses = match.record()
+    est = elo_difference(wins, draws, losses)
+    per_opening = []
+    for i in range(0, len(match.games), 2):
+        pair = match.games[i : i + 2]
+        per_opening.append((pair[0].score_for(match.a) + pair[1].score_for(match.a)) / 2)
+    arena = {"elo": round(est.elo, 1), "low": round(est.low, 1), "high": round(est.high, 1), "bound": est.bound}
+    paired = paired_interval(per_opening)
+    summary = {
+        "note": "Elo is relative to this match only, not an absolute rating.",
+        "a": a,
+        "b": b,
+        "a_player": match.a,
+        "b_player": match.b,
+        "nodes_per_move": nodes,
+        "games": len(match.games),
+        "a_wins": wins,
+        "draws": draws,
+        "a_losses": losses,
+        "score": round(est.score, 4),
+        "arena": arena,
+        "paired": paired,
+        "ship_interval": widest(arena, paired),
+        "illegal_moves": {match.a: count_forfeits(match.games, match.a)["illegal_moves"],
+                          match.b: count_forfeits(match.games, match.b)["illegal_moves"]},
+        "exceptions": {match.a: count_forfeits(match.games, match.a)["exceptions"],
+                       match.b: count_forfeits(match.games, match.b)["exceptions"]},
+        "terminations": dict(sorted(_count(g.termination for g in match.games).items())),
+        "openings_seed": seed,
+        "per_opening_score": [round(s, 2) for s in per_opening],
+        "command": f"match --a {a} --b {b} --nodes {nodes} --games {games} --seed {seed}",
+        "elapsed_seconds": round(elapsed, 1),
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    stem = f"match_{a}_vs_{b}_n{nodes}"
+    write_pgn(match.games, out / f"{stem}.pgn")
+    (out / f"{stem}.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+def _count(items) -> dict:
+    counts: dict = {}
+    for item in items:
+        counts[item] = counts.get(item, 0) + 1
+    return counts
+
+
+# ---------------------------------------------------------- position sets
+def sample_positions(count: int, seed: int) -> list[chess.Board]:
+    """Seeded positions from the opening pool plus a few random plies (with
+    some captures forced so material comes off), the same kind a game visits."""
+    rng = random.Random(seed)
+    pool = get_openings()
+    boards = []
+    while len(boards) < count:
+        board = chess.Board()
+        for uci in rng.choice(pool):
+            board.push_uci(uci)
+        for _ in range(rng.choice([0, 4, 10, 20, 40, 70])):
+            moves = list(board.legal_moves)
+            if not moves:
+                break
+            caps = [m for m in moves if board.is_capture(m)]
+            board.push(rng.choice(caps) if caps and rng.random() < 0.4 else rng.choice(moves))
+        if not board.is_game_over():
+            boards.append(board)
+    return boards
+
+
+def run_depth(out: Path, budget: int = 20_000) -> dict:
+    rows = []
+    for i, board in enumerate(sample_positions(12, seed=4949)):
+        row = {"fen": board.fen()}
+        for variant in ("full", "selective"):
+            r = make_searcher(variant).search(board, nodes=budget)
+            row[variant] = {"depth": r.depth, "nodes": r.nodes}
+        rows.append(row)
+    summary = {
+        "nodes_per_move": budget,
+        "positions": rows,
+        "mean_depth": {v: round(statistics.fmean(r[v]["depth"] for r in rows), 2) for v in ("full", "selective")},
+    }
+    (out / "depth.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+def run_speed(out: Path, budget: int = 5_000, repeats: int = 3) -> dict:
+    """Wall-clock nodes per second. This is a report, not a limit: it never
+    feeds back into any search."""
+    boards = sample_positions(20, seed=777)
+    result = {}
+    for variant in ("full", "selective", "null-only", "lmr-only"):
+        rates = []
+        for _ in range(repeats):
+            nodes = 0
+            start = time.perf_counter()
+            for board in boards:
+                nodes += make_searcher(variant).search(board, nodes=budget).nodes
+            rates.append(nodes / (time.perf_counter() - start))
+        result[variant] = {"nodes_per_second": round(statistics.median(rates)), "runs": [round(r) for r in rates]}
+    summary = {"nodes_per_move": budget, "positions": len(boards), "repeats": repeats, "single_process": True, **result}
+    summary["selective_vs_full_speed_ratio"] = round(
+        result["selective"]["nodes_per_second"] / result["full"]["nodes_per_second"], 3
+    )
+    (out / "speed.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+# ----------------------------------------------------------- tactical safety
+def _mates_in(board: chess.Board, k: int, checks_only: bool) -> bool:
+    """Can the side to move force mate within ``k`` of its own moves? Exhaustive
+    over the defender; the attacker may be restricted to checks (still a valid
+    proof when it succeeds)."""
+    for move in board.legal_moves:
+        if checks_only and not board.gives_check(move):
+            continue
+        board.push(move)
+        try:
+            if board.is_checkmate():
+                return True
+            if k > 1 and not board.is_game_over() and all(
+                _after_reply_mates(board, reply, k - 1) for reply in board.legal_moves
+            ):
+                return True
+        finally:
+            board.pop()
+    return False
+
+
+def _after_reply_mates(board: chess.Board, reply: chess.Move, k: int) -> bool:
+    board.push(reply)
+    try:
+        return not board.is_game_over() and _mates_in(board, k, True)
+    finally:
+        board.pop()
+
+
+def mating_first_moves(board: chess.Board, k: int) -> set[chess.Move]:
+    """First moves after which mate is forced within ``k`` moves (proof by
+    exhaustive search; for k=3 the attacker only needs to be able to prove it
+    with checks, so the set can miss quiet mating moves but never contains a
+    wrong one)."""
+    good = set()
+    for move in board.legal_moves:
+        board.push(move)
+        try:
+            if board.is_checkmate():
+                good.add(move)
+            elif k > 1 and not board.is_game_over() and all(
+                _after_reply_mates(board, reply, k - 1) for reply in board.legal_moves
+            ):
+                good.add(move)
+        finally:
+            board.pop()
+    return good
+
+
+def random_endgame(rng: random.Random) -> chess.Board | None:
+    board = chess.Board(None)
+    squares = rng.sample(range(64), 12)
+    board.set_piece_at(squares[0], chess.Piece(chess.KING, chess.WHITE))
+    board.set_piece_at(squares[1], chess.Piece(chess.KING, chess.BLACK))
+    white = rng.choice([[chess.QUEEN], [chess.ROOK], [chess.QUEEN, chess.ROOK], [chess.ROOK, chess.ROOK],
+                        [chess.QUEEN, chess.BISHOP], [chess.ROOK, chess.BISHOP, chess.KNIGHT],
+                        [chess.QUEEN, chess.PAWN], [chess.ROOK, chess.PAWN, chess.PAWN]])
+    black = rng.choice([[], [], [chess.PAWN], [chess.PAWN, chess.PAWN], [chess.KNIGHT], [chess.BISHOP],
+                        [chess.ROOK], [chess.PAWN, chess.KNIGHT]])
+    i = 2
+    for colour, pieces in ((chess.WHITE, white), (chess.BLACK, black)):
+        for piece_type in pieces:
+            square = squares[i]
+            i += 1
+            if piece_type == chess.PAWN and chess.square_rank(square) in (0, 7):
+                return None
+            board.set_piece_at(square, chess.Piece(piece_type, colour))
+    board.turn = chess.WHITE
+    if not board.is_valid() or board.is_game_over() or board.is_check():
+        return None
+    return board
+
+
+def tactical_positions(per_kind: dict[int, int], seed: int = 31337) -> dict[int, list[dict]]:
+    """Positions where White has a proven forced mate in exactly k moves (no
+    shorter mate exists), found by seeded random placement and exhaustive
+    proof."""
+    rng = random.Random(seed)
+    found: dict[int, list[dict]] = {k: [] for k in per_kind}
+    attempts = 0
+    while any(len(found[k]) < per_kind[k] for k in per_kind) and attempts < 400_000:
+        attempts += 1
+        board = random_endgame(rng)
+        if board is None:
+            continue
+        for k in sorted(per_kind):
+            if len(found[k]) >= per_kind[k]:
+                continue
+            if k > 1 and mating_first_moves(board, k - 1):
+                continue  # a shorter mate exists: not "exactly k"
+            moves = mating_first_moves(board, k)
+            if moves:
+                found[k].append({"fen": board.fen(), "mates": sorted(m.uci() for m in moves)})
+                break
+    return found
+
+
+def run_tactics(out: Path, per_kind: dict[int, int] | None = None) -> dict:
+    per_kind = per_kind or {1: 60, 2: 150, 3: 60}
+    positions = tactical_positions(per_kind)
+    report = {}
+    for k, items in positions.items():
+        depth = 2 * k - 1
+        row = {"mate_in": k, "nominal_depth": depth, "positions": len(items)}
+        counts = {v: {"found": 0, "missed": 0, "false_mate": 0} for v in ("full", "selective", "null-only", "lmr-only")}
+        both_found = full_found = selective_misses_given_full = 0
+        for item in items:
+            board = chess.Board(item["fen"])
+            mates = {chess.Move.from_uci(u) for u in item["mates"]}
+            found = {}
+            for variant in counts:
+                r = make_searcher(variant).search(board, depth=depth)
+                ok = r.score > MATE_BOUND and r.move in mates
+                found[variant] = ok
+                counts[variant]["found" if ok else "missed"] += 1
+                if r.score > MATE_BOUND and r.move not in mates:
+                    counts[variant]["false_mate"] += 1
+            if found["full"]:
+                full_found += 1
+                selective_misses_given_full += not found["selective"]
+        row["by_variant"] = counts
+        row["full_width_finds"] = full_found
+        row["selective_misses_where_full_finds"] = selective_misses_given_full
+        row["miss_rate"] = round(selective_misses_given_full / full_found, 4) if full_found else None
+        report[f"mate_in_{k}"] = row
+    total_found = sum(r["full_width_finds"] for r in report.values())
+    total_miss = sum(r["selective_misses_where_full_finds"] for r in report.values())
+    summary = {"by_kind": report, "total_full_width_finds": total_found,
+               "total_selective_misses": total_miss,
+               "overall_miss_rate": round(total_miss / total_found, 4) if total_found else None}
+    (out / "tactics.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    return summary
+
+
+# ------------------------------------------------------------------- sanity
+def run_sanity(out: Path, workers: int, nodes: int = 2000, games: int = 40) -> dict:
+    result = {}
+    for opponent in ("greedy", "random"):
+        match = play_match(factory("selective", nodes), opponent, games, workers, DEFAULT_MAX_PLIES, 0)
+        w, d, l = match.record()
+        result[opponent] = {
+            "games": len(match.games), "wins": w, "draws": d, "losses": l,
+            "illegal_moves": count_forfeits(match.games, match.a)["illegal_moves"],
+            "exceptions": count_forfeits(match.games, match.a)["exceptions"],
+        }
+    # Determinism: the same budget twice gives the same games.
+    first = play_match(factory("selective", 1000), factory("full", 1000), 8, workers, DEFAULT_MAX_PLIES, 3)
+    second = play_match(factory("selective", 1000), factory("full", 1000), 8, 1, DEFAULT_MAX_PLIES, 3)
+    result["deterministic_replay"] = [g.moves for g in first.games] == [g.moves for g in second.games]
+    result["nodes_per_move"] = nodes
+    (out / "sanity.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    return result
+
+
+# ------------------------------------------------------------------- report
+MATCH_ORDER = [
+    ("deciding", "selective", "full", 20_000),
+    ("early", "selective", "full", 5_000),
+    ("ablation-null", "null-only", "full", 5_000),
+    ("ablation-lmr", "lmr-only", "full", 5_000),
+]
+
+
+def _load(path: Path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def build_report(out: Path) -> dict:
+    matches = {}
+    for label, a, b, nodes in MATCH_ORDER:
+        data = _load(out / f"match_{a}_vs_{b}_n{nodes}.json")
+        if data is not None:
+            matches[label] = data
+    summary = {
+        "issue": 49,
+        "matches": matches,
+        "depth": _load(out / "depth.json"),
+        "speed": _load(out / "speed.json"),
+        "tactics": _load(out / "tactics.json"),
+        "sanity": _load(out / "sanity.json"),
+    }
+    deciding, early = matches.get("deciding"), matches.get("early")
+    if deciding is not None:
+        low = deciding["ship_interval"]["low"]
+        no_contradiction = early is None or early["ship_interval"]["high"] > 0 and early["paired"]["mean_score"] >= 0.5
+        summary["ship_rule"] = {
+            "deciding_interval_entirely_above_zero": low > 0,
+            "early_result_does_not_contradict": bool(no_contradiction),
+            "verdict": "ship" if low > 0 and no_contradiction else "no measurable change / do not ship"
+            if deciding["ship_interval"]["high"] >= 0 else "weaker: do not ship",
+        }
+    REPO_RESULTS.mkdir(parents=True, exist_ok=True)
+    (REPO_RESULTS / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    (REPO_RESULTS / "summary.md").write_text(markdown(summary), encoding="utf-8")
+    return summary
+
+
+def markdown(s: dict) -> str:
+    lines = ["# Selective search (null-move pruning + late-move reductions), issue #49", "",
+             "Elo values are relative to each match only, not absolute ratings. Equal node budgets, "
+             "256 games, full opening pool, both colours. A = first player.", "",
+             "| comparison | nodes | A W/D/L | score | arena 95% | paired 95% | ship-rule interval | illegal / exceptions |",
+             "|---|---|---|---|---|---|---|---|"]
+    for label, m in s["matches"].items():
+        arena, paired, ship = m["arena"], m["paired"], m["ship_interval"]
+        bad = sum(m["illegal_moves"].values()), sum(m["exceptions"].values())
+        lines.append(
+            f"| {label}: {m['a']} vs {m['b']} | {m['nodes_per_move']} | {m['a_wins']}/{m['draws']}/{m['a_losses']} "
+            f"| {m['score']:.3f} | {arena['elo']:+.0f} [{arena['low']:+.0f}, {arena['high']:+.0f}] "
+            f"| {paired['elo']:+.0f} [{paired['low']:+.0f}, {paired['high']:+.0f}] "
+            f"| [{ship['low']:+.0f}, {ship['high']:+.0f}] ({ship['which']}) | {bad[0]} / {bad[1]} |"
+        )
+    if s.get("ship_rule"):
+        lines += ["", f"Ship rule: {json.dumps(s['ship_rule'])}"]
+    if s.get("depth"):
+        d = s["depth"]
+        lines += ["", f"Depth reached at {d['nodes_per_move']} nodes (mean over {len(d['positions'])} positions): "
+                      f"full {d['mean_depth']['full']}, selective {d['mean_depth']['selective']}."]
+    if s.get("speed"):
+        sp = s["speed"]
+        lines += ["", "Speed (nodes per second, single process, median of "
+                      f"{sp['repeats']}): " + ", ".join(f"{v} {sp[v]['nodes_per_second']}" for v in VARIANTS)
+                  + f"; selective/full = {sp['selective_vs_full_speed_ratio']}."]
+    if s.get("tactics"):
+        t = s["tactics"]
+        lines += ["", "Tactical safety (selective misses a mate full-width finds at the same nominal depth): "
+                      f"{t['total_selective_misses']} of {t['total_full_width_finds']} "
+                      f"({t['overall_miss_rate']})."]
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name in ("match", "depth", "speed", "tactics", "sanity", "report"):
+        p = sub.add_parser(name)
+        p.add_argument("--out", required=True, help="scratch directory for raw results and game records")
+        p.add_argument("--workers", type=int, default=4)
+        if name == "match":
+            p.add_argument("--a", required=True, choices=sorted(VARIANTS))
+            p.add_argument("--b", required=True, choices=sorted(VARIANTS))
+            p.add_argument("--nodes", type=int, required=True)
+            p.add_argument("--games", type=int, default=GAMES)
+            p.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if args.cmd == "match":
+        s = run_match(args.a, args.b, args.nodes, args.games, args.workers, args.seed, out)
+        print(json.dumps({k: v for k, v in s.items() if k != "per_opening_score"}, indent=1))
+    elif args.cmd == "depth":
+        print(json.dumps(run_depth(out)["mean_depth"]))
+    elif args.cmd == "speed":
+        print(json.dumps(run_speed(out), indent=1))
+    elif args.cmd == "tactics":
+        print(json.dumps(run_tactics(out), indent=1))
+    elif args.cmd == "sanity":
+        print(json.dumps(run_sanity(out, args.workers), indent=1))
+    else:
+        build_report(out)
+        print(markdown(json.loads((REPO_RESULTS / "summary.json").read_text())))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
