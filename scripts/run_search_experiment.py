@@ -546,14 +546,15 @@ def markdown(s: dict) -> str:
             lines.append(f"- {label}: {c['changed']} of {c['openings']} changed; A better in {c['a_better_now']}, "
                          f"worse in {c['a_worse_now']}.")
     lines += ["", "Notes (what is and is not known):",
-              "- Null-move pruning fires rarely at 5,000 nodes (the reviewer measured about 9 attempts per search, "
-              "half of searches none), so a 5,000-node null-only result says little about the technique.",
-              "- At 20,000 nodes the reviewer's own run of null-only against full gave +63 [+25, +103] (reviewer's "
-              "measurement, on the code before the stalemate fix). Where the gain comes from is therefore not settled "
-              "by the 5,000-node ablation; see the 20,000-node ablation rows above if they are present.",
+              "- Ablation: no ablation number is claimed on the final code. The reviewer measured null-move-only "
+              "against full at 20,000 nodes as +63 [+25, +103] on the code before the stalemate fix "
+              "(https://github.com/dosbenq/chessbot/pull/51#issuecomment-7653588641). Which technique "
+              "carries the gain is not established here.",
+              "- Depth, speed, sanity and the 0-of-440 tactical figure below were measured on the code before the "
+              "stalemate fix; the fix only moves one move generation ahead of the null-move attempt.",
               "- Tactical safety, as measured by the reviewer on proven mates: selective misses 3 of 47 mate-in-3 "
               "searches at equal nominal depth (late-move reductions), and a mate in 4 at depths 6 and 7; none turned a "
-              "win into a non-win, and at 20,000 nodes both modes found them. The 0 of 440 above came from an easy "
+              "win into a non-win, and at 20,000 nodes both modes found them. The 0 of 440 came from an easy "
               "position set and measures little."]
     return "\n".join(lines) + "\n"
 
