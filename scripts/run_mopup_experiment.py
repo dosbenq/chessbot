@@ -68,8 +68,8 @@ def make_player(kind: str, nodes: int | None = None, depth: int | None = None) -
     return EnginePlayer(depth=depth, nodes=nodes, name=f"{kind}-{suffix}", evaluate=EVALUATIONS[kind])
 
 
-def player_source(kind: str, nodes: int):
-    return functools.partial(make_player, kind, nodes)
+def player_source(kind: str, nodes: int | None = None, depth: int | None = None):
+    return functools.partial(make_player, kind, nodes, depth)
 
 
 # ------------------------------------------------------- endgame conversion
@@ -256,13 +256,19 @@ def load_games(path: Path) -> list[GameResult]:
     return [_game_from_dict(json.loads(line)) for line in path.read_text().splitlines() if line.strip()]
 
 
-def run_match(nodes: int, games: int, workers: int, scratch: Path, max_plies: int = DEFAULT_MAX_PLIES) -> None:
+def run_match(
+    nodes: int | None, games: int, workers: int, scratch: Path, max_plies: int = DEFAULT_MAX_PLIES,
+    depth: int | None = None,
+) -> None:
     if games % 2:
         raise SystemExit("games must be even")
+    if (nodes is None) == (depth is None):
+        raise SystemExit("give exactly one of --nodes and --depth")
     openings = select_openings(games // 2, OPENING_SEED)
-    path = scratch / f"games-n{nodes}.jsonl"
+    tag = f"n{nodes}" if nodes is not None else f"d{depth}"
+    path = scratch / f"games-{tag}.jsonl"
     done = {g.opening_index for g in load_games(path)}
-    a, b = player_source("mopup", nodes), player_source("classic", nodes)
+    a, b = player_source("mopup", nodes, depth), player_source("classic", nodes, depth)
     todo = [i for i in range(len(openings)) if i not in done]
     for start in range(0, len(todo), CHUNK_OPENINGS):
         chunk = todo[start : start + CHUNK_OPENINGS]
@@ -275,7 +281,7 @@ def run_match(nodes: int, games: int, workers: int, scratch: Path, max_plies: in
         with path.open("a") as fh:
             for g in results:
                 fh.write(json.dumps(_game_to_dict(g)) + "\n")
-        print(f"n={nodes}: openings {chunk[0]}..{chunk[-1]} done in {time.time() - t0:.0f}s", flush=True)
+        print(f"{tag}: openings {chunk[0]}..{chunk[-1]} done in {time.time() - t0:.0f}s", flush=True)
 
 
 # ---------------------------------------------------------------- analysis
@@ -397,6 +403,88 @@ def analyse_match(games: list[GameResult], a: str, b: str, max_plies: int) -> di
     return out
 
 
+def changed_pairs(games: list[GameResult], a: str) -> list[dict]:
+    """Opening pairs (same opening, colours swapped) whose results differ between the versions.
+
+    Game 1 has ``a`` (mop-up) as White, game 2 has the classic version as White, so the
+    two games would be identical for identical engines; a pair is "changed" when the
+    White-perspective results differ.
+    """
+    by_opening: dict[int, list[GameResult]] = {}
+    for g in games:
+        by_opening.setdefault(g.opening_index, []).append(g)
+    rows = []
+    for index, pair in sorted(by_opening.items()):
+        mop_white = next(g for g in pair if g.white == a)
+        cls_white = next(g for g in pair if g.black == a)
+        if mop_white.result == cls_white.result:
+            continue
+
+        def active(g: GameResult) -> bool:
+            board = chess.Board()
+            for uci in g.moves:
+                board.push_uci(uci)
+                if mopup_term(board) != 0:
+                    return True
+            return False
+
+        rows.append({
+            "opening_index": index,
+            "mopup_as_white": {"result": mop_white.result, "ended": mop_white.termination, "plies": len(mop_white.moves)},
+            "classic_as_white": {"result": cls_white.result, "ended": cls_white.termination, "plies": len(cls_white.moves)},
+            "term_active_in_either_game": active(mop_white) or active(cls_white),
+        })
+    return rows
+
+
+def ladder_gate_check(pgn_path: Path) -> dict:
+    """Was the mop-up gate open in the fifty-move draws between engine depths of a ladder PGN?
+
+    For each such game: the engine with the larger depth is "deeper"; report the material lead
+    at the end (100/300/300/500/900), whether ``mopup_term`` is non-zero in the final position,
+    and in how many of the last 100 plies' positions it was. Only aggregate facts are returned
+    (no file paths).
+    """
+    import chess.pgn
+
+    rows = []
+    with open(pgn_path) as fh:
+        while (game := chess.pgn.read_game(fh)) is not None:
+            h = game.headers
+            if h.get("Termination") != "fifty_moves":
+                continue
+            if not (h["White"].startswith("engine:depth=") and h["Black"].startswith("engine:depth=")):
+                continue
+            depth_w, depth_b = int(h["White"].split("=")[1]), int(h["Black"].split("=")[1])
+            board = game.board()
+            open_flags = []
+            for move in game.mainline_moves():
+                board.push(move)
+                open_flags.append(mopup_term(board) != 0)
+            lead_white = material_lead(board, chess.WHITE)
+            deeper_white = depth_w > depth_b
+            lead_deeper = lead_white if deeper_white else -lead_white
+            last = open_flags[-100:]
+            rows.append({
+                "depths_white_black": [depth_w, depth_b],
+                "plies": len(open_flags),
+                "deeper_engine_lead_cp_at_end": lead_deeper,
+                "gate_open_in_final_position": bool(open_flags[-1]),
+                "gate_open_plies_of_last_100": sum(last),
+                "weak_side_pawns_at_end": len(board.pieces(chess.PAWN, chess.BLACK if lead_white > 0 else chess.WHITE)),
+                "weak_side_piece_cp_at_end": sum(
+                    _CP[pt] * len(board.pieces(pt, chess.BLACK if lead_white > 0 else chess.WHITE))
+                    for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+                ),
+            })
+    return {
+        "note": "fifty-move draws between two engine depths in a baseline ladder run; gate = loser pawnless with at most a rook of pieces, winner leads by at least a rook and owns at least a rook of pieces",
+        "games": rows,
+        "games_with_gate_open_at_end": sum(r["gate_open_in_final_position"] for r in rows),
+        "games_with_gate_open_in_any_of_last_100": sum(r["gate_open_plies_of_last_100"] > 0 for r in rows),
+    }
+
+
 def ship_verdict(m20: dict, conv: list[dict]) -> dict:
     """Apply the ship rule of issue #43 exactly (the 20,000-node match decides)."""
     lo, hi = m20["arena_interval"]
@@ -467,6 +555,39 @@ def markdown(summary: dict) -> str:
         lines.append("")
     if "speed" in summary:
         lines += ["## Speed", "", "```", json.dumps(summary["speed"], indent=1), "```", ""]
+    sup = summary.get("supplementary_equal_depth")
+    if sup:
+        lines += [
+            "## Supplementary: equal depth (information only, declared after the first result)", "",
+            "Declared on the issue after the first result and run afterwards. The ship rule was not changed and the verdict "
+            "of this pull request remains \"no measurable change, does not ship\". The classic evaluation stays the default.", "",
+            "| depth | W | D | L | score | Elo (arena) | arena 95% | Elo (paired) | paired 95% | illegal/exceptions | pairs changed |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for key, m in sup.items():
+            lines.append(
+                f"| {key[-1]} | {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
+                f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
+                f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] | {len(m['forfeits'])} | "
+                f"{len(m['changed_pairs'])} |"
+            )
+        for key, m in sup.items():
+            lines += ["", f"Depth {key[-1]}: terminations {m['terminations']}; reach {m['term_reach']}", "",
+                      "| leader | fifty-move | repetition | ply cap | total >= 500 cp | of which >= 800 | term active at the end |",
+                      "|---|---|---|---|---|---|---|"]
+            for name, r in m["draws_while_far_ahead"]["by_leader"].items():
+                lines.append(f"| {name} | {r['fifty_moves']} | {r['threefold_repetition']} | {r['ply_cap']} | {r['total']} | {r['total_very_far_ahead']} | {r['mopup_term_active_at_end']} |")
+            lines += ["", f"Opening pairs whose result changed at depth {key[-1]} (White-perspective results; mop-up as White in the first game, classic as White in the second):", ""]
+            if m["changed_pairs"]:
+                lines += ["| opening | mop-up as White | classic as White | term active |", "|---|---|---|---|"]
+                for c in m["changed_pairs"]:
+                    x, y = c["mopup_as_white"], c["classic_as_white"]
+                    lines.append(f"| {c['opening_index']} | {x['result']} {x['ended']} ({x['plies']} plies) | {y['result']} {y['ended']} ({y['plies']} plies) | {c['term_active_in_either_game']} |")
+            else:
+                lines.append("None.")
+        lines.append("")
+    if "ladder_gate" in summary:
+        lines += ["## Gate check against the baseline ladder's fifty-move draws (information only)", "", "```", json.dumps(summary["ladder_gate"], indent=1), "```", ""]
     if "meta" in summary:
         lines += ["## Provenance", "", "```", json.dumps(summary["meta"], indent=1), "```", ""]
     return "\n".join(lines)
@@ -485,7 +606,13 @@ def summarize(scratch: Path, out: Path) -> None:
             summary[f"match_n{nodes}"] = analyse_match(
                 games, f"mopup-n{nodes}", f"classic-n{nodes}", DEFAULT_MAX_PLIES
             )
-    for name in ("conversion", "speed", "meta"):
+    for depth in (2, 3):
+        games = load_games(scratch / f"games-d{depth}.jsonl")
+        if games:
+            m = analyse_match(games, f"mopup-d{depth}", f"classic-d{depth}", DEFAULT_MAX_PLIES)
+            m["changed_pairs"] = changed_pairs(games, f"mopup-d{depth}")
+            summary.setdefault("supplementary_equal_depth", {})[f"match_d{depth}"] = m
+    for name in ("ladder_gate", "conversion", "speed", "meta"):
         p = scratch / f"{name}.json"
         if p.exists():
             summary[name] = json.loads(p.read_text())
@@ -509,10 +636,14 @@ def main() -> int:
     c.add_argument("--count", type=int, default=24)
     c.add_argument("--seed-base", type=int, default=1000)
     m = sub.add_parser("match")
-    m.add_argument("--nodes", type=int, required=True)
+    m.add_argument("--nodes", type=int)
+    m.add_argument("--depth", type=int, help="equal fixed depth instead of equal nodes (supplementary)")
     m.add_argument("--games", type=int, default=256)
     m.add_argument("--workers", type=int, default=3)
     m.add_argument("--scratch", required=True)
+    lg = sub.add_parser("ladder-gate")
+    lg.add_argument("--pgn", required=True)
+    lg.add_argument("--out", required=True)
     s = sub.add_parser("summarize")
     s.add_argument("--scratch", required=True)
     s.add_argument("--out", required=True)
@@ -529,7 +660,11 @@ def main() -> int:
     elif args.cmd == "match":
         scratch = Path(args.scratch)
         scratch.mkdir(parents=True, exist_ok=True)
-        run_match(args.nodes, args.games, min(args.workers, 3), scratch)
+        run_match(args.nodes, args.games, min(args.workers, 3), scratch, depth=args.depth)
+    elif args.cmd == "ladder-gate":
+        res = ladder_gate_check(Path(args.pgn))
+        Path(args.out).write_text(json.dumps(res, indent=1))
+        print(json.dumps(res, indent=1))
     else:
         summarize(Path(args.scratch), Path(args.out))
     return 0

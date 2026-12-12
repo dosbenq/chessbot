@@ -81,6 +81,144 @@ Draws (fifty-move, repetition, ply cap) with one side >= 500 cp ahead at the end
 }
 ```
 
+## Supplementary: equal depth (information only, declared after the first result)
+
+Declared on the issue after the first result and run afterwards. The ship rule was not changed and the verdict of this pull request remains "no measurable change, does not ship". The classic evaluation stays the default.
+
+| depth | W | D | L | score | Elo (arena) | arena 95% | Elo (paired) | paired 95% | illegal/exceptions | pairs changed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 114 | 34 | 108 | 0.5117 | +8.1 | [-31.5, +48.0] | +8.1 | [+0.7, +15.6] | 0 | 8 |
+| 3 | 103 | 51 | 102 | 0.502 | +1.4 | [-36.8, +39.6] | +1.4 | [-1.3, +4.0] | 0 | 1 |
+
+Depth 2: terminations {'checkmate': 222, 'threefold_repetition': 18, 'insufficient_material': 5, 'fifty_moves': 9, 'stalemate': 2}; reach {'games_where_term_was_active_at_some_ply': 113, 'opening_pairs_with_different_move_lists': 72, 'opening_pairs_where_a_scored_other_than_1_of_2': 8}
+
+| leader | fifty-move | repetition | ply cap | total >= 500 cp | of which >= 800 | term active at the end |
+|---|---|---|---|---|---|---|
+| mopup-d2 | 1 | 0 | 0 | 1 | 0 | 1 |
+| classic-d2 | 5 | 0 | 0 | 5 | 5 | 5 |
+
+Opening pairs whose result changed at depth 2 (White-perspective results; mop-up as White in the first game, classic as White in the second):
+
+| opening | mop-up as White | classic as White | term active |
+|---|---|---|---|
+| 10 | 1-0 checkmate (125 plies) | 1/2-1/2 insufficient_material (222 plies) | True |
+| 15 | 1/2-1/2 fifty_moves (218 plies) | 0-1 checkmate (130 plies) | True |
+| 43 | 1-0 checkmate (141 plies) | 1/2-1/2 fifty_moves (215 plies) | True |
+| 46 | 1/2-1/2 fifty_moves (197 plies) | 1-0 checkmate (149 plies) | True |
+| 61 | 1-0 checkmate (131 plies) | 1/2-1/2 fifty_moves (288 plies) | True |
+| 69 | 1/2-1/2 fifty_moves (191 plies) | 0-1 checkmate (94 plies) | True |
+| 86 | 1-0 checkmate (169 plies) | 1/2-1/2 fifty_moves (243 plies) | True |
+| 101 | 1/2-1/2 fifty_moves (250 plies) | 0-1 checkmate (154 plies) | True |
+
+Depth 3: terminations {'checkmate': 205, 'threefold_repetition': 36, 'fifty_moves': 7, 'insufficient_material': 8}; reach {'games_where_term_was_active_at_some_ply': 96, 'opening_pairs_with_different_move_lists': 47, 'opening_pairs_where_a_scored_other_than_1_of_2': 1}
+
+| leader | fifty-move | repetition | ply cap | total >= 500 cp | of which >= 800 | term active at the end |
+|---|---|---|---|---|---|---|
+| mopup-d3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| classic-d3 | 1 | 0 | 0 | 1 | 0 | 1 |
+
+Opening pairs whose result changed at depth 3 (White-perspective results; mop-up as White in the first game, classic as White in the second):
+
+| opening | mop-up as White | classic as White | term active |
+|---|---|---|---|
+| 44 | 1/2-1/2 fifty_moves (243 plies) | 0-1 checkmate (162 plies) | True |
+
+## Gate check against the baseline ladder's fifty-move draws (information only)
+
+```
+{
+ "note": "fifty-move draws between two engine depths in a baseline ladder run; gate = loser pawnless with at most a rook of pieces, winner leads by at least a rook and owns at least a rook of pieces",
+ "games": [
+  {
+   "depths_white_black": [
+    1,
+    2
+   ],
+   "plies": 254,
+   "deeper_engine_lead_cp_at_end": 800,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  },
+  {
+   "depths_white_black": [
+    1,
+    2
+   ],
+   "plies": 232,
+   "deeper_engine_lead_cp_at_end": 900,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  },
+  {
+   "depths_white_black": [
+    2,
+    1
+   ],
+   "plies": 241,
+   "deeper_engine_lead_cp_at_end": 900,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  },
+  {
+   "depths_white_black": [
+    1,
+    2
+   ],
+   "plies": 234,
+   "deeper_engine_lead_cp_at_end": 1200,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  },
+  {
+   "depths_white_black": [
+    2,
+    1
+   ],
+   "plies": 255,
+   "deeper_engine_lead_cp_at_end": 900,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  },
+  {
+   "depths_white_black": [
+    2,
+    3
+   ],
+   "plies": 234,
+   "deeper_engine_lead_cp_at_end": 0,
+   "gate_open_in_final_position": false,
+   "gate_open_plies_of_last_100": 0,
+   "weak_side_pawns_at_end": 5,
+   "weak_side_piece_cp_at_end": 600
+  },
+  {
+   "depths_white_black": [
+    2,
+    3
+   ],
+   "plies": 237,
+   "deeper_engine_lead_cp_at_end": -900,
+   "gate_open_in_final_position": true,
+   "gate_open_plies_of_last_100": 100,
+   "weak_side_pawns_at_end": 0,
+   "weak_side_piece_cp_at_end": 0
+  }
+ ],
+ "games_with_gate_open_at_end": 6,
+ "games_with_gate_open_in_any_of_last_100": 6
+}
+```
+
 ## Provenance
 
 ```

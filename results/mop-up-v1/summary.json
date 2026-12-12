@@ -383,6 +383,612 @@
    }
   }
  },
+ "supplementary_equal_depth": {
+  "match_d2": {
+   "a": "mopup-d2",
+   "b": "classic-d2",
+   "games": 256,
+   "a_wins": 114,
+   "draws": 34,
+   "a_losses": 108,
+   "score": 0.5117,
+   "arena_elo": 8.1,
+   "arena_interval": [
+    -31.5,
+    48.0
+   ],
+   "paired": {
+    "openings": 128,
+    "mean_score": 0.5117,
+    "score_interval": [
+     0.5009,
+     0.5225
+    ],
+    "elo": 8.1,
+    "elo_interval": [
+     0.7,
+     15.6
+    ],
+    "per_opening_scores": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.25,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "terminations": {
+    "checkmate": 222,
+    "threefold_repetition": 18,
+    "insufficient_material": 5,
+    "fifty_moves": 9,
+    "stalemate": 2
+   },
+   "forfeits": [],
+   "term_reach": {
+    "games_where_term_was_active_at_some_ply": 113,
+    "opening_pairs_with_different_move_lists": 72,
+    "opening_pairs_where_a_scored_other_than_1_of_2": 8
+   },
+   "draws_while_far_ahead": {
+    "threshold_centipawns": 500,
+    "note": "final position of a fifty-move, threefold or ply-cap draw with one side at least this far ahead on 100/300/300/500/900; credited to the side that was ahead",
+    "by_leader": {
+     "mopup-d2": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 1
+     },
+     "classic-d2": {
+      "fifty_moves": 5,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 5,
+      "total_very_far_ahead": 5,
+      "mopup_term_active_at_end": 5
+     }
+    }
+   },
+   "changed_pairs": [
+    {
+     "opening_index": 10,
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 125
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "insufficient_material",
+      "plies": 222
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 15,
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 218
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 130
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 43,
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 141
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 215
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 46,
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 197
+     },
+     "classic_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 149
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 61,
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 131
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 288
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 69,
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 191
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 94
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 86,
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 169
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 243
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 101,
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 250
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 154
+     },
+     "term_active_in_either_game": true
+    }
+   ]
+  },
+  "match_d3": {
+   "a": "mopup-d3",
+   "b": "classic-d3",
+   "games": 256,
+   "a_wins": 103,
+   "draws": 51,
+   "a_losses": 102,
+   "score": 0.502,
+   "arena_elo": 1.4,
+   "arena_interval": [
+    -36.8,
+    39.6
+   ],
+   "paired": {
+    "openings": 128,
+    "mean_score": 0.502,
+    "score_interval": [
+     0.4981,
+     0.5058
+    ],
+    "elo": 1.4,
+    "elo_interval": [
+     -1.3,
+     4.0
+    ],
+    "per_opening_scores": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "terminations": {
+    "checkmate": 205,
+    "threefold_repetition": 36,
+    "fifty_moves": 7,
+    "insufficient_material": 8
+   },
+   "forfeits": [],
+   "term_reach": {
+    "games_where_term_was_active_at_some_ply": 96,
+    "opening_pairs_with_different_move_lists": 47,
+    "opening_pairs_where_a_scored_other_than_1_of_2": 1
+   },
+   "draws_while_far_ahead": {
+    "threshold_centipawns": 500,
+    "note": "final position of a fifty-move, threefold or ply-cap draw with one side at least this far ahead on 100/300/300/500/900; credited to the side that was ahead",
+    "by_leader": {
+     "mopup-d3": {
+      "fifty_moves": 0,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 0,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 0
+     },
+     "classic-d3": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 1
+     }
+    }
+   },
+   "changed_pairs": [
+    {
+     "opening_index": 44,
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 243
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 162
+     },
+     "term_active_in_either_game": true
+    }
+   ]
+  }
+ },
+ "ladder_gate": {
+  "note": "fifty-move draws between two engine depths in a baseline ladder run; gate = loser pawnless with at most a rook of pieces, winner leads by at least a rook and owns at least a rook of pieces",
+  "games": [
+   {
+    "depths_white_black": [
+     1,
+     2
+    ],
+    "plies": 254,
+    "deeper_engine_lead_cp_at_end": 800,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   },
+   {
+    "depths_white_black": [
+     1,
+     2
+    ],
+    "plies": 232,
+    "deeper_engine_lead_cp_at_end": 900,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   },
+   {
+    "depths_white_black": [
+     2,
+     1
+    ],
+    "plies": 241,
+    "deeper_engine_lead_cp_at_end": 900,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   },
+   {
+    "depths_white_black": [
+     1,
+     2
+    ],
+    "plies": 234,
+    "deeper_engine_lead_cp_at_end": 1200,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   },
+   {
+    "depths_white_black": [
+     2,
+     1
+    ],
+    "plies": 255,
+    "deeper_engine_lead_cp_at_end": 900,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   },
+   {
+    "depths_white_black": [
+     2,
+     3
+    ],
+    "plies": 234,
+    "deeper_engine_lead_cp_at_end": 0,
+    "gate_open_in_final_position": false,
+    "gate_open_plies_of_last_100": 0,
+    "weak_side_pawns_at_end": 5,
+    "weak_side_piece_cp_at_end": 600
+   },
+   {
+    "depths_white_black": [
+     2,
+     3
+    ],
+    "plies": 237,
+    "deeper_engine_lead_cp_at_end": -900,
+    "gate_open_in_final_position": true,
+    "gate_open_plies_of_last_100": 100,
+    "weak_side_pawns_at_end": 0,
+    "weak_side_piece_cp_at_end": 0
+   }
+  ],
+  "games_with_gate_open_at_end": 6,
+  "games_with_gate_open_in_any_of_last_100": 6
+ },
  "conversion": [
   {
    "endgame": "KQ vs K",
