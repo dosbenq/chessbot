@@ -35,8 +35,10 @@ int line_index(Axis axis, int sq, Bits line, Bits occupied) {
     if (axis == RANK) return (occupied >> ((sq & ~7) + 1)) & 63;
     if (axis == FILE) {
         const Bits a_file = (occupied & line) >> (sq % 8);
+        // Multiplication packs bits spaced eight apart into consecutive bits.
         return ((a_file * Bits{0x0102040810204080}) >> 57) & 63;
     }
+    // Each diagonal contains at most one square per file. Fold its ranks together.
     return (((occupied & line) * Bits{0x0101010101010101}) >> 57) & 63;
 }
 
@@ -131,6 +133,7 @@ Bits en_passant_sources(const Board& board) {
 
 bool safe_en_passant(const Board& board, int king, int from) {
     if (king < 0) return true;
+    // Removing both pawns can expose a sliding attack missed by single-piece pins.
     const Bits captured = bit(board.ep + (board.turn ? -8 : 8));
     const Bits occupied = (board.all() & ~(captured | bit(from))) | bit(board.ep);
     return !attackers(board, king, occupied, board.occupied[!board.turn] & ~captured);
@@ -331,6 +334,7 @@ Board Board::from_fen(const std::string& fen) {
     if (row != 0 || file != 8 || (fields[1] != "w" && fields[1] != "b")) invalid_fen();
     board.turn = fields[1] == "w";
 
+    // Keep only rights that can still exist on the orthodox starting squares.
     if (fields[2] != "-") {
         std::array<int, 2> flags{};
         for (char ch : fields[2]) {
