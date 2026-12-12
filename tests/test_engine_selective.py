@@ -27,6 +27,7 @@ MIDDLEGAME = "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 
 MATE_IN_2 = "k7/8/2K5/8/8/8/8/7R w - - 0 1"  # Kc7 then Rh8#
 PAWN_ENDING = "8/8/8/3k4/8/3K4/3P4/8 w - - 0 1"
 QUEEN_UP = "k7/8/8/8/8/8/K7/6Q1 w - - 0 1"
+PROMOTIONS = "7k/PPP5/8/8/8/8/8/K7 w - - 0 1"  # many promotions late in the move list
 KIWIPETE = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"  # many captures
 
 
@@ -304,6 +305,28 @@ def test_a_mate_score_found_after_a_pass_is_not_returned_as_a_mate():
     assert abs(score) < MATE_BOUND
 
 
+STALEMATE = "8/8/8/8/8/5p1p/5P1P/5kBK w - - 0 1"  # White to move, no legal move
+MATED = "7R/8/8/8/8/2k5/1q6/K7 w - - 0 1"  # White to move, checkmated
+
+
+def test_stalemate_and_checkmate_are_scored_before_a_null_move_is_tried():
+    # With a static score far above beta the pass looks attractive, but a side
+    # with no legal move is stalemated (0) or mated, whatever its score says.
+    for fen, expected in ((STALEMATE, 0), (MATED, -(MATE - 1))):
+        searcher = _cutoff_setup(lambda board: 500, fen)
+        assert searcher._search(3, 49, 50, 1) == expected
+        assert searcher.null_tries == 0
+    # And with the real evaluation, as in the reported failure: selective and
+    # full width agree on the stalemate at the same window.
+    for selective in (False, True):
+        searcher = only(Searcher(selective=selective), selective, False)
+        searcher._reset()
+        searcher.board = chess.Board(STALEMATE)
+        searcher.keys = []
+        searcher.node_limit = UNLIMITED_NODES
+        assert searcher._search(3, 49, 50, 1) == 0
+
+
 def test_null_move_is_skipped_when_beta_is_a_mate_score():
     searcher = _cutoff_setup()
     searcher._search(5, MATE - 40, MATE - 39, 1)
@@ -355,8 +378,9 @@ def test_lmr_only_reduces_late_quiet_non_checking_non_killer_moves_not_in_check(
     searcher._use_null_move = False
     searcher.depth_at = {}
     searcher.reduced = []
-    for board in random_positions(8, seed=11) + [chess.Board(MIDDLEGAME), chess.Board(KIWIPETE)]:
+    for board in random_positions(8, seed=11) + [chess.Board(MIDDLEGAME), chess.Board(KIWIPETE), chess.Board(PROMOTIONS)]:
         searcher.search(spied(board), depth=4)
+    searcher.search(spied(PROMOTIONS), depth=5)  # White nodes with 3+ plies left
     assert len(searcher.reduced) > 50, "LMR is not running"
     for capture, promotion, gives_check, was_in_check, killer, amount in searcher.reduced:
         assert not capture and not promotion and not gives_check and not was_in_check

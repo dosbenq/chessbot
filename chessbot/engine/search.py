@@ -70,11 +70,14 @@ deeper where it matters, so both are heuristics that can be wrong:
   depth for the first moves. *Risks:* a good quiet move hidden late in the list
   is seen later, or not at all if the reduced search misjudges it.
 
-Neither touches quiescence. Each result a reduced or null-move search produces
-is stored in the transposition table under the (shallower) depth it was really
-searched to, so it can never answer a request for a deeper search, and a node
-cut off by the null move stores nothing at all. With ``selective=False`` none of
-this code runs and every search is move-for-move what it was before.
+Neither touches quiescence. A reduced or null-move child is stored in the
+transposition table under the (shallower) depth it was really searched to, so it
+cannot answer a request for a deeper search. A node cut off by the null move
+stores nothing. A parent whose children were partly reduced is stored under its
+own nominal depth: in selective mode a table score means "the selective search
+to this nominal depth said so", which is what the mode promises. With
+``selective=False`` none of this code runs and every search is move-for-move
+what it was before.
 
 Fair-play notes
 ---------------
@@ -407,6 +410,13 @@ class Searcher:
                 elif e_score <= alpha:
                     return e_score
 
+        # Checkmate and stalemate are scored before any pass is tried: a side
+        # with no legal move must not be judged by what its static score says
+        # about a position in which it could pass.
+        moves = list(board.legal_moves)
+        if not moves:
+            return -(MATE - ply) if board.is_check() else 0  # mated / stalemate
+
         # --- Null-move pruning (selective mode only).
         in_check = board.is_check() if (self._use_null_move or self._use_lmr) else False
         if (
@@ -422,6 +432,9 @@ class Searcher:
             keys.append(key)
             saved_floor = self._rep_floor
             self._rep_floor = len(keys)  # a pass is not part of any repetition
+            # (A pass also advances the fifty-move counter by one ply, like any
+            # quiet move. That is intended: the reduced search is a hypothetical
+            # line, and the counter only matters within 1 ply of the 100 limit.)
             board.push(chess.Move.null())
             score = -self._search(
                 depth - 1 - _NULL_REDUCTION, -beta, -beta + 1, ply + 1, False
@@ -436,10 +449,6 @@ class Searcher:
                 # stored: this is a bound from a reduced search, and the table
                 # must not hold it as if it were a full-depth result.
                 return beta if score > MATE_BOUND else score
-
-        moves = list(board.legal_moves)
-        if not moves:
-            return -(MATE - ply) if board.is_check() else 0  # mated / stalemate
 
         keys.append(key)
         original_alpha = alpha
