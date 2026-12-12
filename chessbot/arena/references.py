@@ -245,6 +245,24 @@ class UciPlayer:
         self.startup_timeout = startup_timeout
         self.name = name or uci_player_name(self.argv, limit, self.options)
         self._engine: chess.engine.SimpleEngine | None = None
+        self._finalizer: weakref.finalize | None = None
+        self._game_token = object()
+
+    def __getstate__(self) -> dict[str, object]:
+        """Configuration only: a live engine process cannot be serialized or shared.
+
+        The copy starts its own process on first use; this object keeps its own.
+        """
+        state = self.__dict__.copy()
+        state.pop("_engine", None)
+        state.pop("_game_token", None)
+        state.pop("_finalizer", None)
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        self.__dict__.update(state)
+        self._engine = None
+        self._finalizer = None
         self._game_token = object()
 
     def _setup_timeout(self) -> float:
@@ -294,6 +312,11 @@ class UciPlayer:
                 _shut_down(engine)  # never masks the error that got us here
                 raise
             self._engine = engine
+            # A player dropped without close() (transient players in a test
+            # harness) must not leave a live engine: its non-daemon thread would
+            # keep the interpreter from exiting. The callback holds the engine,
+            # never the player, so it does not keep the player alive.
+            self._finalizer = weakref.finalize(self, _shut_down, engine)
             _LIVE.add(self)
         return self._engine
 
@@ -333,6 +356,9 @@ class UciPlayer:
 
     def close(self) -> None:
         engine, self._engine = self._engine, None
+        finalizer, self._finalizer = self._finalizer, None
+        if finalizer is not None:
+            finalizer.detach()
         _LIVE.discard(self)
         if engine is not None:
             _shut_down(engine)
