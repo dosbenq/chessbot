@@ -588,3 +588,20 @@ def test_http_errors_carry_the_true_state(http):
     assert call(server, "GET", "/%2e%2e/game.py")[0] == 404
     assert call(server, "POST", "/api/resign", {}, headers={"Origin": "http://evil.example"})[0] == 403
     assert call(server, "GET", "/api/state", headers={"Host": "evil.example"})[0] == 403
+
+
+def test_arena_specs_resolve_lazily_and_fail_clearly(monkeypatch):
+    presets = resolve_presets(["greedy", "random:seed=3"])
+    assert [p.id for p in presets] == ["greedy", "random:seed=3"]
+    service = PlayService(presets)
+    service.new_game("white", "greedy")
+    service.move("e2e4")
+    service.wait_idle()
+    assert service.state()["game"]["ply"] == 2  # the arena's own player answered
+    with pytest.raises(PresetError):
+        resolve_presets(["nonsense:depth=1"])
+    # without the arena module the failure names the spec and never falls back to another opponent
+    monkeypatch.setitem(__import__("sys").modules, "chessbot.arena", None)
+    with pytest.raises(PresetError) as err:
+        resolve_presets(["greedy"])
+    assert "greedy" in str(err.value) and "builtin" in str(err.value)
