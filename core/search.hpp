@@ -65,6 +65,13 @@ struct SearchOptions {
     // Null-move pruning and late-move reductions, ported exactly from
     // chessbot/engine/search.py (Searcher(selective=True)). Off by default.
     bool selective = false;
+    // Capture search (quiescence) pruning, issue #109 stage 1. Both off by default; with
+    // both off the search is exactly what it was before they existed.
+    // qs_see: skip a capture whose static exchange evaluation (core/see.hpp) is negative.
+    bool qs_see = false;
+    // qs_delta: skip a capture (not a promotion) that cannot lift the stand-pat score to
+    // alpha even with the victim's full value and a margin of 200 centipawns.
+    bool qs_delta = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
