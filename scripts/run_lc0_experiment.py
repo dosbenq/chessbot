@@ -1,4 +1,4 @@
-"""Export, check and measure the networks of issue #107 in the compiled core; write the report.
+"""Export, check and measure the networks of issue #107 (and, with the ``r2`` step, of issue #136) in the compiled core.
 
     # one grid entry after another: train (scripts/train_lc0.py), export + check, short match; skips finished steps
     uv run --group train python scripts/run_lc0_experiment.py run --data-dir DATA --grid results/network-lc0/grid.json --work WORK
@@ -248,6 +248,424 @@ def step_report(args) -> int:
     return 0
 
 
+# ================================================================ round 2 (issue #136)
+#
+# One sequential, restartable driver for the whole of issue 136 (``r2``): train the four declared runs, export every network in
+# both formats and check it, play the screening, select, fine-tune with the integer format's rounding in the forward pass, play
+# the fine-tune against its parent, confirm, and play the ladder.  Every step writes its result file into the run folder first
+# and is skipped when that file exists, so a restart never replays a match that has played a game (a restart after a crash
+# before any game is allowed and is disclosed in the report).  The grid (``results/network-lc0-r2/grid.json``) was committed
+# before the first training step.  Matches use the integer format with Selective=true QsSee=true, 20,000 nodes both sides, except
+# the equal-time match against the classic evaluation.
+
+QS_SEE = True
+SMOKE = {"runs_dirname": "lc0r2smoke_runs", "logs_dirname": "lc0r2smoke_logs", "epochs": 1, "qat_epochs": 0.5, "nodes": 300,
+         "pairs": 3, "confirm_max_pairs": 6, "ladder_pairs": 3, "speed_rounds": 2, "speed_positions": 6, "speed_nodes": 20000,
+         "train_extra": ["--max-shards", "24", "--max-lichess-chunks", "24", "--val-limit", "20000", "--window-rows", "200000"]}
+
+
+class R2:
+    """The settings of a round-2 run: the grid, the data and work folders, and the smoke overrides."""
+
+    def __init__(self, args) -> None:
+        self.grid = load_grid(args.grid)
+        self.data, self.work, self.smoke = Path(args.data_dir), Path(args.work), bool(args.smoke)
+        g = self.grid
+        self.runs_dirname = SMOKE["runs_dirname"] if self.smoke else g["runs_dirname"]
+        self.logs_dirname = SMOKE["logs_dirname"] if self.smoke else g["logs_dirname"]
+        self.runs = self.data / self.runs_dirname
+        self.logs = self.data / self.logs_dirname
+        self.nodes = SMOKE["nodes"] if self.smoke else g["match"]["nodes"]
+        self.snapshot = self.runs / "completed_snapshot.json"
+        self.train_extra = SMOKE["train_extra"] if self.smoke else []
+        self.runs.mkdir(parents=True, exist_ok=True)
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.work.mkdir(parents=True, exist_ok=True)
+
+    def epochs(self, entry: dict):
+        return SMOKE["epochs"] if self.smoke else entry["epochs"]
+
+    def pairs(self, declared: int) -> int:
+        return SMOKE["pairs"] if self.smoke else declared
+
+    def rd(self, name: str) -> Path:
+        return self.runs / name
+
+    def match_log(self, name: str) -> Path:
+        return self.work / f"{name}.jsonl"
+
+
+def jwrite(path: Path, obj) -> None:
+    path.write_text(json.dumps(obj, indent=2) + "\n")
+
+
+def jread(path: Path):
+    return json.loads(path.read_text())
+
+
+def other_jobs() -> list[dict]:
+    """Scripts of this repository that other processes are running right now (names only): is the machine shared?"""
+    ours = {"train_lc0.py", "run_lc0_experiment.py", "run_test.py"}
+    out = subprocess.run(["ps", "-axo", "pcpu=,command="], capture_output=True, text=True).stdout
+    jobs = []
+    for line in out.splitlines():
+        parts = line.split()
+        script = next((Path(p).name for p in parts[1:] if p.endswith(".py") and "scripts" in p), None)
+        if script and script not in ours and float(parts[0]) >= 5.0:
+            jobs.append({"script": script, "pcpu": float(parts[0])})
+    return jobs
+
+
+def int_net(work: Path, name: str) -> Path:
+    return work / f"{name}_int.bin"
+
+
+def r2_spec(work: Path, net: Path | None) -> str:
+    parts = [f"uci:{work / CORE_NAME}"]
+    if net is not None:
+        parts.append(f"EvalFile={net}")
+    parts += ["Selective=true", "QsSee=true"]
+    return "@".join(parts)
+
+
+def play_r2(cfg: R2, a: str, b: str, *, log: Path, seed: int, nodes: int | None = None, nodes_a: int | None = None,
+            nodes_b: int | None = None, fixed_pairs: int | None = None, elo0: float | None = None, elo1: float | None = None,
+            max_pairs: int | None = None, exclude: list[Path] = ()) -> tuple[dict, str]:
+    """One ``scripts/run_test.py`` match; its record from the private ``log`` and the command with placeholders."""
+    cmd = ["--a", a, "--b", b, "--seed", str(seed)]
+    cmd += ["--nodes", str(nodes)] if nodes is not None else ["--nodes-a", str(nodes_a), "--nodes-b", str(nodes_b)]
+    if fixed_pairs is not None:
+        cmd += ["--fixed-pairs", str(fixed_pairs)]
+    else:
+        cmd += ["--elo0", str(elo0), "--elo1", str(elo1)]
+        if max_pairs is not None:
+            cmd += ["--max-pairs", str(max_pairs)]
+    for path in exclude:
+        cmd += ["--exclude-log", str(path)]
+    full = [sys.executable, str(REPO_ROOT / "scripts" / "run_test.py"), *cmd, "--workers", "2", "--log", str(log)]
+    done = subprocess.run(full, cwd=REPO_ROOT, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr[-800:] or done.stdout[-800:])
+    shown = " ".join(f"'{c}'" if c.startswith("uci:") else c for c in cmd)
+    shown = shown.replace(str(cfg.work / CORE_NAME), "<core>").replace(str(cfg.work) + "/", "")
+    return last_record(log), f"uv run python scripts/run_test.py {shown} --workers 2 --log {log.name}"
+
+
+def r2_match_summary(record: dict, command: str) -> dict:
+    keep = ("a", "b", "seed", "population", "pairs", "wins", "draws", "losses", "verdict", "score", "elo_a_minus_b",
+            "confidence_sequence_95", "forfeits", "games_sha256", "nodes_a", "nodes_b", "mode", "fixed_pairs", "elo0", "elo1",
+            "alpha", "beta", "max_pairs", "excluded_openings")
+    out = {"command": command, **{k: record[k] for k in keep if k in record}, "run_test_commit": record["commit"]}
+    out["games"] = 2 * record["pairs"]
+    return out
+
+
+# ---------------------------------------------------------------- binaries, exports and checks
+
+def r2_prepare(cfg: R2) -> None:
+    opponent = cfg.grid["opponent"]
+    if sha256(cfg.data / opponent["weights"]) != opponent["weights_sha256"]:
+        raise SystemExit(f"{opponent['name']}: weights file differs from the hash declared in the grid")
+    build(cfg.work)
+    for name, weights in (("eval_net", export.DEFAULT_WEIGHTS), (cfg.grid["opponent"]["name"], cfg.data / cfg.grid["opponent"]["weights"])):
+        if not int_net(cfg.work, name).exists():
+            subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "export_net_for_core.py"), str(int_net(cfg.work, name)),
+                            "--format", "int", "--weights", str(weights)], check=True, capture_output=True)
+    if not (cfg.work / "int_driver").exists():
+        from tests import test_core_nnue_int as tint  # the integer core's reference driver (the one of the test suite)
+
+        built = tint.build_driver(cfg.work / "int_driver")
+        if built.returncode != 0:
+            raise SystemExit("integer driver did not build: " + built.stderr[-300:])
+
+
+def int_export_and_check(cfg: R2, name: str, weights: Path, count: int = 2000) -> dict:
+    """The integer file of ``weights``, its parity with ``core_reference`` on ``count`` positions, and the rounding error."""
+    from tests import test_core_nnue_int as tint
+
+    out = int_net(cfg.work, name)
+    try:
+        q = export.quantise_int(export.read_arrays(weights, "psq768-v1"))
+        data = export.encode_int(q)
+    except ValueError as exc:
+        return {"export": "refused", "message": str(exc)[:300], "ok": False}
+    out.write_bytes(data)
+    parity = tint.reference_parity(cfg.work / "int_driver", out, count)
+    error = export.quantisation_error(weights, data, count, 20261213)
+    ok = parity["sums_equal"] == count and parity["centipawns_equal"] == count
+    return {"export": "ok", "bytes": len(data), "bin_sha256": hashlib.sha256(data).hexdigest(), "parity": parity,
+            "quantisation": error, "ok": ok}
+
+
+# ---------------------------------------------------------------- the steps
+
+def r2_train_one(cfg: R2, entry: dict, extra: list[str], seed: int, init: Path | None = None, qat: bool = False) -> None:
+    name = entry["name"]
+    rd = cfg.rd(name)
+    if (rd / "done").exists():
+        return
+    g = cfg.grid
+    rd.mkdir(parents=True, exist_ok=True)
+    started = {"utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "other_jobs": other_jobs()}
+    train = [sys.executable, str(REPO_ROOT / "scripts" / "train_lc0.py"), "--data-dir", str(cfg.data), "--name", name,
+             "--runs-dirname", cfg.runs_dirname, "--data", entry["data"], "--lam", str(entry["lam"]),
+             "--epochs", str(cfg.epochs(entry)), "--completed", str(cfg.snapshot), "--seed", str(seed),
+             "--batch-size", str(g["batch_size"]), "--lr", str(entry.get("lr", g["lr"])), *cfg.train_extra, *extra]
+    if init is not None:
+        train += ["--init-weights", str(init)]
+    if qat:
+        train += ["--qat", "--bench-steps", "0"]
+    with (cfg.logs / f"{name}.log").open("a") as log:
+        subprocess.run(train, check=True, stdout=log, stderr=subprocess.STDOUT)
+    finished = {"utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "other_jobs": other_jobs()}
+    jwrite(rd / "gpu_context.json", {"at_start": started, "at_end": finished,
+                                      "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"})
+
+
+def r2_export_check(cfg: R2, name: str) -> dict:
+    rd = cfg.rd(name)
+    weights = rd / "weights.npz"
+    exact = rd / "export_check.json"
+    if not exact.exists():  # float-format export checked against the core's exact evaluator: bit for bit
+        info = export_and_check(weights, cfg.work / f"{name}.bin", cfg.work)
+        jwrite(exact, info)
+        if not info["ok"]:
+            raise SystemExit(f"{name}: the core's exact value differs from core_reference; no match is played")
+    if not (rd / "int_export.json").exists():
+        info = int_export_and_check(cfg, name, weights)
+        jwrite(rd / "int_export.json", info)
+        if info["export"] == "ok" and not info["ok"]:
+            raise SystemExit(f"{name}: the integer core differs from core_reference; no match is played")
+    return jread(rd / "int_export.json")
+
+
+def r2_screen_one(cfg: R2, name: str) -> dict:
+    rd = cfg.rd(name)
+    if (rd / "match_screen.json").exists():
+        return jread(rd / "match_screen.json")
+    s = cfg.grid["screening"]
+    opp = cfg.grid["opponent"]["name"]
+    record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, name)), r2_spec(cfg.work, int_net(cfg.work, opp)),
+                              log=cfg.match_log("screening"), seed=s["seed"], nodes=cfg.nodes, fixed_pairs=cfg.pairs(s["fixed_pairs"]))
+    out = r2_match_summary(record, command)
+    jwrite(rd / "match_screen.json", out)
+    print(f"{name}: screening {out['wins']}/{out['draws']}/{out['losses']} Elo {out['elo_a_minus_b']}", flush=True)
+    return out
+
+
+def r2_select(cfg: R2) -> dict:
+    """The declared rule: highest screening Elo; every candidate within 10 Elo of it is tied; lowest validation-loss sum wins."""
+    path = cfg.runs / "selection.json"
+    if path.exists():
+        return jread(path)
+    rows = []
+    for entry in cfg.grid["runs"]:
+        rd = cfg.rd(entry["name"])
+        s, m, e = jread(rd / "summary.json"), jread(rd / "match_screen.json"), jread(rd / "int_export.json")
+        loss_sum = s["final_leela_val"]["search_loss"] + s["final_lichess_val"]["loss"]
+        rows.append({"name": entry["name"], "elo": m["elo_a_minus_b"], "interval": m["confidence_sequence_95"], "score": m["score"],
+                     "val_loss_sum": loss_sum, "eligible": e["export"] == "ok" and e["ok"]})
+    eligible = [r for r in rows if r["eligible"]]
+    best = max(r["elo"] for r in eligible)
+    tied = [r for r in eligible if r["elo"] >= best - 10.0]
+    chosen = min(tied, key=lambda r: r["val_loss_sum"])
+    out = {"rule": cfg.grid["selection_rule"], "highest_elo": best, "tied_within_10_elo": [r["name"] for r in tied], "chosen": chosen["name"],
+           "candidates": rows}
+    jwrite(path, out)
+    print("selected", chosen["name"], "tied", out["tied_within_10_elo"], flush=True)
+    return out
+
+
+def r2_qat(cfg: R2, selected: str) -> dict:
+    q = cfg.grid["qat"]
+    name = q["name"]
+    entry = next(e for e in cfg.grid["runs"] if e["name"] == selected)
+    longest = max(e["epochs"] for e in cfg.grid["runs"])
+    epochs = SMOKE["qat_epochs"] if cfg.smoke else round(q["fraction_of_long_schedule"] * longest, 6)
+    r2_train_one(cfg, {"name": name, "data": entry["data"], "lam": entry["lam"], "epochs": epochs, "lr": q["lr"]}, [], q["seed"],
+                 init=cfg.rd(selected) / "weights.npz", qat=True)
+    (cfg.rd(name) / "selected_parent.json").write_text(json.dumps({"parent": selected}) + "\n")
+    r2_export_check(cfg, name)
+    path = cfg.rd(name) / "match_qat.json"
+    if not path.exists():
+        m = q["match"]
+        record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, name)), r2_spec(cfg.work, int_net(cfg.work, selected)),
+                                  log=cfg.match_log("qat"), seed=m["seed"], nodes=cfg.nodes, fixed_pairs=cfg.pairs(m["fixed_pairs"]))
+        out = r2_match_summary(record, command)
+        jwrite(path, out)
+        print(f"{name} vs {selected}: {out['wins']}/{out['draws']}/{out['losses']} Elo {out['elo_a_minus_b']} {out['confidence_sequence_95']}", flush=True)
+    m = jread(path)
+    low = m["confidence_sequence_95"][0]
+    keep = low is not None and low > 0
+    final = {"final": name if keep else selected, "qat_kept": keep, "rule": q["keep_rule"], "qat_vs_parent_interval": m["confidence_sequence_95"]}
+    jwrite(cfg.runs / "final.json", final)
+    return final
+
+
+def r2_confirm(cfg: R2, final: str) -> dict:
+    path = cfg.rd(final) / "confirmation.json"
+    if path.exists():
+        return jread(path)
+    c = cfg.grid["confirmation"]
+    opp = cfg.grid["opponent"]["name"]
+    logs = [cfg.match_log("screening"), cfg.match_log("qat")]
+    record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, final)), r2_spec(cfg.work, int_net(cfg.work, opp)),
+                              log=cfg.match_log("confirmation"), seed=c["seed"], nodes=cfg.nodes, elo0=c["elo0"], elo1=c["elo1"],
+                              max_pairs=SMOKE["confirm_max_pairs"] if cfg.smoke else None, exclude=logs)
+    out = r2_match_summary(record, command)
+    jwrite(path, out)
+    print(f"confirmation: {out['wins']}/{out['draws']}/{out['losses']} {out['verdict']} Elo {out['elo_a_minus_b']} {out['confidence_sequence_95']}", flush=True)
+    return out
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def r2_speed(cfg: R2, final: str) -> dict:
+    """Interleaved UCI throughput, final integer network against the classic evaluation (both Selective, QsSee), as the stage-2
+    measurement of results/core-search: one process per configuration per round, the order rotating, ratios within each round."""
+    import os
+    import time
+
+    path = cfg.runs / "speed.json"
+    if path.exists():
+        return jread(path)
+    s = cfg.grid["ladder"]["speed"]
+    rounds = SMOKE["speed_rounds"] if cfg.smoke else s["rounds"]
+    count = SMOKE["speed_positions"] if cfg.smoke else s["positions"]
+    nodes = SMOKE["speed_nodes"] if cfg.smoke else s["nodes_per_position"]
+    fens = sample_fens(count, s["position_seed"])
+    sets = {"classic": None, "integer-net": int_net(cfg.work, final)}
+
+    def once(net: Path | None) -> float:
+        lines = ["setoption name Selective value true", "setoption name QsSee value true"]
+        if net is not None:
+            lines.append(f"setoption name EvalFile value {net}")
+        for fen in fens:
+            lines += [f"position fen {fen}", f"go nodes {nodes}"]
+        lines.append("quit")
+        begin = time.perf_counter()
+        run = subprocess.run([str(cfg.work / CORE_NAME)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=7200)
+        seconds = time.perf_counter() - begin
+        total, last = 0, 0
+        for line in run.stdout.splitlines():
+            if line.startswith("info") and " nodes " in line:
+                last = int(line.split(" nodes ")[1].split()[0])
+            elif line.startswith("bestmove"):
+                total += last
+        return total / seconds
+
+    names = list(sets)
+    per_round = []
+    for r in range(rounds):
+        order = names[r % len(names):] + names[:r % len(names)]
+        before = os.getloadavg()[0]
+        row = {name: once(sets[name]) for name in order}
+        per_round.append({"nps": row, "order": order, "load_before": before, "load_after": os.getloadavg()[0]})
+    ratios = [p["nps"]["integer-net"] / p["nps"]["classic"] for p in per_round]
+    loads = [x for p in per_round for x in (p["load_before"], p["load_after"])]
+    out = {"nodes_per_position": nodes, "positions": count, "rounds": rounds, "sets": ["classic", "integer-net"],
+           "median_nps": {n: _median([p["nps"][n] for p in per_round]) for n in names},
+           "median_ratio_integer_net_to_classic": _median(ratios), "min_ratio": min(ratios), "max_ratio": max(ratios),
+           "load_average_1min_range": [min(loads), max(loads)], "per_round": per_round}
+    jwrite(path, out)
+    print("speed ratio (integer net / classic):", out["median_ratio_integer_net_to_classic"], flush=True)
+    return out
+
+
+def r2_ladder(cfg: R2, final: str) -> dict:
+    out = {}
+    lad = cfg.grid["ladder"]
+    path = cfg.rd(final) / "ladder_eval_net.json"
+    if not path.exists():
+        m = lad["eval_net"]
+        record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, final)), r2_spec(cfg.work, int_net(cfg.work, "eval_net")),
+                                  log=cfg.match_log("ladder"), seed=m["seed"], nodes=cfg.nodes,
+                                  fixed_pairs=SMOKE["ladder_pairs"] if cfg.smoke else m["fixed_pairs"])
+        jwrite(path, r2_match_summary(record, command))
+    out["eval_net"] = jread(path)
+    speed = r2_speed(cfg, final)
+    path = cfg.rd(final) / "ladder_classic.json"
+    if not path.exists():
+        m = lad["classic"]
+        ratio = speed["median_ratio_integer_net_to_classic"]
+        nodes_a, nodes_b = int(round(cfg.nodes * ratio)), cfg.nodes  # the network's budget is the classic's times the measured speed ratio
+        record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, final)), r2_spec(cfg.work, None), log=cfg.match_log("ladder"),
+                                  seed=m["seed"], nodes_a=nodes_a, nodes_b=nodes_b,
+                                  fixed_pairs=SMOKE["ladder_pairs"] if cfg.smoke else m["fixed_pairs"])
+        res = r2_match_summary(record, command)
+        res["speed_ratio_used"] = ratio
+        jwrite(path, res)
+    out["classic"] = jread(path)
+    for k, v in out.items():
+        print(f"ladder {k}: {v['wins']}/{v['draws']}/{v['losses']} Elo {v['elo_a_minus_b']} {v['confidence_sequence_95']}", flush=True)
+    return out
+
+
+def step_r2(args) -> int:
+    cfg = R2(args)
+    g = cfg.grid
+    if not cfg.snapshot.exists():
+        jwrite(cfg.snapshot, sorted(g["lc0_sources_snapshot"]))
+    r2_prepare(cfg)
+    for entry in g["runs"]:  # train, export, check, screen: one run after the other
+        r2_train_one(cfg, entry, [], g["seed"])
+        r2_export_check(cfg, entry["name"])
+        r2_screen_one(cfg, entry["name"])
+    selection = r2_select(cfg)
+    final = r2_qat(cfg, selection["chosen"])["final"]
+    r2_confirm(cfg, final)
+    r2_ladder(cfg, final)
+    r2_report(cfg, args.out)
+    return 0
+
+
+def r2_report(cfg: R2, out_dir: str | None) -> None:
+    """``report.json`` and ``runs.md``: every run's numbers, from the run folders; the paths are never written."""
+    out = Path(out_dir) if out_dir else cfg.work / "report"
+    out.mkdir(parents=True, exist_ok=True)
+    names = [e["name"] for e in cfg.grid["runs"]] + [cfg.grid["qat"]["name"]]
+    runs, rows = {}, []
+    for name in names:
+        rd = cfg.rd(name)
+        if not (rd / "summary.json").exists():
+            continue
+        s = jread(rd / "summary.json")
+        rec = {"summary": {k: v for k, v in s.items() if k != "history"}, "history": s["history"]}
+        for key, fn in (("export_check_exact", "export_check.json"), ("export_check_int", "int_export.json"), ("gpu_context", "gpu_context.json"),
+                        ("screening", "match_screen.json"), ("qat_vs_parent", "match_qat.json"), ("confirmation", "confirmation.json"),
+                        ("ladder_eval_net", "ladder_eval_net.json"), ("ladder_classic", "ladder_classic.json")):
+            if (rd / fn).exists():
+                rec[key] = jread(rd / fn)
+        runs[name] = rec
+        e = rec.get("export_check_int", {})
+        q = e.get("quantisation", {})
+        m = rec.get("screening") or rec.get("qat_vs_parent")
+        elo = f"{m['elo_a_minus_b']:+.1f} [{m['confidence_sequence_95'][0]:+.1f}, {m['confidence_sequence_95'][1]:+.1f}]" if m else "-"
+        total = s["train_rows"]
+        share = s["train_rows_lc0"] / total if total else 0
+        rows.append(f"| {name} | {s['data']} | {s['lam']} | {s['train_rows']:,} | {share:.0%} | {s['epochs']} | {s['steps']:,} | {s['hours']:.2f} | "
+                    f"{(s['throughput'] or {}).get('gpu_rows_per_second', '-')} | {s['final_leela_val']['search_loss']:.5f} | "
+                    f"{s['final_lichess_val']['loss']:.5f} | {q.get('largest_abs_difference_cp', float('nan')):.1f} / "
+                    f"{q.get('mean_abs_difference_cp', float('nan')):.2f} | {elo} |")
+    header = ("| run | data | lambda | train rows | Leela share | epochs | steps | hours | GPU rows/s | Leela val loss | Lichess val loss | "
+              "rounding error max / mean (cp) | screening Elo vs mixed-l070 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+    (out / "runs.md").write_text(header + "\n".join(rows) + "\n")
+    extra = {k: jread(cfg.runs / k) for k in ("selection.json", "final.json", "speed.json") if (cfg.runs / k).exists()}
+    report = {"grid": cfg.grid, "runs": runs, **{k[:-5]: v for k, v in extra.items()},
+              "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "report_commit": git_head()}
+    jwrite(out / "report.json", report)
+    print(header + "\n".join(rows))
+
+
+def step_r2_report(args) -> int:
+    r2_report(R2(args), args.out)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="step", required=True)
@@ -267,6 +685,14 @@ def main() -> int:
         if name == "inform":
             p.add_argument("--other", nargs="*", default=[], help="LABEL=net.bin of further references (besides the classic evaluation)")
             p.add_argument("--int-format", action="store_true", help="also the candidate against eval_net, both in the integer format")
+        p.set_defaults(fn=fn)
+    for name, fn in (("r2", step_r2), ("r2-report", step_r2_report)):
+        p = sub.add_parser(name, help="issue 136: the whole of round 2, restartable" if name == "r2" else "issue 136: rewrite the report files")
+        p.add_argument("--data-dir", required=True)
+        p.add_argument("--grid", required=True, type=Path)
+        p.add_argument("--work", required=True)
+        p.add_argument("--out", default=None, help="folder for report.json and runs.md (default: WORK/report)")
+        p.add_argument("--smoke", action="store_true", help="a tiny rehearsal into separate folders (nothing of it is reported)")
         p.set_defaults(fn=fn)
     args = parser.parse_args()
     return args.fn(args)
