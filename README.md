@@ -111,6 +111,11 @@ At 5,000 nodes the score crosses 50% between 1400 and 1600, at an estimated **15
 (1601–1714). The 91% score is outside the preferred range and serves only as a boundary
 check. The score at 1600 and 20,000 nodes is still consistent with an even match.
 
+A single-level Elo conversion drifts with the opponent setting. At 20,000 nodes,
+1600 implies about 1645, while 1900 implies 1732. Their intervals overlap. The usual
+400-point Elo curve need not match Stockfish’s random weakening at a fixed node budget,
+so we use the local 50% crossing instead of averaging the conversions.
+
 The [level summaries](results/calibration/) interpolate between neighbouring scores. The
 intervals use 2,000 weighted bootstrap samples, keeping each opening and both colours together
 across levels. They describe sampling uncertainty. Changing the opponent, time control or
@@ -141,6 +146,12 @@ from the integer score across its two games. Averaging these differences and usi
 Student t interval gives the following estimates.
 
 - Stash 14, 24,576 nodes — +12.00 percentage points (95% interval -0.28 to +24.28).
+
+As a sensitivity check, the original 25,600-node Stash request gave classic 40/23/37
+(51.5%) and integer 64/7/29 (67.5%). The paired difference was +16.0 percentage
+points (95% interval +2.33 to +29.67). One interrupted integer run was discarded
+before rerunning all 100 games. These are the same openings as the primary comparison,
+so the two results cannot be counted as independent evidence.
 
 Each interval treats one opening pair as one observation. A single opponent setting cannot
 locate a 50% crossing. The Stash and Stockfish settings are separate reference points and
