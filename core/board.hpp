@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -34,18 +35,35 @@ struct Key {
     }
 };
 
-// One piece appearing on, or leaving, a square. A move reports at most four of
-// these (castling: king off, king on, rook off, rook on), in the order they are made.
+// One piece appearing on, or leaving, a square.
 struct PieceChange {
     int piece = EMPTY, square = 0;
     bool colour = WHITE, added = false;
 };
 
+// The pieces one move adds and removes. Contract of Board::after(move, &changes):
+//  * after() first sets count to 0, so a list may be reused from move to move; it
+//    holds only the changes of the last move. add() aborts on overflow (more than
+//    MAX = 4 changes cannot happen for a legal move).
+//  * The list is minimal and always in this order:
+//      1. the captured piece off (for en passant, the pawn behind the target square);
+//      2. the mover off its square;
+//      3. the mover on its target, or the promoted piece on instead of the pawn;
+//      4. castling only: the rook off, then the rook on.
+//    Sizes: quiet move 2, capture 3, en passant 3, promotion 2, promotion
+//    capture 3, castling 4.
+//  * A null move (pass) is not a Board operation: a caller that implements one
+//    pushes an empty list (count 0) with the side to move flipped.
+//  * after() requires a legal move of the position; behaviour for any other
+//    move is undefined.
 struct PieceChanges {
     static constexpr int MAX = 4;
     std::array<PieceChange, MAX> items{};
     int count = 0;
-    void add(PieceChange change) { items[count++] = change; }
+    void add(PieceChange change) {
+        if (count >= MAX) std::abort();
+        items[count++] = change;
+    }
     const PieceChange* begin() const { return items.data(); }
     const PieceChange* end() const { return items.data() + count; }
 };

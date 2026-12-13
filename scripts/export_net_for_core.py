@@ -38,6 +38,7 @@ MAGIC = b"CBNN"
 FORMAT_VERSION = 1
 WEIGHT_KEYS = ("ft_weight", "ft_bias", "out_weight", "out_bias")
 HIDDEN_SIZES = (64, 128, 256)
+OUTPUT_LIMIT = 2.0**30  # bound on |centipawns| the core accepts: 400 * (sum|out_weight| + |out_bias|)
 MAX_ABS_WEIGHT = 64.0  # the core keeps sums in fixed point and refuses anything larger
 CONTRACTS = {"psq768-v1": 768}  # contract name -> number of first-layer inputs
 HEADER_BYTES = 40
@@ -75,6 +76,10 @@ def read_arrays(path: Path, contract: str) -> dict[str, np.ndarray]:
     for key in ("ft_weight", "ft_bias"):
         if np.abs(arrays[key]).max() > MAX_ABS_WEIGHT:
             raise ValueError(f"{path}: {key} has a value above {MAX_ABS_WEIGHT} in magnitude")
+    bound = 400.0 * (np.abs(arrays["out_weight"].astype(np.float64)).sum() + abs(float(arrays["out_bias"][0])))
+    if bound > OUTPUT_LIMIT:
+        raise ValueError(f"{path}: output layer too large: 400 * (sum|out_weight| + |out_bias|) = {bound:.6g} "
+                         f"exceeds 2^30 (the core keeps centipawns far from int overflow)")
     return arrays
 
 

@@ -409,6 +409,7 @@ void Board::move_piece(int piece, bool colour, int from, int to, PieceChanges* l
 Board Board::after(Move move) const { return after(move, nullptr); }
 
 Board Board::after(Move move, PieceChanges* changes) const {
+    if (changes) changes->count = 0;
     Board next = *this;
     const Bits to = bit(move.to);
     const int moving = piece_at(move.from);

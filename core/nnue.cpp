@@ -7,7 +7,8 @@
 #include <stdexcept>
 
 // The output layer is a plain sequence of multiplies and adds; keep it free of fused
-// multiply-add so the result is the same on every compiler and machine.
+// multiply-add. The pragma is only a hint (ignored under -ffp-contract=fast): the
+// build must pass -ffp-contract=off (see nnue.hpp).
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
@@ -25,6 +26,7 @@ namespace {
 //       f32 out_weight[2 * hidden], f32 out_bias
 //   end u64 FNV-1a (64 bit) of every byte before it
 constexpr std::size_t HEADER = 40;
+constexpr double OUTPUT_LIMIT = 1073741824.0; // 2^30, bound on |cp| (see nnue.hpp)
 constexpr double MAX_WEIGHT = 64.0; // keeps every sum below 2^53 units in fixed point
 
 [[noreturn]] void fail(const std::string& what) { throw std::runtime_error("network file: " + what); }
@@ -73,7 +75,17 @@ std::unique_ptr<FeatureSet> make_feature_set(const std::string& name) {
     return nullptr;
 }
 
-int round_centipawns(double value) { return int(std::nearbyint(value)); }
+int round_centipawns(double value) {
+    if (!(value == value)) return 0; // NaN cannot arise from a loaded network
+    constexpr double LIMIT = OUTPUT_LIMIT;
+    value = value < -LIMIT ? -LIMIT : (value > LIMIT ? LIMIT : value);
+    return int(std::nearbyint(value));
+}
+
+void Evaluator::pop() {
+    if (depth_ == 0) throw std::logic_error("Evaluator::pop at depth 0");
+    --depth_;
+}
 
 Network Network::load(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -101,7 +113,7 @@ Network Network::parse(const std::vector<unsigned char>& bytes) {
     const std::uint32_t inputs = read_u32(p + 24), hidden = read_u32(p + 28), out_len = read_u32(p + 32);
     if (read_u32(p + 36) != 0) fail("reserved field is not zero");
     if (inputs != std::uint32_t(net.feature_set_->count())) fail("input count does not match the contract");
-    if (hidden < 1 || hidden > MAX_HIDDEN) fail("hidden size out of range");
+    if (hidden != 64 && hidden != 128 && hidden != 256) fail("hidden size must be 64, 128 or 256");
     if (out_len != 2 * hidden) fail("output length is not twice the hidden size");
     net.hidden_ = int(hidden);
     const std::size_t floats = std::size_t(inputs) * hidden + hidden + out_len + 1;
@@ -126,6 +138,9 @@ Network Network::parse(const std::vector<unsigned char>& bytes) {
     net.out_weight_.assign(cursor, cursor + out_len);
     cursor += out_len;
     net.out_bias_ = double(*cursor);
+    double bound = std::fabs(net.out_bias_);
+    for (const double w : net.out_weight_) bound += std::fabs(w);
+    if (400.0 * bound > OUTPUT_LIMIT) fail("output layer too large: 400 * (sum|w| + |b|) exceeds 2^30");
     return net;
 }
 

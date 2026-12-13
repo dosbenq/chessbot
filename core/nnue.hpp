@@ -7,15 +7,36 @@
 // of network version 1); weights come from the flat file written by
 // scripts/export_net_for_core.py and are read once, by Network::load.
 //
-// Arithmetic. The first layer is kept in 64-bit fixed point (weights rounded to a
-// multiple of 2^-40, an error of at most 2^-41 per weight), so adding and removing a
-// row is exact and associative: the incrementally updated accumulator is bit for bit
-// the one a full refresh gives, whatever the path, and an undo is exact. The forward
-// pass then converts to double, clips to [0, 1] and sums the output layer in double in
-// index order, with no fused multiply-add. NumPy sums in float32 (and its dot product
-// in the order of the installed BLAS, which cannot be reproduced portably), so the two
-// agree to float32 rounding, not bit for bit; tests/test_core_nnue.py and
-// results/core-nnue-v1/ quantify that.
+// Arithmetic (the definition of the value; a reference can be written from this alone).
+//  Weights: each float32 first-layer weight and bias w is stored as the int64
+//    F(w) = llrint(w * 2^40). The scaling is exact; llrint rounds to nearest, ties to
+//    even (default rounding mode). Quantisation error is at most 2^-41 per value. The
+//    exporter and loader refuse |w| > 64, so every sum stays below 2^53 units and is
+//    exact in int64 and exactly convertible to double.
+//  First layer: for each colour view c (White, Black), acc_c[j] = F(bias[j]) + the sum
+//    over the pieces on the board of F(W[index(c, piece)][j]), in int64. Integer sums
+//    are exact and associative, so any order, any path of pushes and pops, and a full
+//    refresh give identical values. Inputs: see FeatureSet (psq768-v1 is
+//    chessbot/nn/features.py).
+//  Output layer, k = 0 .. 2*hidden-1, the side to move's view first (k < hidden), then
+//    the other view (acc_{!turn}[k - hidden]):
+//      x_k = clip(double(acc[j]) * 2^-40, 0, 1)        (exact; clip is min/max)
+//      p_k = x_k * double(w2_k)                         (double multiply)
+//      s   = (((0 + p_0) + p_1) + ... + p_{2*hidden-1}) (double, strictly in order)
+//      cp  = 400 * (s + double(b2))                     (bias added after the sum,
+//                                                        before the scale)
+//    The integer result is cp rounded to nearest, ties to even (std::nearbyint in the
+//    default mode), after clamping cp to [-2^30, 2^30]. The file loader refuses
+//    weights with 400 * (sum|w2_k| + |b2|) > 2^30, a bound on |cp| (the clip keeps
+//    every x_k in [0, 1]) that keeps the conversion to int far from overflow; the
+//    clamp keeps it defined regardless.
+//  No fused multiply-add may be used anywhere above: it would change the products and
+//    sums. The #pragma in nnue.cpp is only a hint (it has no effect under
+//    -ffp-contract=fast); the build MUST pass -ffp-contract=off. core/tools/
+//    build_nnue_check.sh does; the engine build script must when nnue.cpp is linked
+//    into the engine.
+//  Against chessbot/nn/infer.py (float32 sums, BLAS dot) the value agrees to float32
+//    rounding only; tests/test_core_nnue.py and results/core-nnue-v1/ quantify that.
 //
 // No clock, no randomness, no file access after load.
 
@@ -107,7 +128,7 @@ public:
 
     void refresh(const Board& board);
     void push(const Board& after, const PieceChanges& changes);
-    void pop() { --depth_; }
+    void pop(); // throws std::logic_error at depth 0
     int depth() const { return depth_; }
 
     const Accumulator& accumulator() const { return stack_[depth_]; }
