@@ -94,6 +94,28 @@ order. Stockfish randomises its weaker play, so even identical commands can prod
 For a different engine, replace the two Stockfish flags with `--b 'uci:COMMAND@nodes=N'` and specify
 the opponent's settings. Supply `--scale` and `--level` only with a known reference for that opponent.
 
+The compiled classic engine at `da6ffdf` played 800 games with full-width search and no forfeits.
+Each level used seed 0 and both colours per opening. Stockfish 19 searched 100,000 nodes per move.
+
+| Core nodes | Stockfish setting | Wins / draws / losses | Score (paired 95% interval) |
+|---:|---:|---:|---:|
+| 5,000 | 1400 | 77 / 1 / 22 | 77.5% (69.1–85.9%) |
+| 5,000 | 1600 | 71 / 7 / 122 | 37.3% (30.3–44.2%) |
+| 5,000 | 1900 | 16 / 5 / 79 | 18.5% (11.1–25.9%) |
+| 20,000 | 1400 | 91 / 0 / 9 | 91.0% (85.5–96.5%) |
+| 20,000 | 1600 | 111 / 4 / 85 | 56.5% (49.6–63.4%) |
+| 20,000 | 1900 | 22 / 11 / 67 | 27.5% (19.6–35.4%) |
+
+At 5,000 nodes the score crosses 50% between 1400 and 1600, at an estimated **1537**
+(95% interval 1510–1567). At 20,000 nodes it crosses between 1600 and 1900, at **1667**
+(1601–1714). The 91% score is outside the preferred range and serves only as a boundary
+check. The score at 1600 and 20,000 nodes is still consistent with an even match.
+
+The [level summaries](results/calibration/) interpolate between neighbouring scores. The
+intervals use 2,000 weighted bootstrap samples, keeping each opening and both colours together
+across levels. They describe sampling uncertainty. Changing the opponent, time control or
+search settings can also shift the scale.
+
 ## Running it
 
 ```bash
