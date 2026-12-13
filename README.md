@@ -116,6 +116,25 @@ intervals use 2,000 weighted bootstrap samples, keeping each opening and both co
 across levels. They describe sampling uncertainty. Changing the opponent, time control or
 search settings can also shift the scale.
 
+### Selective search against Stash
+
+The recommended classic + selective build from `2f42415` played Stash 14.0 on 50 paired
+openings with seed 0. It scored **40 wins, 23 draws and 37 losses** (51.5%, paired 95%
+interval 42.2–60.9%). The result is consistent with an even match. We used 20,000 nodes
+for the core and 27,648 for Stash. Both engines were single-threaded.
+
+Stash 14.0 is listed at 2057 on [CCRL Blitz](https://www.computerchess.org.uk/ccrl/404/rating_list_all.html)
+in the [reference supplied for this run](https://github.com/dosbenq/chessbot/issues/6#issuecomment-7665358184).
+The node limits approximate equal time on the test machine. They do not reproduce the list's
+time control. Stockfish's limited-strength settings also use Stash as an anchor, so the two
+measurements are related. Comparing the numbers directly would also mix search configurations.
+
+The [speed measurements](results/calibration/selective-throughput.json) used eight interleaved
+rounds of eight positions. Median throughput for Stash 14 relative to the core was 1.396
+(range 0.860–1.440) under load averages of 27.94–29.33 on 10 logical CPUs. The opponent's
+budget is the closest multiple of 1,024 to 20,000 times the median ratio, accounting for how
+often this version checks its node limit. The spread limits the precision of the time match.
+
 ## Running it
 
 ```bash
