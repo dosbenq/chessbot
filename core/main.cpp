@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -99,27 +100,33 @@ void go(const Position& pos, std::istream& args) {
 } // namespace
 
 int main() {
-    Position pos(start_fen);
+    // Empty after a rejected `position`: nothing is playable until a valid one arrives.
+    std::optional<Position> current{Position(start_fen)};
     for (std::string line; std::getline(std::cin, line);) {
         std::istringstream args(line);
         std::string cmd;
         args >> cmd;
         try {
+            if (cmd == "position") current.reset();
+            else if (cmd == "go" || cmd == "eval" || cmd == "legal" || cmd == "perft") {
+                if (!current) throw std::invalid_argument("no valid position (send position first)");
+            }
+            Position* pp = current ? &*current : nullptr;
             if (cmd == "quit") break;
             if (cmd == "uci") std::cout << "id name chessbot-core\nuciok\n";
             else if (cmd == "isready") std::cout << "readyok\n";
-            else if (cmd == "ucinewgame") pos = Position(start_fen);
-            else if (cmd == "position") pos = position(args);
-            else if (cmd == "go") go(pos, args);
-            else if (cmd == "eval") std::cout << "eval " << evaluate(pos.board) << '\n';
+            else if (cmd == "ucinewgame") current.emplace(start_fen);
+            else if (cmd == "position") current.emplace(position(args));
+            else if (cmd == "go") go(*pp, args);
+            else if (cmd == "eval") std::cout << "eval " << evaluate(pp->board) << '\n';
             else if (cmd == "legal") {
                 std::cout << "legal";
-                for (auto m : pos.board.legal_moves()) std::cout << ' ' << m.uci();
+                for (auto m : pp->board.legal_moves()) std::cout << ' ' << m.uci();
                 std::cout << '\n';
             } else if (cmd == "perft") {
                 auto depth = number(args);
                 if (depth > 10) throw std::invalid_argument("perft depth exceeds 10");
-                std::cout << "perft " << perft(pos.board, static_cast<int>(depth)) << '\n';
+                std::cout << "perft " << perft(pp->board, static_cast<int>(depth)) << '\n';
             }
         } catch (const std::exception& e) {
             std::cout << "info string error " << e.what() << '\n';

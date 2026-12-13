@@ -230,3 +230,97 @@ def test_node_search_is_deterministic_and_keeps_last_complete_depth(core_engine,
     assert _score(repeat) == _score(first)
     assert repeat.info["depth"] == depth
     assert repeat.info["nodes"] == first.info["nodes"]
+
+
+REJECTED_POSITIONS = {
+    "five-field-fen": "position fen 4k3/8/8/8/8/8/8/4K2R w K - 0",
+    "illegal-move": "position startpos moves e2e5",
+    "illegal-move-after-legal-ones": "position startpos moves e2e4 e7e5 e1e3",
+    "bad-fen-field": "position fen 4k3/8/8/8/8/8/8/4K2R w K z9 0 1",
+}
+
+
+@pytest.mark.parametrize("case", REJECTED_POSITIONS)
+def test_rejected_position_leaves_no_playable_position(core_binary, case):
+    lines = _commands(
+        core_binary,
+        [
+            "position startpos moves e2e4 e7e5",
+            REJECTED_POSITIONS[case],
+            "go depth 1",
+            "legal",
+            "position startpos",
+            "go depth 1",
+        ],
+    )
+    first_go = lines.index("bestmove 0000")
+    assert any(line.startswith("info string") for line in lines[:first_go])
+    # Nothing was searched or listed for the rejected position, and the next
+    # valid position works again.
+    assert not any(line.startswith(("info depth", "legal ")) for line in lines[: first_go + 1])
+    assert lines[-1].startswith("bestmove ") and lines[-1] != "bestmove 0000"
+
+
+CAPTURED_CORNER_ROOKS = {
+    "black-queenside": ("r3k3/8/8/8/8/8/6B1/4K3 w q - 0 1", "g2a8"),
+    "black-kingside": ("4k2r/8/8/8/8/8/1B6/4K3 w k - 0 1", "b2h8"),
+    "white-queenside": ("4k3/6b1/8/8/8/8/8/R3K3 b Q - 0 1", "g7a1"),
+    "white-kingside": ("4k3/1b6/8/8/8/8/8/4K2R b K - 0 1", "b7h1"),
+}
+
+
+@pytest.mark.parametrize("case", CAPTURED_CORNER_ROOKS)
+def test_castling_right_is_lost_when_the_rook_is_captured_at_home(core_binary, case):
+    fen, capture = CAPTURED_CORNER_ROOKS[case]
+    board = chess.Board(fen)
+    board.push_uci(capture)
+    assert not any(board.is_castling(move) for move in board.legal_moves)
+    legal = _commands(core_binary, [f"position fen {fen} moves {capture}", "legal"])[-1]
+    assert legal.split() == ["legal", *(move.uci() for move in board.legal_moves)]
+
+
+def _playout_positions(count: int, seed: int) -> list[str]:
+    rng = random.Random(seed)
+    found: list[str] = []
+    while len(found) < count:
+        board = chess.Board()
+        for _ in range(rng.randint(0, 70)):
+            moves = list(board.legal_moves)
+            if not moves:
+                break
+            board.push(rng.choice(moves))
+        if not board.is_game_over():
+            found.append(board.fen())
+    return found
+
+
+@pytest.mark.parametrize("limit", ["depth", "nodes"])
+def test_search_node_counts_equal_python_on_a_seeded_sample(core_engine, limit):
+    value = 3 if limit == "depth" else 1_500
+    for fen in _playout_positions(30, 5602):
+        board = chess.Board(fen)
+        expected = Searcher().search(board, **{limit: value})
+        result = _play(core_engine, board, chess.engine.Limit(**{limit: value}))
+        assert result.move == expected.move, fen
+        assert result.info["depth"] == expected.depth, fen
+        assert result.info["nodes"] == expected.nodes, fen
+
+
+# Each root has a capture followed by a four-ply shuffle back to the position
+# after the capture, which sits exactly at the edge of the repetition window.
+REPETITION_EDGE_POSITIONS = [
+    ("8/8/2n2k2/8/r3Q3/5K2/8/8 w - - 0 1", 5),
+    ("6r1/5K2/3R4/8/8/3r1k2/8/8 w - - 0 1", 6),
+    ("8/b7/6K1/8/2b5/8/1Q6/3k4 b - - 0 1", 6),
+    ("5Q2/8/3Kn3/8/2k5/8/8/b7 b - - 0 1", 6),
+]
+
+
+@pytest.mark.parametrize("fen,depth", REPETITION_EDGE_POSITIONS)
+def test_repetition_window_reaches_the_position_after_the_last_capture(core_engine, fen, depth):
+    board = chess.Board(fen)
+    expected = Searcher().search(board, depth=depth)
+    result = _play(core_engine, board, chess.engine.Limit(depth=depth))
+    assert result.move == expected.move
+    assert _score(result) == chess.engine.Cp(expected.score)
+    assert result.info["nodes"] == expected.nodes
