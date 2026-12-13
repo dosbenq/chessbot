@@ -1,0 +1,3474 @@
+{
+ "note": "Issue #53. Elo is relative to these matches only. Both sides use the same search; only the evaluation differs. 'v1' is the first version of the term (issue #43), 'fixed' the term in this branch, 'classic' the default evaluation.",
+ "suite": {
+  "definition": "cell = (position, depth, defender); strong side plays the whole game; score 1/0.5/0; worse = lower score than classic from the same cell; a position is worse if any cell is.",
+  "depths": [
+   2,
+   3,
+   4
+  ],
+  "defenders": [
+   "engine2",
+   "engineD",
+   "random",
+   "edge",
+   "mobility"
+  ],
+  "families": [
+   {
+    "name": "KNNP v KP",
+    "positions": 40
+   },
+   {
+    "name": "KBBP v KP, same-coloured bishops",
+    "positions": 40
+   },
+   {
+    "name": "KBBP v KP, opposite-coloured bishops",
+    "positions": 40
+   },
+   {
+    "name": "KNNP v K",
+    "positions": 40
+   },
+   {
+    "name": "KBBP v K, same-coloured bishops",
+    "positions": 30
+   },
+   {
+    "name": "KBBP v K, opposite-coloured bishops",
+    "positions": 30
+   },
+   {
+    "name": "KBNP v KP",
+    "positions": 30
+   },
+   {
+    "name": "KBNP v K",
+    "positions": 30
+   },
+   {
+    "name": "KRP v KP",
+    "positions": 40
+   },
+   {
+    "name": "KRBP v KBP",
+    "positions": 30
+   },
+   {
+    "name": "KQ v K",
+    "positions": 24
+   },
+   {
+    "name": "KR v K",
+    "positions": 24
+   },
+   {
+    "name": "KQP v K",
+    "positions": 30
+   },
+   {
+    "name": "KRP v K",
+    "positions": 30
+   },
+   {
+    "name": "KRRP v KR",
+    "positions": 30
+   },
+   {
+    "name": "KQP v KR",
+    "positions": 30
+   },
+   {
+    "name": "KRNP v KN",
+    "positions": 30
+   }
+  ],
+  "v1": {
+   "version": "mopup_v1",
+   "baseline": "classic",
+   "total": {
+    "cells": 8220,
+    "worse": 95,
+    "better": 407,
+    "same": 7718,
+    "positions": 548,
+    "positions_worse": 48,
+    "positions_better": 145,
+    "positions_same": 355
+   },
+   "by_family": {
+    "KNNP v KP": {
+     "cells": 600,
+     "worse": 28,
+     "better": 19,
+     "same": 553,
+     "positions": 40,
+     "positions_worse": 16,
+     "positions_better": 6,
+     "positions_same": 18
+    },
+    "KBBP v KP, same-coloured bishops": {
+     "cells": 600,
+     "worse": 15,
+     "better": 11,
+     "same": 574,
+     "positions": 40,
+     "positions_worse": 8,
+     "positions_better": 7,
+     "positions_same": 25
+    },
+    "KBBP v KP, opposite-coloured bishops": {
+     "cells": 600,
+     "worse": 6,
+     "better": 11,
+     "same": 583,
+     "positions": 40,
+     "positions_worse": 3,
+     "positions_better": 4,
+     "positions_same": 33
+    },
+    "KNNP v K": {
+     "cells": 600,
+     "worse": 10,
+     "better": 13,
+     "same": 577,
+     "positions": 40,
+     "positions_worse": 3,
+     "positions_better": 11,
+     "positions_same": 26
+    },
+    "KBBP v K, same-coloured bishops": {
+     "cells": 450,
+     "worse": 7,
+     "better": 12,
+     "same": 431,
+     "positions": 30,
+     "positions_worse": 4,
+     "positions_better": 5,
+     "positions_same": 21
+    },
+    "KBBP v K, opposite-coloured bishops": {
+     "cells": 450,
+     "worse": 0,
+     "better": 2,
+     "same": 448,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 1,
+     "positions_same": 29
+    },
+    "KBNP v KP": {
+     "cells": 450,
+     "worse": 16,
+     "better": 9,
+     "same": 425,
+     "positions": 30,
+     "positions_worse": 7,
+     "positions_better": 4,
+     "positions_same": 19
+    },
+    "KBNP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 7,
+     "same": 443,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 4,
+     "positions_same": 26
+    },
+    "KRP v KP": {
+     "cells": 600,
+     "worse": 0,
+     "better": 23,
+     "same": 577,
+     "positions": 40,
+     "positions_worse": 0,
+     "positions_better": 12,
+     "positions_same": 28
+    },
+    "KRBP v KBP": {
+     "cells": 450,
+     "worse": 3,
+     "better": 16,
+     "same": 431,
+     "positions": 30,
+     "positions_worse": 2,
+     "positions_better": 8,
+     "positions_same": 20
+    },
+    "KQ v K": {
+     "cells": 360,
+     "worse": 0,
+     "better": 75,
+     "same": 285,
+     "positions": 24,
+     "positions_worse": 0,
+     "positions_better": 20,
+     "positions_same": 4
+    },
+    "KR v K": {
+     "cells": 360,
+     "worse": 0,
+     "better": 121,
+     "same": 239,
+     "positions": 24,
+     "positions_worse": 0,
+     "positions_better": 24,
+     "positions_same": 0
+    },
+    "KQP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 6,
+     "same": 444,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 3,
+     "positions_same": 27
+    },
+    "KRP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 25,
+     "same": 425,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 11,
+     "positions_same": 19
+    },
+    "KRRP v KR": {
+     "cells": 450,
+     "worse": 0,
+     "better": 14,
+     "same": 436,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 6,
+     "positions_same": 24
+    },
+    "KQP v KR": {
+     "cells": 450,
+     "worse": 7,
+     "better": 28,
+     "same": 415,
+     "positions": 30,
+     "positions_worse": 4,
+     "positions_better": 11,
+     "positions_same": 15
+    },
+    "KRNP v KN": {
+     "cells": 450,
+     "worse": 3,
+     "better": 15,
+     "same": 432,
+     "positions": 30,
+     "positions_worse": 1,
+     "positions_better": 8,
+     "positions_same": 21
+    }
+   },
+   "by_depth": {
+    "2": {
+     "cells": 2740,
+     "worse": 44,
+     "better": 318,
+     "same": 2378,
+     "positions": 548,
+     "positions_worse": 23,
+     "positions_better": 127,
+     "positions_same": 398
+    },
+    "3": {
+     "cells": 2740,
+     "worse": 30,
+     "better": 24,
+     "same": 2686,
+     "positions": 548,
+     "positions_worse": 21,
+     "positions_better": 19,
+     "positions_same": 508
+    },
+    "4": {
+     "cells": 2740,
+     "worse": 21,
+     "better": 65,
+     "same": 2654,
+     "positions": 548,
+     "positions_worse": 17,
+     "positions_better": 46,
+     "positions_same": 485
+    }
+   },
+   "by_defender": {
+    "engine2": {
+     "cells": 1644,
+     "worse": 37,
+     "better": 108,
+     "same": 1499,
+     "positions": 548,
+     "positions_worse": 33,
+     "positions_better": 93,
+     "positions_same": 422
+    },
+    "engineD": {
+     "cells": 1644,
+     "worse": 44,
+     "better": 133,
+     "same": 1467,
+     "positions": 548,
+     "positions_worse": 38,
+     "positions_better": 107,
+     "positions_same": 403
+    },
+    "random": {
+     "cells": 1644,
+     "worse": 9,
+     "better": 47,
+     "same": 1588,
+     "positions": 548,
+     "positions_worse": 5,
+     "positions_better": 43,
+     "positions_same": 500
+    },
+    "edge": {
+     "cells": 1644,
+     "worse": 5,
+     "better": 63,
+     "same": 1576,
+     "positions": 548,
+     "positions_worse": 5,
+     "positions_better": 59,
+     "positions_same": 484
+    },
+    "mobility": {
+     "cells": 1644,
+     "worse": 0,
+     "better": 56,
+     "same": 1588,
+     "positions": 548,
+     "positions_worse": 0,
+     "positions_better": 49,
+     "positions_same": 499
+    }
+   },
+   "worse_cells": [
+    {
+     "family": "KNNP v KP",
+     "fen": "5n2/8/8/3p2n1/8/2K5/1P6/5k2 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "5n2/8/8/3p2n1/8/2K5/1P6/5k2 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "1K6/5k2/2P5/6N1/4N1p1/8/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "1K6/5k2/2P5/6N1/4N1p1/8/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/3K4/3n4/2P5/3p3k/8/8/4n3 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/3K4/3n4/2P5/3p3k/8/8/4n3 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/3K4/3n4/2P5/3p3k/8/8/4n3 w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "2K2N2/8/5N2/5p2/1k6/8/4P3/8 w - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "2K2N2/8/5N2/5p2/1k6/8/4P3/8 w - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "2K2N2/8/5N2/5p2/1k6/8/4P3/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "2K2N2/8/5N2/5p2/1k6/8/4P3/8 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/5n2/1K6/8/6p1/1P6/k7/6n1 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/5n2/1K6/8/6p1/1P6/k7/6n1 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/8/8/p7/P7/8/1K1Nk3/5N2 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "nk6/p7/8/1n4K1/8/1P6/8/8 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/6Kp/2N5/2N5/8/2k4P/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/6Kp/2N5/2N5/8/2k4P/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/6Kp/2N5/2N5/8/2k4P/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "n7/p7/6P1/4n3/8/8/5k2/1K6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "n7/p7/6P1/4n3/8/8/5k2/1K6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "7N/3k3p/5P2/8/K7/8/5N2/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "1n6/3n4/6k1/2p5/8/2K5/3P4/8 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/8/3K4/5N2/k5N1/p5P1/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/8/5PN1/1k4N1/8/2p5/8/4K3 b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/4k1K1/4P3/1N6/8/2p5/8/5N2 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "3K4/3n4/8/7p/1k3P2/8/1n6/8 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/NN5p/8/6KP/8/7k/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/NN5p/8/6KP/8/7k/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/4b3/7p/8/8/8/1P3b1k/2K5 b - - 0 1",
+     "strong": "black",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/3k4/7b/7p/7K/3P4/8/6b1 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/3K1b2/8/2P5/4k1p1/8/8/7b w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/3K1b2/8/2P5/4k1p1/8/8/7b w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/4B2p/8/8/5KP1/6B1/8/5k2 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "8/4B2p/8/8/5KP1/6B1/8/5k2 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "5K2/8/1P6/8/3k3p/8/2b5/1b6 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "5K2/8/1P6/8/3k3p/8/2b5/1b6 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "1K6/8/5p2/8/2B3P1/8/2B5/6k1 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "1K6/8/5p2/8/2B3P1/8/2B5/6k1 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "1K6/8/5p2/8/2B3P1/8/2B5/6k1 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "6K1/4B3/8/6p1/6P1/8/1B6/5k2 b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "6K1/4B3/8/6p1/6P1/8/1B6/5k2 b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "3b1b2/8/1k6/P7/3K4/1p6/8/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, same-coloured bishops",
+     "fen": "3b1b2/8/1k6/P7/3K4/1p6/8/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "3B4/2K5/8/8/pkP5/1B6/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "8/5B2/3K3B/p7/8/8/6P1/6k1 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "8/5B2/3K3B/p7/8/8/6P1/6k1 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "6k1/8/8/8/7p/7K/7P/2b4b b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "6k1/8/8/8/7p/7K/7P/2b4b b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v KP, opposite-coloured bishops",
+     "fen": "6k1/8/8/8/7p/7K/7P/2b4b b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "8/5k2/1N6/8/8/8/K1P5/7N b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "6k1/8/2N5/7K/P7/6N1/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "6k1/8/2N5/7K/P7/6N1/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "6k1/8/2N5/7K/P7/6N1/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KNNP v K",
+     "fen": "7N/8/k7/8/8/8/7P/2K1N3 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "1B1k4/6K1/8/8/8/B7/2P5/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "4b3/6k1/p3K3/1b6/8/8/8/8 w - - 0 1",
+     "strong": "black",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "2B5/3B4/8/8/K7/6kP/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "2B5/3B4/8/8/K7/6kP/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "2B5/3B4/8/8/K7/6kP/8/8 b - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "b7/3b1K2/8/8/5p1k/8/8/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBBP v K, same-coloured bishops",
+     "fen": "b7/3b1K2/8/8/5p1k/8/8/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "insufficient_material"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/7K/8/Pp6/k7/6b1/2n5/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/7K/8/Pp6/k7/6b1/2n5/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/4k1b1/8/8/3n4/1p6/6P1/7K w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/4k1b1/8/8/3n4/1p6/6P1/7K w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/7p/3Pk3/5n2/8/3K4/5b2/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/7p/3Pk3/5n2/8/3K4/5b2/8 b - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/1p6/1bn5/8/P1K5/8/8/5k2 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/1p6/1bn5/8/P1K5/8/8/5k2 w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/1p6/1bn5/8/P1K5/8/8/5k2 w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/1p6/1bn5/8/P1K5/8/8/5k2 w - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/2B4p/5k2/8/8/1K2P3/6N1/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "1b6/8/3p4/P6k/8/K7/7n/8 b - - 0 1",
+     "strong": "black",
+     "depth": 3,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/8/3N4/p2Pk3/8/B5K1/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/8/3N4/p2Pk3/8/B5K1/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/8/3N4/p2Pk3/8/B5K1/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 3,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/8/3N4/p2Pk3/8/B5K1/8/8 w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "random",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "4R3/5p2/7B/3b4/8/P7/8/1K5k w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "8/7k/1B6/6Pb/3p2r1/8/8/6K1 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "8/7k/1B6/6Pb/3p2r1/8/8/6K1 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/8/8/2K5/6R1/2p5/qk6/8 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/8/8/2K5/6R1/2p5/qk6/8 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/4R3/8/3p4/6q1/8/8/2k2K2 b - - 0 1",
+     "strong": "black",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "stalemate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/3p4/8/8/1R6/8/5k2/Kq6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/3p4/8/8/1R6/8/5k2/Kq6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/1r6/1PkQ4/8/8/8/8/3K4 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/1r6/1PkQ4/8/8/8/8/3K4 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    }
+   ]
+  },
+  "fixed": {
+   "version": "mopup",
+   "baseline": "classic",
+   "total": {
+    "cells": 8220,
+    "worse": 19,
+    "better": 360,
+    "same": 7841,
+    "positions": 548,
+    "positions_worse": 10,
+    "positions_better": 127,
+    "positions_same": 411
+   },
+   "by_family": {
+    "KNNP v KP": {
+     "cells": 600,
+     "worse": 4,
+     "better": 13,
+     "same": 583,
+     "positions": 40,
+     "positions_worse": 2,
+     "positions_better": 6,
+     "positions_same": 32
+    },
+    "KBBP v KP, same-coloured bishops": {
+     "cells": 600,
+     "worse": 0,
+     "better": 3,
+     "same": 597,
+     "positions": 40,
+     "positions_worse": 0,
+     "positions_better": 3,
+     "positions_same": 37
+    },
+    "KBBP v KP, opposite-coloured bishops": {
+     "cells": 600,
+     "worse": 0,
+     "better": 0,
+     "same": 600,
+     "positions": 40,
+     "positions_worse": 0,
+     "positions_better": 0,
+     "positions_same": 40
+    },
+    "KNNP v K": {
+     "cells": 600,
+     "worse": 0,
+     "better": 8,
+     "same": 592,
+     "positions": 40,
+     "positions_worse": 0,
+     "positions_better": 7,
+     "positions_same": 33
+    },
+    "KBBP v K, same-coloured bishops": {
+     "cells": 450,
+     "worse": 0,
+     "better": 5,
+     "same": 445,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 3,
+     "positions_same": 27
+    },
+    "KBBP v K, opposite-coloured bishops": {
+     "cells": 450,
+     "worse": 0,
+     "better": 0,
+     "same": 450,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 0,
+     "positions_same": 30
+    },
+    "KBNP v KP": {
+     "cells": 450,
+     "worse": 2,
+     "better": 5,
+     "same": 443,
+     "positions": 30,
+     "positions_worse": 1,
+     "positions_better": 3,
+     "positions_same": 26
+    },
+    "KBNP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 3,
+     "same": 447,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 2,
+     "positions_same": 28
+    },
+    "KRP v KP": {
+     "cells": 600,
+     "worse": 0,
+     "better": 23,
+     "same": 577,
+     "positions": 40,
+     "positions_worse": 0,
+     "positions_better": 12,
+     "positions_same": 28
+    },
+    "KRBP v KBP": {
+     "cells": 450,
+     "worse": 3,
+     "better": 16,
+     "same": 431,
+     "positions": 30,
+     "positions_worse": 2,
+     "positions_better": 8,
+     "positions_same": 20
+    },
+    "KQ v K": {
+     "cells": 360,
+     "worse": 0,
+     "better": 75,
+     "same": 285,
+     "positions": 24,
+     "positions_worse": 0,
+     "positions_better": 20,
+     "positions_same": 4
+    },
+    "KR v K": {
+     "cells": 360,
+     "worse": 0,
+     "better": 121,
+     "same": 239,
+     "positions": 24,
+     "positions_worse": 0,
+     "positions_better": 24,
+     "positions_same": 0
+    },
+    "KQP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 6,
+     "same": 444,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 3,
+     "positions_same": 27
+    },
+    "KRP v K": {
+     "cells": 450,
+     "worse": 0,
+     "better": 25,
+     "same": 425,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 11,
+     "positions_same": 19
+    },
+    "KRRP v KR": {
+     "cells": 450,
+     "worse": 0,
+     "better": 14,
+     "same": 436,
+     "positions": 30,
+     "positions_worse": 0,
+     "positions_better": 6,
+     "positions_same": 24
+    },
+    "KQP v KR": {
+     "cells": 450,
+     "worse": 7,
+     "better": 28,
+     "same": 415,
+     "positions": 30,
+     "positions_worse": 4,
+     "positions_better": 11,
+     "positions_same": 15
+    },
+    "KRNP v KN": {
+     "cells": 450,
+     "worse": 3,
+     "better": 15,
+     "same": 432,
+     "positions": 30,
+     "positions_worse": 1,
+     "positions_better": 8,
+     "positions_same": 21
+    }
+   },
+   "by_depth": {
+    "2": {
+     "cells": 2740,
+     "worse": 17,
+     "better": 301,
+     "same": 2422,
+     "positions": 548,
+     "positions_worse": 8,
+     "positions_better": 118,
+     "positions_same": 422
+    },
+    "3": {
+     "cells": 2740,
+     "worse": 0,
+     "better": 11,
+     "same": 2729,
+     "positions": 548,
+     "positions_worse": 0,
+     "positions_better": 9,
+     "positions_same": 539
+    },
+    "4": {
+     "cells": 2740,
+     "worse": 2,
+     "better": 48,
+     "same": 2690,
+     "positions": 548,
+     "positions_worse": 2,
+     "positions_better": 36,
+     "positions_same": 510
+    }
+   },
+   "by_defender": {
+    "engine2": {
+     "cells": 1644,
+     "worse": 8,
+     "better": 96,
+     "same": 1540,
+     "positions": 548,
+     "positions_worse": 8,
+     "positions_better": 84,
+     "positions_same": 456
+    },
+    "engineD": {
+     "cells": 1644,
+     "worse": 10,
+     "better": 113,
+     "same": 1521,
+     "positions": 548,
+     "positions_worse": 10,
+     "positions_better": 94,
+     "positions_same": 444
+    },
+    "random": {
+     "cells": 1644,
+     "worse": 0,
+     "better": 42,
+     "same": 1602,
+     "positions": 548,
+     "positions_worse": 0,
+     "positions_better": 38,
+     "positions_same": 510
+    },
+    "edge": {
+     "cells": 1644,
+     "worse": 1,
+     "better": 59,
+     "same": 1584,
+     "positions": 548,
+     "positions_worse": 1,
+     "positions_better": 55,
+     "positions_same": 492
+    },
+    "mobility": {
+     "cells": 1644,
+     "worse": 0,
+     "better": 50,
+     "same": 1594,
+     "positions": 548,
+     "positions_worse": 0,
+     "positions_better": 43,
+     "positions_same": 505
+    }
+   },
+   "worse_cells": [
+    {
+     "family": "KNNP v KP",
+     "fen": "8/3K4/3n4/2P5/3p3k/8/8/4n3 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "8/3K4/3n4/2P5/3p3k/8/8/4n3 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "n7/p7/6P1/4n3/8/8/5k2/1K6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KNNP v KP",
+     "fen": "n7/p7/6P1/4n3/8/8/5k2/1K6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/4k1b1/8/8/3n4/1p6/6P1/7K w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KBNP v KP",
+     "fen": "8/4k1b1/8/8/3n4/1p6/6P1/7K w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "4R3/5p2/7B/3b4/8/P7/8/1K5k w - - 0 1",
+     "strong": "white",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "8/7k/1B6/6Pb/3p2r1/8/8/6K1 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRBP v KBP",
+     "fen": "8/7k/1B6/6Pb/3p2r1/8/8/6K1 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/8/8/2K5/6R1/2p5/qk6/8 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/8/8/2K5/6R1/2p5/qk6/8 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/4R3/8/3p4/6q1/8/8/2k2K2 b - - 0 1",
+     "strong": "black",
+     "depth": 4,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "stalemate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/3p4/8/8/1R6/8/5k2/Kq6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/3p4/8/8/1R6/8/5k2/Kq6 w - - 0 1",
+     "strong": "black",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/1r6/1PkQ4/8/8/8/8/3K4 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KQP v KR",
+     "fen": "8/1r6/1PkQ4/8/8/8/8/3K4 b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 0.5,
+     "score": 0.0,
+     "baseline_end": "fifty_moves",
+     "end": "checkmate"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engine2",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "engineD",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    },
+    {
+     "family": "KRNP v KN",
+     "fen": "8/4K3/8/8/3R3N/8/4Pk2/7n b - - 0 1",
+     "strong": "white",
+     "depth": 2,
+     "defender": "edge",
+     "baseline_score": 1.0,
+     "score": 0.5,
+     "baseline_end": "checkmate",
+     "end": "fifty_moves"
+    }
+   ]
+  }
+ },
+ "matches": {
+  "equal_depth_2": {
+   "a": "mopup-d2",
+   "b": "classic-d2",
+   "games": 256,
+   "a_wins": 114,
+   "draws": 34,
+   "a_losses": 108,
+   "score": 0.5117,
+   "arena_elo": 8.1,
+   "arena_interval": [
+    -31.5,
+    48.0
+   ],
+   "paired": {
+    "openings": 128,
+    "mean_score": 0.5117,
+    "score_interval": [
+     0.5009,
+     0.5225
+    ],
+    "elo": 8.1,
+    "elo_interval": [
+     0.7,
+     15.6
+    ],
+    "per_opening_scores": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.25,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "terminations": {
+    "checkmate": 222,
+    "threefold_repetition": 18,
+    "insufficient_material": 5,
+    "fifty_moves": 9,
+    "stalemate": 2
+   },
+   "forfeits": [],
+   "term_reach": {
+    "games_where_term_was_active_at_some_ply": 112,
+    "opening_pairs_with_different_move_lists": 71,
+    "opening_pairs_where_a_scored_other_than_1_of_2": 8
+   },
+   "changed_pairs": [
+    {
+     "opening_index": 10,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 133
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "insufficient_material",
+      "plies": 222
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 15,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 218
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 130
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 43,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 141
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 215
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 46,
+     "mopup_pair_score_of_2": 0.5,
+     "favours": "classic",
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 197
+     },
+     "classic_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 149
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 61,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 131
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 288
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 69,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 191
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 94
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 86,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1-0",
+      "ended": "checkmate",
+      "plies": 169
+     },
+     "classic_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 243
+     },
+     "term_active_in_either_game": true
+    },
+    {
+     "opening_index": 101,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 250
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 154
+     },
+     "term_active_in_either_game": true
+    }
+   ],
+   "changed_pairs_favouring_mopup": 7,
+   "changed_pairs_favouring_classic": 1,
+   "draws_while_far_ahead": {
+    "threshold_centipawns": 500,
+    "note": "final position of a fifty-move, threefold or ply-cap draw with one side at least this far ahead on 100/300/300/500/900; credited to the side that was ahead",
+    "by_leader": {
+     "mopup-d2": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 1
+     },
+     "classic-d2": {
+      "fifty_moves": 5,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 5,
+      "total_very_far_ahead": 5,
+      "mopup_term_active_at_end": 5
+     }
+    }
+   },
+   "against_v1": {
+    "crosscheck_changed_pairs_sum_equals_points_minus_half_games": {
+     "sum_over_changed_pairs_of_pair_score_minus_1": 3.0,
+     "points_minus_half_games": 3.0,
+     "holds": true
+    },
+    "openings_where_fixed_and_v1_scores_differ": [],
+    "v1_changed_pairs_favouring_mopup": 7,
+    "v1_changed_pairs_favouring_classic": 1
+   }
+  },
+  "equal_depth_3": {
+   "a": "mopup-d3",
+   "b": "classic-d3",
+   "games": 256,
+   "a_wins": 103,
+   "draws": 51,
+   "a_losses": 102,
+   "score": 0.502,
+   "arena_elo": 1.4,
+   "arena_interval": [
+    -36.8,
+    39.6
+   ],
+   "paired": {
+    "openings": 128,
+    "mean_score": 0.502,
+    "score_interval": [
+     0.4981,
+     0.5058
+    ],
+    "elo": 1.4,
+    "elo_interval": [
+     -1.3,
+     4.0
+    ],
+    "per_opening_scores": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.75,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "terminations": {
+    "checkmate": 205,
+    "threefold_repetition": 36,
+    "fifty_moves": 7,
+    "insufficient_material": 8
+   },
+   "forfeits": [],
+   "term_reach": {
+    "games_where_term_was_active_at_some_ply": 97,
+    "opening_pairs_with_different_move_lists": 46,
+    "opening_pairs_where_a_scored_other_than_1_of_2": 1
+   },
+   "changed_pairs": [
+    {
+     "opening_index": 44,
+     "mopup_pair_score_of_2": 1.5,
+     "favours": "mopup",
+     "mopup_as_white": {
+      "result": "1/2-1/2",
+      "ended": "fifty_moves",
+      "plies": 243
+     },
+     "classic_as_white": {
+      "result": "0-1",
+      "ended": "checkmate",
+      "plies": 162
+     },
+     "term_active_in_either_game": true
+    }
+   ],
+   "changed_pairs_favouring_mopup": 1,
+   "changed_pairs_favouring_classic": 0,
+   "draws_while_far_ahead": {
+    "threshold_centipawns": 500,
+    "note": "final position of a fifty-move, threefold or ply-cap draw with one side at least this far ahead on 100/300/300/500/900; credited to the side that was ahead",
+    "by_leader": {
+     "mopup-d3": {
+      "fifty_moves": 0,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 0,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 0
+     },
+     "classic-d3": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 1
+     }
+    }
+   },
+   "against_v1": {
+    "crosscheck_changed_pairs_sum_equals_points_minus_half_games": {
+     "sum_over_changed_pairs_of_pair_score_minus_1": 0.5,
+     "points_minus_half_games": 0.5,
+     "holds": true
+    },
+    "openings_where_fixed_and_v1_scores_differ": [],
+    "v1_changed_pairs_favouring_mopup": 1,
+    "v1_changed_pairs_favouring_classic": 0
+   }
+  },
+  "nodes_5000": {
+   "a": "mopup-n5000",
+   "b": "classic-n5000",
+   "games": 256,
+   "a_wins": 109,
+   "draws": 38,
+   "a_losses": 109,
+   "score": 0.5,
+   "arena_elo": 0.0,
+   "arena_interval": [
+    -39.4,
+    39.4
+   ],
+   "paired": {
+    "openings": 128,
+    "mean_score": 0.5,
+    "score_interval": [
+     0.5,
+     0.5
+    ],
+    "elo": 0.0,
+    "elo_interval": [
+     0.0,
+     0.0
+    ],
+    "per_opening_scores": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "terminations": {
+    "fifty_moves": 10,
+    "insufficient_material": 14,
+    "checkmate": 218,
+    "threefold_repetition": 12,
+    "ply_cap": 2
+   },
+   "forfeits": [],
+   "term_reach": {
+    "games_where_term_was_active_at_some_ply": 100,
+    "opening_pairs_with_different_move_lists": 58,
+    "opening_pairs_where_a_scored_other_than_1_of_2": 0
+   },
+   "changed_pairs": [],
+   "changed_pairs_favouring_mopup": 0,
+   "changed_pairs_favouring_classic": 0,
+   "draws_while_far_ahead": {
+    "threshold_centipawns": 500,
+    "note": "final position of a fifty-move, threefold or ply-cap draw with one side at least this far ahead on 100/300/300/500/900; credited to the side that was ahead",
+    "by_leader": {
+     "mopup-n5000": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 0
+     },
+     "classic-n5000": {
+      "fifty_moves": 1,
+      "threefold_repetition": 0,
+      "ply_cap": 0,
+      "total": 1,
+      "total_very_far_ahead": 0,
+      "mopup_term_active_at_end": 0
+     }
+    }
+   },
+   "against_v1": {
+    "crosscheck_changed_pairs_sum_equals_points_minus_half_games": {
+     "sum_over_changed_pairs_of_pair_score_minus_1": 0,
+     "points_minus_half_games": 0.0,
+     "holds": true
+    },
+    "openings_where_fixed_and_v1_scores_differ": [],
+    "v1_changed_pairs_favouring_mopup": 0,
+    "v1_changed_pairs_favouring_classic": 0
+   }
+  }
+ },
+ "conversion": [
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 13,
+   "mean_halfmoves_to_mate": 51.8,
+   "median_halfmoves_to_mate": 53,
+   "failures": {
+    "fifty_moves": 11
+   }
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.5,
+   "median_halfmoves_to_mate": 21.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.5,
+   "median_halfmoves_to_mate": 21.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 7,
+   "mean_halfmoves_to_mate": 39.9,
+   "median_halfmoves_to_mate": 51,
+   "failures": {
+    "fifty_moves": 17
+   }
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 21.9,
+   "median_halfmoves_to_mate": 21.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 21.9,
+   "median_halfmoves_to_mate": 21.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 4,
+   "mean_halfmoves_to_mate": 49.5,
+   "median_halfmoves_to_mate": 52.0,
+   "failures": {
+    "fifty_moves": 20
+   }
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 20.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 20.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 4,
+   "mean_halfmoves_to_mate": 36.5,
+   "median_halfmoves_to_mate": 31.0,
+   "failures": {
+    "fifty_moves": 20
+   }
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 4,
+   "mean_halfmoves_to_mate": 36.5,
+   "median_halfmoves_to_mate": 31.0,
+   "failures": {
+    "fifty_moves": 20
+   }
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 22,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 15.3,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 12.4,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 12.4,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 18.8,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.3,
+   "median_halfmoves_to_mate": 13.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.3,
+   "median_halfmoves_to_mate": 13.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 16.6,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.2,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.2,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 16.6,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.4,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.4,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 16.3,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 9,
+   "mean_halfmoves_to_mate": 45.2,
+   "median_halfmoves_to_mate": 43,
+   "failures": {
+    "fifty_moves": 15
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 21.2,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "random",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 21.2,
+   "median_halfmoves_to_mate": 16.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 2,
+   "mean_halfmoves_to_mate": 3,
+   "median_halfmoves_to_mate": 3.0,
+   "failures": {
+    "fifty_moves": 22
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 37.2,
+   "median_halfmoves_to_mate": 33.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "edge",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 37.2,
+   "median_halfmoves_to_mate": 33.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 5,
+   "mean_halfmoves_to_mate": 9.4,
+   "median_halfmoves_to_mate": 9,
+   "failures": {
+    "fifty_moves": 19
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 23,
+   "mean_halfmoves_to_mate": 38.3,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 1
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "mobility",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 23,
+   "mean_halfmoves_to_mate": 38.3,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 1
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 2,
+   "mean_halfmoves_to_mate": 3,
+   "median_halfmoves_to_mate": 3.0,
+   "failures": {
+    "fifty_moves": 22
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 21,
+   "mean_halfmoves_to_mate": 43,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 3
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engine2",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 21,
+   "mean_halfmoves_to_mate": 43,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 3
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 2,
+   "mean_halfmoves_to_mate": 3,
+   "median_halfmoves_to_mate": 3.0,
+   "failures": {
+    "fifty_moves": 22
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 21,
+   "mean_halfmoves_to_mate": 43,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 3
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "defender": "engineD",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 21,
+   "mean_halfmoves_to_mate": 43,
+   "median_halfmoves_to_mate": 35,
+   "failures": {
+    "fifty_moves": 3
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 23,
+   "mean_halfmoves_to_mate": 25.8,
+   "median_halfmoves_to_mate": 19,
+   "failures": {
+    "fifty_moves": 1
+   }
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.3,
+   "median_halfmoves_to_mate": 14.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "random",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.3,
+   "median_halfmoves_to_mate": 14.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 34.7,
+   "median_halfmoves_to_mate": 28.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.8,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "edge",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.8,
+   "median_halfmoves_to_mate": 23.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 32.5,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "mobility",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 13.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 25.9,
+   "median_halfmoves_to_mate": 24.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.5,
+   "median_halfmoves_to_mate": 20.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engine2",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 19.5,
+   "median_halfmoves_to_mate": 20.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "classic",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 31,
+   "median_halfmoves_to_mate": 19.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "mopup_v1",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 16.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "defender": "engineD",
+   "evaluation": "mopup",
+   "positions": 24,
+   "mated": 24,
+   "mean_halfmoves_to_mate": 16.7,
+   "median_halfmoves_to_mate": 15.0,
+   "failures": {}
+  }
+ ],
+ "speed": {
+  "positions": 1500,
+  "positions_with_active_term": 0,
+  "microseconds_per_call_best_of_repeats": {
+   "classic": 12.04,
+   "mopup": 25.58
+  },
+  "evaluation_overhead_percent": 112.4,
+  "search_nodes_per_second_mixed_positions": {
+   "classic": 29647,
+   "mopup": 29160,
+   "mopup_vs_classic_percent": -1.6
+  },
+  "search_nodes_per_second_won_endgames": {
+   "classic": 36859,
+   "mopup": 32805,
+   "mopup_vs_classic_percent": -11.0
+  }
+ },
+ "meta": {
+  "term_commit": "5652b96",
+  "first_version_commit": "10dd6c5",
+  "workers": 3,
+  "commands": [
+   "run_mopup_experiment.py suite --versions classic,mopup_v1",
+   "run_mopup_experiment.py suite --versions mopup",
+   "run_mopup_experiment.py match --depth 2 --games 256 --workers 3",
+   "run_mopup_experiment.py match --depth 3 --games 256 --workers 3",
+   "run_mopup_experiment.py match --nodes 5000 --games 256 --workers 3",
+   "run_mopup_experiment.py conversion-defenders --kinds classic,mopup_v1,mopup",
+   "run_mopup_experiment.py speed"
+  ],
+  "default_unchanged_proof": "3000 seeded positions (1500 playouts, 1500 endgames incl. minor-piece, rook and queen endings): default evaluate and evaluate_classic identical to the tree at 10dd6c5, all ints; default engine move, score and node count identical at depth 1, 2, 3 and 3000 nodes on 600 of them; 40-game default-engine match (depth 2 vs 4000 nodes, 20 openings, both colours, 5044 plies) identical game for game. evaluate.py differs from 10dd6c5 only inside the mop-up section.",
+  "speed_note": "measured on a loaded machine; nodes per second use CPU time; evaluation_overhead_percent is a micro-timing and noisy under load"
+ },
+ "conversion_pooled_over_defenders": [
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "evaluation": "classic",
+   "mated": 32,
+   "positions": 120
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "evaluation": "mopup_v1",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 2,
+   "evaluation": "mopup",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "evaluation": "classic",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "evaluation": "mopup_v1",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KQ vs K",
+   "depth": 3,
+   "evaluation": "mopup",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "evaluation": "classic",
+   "mated": 20,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "evaluation": "mopup_v1",
+   "mated": 113,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 2,
+   "evaluation": "mopup",
+   "mated": 113,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "evaluation": "classic",
+   "mated": 119,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "evaluation": "mopup_v1",
+   "mated": 120,
+   "positions": 120
+  },
+  {
+   "endgame": "KR vs K",
+   "depth": 3,
+   "evaluation": "mopup",
+   "mated": 120,
+   "positions": 120
+  }
+ ],
+ "known_limitations": [
+  "The acceptance criterion 'zero positions worse than classic on the suite' is NOT met. After the fix 19 of 8,220 cells are worse (10 of 548 positions), against 95 cells (48 positions) for the first version; 360 cells are better (127 positions). Depth 2: 17 worse; depth 3: 0; depth 4: 2. The worse cells are listed with their FENs in the suite section.",
+  "Every remaining worse cell was traced to its first divergence from the classic game (script output, not read off a table). None is the original defect (giving up the last pawn into a drawn minor-piece ending): that defect is gone, and the five positions of the issue now mate at the stated depths. KNNP v KP (2 positions): both games reach a position where the defender has promoted and the 'strong' side is already lost; the term is active for the opponent there and the two versions then defend differently (classic drew, the fixed term was mated). KBNP v KP, KRBP v KBP, KQP v KR, KRNP v KN (8 positions): the games diverge in positions where the strong side is far ahead and the root term is zero or small, and the fixed version fails to convert within the fifty-move rule (or stalemates once, KQP v KR at depth 4) where classic happened to mate. Any change of evaluation anywhere in the tree can change which of two roughly equal moves a depth-2 search plays, so a gate cannot remove this entirely; only weights or a different term could, which is out of scope here.",
+  "A cap on the minor-piece bonus (below a pawn) was tried on the five positions before choosing the gate: four of the five still drew, so the gate was closed for minor pieces instead.",
+  "With a queen or rook the term is unchanged from the first version, so its known weaknesses remain: king and rook against king at depth 2 is not fully converted against the engine defender (21/24 against engine2 and against the engine at the same depth, 23/24 against the mobility defender), and the term makes capturing the loser's last pawn attractive (the gate opens when it goes).",
+  "Minor-piece-only endings (two bishops, bishop and knight) are now left to the classic evaluation, so the first version's gain with king, bishop and knight against king at depth 3 (reported by the reviewer of #50, 0/12 to 9/12) is given up; it was not re-measured here.",
+  "The suite is a seeded sample (17 families, 548 positions), not exhaustive; its random placements include many positions that are drawn or lost for the strong side with either evaluation, which count as 'same'.",
+  "The first version of the term is not re-run in the matches: its stored per-opening scores in results/mop-up-v1 are compared with the fixed term's by the script. In all three matches the per-opening scores are identical to the stored ones (the script reports 0 differing openings), so these matches measure no difference between the two versions; the suite and the five positions are what separate them."
+ ]
+}
