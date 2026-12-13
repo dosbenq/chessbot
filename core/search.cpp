@@ -16,6 +16,14 @@ constexpr int max_depth = 64;
 constexpr std::size_t tt_max_entries = 500'000;
 constexpr int max_qcheck_plies = 6;
 
+// Selective search tuning, as in chessbot/engine/search.py.
+constexpr int null_reduction = 2;
+constexpr int null_min_depth = 3;
+constexpr int lmr_min_depth = 3;
+constexpr int lmr_first = 3;
+constexpr int lmr_deep_first = 6;
+constexpr int lmr_deep_min_depth = 4;
+
 constexpr std::array<int, 7> order_value{0, 1, 3, 3, 5, 9, 100};
 constexpr int tt_move_score = 10'000'000;
 constexpr int capture_base = 1'000'000;
@@ -61,10 +69,20 @@ struct OrderedMove {
 
 struct AbortSearch {};
 
+class ClassicEvaluator final : public Evaluator {
+public:
+    int evaluate(const Board& board) const override {
+        return core::evaluate(board);
+    }
+};
+
 class Search {
 public:
-    Search(const Board& board, const std::vector<Key>& history, std::uint64_t nodes)
+    Search(const Board& board, const std::vector<Key>& history, std::uint64_t nodes,
+           const SearchOptions& options)
         : keys_(history),
+          selective_(options.selective),
+          eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()) {
         if (keys_.empty()) {
             keys_.push_back(board.key());
@@ -88,7 +106,7 @@ public:
             } catch (const AbortSearch&) {
                 break;
             }
-            if (nodes_ >= node_limit_) {
+            if (budget_spent()) {
                 break;
             }
         }
@@ -98,6 +116,11 @@ public:
 
 private:
     std::vector<Key> keys_;
+    bool selective_;
+    const Evaluator& eval_;
+    // Repetitions are only looked for at or after this index of keys_:
+    // positions before a null move are not part of the line being searched.
+    std::size_t rep_floor_ = 0;
     std::uint64_t node_limit_;
     std::uint64_t nodes_ = 0;
     bool can_abort_ = false;
@@ -105,8 +128,13 @@ private:
     std::array<std::array<Move, 2>, max_ply + 2> killers_{};
     std::array<std::array<int, 64 * 64>, 2> history_{};
 
+    // The node budget is read here and nowhere else.
+    bool budget_spent() const {
+        return nodes_ >= node_limit_;
+    }
+
     void visit_node() {
-        if (can_abort_ && nodes_ >= node_limit_) {
+        if (can_abort_ && budget_spent()) {
             throw AbortSearch{};
         }
         ++nodes_;
@@ -195,7 +223,7 @@ private:
             return false;
         }
         const std::size_t reversible = static_cast<std::size_t>(clock);
-        const std::size_t first = size > reversible ? size - reversible : 0;
+        const std::size_t first = std::max(size > reversible ? size - reversible : 0, rep_floor_);
         for (std::size_t i = first; i < size - 3; ++i) {
             if (keys_[i] == key) {
                 return true;
@@ -204,7 +232,13 @@ private:
         return false;
     }
 
-    int negamax(const Board& board, int depth, int alpha, int beta, int ply) {
+    static bool has_pieces(const Board& board) {
+        // The zugzwang guard of null-move pruning: with only pawns and a king,
+        // passing may be the best move.
+        return (board.occupied[board.turn] & ~(board.pieces[PAWN] | board.pieces[KING])) != 0;
+    }
+
+    int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true) {
         visit_node();
 
         // Path-dependent draws are checked before either the table or the
@@ -255,20 +289,63 @@ private:
             return board.in_check() ? -(mate - ply) : 0;
         }
 
+        // Checkmate and stalemate are scored above, before any pass is tried.
+        const bool in_check = selective_ && board.in_check();
+        if (selective_ && allow_null && depth >= null_min_depth && !in_check
+            && -mate_bound < beta && beta < mate_bound && has_pieces(board)
+            && eval_.evaluate(board) >= beta) {
+            keys_.push_back(key);
+            const std::size_t saved_floor = rep_floor_;
+            rep_floor_ = keys_.size(); // a pass is not part of any repetition
+            // As in the reference, a pass advances the fifty-move counter.
+            Board passed = board;
+            passed.turn = !passed.turn;
+            passed.ep = -1;
+            ++passed.halfmove;
+            const int score = -negamax(passed, depth - 1 - null_reduction, -beta, -beta + 1,
+                                       ply + 1, false);
+            rep_floor_ = saved_floor;
+            keys_.pop_back();
+            if (score >= beta) {
+                // A mate found after a pass is not claimed at this distance.
+                // Nothing is stored for a node cut off by the null move.
+                return score > mate_bound ? beta : score;
+            }
+        }
+
         const int original_alpha = alpha;
         int best_score = -inf;
         Move best_move = no_move;
         keys_.push_back(key);
+        const bool use_lmr = selective_ && depth >= lmr_min_depth && !in_check;
+        std::size_t index = 0;
         for (const OrderedMove& ordered : order_moves(board, moves, tt_move, ply)) {
             const Move move = ordered.move;
-            const int score = -negamax(board.after(move), depth - 1, -beta, -alpha, ply + 1);
+            const bool quiet = !board.is_capture(move);
+            const Board child = board.after(move);
+            int reduction = 0;
+            if (use_lmr && index >= lmr_first && quiet && !move.promotion
+                && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
+                reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
+            }
+            ++index;
+            int score;
+            if (reduction) {
+                // Reduced probe with a null window; look again in full if it beats alpha.
+                score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
+                if (score > alpha) {
+                    score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                }
+            } else {
+                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+            }
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
                 if (score > alpha) {
                     alpha = score;
                     if (alpha >= beta) {
-                        if (!move.promotion && !board.is_capture(move)) {
+                        if (quiet && !move.promotion) {
                             reward_quiet(board.turn, move, depth, ply);
                         }
                         break;
@@ -319,7 +396,7 @@ private:
             if (!in_check && (horizon || checks > 0) && !board.has_legal_move()) {
                 return 0;
             }
-            best_score = evaluate(board);
+            best_score = eval_.evaluate(board);
             if (ply >= max_ply || best_score >= beta) {
                 return best_score;
             }
@@ -348,8 +425,14 @@ private:
 
 } // namespace
 
-Result search(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes) {
-    return Search(board, history, nodes).run(board, depth);
+const Evaluator& classic_evaluator() {
+    static const ClassicEvaluator classic;
+    return classic;
+}
+
+Result search(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes,
+              const SearchOptions& options) {
+    return Search(board, history, nodes, options).run(board, depth);
 }
 
 } // namespace core

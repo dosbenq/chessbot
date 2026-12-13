@@ -1,0 +1,16 @@
+{
+  "games": 256,
+  "nodes_per_move": 20000,
+  "wins_draws_losses": [
+    136,
+    48,
+    72
+  ],
+  "score": 0.625,
+  "elo": 88.73949984654253,
+  "elo_95": [
+    53.49821364956667,
+    125.87076025315254
+  ],
+  "note": "core selective vs core full-width; ratings are relative to this repository's engines"
+}
