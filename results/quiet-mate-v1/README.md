@@ -5,6 +5,15 @@ at the horizon it checks whether a legal non-capture delivers immediate mate.
 It charges each child it examines to the search budget. It never extends the
 probe into a second ply. Search code is at `4a7654b` and the base is `2f42415`.
 
+## Decision
+
+Keep the existing search. The [time-adjusted comparison](time-adjusted.json)
+scored 71 wins, 37 draws and 92 losses for the probe over 100 fresh opening
+pairs (44.75%, paired 95% interval 38.80–50.70%, zero forfeits). This gives
+**−36.6 relative Elo [−79.2, +4.9]**. The interval includes zero, so there is
+no measurable change. The positive lower bound required by #88 was missed.
+Keep the original position as a tactical diagnostic for #7.
+
 ## Reproduce the builds and equal-node screen
 
 Run from the repository root. Both players use selective search. The seeds
@@ -69,3 +78,41 @@ nodes/s off and 1.188 million on. The median within-round ratio was 0.9321
 The second match therefore allocates 18,642 nodes to the probe and 20,000 to
 the reference. This approximates equal thinking time under varying load.
 The budgets remain fixed throughout play.
+
+## Reproduce the time-adjusted match
+
+The shared sequential runner requires the same node budget on both sides
+(see #100). The second check uses the arena's ordinary fixed-sample game
+runner. From the repository root, save the following as `../confirm88.py`
+and run `PYTHONPATH=. uv run python ../confirm88.py`. Exclude the entire
+screen prefix even if that screen stops early. The interval uses the sample
+standard deviation of the 100 pair scores and 99 degrees of freedom.
+
+```python
+from math import log10
+from statistics import mean, stdev
+
+from chessbot.arena.match import _pair_tasks, run_games, tally
+from chessbot.arena.openings_large import get_openings, select_openings
+from chessbot.arena.spec import build_player
+
+
+def elo(score):
+    return 400 * log10(score / (1 - score)) if 0 < score < 1 else None
+
+
+if __name__ == "__main__":
+    excluded = set(select_openings(256, 880013))
+    order = select_openings(len(get_openings()), 880014)
+    openings = [line for line in order if line not in excluded][:100]
+    a = "uci:../quiet88@Selective=true@nodes=18642"
+    b = "uci:../classic88@Selective=true@nodes=20000"
+    name = build_player(a).name
+    games = run_games(_pair_tasks(a, b, openings, 300), workers=3)
+    assert len(games) == 200 and all(g.offender is None for g in games)
+    scores = [(x.score_for(name) + y.score_for(name)) / 2
+              for x, y in zip(games[::2], games[1::2], strict=True)]
+    p = mean(scores)
+    margin = 1.984217 * stdev(scores) / 10
+    print(tally(games, name), p, elo(p), elo(p - margin), elo(p + margin))
+```
