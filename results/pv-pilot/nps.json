@@ -1,0 +1,61 @@
+{
+  "engines": {
+    "chessbot-core": {
+      "node_budget": 2580069,
+      "nps": {
+        "max": 5936751.887772465,
+        "median": 5648781.100371648,
+        "min": 5452284.000951586,
+        "n": 5
+      },
+      "pilot_seconds_per_move": 0.4567479966530596
+    },
+    "stash-14": {
+      "node_budget": 2930214,
+      "nps": {
+        "max": 6605833.808943247,
+        "median": 6415384.084573356,
+        "min": 6249181.577732574,
+        "n": 5
+      },
+      "pilot_seconds_per_move": 0.4567479966530596
+    }
+  },
+  "load": {
+    "cpus": 10,
+    "loadavg_1_5_15": [
+      4.8,
+      4.6,
+      7.5
+    ],
+    "top_processes_pcpu": [
+      {
+        "name": "python",
+        "pcpu": 100.0
+      },
+      {
+        "name": "python",
+        "pcpu": 100.0
+      },
+      {
+        "name": "Antigravity Helper",
+        "pcpu": 8.2
+      },
+      {
+        "name": "Antigravity Helper (Renderer)",
+        "pcpu": 4.1
+      },
+      {
+        "name": "Antigravity Helper (Renderer)",
+        "pcpu": 3.1
+      },
+      {
+        "name": "Antigravity Helper (Renderer)",
+        "pcpu": 2.9
+      }
+    ]
+  },
+  "nodes_limit": 20000,
+  "positions": 24,
+  "rounds": 5
+}

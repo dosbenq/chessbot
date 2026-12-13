@@ -1,0 +1,20 @@
+{
+  "training_data": {
+    "file": "training-run1-test80-20240401-0017.tar",
+    "licence": "Leela Chess Zero open data: ODbL (contents DbCL)",
+    "sha256": "404e3b7de8055591d92fb69d73fbd077cf3430e061649cdd212623bebef34a14"
+  },
+  "weights_not_committed": {
+    "b8c96-nall (used in the matches)": "cd1fbb07872832a7bb0de87bddab01c958d43e116a6912f7370f2e8bedf01130",
+    "b6c64-n100k": "f3899c244e6422e09856021da0f7621ca02850eb0802a6daf552843740505e4f",
+    "b6c64-n400k": "bae01179410b96d0fc5456a39ab3dbbb0ed5250b46f203efed405bbacff413cd",
+    "b6c64-n1600k": "07b1d00bc2873f310cf833e903bf2d3ae0a1cf805badf14a698887f746e6ec1c",
+    "b6c64-nall": "f3e665219742751f671aa0216877c5c4eeb6e6a8a7bc70ba2a88c6b67f2108bc",
+    "b10c128-nall": "ca3cfe9789b39483c8b5bab2eda960d166745d2df23514f22b8bc176d31de3a9"
+  },
+  "compiled_core_used_in_the_match": {
+    "built_from": "main at commit 6b47fb8, 12 December, default options",
+    "advertised_options": ["Nps", "MoveOverhead", "SpeedPercent", "InfiniteNodes"],
+    "note": "classic evaluation, no selective search, not the integer network; not the configuration recommended on main since; nothing was replayed"
+  }
+}
