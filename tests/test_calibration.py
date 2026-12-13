@@ -118,6 +118,38 @@ def test_cli_runs_one_stub_uci_level_and_records_settings(tmp_path):
     assert "/private/" not in out.read_text()
 
 
+def test_level_report_keeps_only_uci_name_and_sanitizes_evalfile_paths(tmp_path):
+    fake = Fake(tmp_path)
+    source = fake.script.read_text()
+    fake.script.write_text(source.replace(
+        'print("id name fake", flush=True)',
+        'print("id name fake", flush=True)\n'
+        '        print("id author private-author-marker", flush=True)\n'
+        '        print("id vendor private-vendor-marker", flush=True)\n'
+        '        print("option name EvalFile type string default none", flush=True)',
+    ))
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_calibration.py"
+    out = tmp_path / "level.json"
+    a = f"uci:{fake.command}@nodes=1@EvalFile=relative/net.nnue"
+    b = f"uci:{fake.command}@nodes=2@EvalFile=/private/models/net.nnue"
+    run = subprocess.run([sys.executable, str(script), "--a", a, "--b", b,
+                          "--games", "2", "--max-plies", "10", "--out", str(out)],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    report = json.loads(out.read_text())
+    assert report["metadata"]["subject"]["uci_id"] == {"name": "fake"}
+    assert report["metadata"]["opponent"]["uci_id"] == {"name": "fake"}
+    assert report["metadata"]["subject"]["options"] == {"EvalFile": "net.nnue"}
+    assert report["metadata"]["opponent"]["options"] == {"EvalFile": "net.nnue"}
+    assert report["subject_spec"].endswith("@EvalFile=net.nnue")
+    assert report["opponent_spec"].endswith("@EvalFile=net.nnue")
+    assert report["opponent_version"] == "fake"
+    assert "private-author-marker" not in out.read_text()
+    assert "private-vendor-marker" not in out.read_text()
+    assert "/private/" not in out.read_text()
+    assert "relative/" not in out.read_text()
+
+
 def test_cli_missing_engine_exits_cleanly(tmp_path):
     script = Path(__file__).resolve().parents[1] / "scripts" / "run_calibration.py"
     run = subprocess.run([sys.executable, str(script), "--a", "uci:absent-calibration-test@nodes=1",

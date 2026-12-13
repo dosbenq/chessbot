@@ -44,8 +44,13 @@ def _identity(spec: str) -> dict:
     safe_options = dict(s.split("=", 1) for s in player.name.split("@")[1:] if not s.startswith("nodes="))
     try:
         engine = player.start_engine()
-        return {"uci_id": {key: Path(value).name if "/" in value else value
-                           for key, value in engine.id.items()},
+        name = engine.id.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("UCI engine did not report an id name")
+        # UCI id author can contain a personal handle. Only the engine's name
+        # identifies the build in a public calibration report.
+        name = name.replace("\\", "/").rsplit("/", 1)[-1]
+        return {"uci_id": {"name": name},
                 "limit": {"nodes": player.limit.nodes}, "options": safe_options}
     finally:
         player.close()
