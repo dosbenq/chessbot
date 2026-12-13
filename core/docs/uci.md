@@ -90,8 +90,34 @@ benchmark runs with warm positions and the first move of a game does not.
 | `MoveOverhead` | spin 0..60000 | 30 | ms kept back per move for I/O and scheduling |
 | `SpeedPercent` | spin 1..100 | 70 | share of the measured speed to plan on |
 | `InfiniteNodes` | spin 1..4x10^9 | 2000000 | node budget standing in for `go infinite` |
+| `Selective` | check | false | null-move pruning and late-move reductions, ported exactly from `chessbot/engine/search.py` |
+| `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
-Adding an option is one line in `Engine::options()` in `main.cpp`.
+Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
+
+### The network and selective search
+
+With `EvalFile` and `Selective` unset the engine is, byte for byte, the engine that had neither
+(`results/core-wired-v1/baseline.json`). Setting `EvalFile` reads the weights at once, in the option
+handler; a search never touches the file, and a file that cannot be loaded (missing, truncated,
+checksum, unknown contract, hidden size other than 64, 128 or 256) prints `info string error ...`
+and leaves the previous evaluator in place. A new `EvalFile` or `Selective` value makes the next
+timed `go` measure the speed again (the benchmark runs the options in force).
+
+The network's value is whatever `core/nnue.hpp` defines, clamped to +-29871 (`max_static_score` in
+`search.hpp`), so a static evaluation never reads as a mate (the search treats scores above 29872 as
+mates, and the `info` line prints them as such). The network is told about every move the search
+makes and unmakes, null moves included, through `EvalState`; its first layer is updated from the
+piece-change list, never refreshed during a search. The Python engine with
+`chessbot/nn/core_reference.py` as its evaluator returns the same move, score, depth and node count
+(`results/core-wired-v1/parity.json`).
+
+Build flags for tests and measurements (`CORE_EXTRA_FLAGS="..." sh core/build.sh out`):
+
+* `-DCORE_CHECK_EVAL_STATE`: every node compares the accumulator with a full refresh, and the state's
+  depth with the ply, and aborts on a difference. After each `go` it prints `info string state checks N`.
+* `-DCORE_NETWORK_REFRESH`: every network evaluation is a full refresh (what a stateless seam would do).
+* sanitizers: `CORE_EXTRA_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`.
 
 ## Stop and `go infinite`: the limitation
 

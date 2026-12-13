@@ -31,6 +31,12 @@ queen, rook, bishop, knight. Search keeps the first move on tied scores.
 There is no intentional difference in tie-breaking. As in Python, depth one
 always completes, even for a one-node budget.
 
+The classical search is the default. Two options (see `core/docs/uci.md`) switch on the rest of
+the engine: `Selective` (null-move pruning and late-move reductions) and `EvalFile` (a network
+exported by `scripts/export_net_for_core.py`, evaluated incrementally from the moves the search
+makes). `chessbot/nn/core_reference.py` is the Python reference of the network's arithmetic;
+`scripts/run_core_wired.py` proves the two engines identical, search for search.
+
 The process responds to `uci`, `isready`, `ucinewgame`, `position startpos`,
 `position fen` (six fields), optional `moves`, `go depth N`, `go nodes N` and
 `quit`. Both limits may be given together. Search is synchronous. Clock play

@@ -35,6 +35,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from chessbot.nn.core_reference import CoreNetworkEvaluator  # noqa: E402
 from chessbot.nn.infer import NetworkEvaluator  # noqa: E402
 from scripts import export_net_for_core as export  # noqa: E402
 
@@ -187,28 +188,6 @@ def line_text(start: str, moves: list[str]) -> str:
 
 # ---------------------------------------------------------------- the measurements
 
-class FixedPointOracle:
-    """NumPy replica of the core's own arithmetic, independent of the C++ code.
-
-    First layer: int64 sums of ``rint(W * 2^40)`` rows plus bias.  Output layer: the clipped sums
-    scaled by 2^-40, float64 products added strictly in index order (``cumsum`` is sequential,
-    not pairwise), plus the bias, times 400.  The core must reproduce it bit for bit.
-    """
-
-    def __init__(self, path: Path = export.DEFAULT_WEIGHTS):
-        with np.load(path, allow_pickle=False) as data:
-            fixed = lambda a: np.rint(np.ldexp(a.astype(np.float64), 40)).astype(np.int64)  # noqa: E731
-            self.weight, self.bias = fixed(data["ft_weight"]), fixed(data["ft_bias"])
-            self.out_weight = data["out_weight"].astype(np.float64)
-            self.out_bias = float(data["out_bias"][0])
-
-    def __call__(self, board: chess.Board) -> float:
-        us, them = NetworkEvaluator._active_features(board)
-        acc = np.concatenate((self.bias + self.weight[us].sum(axis=0), self.bias + self.weight[them].sum(axis=0)))
-        x = np.clip(np.ldexp(acc.astype(np.float64), -40), 0.0, 1.0)
-        return 400.0 * (float(np.cumsum(x * self.out_weight)[-1]) + self.out_bias)
-
-
 def evaluation_parity(binary: Path, net: Path, count: int, evaluator: NetworkEvaluator | None = None) -> dict:
     boards = list(seeded_positions(count))
     evaluator = evaluator or NetworkEvaluator()
@@ -221,8 +200,8 @@ def evaluation_parity(binary: Path, net: Path, count: int, evaluator: NetworkEva
     core_float = np.array([float(r[1]) for r in rows])
     numpy_float = np.array([evaluator.evaluate_float(b) for b in boards])
     numpy_cp = np.array([evaluator(b) for b in boards])
-    oracle = FixedPointOracle()
-    oracle_float = np.array([oracle(b) for b in boards])
+    oracle = CoreNetworkEvaluator(export.DEFAULT_WEIGHTS)
+    oracle_float = np.array([oracle.evaluate_float(b) for b in boards])
     diff = np.abs(core_float - numpy_float)
     different = np.flatnonzero(core_cp != numpy_cp)
     # A rounded value can only differ where NumPy's unrounded value is within the float
