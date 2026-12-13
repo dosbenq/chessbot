@@ -1,0 +1,80 @@
+{
+  "a": "pv:b8c96-nall@playouts=800",
+  "a_losses": 52,
+  "a_wins": 32,
+  "b": "uci:stash-14@nodes=2930214",
+  "command": "run_pv_experiment.py match --name stash14-800 --games 100 --workers 1",
+  "draws": 16,
+  "elo_a_minus_b": {
+    "bound": null,
+    "draws": 16,
+    "elo": -70.4,
+    "games": 100,
+    "high": -8.6,
+    "losses": 52,
+    "low": -137.0,
+    "score": 0.4,
+    "wins": 32
+  },
+  "forfeits": {
+    "exceptions": 0,
+    "illegal_moves": 0
+  },
+  "games": 100,
+  "load_at_end": {
+    "cpus": 10,
+    "loadavg_1_5_15": [
+      4.9,
+      4.0,
+      4.3
+    ],
+    "top_processes_pcpu": [
+      {
+        "name": "chessbot-core",
+        "pcpu": 49.0
+      },
+      {
+        "name": "chessbot-core",
+        "pcpu": 46.6
+      },
+      {
+        "name": "core",
+        "pcpu": 43.7
+      },
+      {
+        "name": "core",
+        "pcpu": 36.3
+      },
+      {
+        "name": "python",
+        "pcpu": 17.4
+      },
+      {
+        "name": "python",
+        "pcpu": 9.2
+      }
+    ]
+  },
+  "max_plies": 300,
+  "name": "stash14-800",
+  "note": "Elo is relative to this match only, not an absolute rating.",
+  "opening_seed": 0,
+  "pilot_time": {
+    "pv:b8c96-nall@playouts=800": {
+      "moves": 5755,
+      "playouts": 4410606,
+      "seconds": 3303.054331045598,
+      "seconds_per_move": 0.5739451487481491
+    }
+  },
+  "score_a": 0.4,
+  "terminations": {
+    "checkmate": 84,
+    "fifty_moves": 2,
+    "insufficient_material": 2,
+    "ply_cap": 3,
+    "stalemate": 1,
+    "threefold_repetition": 8
+  },
+  "workers": 1
+}

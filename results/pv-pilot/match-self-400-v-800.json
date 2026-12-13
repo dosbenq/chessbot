@@ -1,0 +1,83 @@
+{
+  "a": "pv:b8c96-nall@playouts=400",
+  "a_losses": 75,
+  "a_wins": 11,
+  "b": "pv:b8c96-nall@playouts=800",
+  "command": "run_pv_experiment.py match --name self-400-v-800 --games 100 --workers 1",
+  "draws": 14,
+  "elo_a_minus_b": {
+    "bound": null,
+    "draws": 14,
+    "elo": -263.4,
+    "games": 100,
+    "high": -194.2,
+    "losses": 75,
+    "low": -357.0,
+    "score": 0.18,
+    "wins": 11
+  },
+  "forfeits": {
+    "exceptions": 0,
+    "illegal_moves": 0
+  },
+  "games": 100,
+  "load_at_end": {
+    "cpus": 10,
+    "loadavg_1_5_15": [
+      5.1,
+      6.7,
+      9.1
+    ],
+    "top_processes_pcpu": [
+      {
+        "name": "python",
+        "pcpu": 99.1
+      },
+      {
+        "name": "python",
+        "pcpu": 92.5
+      },
+      {
+        "name": "python",
+        "pcpu": 82.3
+      },
+      {
+        "name": "chessbot-core",
+        "pcpu": 47.9
+      },
+      {
+        "name": "chessbot-core",
+        "pcpu": 45.8
+      },
+      {
+        "name": "core",
+        "pcpu": 43.9
+      }
+    ]
+  },
+  "max_plies": 300,
+  "name": "self-400-v-800",
+  "note": "Elo is relative to this match only, not an absolute rating.",
+  "opening_seed": 0,
+  "pilot_time": {
+    "pv:b8c96-nall@playouts=400": {
+      "moves": 4784,
+      "playouts": 1841413,
+      "seconds": 2008.9569249870256,
+      "seconds_per_move": 0.41993246759762237
+    },
+    "pv:b8c96-nall@playouts=800": {
+      "moves": 4817,
+      "playouts": 3682334,
+      "seconds": 3849.4717054460198,
+      "seconds_per_move": 0.7991429739352335
+    }
+  },
+  "score_a": 0.18,
+  "terminations": {
+    "checkmate": 86,
+    "insufficient_material": 2,
+    "threefold_repetition": 12
+  },
+  "workers": 1
+}
