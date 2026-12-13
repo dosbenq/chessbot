@@ -111,8 +111,8 @@ other; with all of them off the search is, node for node, the search that did no
   than one" holds nearly everywhere and says nothing. A node is principal here when it lies on the
   chain of first moves from the root: the first root move (the previous iteration's best move) and,
   below it, each node's first move, all searched with the full window. Nothing on that chain is pruned.
-  A root move that is not first is not principal, so a line found by a later root move is not protected
-  while it is being searched; the root still re-searches nothing for it.
+  A root move searched later is not principal, so if it turns out best it was not protected while it
+  was searched (there is no re-search of it).
 * **No pruning in check and none against a mate bound.** `Rfp`, `Futility` and `Lmp` do nothing when
   the side to move is in check or when alpha or beta is a mate score (|score| above 29,872). An open
   bound (plus or minus 1,000,000, meaning "no bound yet") is not a mate score, but `Rfp` needs a finite

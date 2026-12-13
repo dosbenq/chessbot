@@ -947,7 +947,7 @@ def uci_identity2_report(main_binary: Path, branch_binary: Path, nets: dict[str,
 
 
 def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes: int = 300_000,
-                      rounds: int = 12) -> dict:
+                      rounds: int = 12, eval_file: str | None = None) -> dict:
     """Throughput of the UCI binary with each option set (comma separated option names on top of
     Selective and QsSee), interleaved, as uci_speed_report but with the stage 2 baseline."""
     base = {"Selective": "true", "QsSee": "true"}
@@ -955,6 +955,8 @@ def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes
 
     def once(options: str) -> tuple[int, float]:
         lines = [f"setoption name {k} value {v}" for k, v in base.items()]
+        if eval_file:
+            lines.append(f"setoption name EvalFile value {eval_file}")
         lines += [f"setoption name {name} value true" for name in options.split(",") if name]
         for fen in fens:
             lines += [f"position fen {fen}", f"go nodes {nodes}"]
@@ -1013,6 +1015,7 @@ def main() -> None:
     parser.add_argument("--speed-nodes", type=int, default=300_000)
     parser.add_argument("--speed-positions", type=int, default=60)
     parser.add_argument("--rounds", type=int, default=12)
+    parser.add_argument("--eval-file", default=None, help="EvalFile network for uci-speed2")
     parser.add_argument("--pairs", type=int, default=200, help="opening pairs (time-adjusted)")
     parser.add_argument("--tag", default="", help="prefix of the output file name (tactics2, uci-speed2)")
     args = parser.parse_args()
@@ -1036,10 +1039,10 @@ def main() -> None:
             key = "selective_on" if selective else "selective_off"
             report[key] = nodes_report(tool, fens, configs, selective, depths, (20_000, 200_000), args.workers)
             print(key, "done", flush=True)
-        (args.out / "nodes-raw.json").write_text(json.dumps(report) + "\n")
+        (args.out / (args.tag + "nodes-raw.json")).write_text(json.dumps(report) + "\n")
         compact = {k: {kk: vv for kk, vv in v.items() if not kk.startswith("raw_")}
                    for k, v in report.items() if isinstance(v, dict)}
-        (args.out / "nodes.json").write_text(json.dumps(compact, indent=1) + "\n")
+        (args.out / (args.tag + "nodes.json")).write_text(json.dumps(compact, indent=1) + "\n")
         print(json.dumps(compact["selective_on"]["nodes_to_depth"], indent=1))
     if args.command == "mates":
         mates = build_mate_set(tool)
@@ -1083,9 +1086,9 @@ def main() -> None:
         configs = list(named.values())
         report = nodes_report(tool, fens, configs, True, range(2, 11), (20_000, 200_000), args.workers, base=STAGE2_BASE)
         report["labels"] = {label: opts for label, opts in named.items()}
-        (args.out / "nodes-raw.json").write_text(json.dumps(report) + "\n")
+        (args.out / (args.tag + "nodes-raw.json")).write_text(json.dumps(report) + "\n")
         compact = {k: v for k, v in report.items() if not k.startswith("raw_")}
-        (args.out / "nodes.json").write_text(json.dumps(compact, indent=1) + "\n")
+        (args.out / (args.tag + "nodes.json")).write_text(json.dumps(compact, indent=1) + "\n")
         print(json.dumps(compact["nodes_to_depth"], indent=1))
     if args.command == "tactics2":
         mates = json.loads((args.out / "mate-positions.json").read_text())
@@ -1102,7 +1105,7 @@ def main() -> None:
     if args.command == "uci-speed2":
         fens = json.loads(STAGE1_POSITIONS.read_text())["fens"][:args.speed_positions]
         sets = {label: opts for label, opts in named.items()}
-        report = uci_speed2_report(args.branch_uci, fens, sets, args.speed_nodes, args.rounds)
+        report = uci_speed2_report(args.branch_uci, fens, sets, args.speed_nodes, args.rounds, args.eval_file)
         (args.out / (args.tag + "speed.json" if args.tag else "speed.json")).write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps({k: v for k, v in report.items() if k != "per_round"}, indent=1))
     if args.command == "speed":
