@@ -208,8 +208,18 @@ uv run pytest -q
 - For measurement, limits are depth or node counts only. For games played on a
   clock (for example an online bot), a separate layer may turn remaining time
   into a node budget; the search itself still never reads a clock.
-- The compiled core and the Python engine are the same engine: a change to one
-  that alters play needs the same change, or an issue, for the other.
+- The compiled core is the engine. The Python engine is its frozen reference
+  for the features both have (the full-width search, selective search, the
+  classic evaluation and the first network's arithmetic): for those, the same
+  position and limits give the same move, score and node count in both, and the
+  parity step proves it. The Python engine changes only to fix a defect in that
+  shared reference.
+- A new search or evaluation feature may go into the compiled core alone, with
+  no Python twin, if all three hold: it sits behind an option that is off by
+  default; with the option off the core is bit for bit what it was before (the
+  parity step fails on any node-count difference); and its strength is measured
+  with the sequential test on the large opening set, seed written down before
+  the run, before it becomes a default.
 
 ## Reporting Elo
 
