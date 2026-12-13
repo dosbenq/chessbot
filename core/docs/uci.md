@@ -97,6 +97,15 @@ Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` op
 
 ### The network and selective search
 
+`EvalFile` takes either kind of network file; the file's first four bytes choose the evaluator.
+`CBNN` is the exact network (`core/nnue.hpp`, written by `scripts/export_net_for_core.py`), `CBNI` the
+integer network (`core/nnue_int.hpp`, written by `scripts/export_net_for_core.py --format int`): 16-bit
+first layer, activations clipped to 0..128, 16-bit output weights, integer arithmetic only, NEON on
+arm64 with an identical portable fallback, and the first layer updated lazily (a move records its piece
+changes; the accumulator is brought up to date when a position is first evaluated). The integer network
+is a different function from the float network (the weights are quantised once, at export); its value is
+what the header defines, and `chessbot/nn/core_reference.py` (`CoreIntNetworkEvaluator`) is bit-equal to it.
+
 With `EvalFile` and `Selective` unset the engine is, byte for byte, the engine that had neither
 (`results/core-wired-v1/baseline.json`). Setting `EvalFile` reads the weights at once, in the option
 handler; a search never touches the file, and a file that cannot be loaded (missing, truncated,
@@ -117,6 +126,13 @@ Build flags for tests and measurements (`CORE_EXTRA_FLAGS="..." sh core/build.sh
 * `-DCORE_CHECK_EVAL_STATE`: every node compares the accumulator with a full refresh, and the state's
   depth with the ply, and aborts on a difference. After each `go` it prints `info string state checks N`.
 * `-DCORE_NETWORK_REFRESH`: every network evaluation is a full refresh (what a stateless seam would do).
+  It applies to the exact network only.
+* integer network, no effect on any answer: `-DCORE_NNUE_NO_NEON` (portable code instead of NEON),
+  `-DCORE_NNUE_EAGER` (piece changes applied at every move instead of at the first evaluation),
+  `-DCORE_NNUE_NO_PREFETCH` (no request for the weight rows at every move),
+  `-DCORE_NNUE_COUNTERS` (prints counts of moves, evaluations and accumulators computed when the process
+  exits). With `-DCORE_CHECK_EVAL_STATE` the integer network's pending changes are applied to a copy at
+  every node and compared with a full refresh, and every evaluation compares the real accumulator with one.
 * sanitizers: `CORE_EXTRA_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`.
 
 ## Stop and `go infinite`: the limitation
