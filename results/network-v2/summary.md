@@ -63,6 +63,18 @@ Sanity: 8 games completed (0 illegal/exceptions), deterministic replay identical
 |---|---|---:|---|---|---|---:|
 | decide-n20000-m20055 | 155/40/61 | 68.4% | +133.8 [+94.0, +177.4] | +133.8 [+92.2, +179.4] | [+92.2, +179.4] | 0 |
 
+**Selection bias caveat:** `cand3-comp-dw-reg` (`eval_net_v2.npz`) was chosen as the best of three candidates evaluated on 64-game pilots (`5,000` nodes, `seed=0`) that share openings with the 128-opening pool used for `decide-n20000-m20055`. Because candidate selection and the 256-game match overlap on that pool, the `+133.8` Elo figure is flattered by selection.
+
+### Independent confirmation (5,120-opening set, reviewer run)
+
+Run by Claude Sonnet 5.5 on the held-out 5,120-opening set with parameters fixed beforehand ([review comment](https://github.com/dosbenq/chessbot/pull/65#issuecomment-7663923289)): `seed=6501`, `--elo0 0 --elo1 30`, `5,000` nodes/move for both `eval_net_v2.npz` and `eval_net.npz`, `alpha = beta = 0.025`, `2` workers.
+
+| Verdict | Pairs (games) | W/D/L (`v2`) | Score | Elo (`v2 - v1`) | Anytime-valid 95% | Forfeits |
+|---|---:|---|---:|---|---|---|
+| `gain` | 37 (74) | 47/4/23 | 66.2% | +116.9 | [+3.4, +332.7] | none |
+
+The confirmation agrees in direction (`v2` stronger than `v1`) and meets the ship rule, while the wide interval and early stopping at 37 pairs support the direction of the gain rather than the `+133.8` point magnitude.
+
 ## Overconfidence in lost games (`>= +500 cp` self-eval)
 
 | Match | Player | Losses | `>= +500 cp` | Behind at peak | Behind within 4 plies | Down >=6 pawns within 4 plies |
