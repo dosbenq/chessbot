@@ -58,6 +58,7 @@ SANITIZE = wired.SANITIZE
 # Build variants.  The default build is vector (NEON where available) and lazy.
 VARIANTS = {
     "plain": "",
+    "no-prefetch": "-DCORE_NNUE_NO_PREFETCH",
     "eager": "-DCORE_NNUE_EAGER",
     "portable": "-DCORE_NNUE_NO_NEON",
     "portable-eager": "-DCORE_NNUE_NO_NEON -DCORE_NNUE_EAGER",
@@ -266,7 +267,7 @@ def assertions(work: Path, nets: dict[str, wired.Net], searches: int, sanitizer_
                                    "states_compared_with_a_full_refresh": checks,
                                    "answers_equal_to_the_plain_build": rows == base_rows}
     variants = {}
-    for name in ("eager", "portable", "portable-eager", "scalar", "scalar-eager"):
+    for name in ("no-prefetch", "eager", "portable", "portable-eager", "scalar", "scalar-eager"):
         variant_rows, _, _ = wired.uci_results(build_variant(work, name), sample, nets)
         variants[name] = variant_rows == base_rows
     report["every_build_variant_answers_like_the_plain_build"] = variants
@@ -312,7 +313,7 @@ def profile(work: Path, nets: dict[str, wired.Net]) -> dict:
 
 def speed(work: Path, nets: dict[str, wired.Net], floats: dict[str, wired.Net], rounds: int) -> dict:
     """Nodes per second of the fixed benchmark for every configuration, interleaved and rotated between rounds."""
-    binaries = {name: build_variant(work, name) for name in ("plain", "eager", "portable", "portable-eager", "scalar", "scalar-eager")}
+    binaries = {name: build_variant(work, name) for name in ("plain", "no-prefetch", "eager", "portable", "portable-eager", "scalar", "scalar-eager")}
     integer = nets["shipped"].bin
     exact = floats["shipped"].bin
     rows = [("classic", "plain", None),
@@ -322,6 +323,7 @@ def speed(work: Path, nets: dict[str, wired.Net], floats: dict[str, wired.Net], 
             ("integer, portable code (compiler-vectorised), eager", "portable-eager", integer),
             ("integer, portable code (compiler-vectorised), lazy", "portable", integer),
             ("integer, NEON, eager", "eager", integer),
+            ("integer, NEON, lazy, no prefetch", "no-prefetch", integer),
             ("integer, NEON, lazy", "plain", integer)]
     configs = [(f"{label}{', selective' if selective else ''}", binaries[variant], net, selective)
                for selective in (False, True) for label, variant, net in rows]

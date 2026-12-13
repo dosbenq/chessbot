@@ -129,6 +129,7 @@ Build flags for tests and measurements (`CORE_EXTRA_FLAGS="..." sh core/build.sh
   It applies to the exact network only.
 * integer network, no effect on any answer: `-DCORE_NNUE_NO_NEON` (portable code instead of NEON),
   `-DCORE_NNUE_EAGER` (piece changes applied at every move instead of at the first evaluation),
+  `-DCORE_NNUE_NO_PREFETCH` (no request for the weight rows at every move),
   `-DCORE_NNUE_COUNTERS` (prints counts of moves, evaluations and accumulators computed when the process
   exits). With `-DCORE_CHECK_EVAL_STATE` the integer network's pending changes are applied to a copy at
   every node and compared with a full refresh, and every evaluation compares the real accumulator with one.

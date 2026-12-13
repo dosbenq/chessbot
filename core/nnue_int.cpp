@@ -340,7 +340,9 @@ void AccumulatorStack::push(const Board& after, const PieceChanges& changes) {
     next.acc.turn = after.turn;
     next.computed = false;
     if (network_.psq768()) {
-        // Find the rows now (a measured prefetch of them here made no difference).
+        // Find the rows now and ask for them: each is 512 bytes of a 393 kB table that the search's
+        // other tables push out of the first-level cache, and they are read soon after (CORE_NNUE_NO_PREFETCH
+        // turns the request off; it changes no value).
         next.adds = next.subs = 0;
         for (const PieceChange& c : changes) (c.added ? next.adds : next.subs) += 1;
         for (const bool view : {WHITE, BLACK}) {
@@ -348,6 +350,9 @@ void AccumulatorStack::push(const Board& after, const PieceChanges& changes) {
             for (const PieceChange& c : changes) {
                 const std::int16_t* row = network_.row(psq768_index(view, c.piece, c.colour, c.square));
                 (c.added ? next.add[view][adds++] : next.sub[view][subs++]) = row;
+#ifndef CORE_NNUE_NO_PREFETCH
+                for (int k = 0; k < network_.hidden(); k += 64) __builtin_prefetch(row + k);
+#endif
             }
         }
     } else {
