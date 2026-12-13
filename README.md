@@ -202,6 +202,41 @@ The calibration command checks that the compiled engine accepts the requested ne
 timing or playing. The report stores its SHA-256. The summary command rejects mismatched network
 digests even when two weight files have the same name.
 
+### Search settings against external opponents
+
+At `d2b930c` (core `32e6e90`), both configurations used the shipped `eval_net.npz`
+in integer format, 14,494 nodes per move, `Selective` and `QsSee`. The recommended
+configuration also enabled `Rfp`, `Futility` and `CheckExt`. Each cell covers the
+same 50 seed-0 openings with colours reversed, 100 games and no forfeits.
+This measures the combined effect at equal nodes. The time per move can differ.
+
+| Opponent | Baseline W/D/L (score) | Recommended W/D/L (score) | Difference in percentage points [95% interval] |
+|---|---:|---:|---:|
+| Stash 14 at 24,576 nodes | [71/7/22](results/calibration/transfer-baseline-stash14.json) (74.5%) | [82/7/11](results/calibration/transfer-recommended-stash14.json) (85.5%) | +11.00 [+1.04, +20.96] |
+| Stockfish 19 at setting 1900 and 100,000 nodes | [49/5/46](results/calibration/transfer-baseline-sf1900.json) (51.5%) | [71/5/24](results/calibration/transfer-recommended-sf1900.json) (73.5%) | +22.00 [+10.64, +33.36] |
+
+For each opening, average the two game scores for each configuration and subtract
+the baseline from the recommended score. The interval uses the mean of those 50
+differences plus or minus 2.009575 times their sample standard error. Each opponent
+has its own interval. The two matches reuse openings, and Stockfish randomises its
+weakened play. These results do not establish a rating for a Leela-trained network.
+
+To repeat, build the core and export `int-eval.bin` as above, then run
+
+```sh
+for mode in baseline recommended; do
+  subject='uci:core/chessbot-core@nodes=14494@Selective=true@QsSee=true@EvalFile=int-eval.bin'
+  if [ "$mode" = recommended ]; then
+    subject="$subject@Rfp=true@Futility=true@CheckExt=true"
+  fi
+  uv run python scripts/run_calibration.py --a "$subject" --seed 0 --games 100 --workers 5 \
+    --b 'uci:stash-14@nodes=24576' --level 2057 --scale 'CCRL Blitz (Stash reference)' \
+    --out "transfer-$mode-stash14.json"
+  uv run python scripts/run_calibration.py --a "$subject" --seed 0 --games 100 --workers 5 \
+    --stockfish-elo 1900 --stockfish-nodes 100000 --out "transfer-$mode-sf1900.json"
+done
+```
+
 ### Earlier Stash comparison
 
 The earlier classic build at `2f42415` scored 40/23/37 against Stash 14.0 over 50 opening
