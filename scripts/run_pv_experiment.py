@@ -398,6 +398,20 @@ def cmd_report(args) -> int:
             pt = "; ".join(f"{v['seconds_per_move']:.2f}" for v in m["pilot_time"].values())
             lines.append(f"| {m['a']} vs {m['b']} | {m['games']} | {m['a_wins']}/{m['draws']}/{m['a_losses']} | {e['elo']:+.0f} | [{e['low']:+.0f}, {e['high']:+.0f}] | {pt} | {m['forfeits']['illegal_moves']}+{m['forfeits']['exceptions']} |")
         lines.append("")
+    runs = [json.loads(p.read_text()) for p in curves if "-b6c64-" in p.name or p.name.startswith("train-b6c64")]
+    if len(runs) >= 3:
+        xs = np.log10([r["train_positions"] for r in runs])
+        ys = np.array([r["heldout"]["top1"] for r in runs])
+        slope, icpt = np.polyfit(xs, ys, 1)
+        lines += ["## 4. Projection (a projection, not a measurement)", "",
+                  f"Fit on the {len(runs)} runs of the smallest network: held-out top-1 = {icpt:.3f} + {slope:.3f} x log10(positions), "
+                  f"i.e. {slope*100:.1f} points of top-1 per tenfold increase in positions, at a fixed 3 epochs.",
+                  "Extrapolated top-1 (same network, same recipe): " + ", ".join(
+                      f"{n/1e6:.0f}M positions: {min(1.0, icpt + slope*np.log10(n))*100:.1f}%" for n in (5e7, 5e8)) + ".",
+                  "Assumptions: the log-linear trend continues (it flattens in practice, so these are upper bounds for this network size); "
+                  "a larger network learns faster per position (see the table above for what the two larger networks gained on the same data); "
+                  "policy accuracy is a proxy for strength and its mapping to Elo is NOT measured here; training time scales linearly with "
+                  "positions seen times network cost, using the measured training minutes in the table.", ""]
     write_json(RESULTS / "REPORT.json", {"files": sorted(p.name for p in RESULTS.glob("*.json"))})
     (RESULTS / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("wrote", RESULTS / "REPORT.md")
