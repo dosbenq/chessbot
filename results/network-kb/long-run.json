@@ -1,0 +1,95 @@
+{
+  "what": "long run long2-b8-h1536: validation loss (MSE of sigmoid(cp/400), 880,086 positions of dataset/val) after each epoch",
+  "start": {
+    "device": "mps",
+    "train_rows": 52670301,
+    "val_rows": 880086,
+    "steps_per_epoch": 3214,
+    "total_steps": 51424,
+    "parameters": 9836680,
+    "hidden": 1536,
+    "buckets": 8,
+    "mode": "bag",
+    "batch_size": 16384,
+    "seed": 0,
+    "lr": 0.002
+  },
+  "val_loss_per_epoch": [
+    0.009819,
+    0.008895,
+    0.008583,
+    0.008405,
+    0.008364,
+    0.008209,
+    0.00822,
+    0.008184,
+    0.008149,
+    0.008151,
+    0.008121,
+    0.00816,
+    0.00816,
+    0.008204,
+    0.008227,
+    0.008239
+  ],
+  "val_rmse_cp_per_epoch": [
+    385.3,
+    361.1,
+    351.1,
+    343.9,
+    339.3,
+    336.2,
+    332.3,
+    329.2,
+    326.4,
+    323.8,
+    322.7,
+    321.4,
+    320.7,
+    319.9,
+    319.9,
+    319.9
+  ],
+  "lr_at_epoch_end": [
+    0.0019843408868126717,
+    0.0019313555409784663,
+    0.0018429364131352982,
+    0.0017225212660009466,
+    0.0015747918773035144,
+    0.0014054920108322703,
+    0.0012212040971458181,
+    0.0010290933066599102,
+    0.0008366289656314978,
+    0.0006512941464706932,
+    0.0004802947235981025,
+    0.0003302792068447193,
+    0.00020708024535743392,
+    0.0001154878524173238,
+    5.90631682591157e-05,
+    4.0000001850317124e-05
+  ],
+  "best_epoch": 11,
+  "note": "Validation loss is lowest at epoch 11 and then rises slowly while the learning rate falls (overfitting of the 9.8M-parameter network on 52.7M positions); the exported weights are epoch 11, chosen on validation loss only.",
+  "result": {
+    "exported_epoch": 11,
+    "last_epoch": 16,
+    "final_val": {
+      "loss": 0.0081209704560522,
+      "mae_cp": 150.14053001638476,
+      "rmse_cp": 322.7008029973002,
+      "n": 880086
+    },
+    "train_seconds": 13817.5,
+    "positions_per_second": 60975,
+    "parity": {
+      "positions": 4096,
+      "max_abs_diff_cp": 0.0020486116409301758
+    },
+    "test": {
+      "loss": 0.008172894867281665,
+      "mae_cp": 150.28964163152025,
+      "rmse_cp": 322.70790096114024,
+      "n": 880602
+    }
+  }
+}

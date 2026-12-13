@@ -1,0 +1,123 @@
+{
+  "what": "training throughput, positions per second, whole step: derive inputs, forward, backward, Adam",
+  "rows_used": 400000,
+  "warmup_steps": 3,
+  "steps_per_repeat": 8,
+  "repeats": 3,
+  "PYTORCH_ENABLE_MPS_FALLBACK_set": false,
+  "torch": "2.15.0",
+  "results": [
+    {
+      "device": "mps",
+      "hidden": 256,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 252313,
+      "positions_per_second_min": 174696,
+      "positions_per_second_max": 254849,
+      "warnings": [],
+      "load1": 32.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 256,
+      "mode": "bag",
+      "batch": 16384,
+      "buckets": 8,
+      "positions_per_second_median": 327364,
+      "positions_per_second_min": 307768,
+      "positions_per_second_max": 411723,
+      "warnings": [],
+      "load1": 32.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 512,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 116616,
+      "positions_per_second_min": 104677,
+      "positions_per_second_max": 207653,
+      "warnings": [],
+      "load1": 32.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 512,
+      "mode": "bag",
+      "batch": 16384,
+      "buckets": 8,
+      "positions_per_second_median": 143367,
+      "positions_per_second_min": 138873,
+      "positions_per_second_max": 173885,
+      "warnings": [],
+      "load1": 32.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1024,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 86225,
+      "positions_per_second_min": 84738,
+      "positions_per_second_max": 89795,
+      "warnings": [],
+      "load1": 32.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1024,
+      "mode": "bag",
+      "batch": 16384,
+      "buckets": 8,
+      "positions_per_second_median": 82235,
+      "positions_per_second_min": 78683,
+      "positions_per_second_max": 88163,
+      "warnings": [],
+      "load1": 37.2,
+      "mps_memory_gb": 2.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1536,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 51529,
+      "positions_per_second_min": 45526,
+      "positions_per_second_max": 65647,
+      "warnings": [],
+      "load1": 37.2,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1536,
+      "mode": "bag",
+      "batch": 16384,
+      "buckets": 8,
+      "positions_per_second_median": 56866,
+      "positions_per_second_min": 53416,
+      "positions_per_second_max": 59973,
+      "warnings": [],
+      "load1": 36.7,
+      "mps_memory_gb": 2.01
+    }
+  ],
+  "command": "uv run --group train python scripts/run_kb_experiment.py speed-train --data-dir <data-dir> --devices mps --widths 256 512 1024 1536 --modes bag --batch-sizes 4096 16384 --buckets 8 --rows 400000",
+  "machine": "Darwin arm64, Python 3.12.15",
+  "cpu_count": 10,
+  "load_average_at_end_1_5_15": [
+    36.7,
+    30.4,
+    28.2
+  ]
+}
