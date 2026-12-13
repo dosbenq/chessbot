@@ -324,6 +324,82 @@ def cmd_match(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- the confirmation
+
+
+def cmd_confirm(args) -> int:
+    """The sequential paired test of ``scripts/run_test.py`` (same loop, same opening set), with network players.
+
+    ``run_test.py`` builds its players from arena spec strings, which cannot name a network (#45), so this
+    reproduces its pair loop: the opening order is a seeded uniform draw fixed before play
+    (``select_openings(max_pairs, seed)``), one observation per opening pair (the two colour-reversed games),
+    the verdict is read after every pair and no pair is played after the stopping pair.  A is the king-bucket
+    network, B is version 1.  The record goes to a file under ``results/network-kb/``.
+    """
+    import hashlib
+    import multiprocessing
+    import subprocess
+    from collections import Counter
+    from concurrent.futures import ProcessPoolExecutor
+
+    from chessbot.arena.match import GameTask, _run_task, DEFAULT_MAX_PLIES
+    from chessbot.arena.openings_large import get_openings, select_openings
+    from chessbot.arena.sequential import SequentialTest
+
+    a = partial(make_engine, "kb", f"kb-h1536-n{args.nodes}", args.nodes, args.weights)
+    b = partial(make_engine, "v1", f"v1-n{args.nodes}", args.nodes)
+    names = [a().name, b().name]
+    population = get_openings()
+    ids = {line: i for i, line in enumerate(population)}
+    openings = select_openings(args.max_pairs, args.seed)
+    test = SequentialTest(args.elo0, args.elo1, args.alpha, args.beta, args.max_pairs, len(population))
+    wins = draws = losses = 0
+    forfeits = {"a": Counter(), "b": Counter()}
+    trace = hashlib.sha256()
+    t0 = time.time()
+    verdict = "continue"
+    with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as executor:
+        for opening in openings:
+            tasks = [GameTask(w, k, ids[opening], opening, DEFAULT_MAX_PLIES) for w, k in ((a, b), (b, a))]
+            points = 0.0
+            for index, game in enumerate(executor.map(_run_task, tasks)):
+                if game.offender is not None:
+                    a_lost = (game.result == "0-1") == (index == 0)
+                    forfeits["a" if a_lost else "b"][game.termination] += 1
+                if game.result == "1/2-1/2":
+                    draws += 1
+                    points += 0.5
+                elif (game.result == "1-0") == (index == 0):
+                    wins += 1
+                    points += 1
+                else:
+                    losses += 1
+                trace.update(json.dumps([game.opening_index, game.moves, game.result, game.termination], separators=(",", ":")).encode())
+            verdict = test.update(points / 2)
+            if test.pairs % 25 == 0:
+                print(f"pairs {test.pairs}: W/D/L {wins}/{draws}/{losses} verdict {verdict} elapsed {time.time() - t0:.0f}s", flush=True)
+            if verdict != "continue":
+                break
+    low, high = test.interval()
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    record = {
+        "commit": commit, "workers": 2, "a": names[0], "b": names[1], "weights": Path(args.weights).name, "nodes": args.nodes,
+        "seed": args.seed, "max_plies": DEFAULT_MAX_PLIES, "elo0": args.elo0, "elo1": args.elo1, "alpha": args.alpha,
+        "beta": args.beta, "max_pairs": args.max_pairs, "population": len(population), "pairs": test.pairs,
+        "wins": wins, "draws": draws, "losses": losses, "verdict": verdict, "score": test.mean_score,
+        "elo_a_minus_b": test.elo_estimate, "confidence_sequence_95": [low, high],
+        "forfeits": {k: dict(v) for k, v in forfeits.items()}, "games_sha256": trace.hexdigest(),
+        "wall_seconds": round(time.time() - t0),
+        "command": f"uv run python scripts/run_kb_experiment.py confirm --weights {args.weights} --nodes {args.nodes} "
+                   f"--elo0 {args.elo0} --elo1 {args.elo1} --max-pairs {args.max_pairs} --seed {args.seed}",
+    }
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    with (RESULTS / args.log_name).open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, allow_nan=False, sort_keys=True) + "\n")
+    print(json.dumps(record, indent=1, sort_keys=True))
+    return 0
+
+
 # --------------------------------------------------------------------------- collect and report
 
 
@@ -448,6 +524,17 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--name", required=True)
     p.set_defaults(fn=cmd_match)
+    p = sub.add_parser("confirm")
+    p.add_argument("--weights", default="chessbot/nn/weights/eval_kb_h1536_b8.npz")
+    p.add_argument("--nodes", type=int, required=True)
+    p.add_argument("--elo0", type=float, default=0.0)
+    p.add_argument("--elo1", type=float, required=True)
+    p.add_argument("--alpha", type=float, default=0.025)
+    p.add_argument("--beta", type=float, default=0.025)
+    p.add_argument("--max-pairs", type=int, default=5000)
+    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--log-name", default="confirmation.jsonl", help="experiment log, written under results/network-kb/")
+    p.set_defaults(fn=cmd_confirm)
     p = sub.add_parser("collect")
     p.add_argument("--data-dir", required=True)
     p.add_argument("--prefix", default="pilot")
