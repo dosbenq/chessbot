@@ -1,0 +1,30 @@
+{
+  "run": "b6c64-n100k",
+  "network": {
+    "channels": 64,
+    "blocks": 6,
+    "qk_dim": 32,
+    "value_hidden": 128
+  },
+  "parameters": 762760,
+  "train_positions": 100000,
+  "train_games": 953,
+  "epochs": 3,
+  "steps": 585,
+  "batch_size": 512,
+  "blend": 0.5,
+  "value_weight": 1.0,
+  "device": "mps",
+  "train_seconds": 76.2,
+  "heldout_split": "val",
+  "heldout": {
+    "positions": 269959,
+    "top1": 0.28985,
+    "top3": 0.53853,
+    "policy": 2.59999,
+    "value": 0.91665,
+    "mse_search": 0.13671,
+    "mse_result": 0.39261
+  },
+  "heldout_games": 2448
+}

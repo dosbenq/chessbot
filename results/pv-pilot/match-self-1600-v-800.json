@@ -1,0 +1,86 @@
+{
+  "a": "pv:b8c96-nall@playouts=1600",
+  "a_losses": 17,
+  "a_wins": 60,
+  "b": "pv:b8c96-nall@playouts=800",
+  "command": "run_pv_experiment.py match --name self-1600-v-800 --games 100 --workers 1",
+  "draws": 23,
+  "elo_a_minus_b": {
+    "bound": null,
+    "draws": 23,
+    "elo": 159.8,
+    "games": 100,
+    "high": 230.4,
+    "losses": 17,
+    "low": 99.8,
+    "score": 0.715,
+    "wins": 60
+  },
+  "forfeits": {
+    "exceptions": 0,
+    "illegal_moves": 0
+  },
+  "games": 100,
+  "load_at_end": {
+    "cpus": 10,
+    "loadavg_1_5_15": [
+      3.8,
+      3.1,
+      3.3
+    ],
+    "top_processes_pcpu": [
+      {
+        "name": "python",
+        "pcpu": 81.6
+      },
+      {
+        "name": "python",
+        "pcpu": 20.2
+      },
+      {
+        "name": "Antigravity Helper",
+        "pcpu": 7.5
+      },
+      {
+        "name": "Antigravity Helper (Renderer)",
+        "pcpu": 6.6
+      },
+      {
+        "name": "Activity Monitor",
+        "pcpu": 6.4
+      },
+      {
+        "name": "Antigravity Helper (Renderer)",
+        "pcpu": 5.0
+      }
+    ]
+  },
+  "max_plies": 300,
+  "name": "self-1600-v-800",
+  "note": "Elo is relative to this match only, not an absolute rating.",
+  "opening_seed": 0,
+  "pilot_time": {
+    "pv:b8c96-nall@playouts=1600": {
+      "moves": 4717,
+      "playouts": 7199528,
+      "seconds": 4565.590539402328,
+      "seconds_per_move": 0.9679013227480027
+    },
+    "pv:b8c96-nall@playouts=800": {
+      "moves": 4696,
+      "playouts": 3600700,
+      "seconds": 2286.36585256923,
+      "seconds_per_move": 0.48687518155222104
+    }
+  },
+  "score_a": 0.715,
+  "terminations": {
+    "checkmate": 77,
+    "fifty_moves": 1,
+    "insufficient_material": 2,
+    "ply_cap": 1,
+    "stalemate": 1,
+    "threefold_repetition": 18
+  },
+  "workers": 1
+}
