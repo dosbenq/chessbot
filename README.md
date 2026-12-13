@@ -116,24 +116,72 @@ intervals use 2,000 weighted bootstrap samples, keeping each opening and both co
 across levels. They describe sampling uncertainty. Changing the opponent, time control or
 search settings can also shift the scale.
 
-### Selective search against Stash
+### Selective search with classic and integer evaluation
 
-The recommended classic + selective build from `2f42415` played Stash 14.0 on 50 paired
-openings with seed 0. It scored **40 wins, 23 draws and 37 losses** (51.5%, paired 95%
-interval 42.2–60.9%). The result is consistent with an even match. We used 20,000 nodes
-for the core and 27,648 for Stash. Both engines were single-threaded.
+The compiled core at `d02d4a5` played the same openings with the classic evaluator and the
+integer network exported from `eval_net.npz`. Both used `Selective=true` with other search
+options at their defaults. Seed 0 fixes the openings, each played with both colours. The
+classic engine searched **20,000 nodes** per move and the network **14,494 nodes**.
+These budgets approximate equal thinking time on this machine.
 
-Stash 14.0 is listed at 2057 on [CCRL Blitz](https://www.computerchess.org.uk/ccrl/404/rating_list_all.html)
-in the [reference supplied for this run](https://github.com/dosbenq/chessbot/issues/6#issuecomment-7665358184).
-The node limits approximate equal time on the test machine. They do not reproduce the list's
-time control. Stockfish's limited-strength settings also use Stash as an anchor, so the two
-measurements are related. Comparing the numbers directly would also mix search configurations.
+The [timing run](results/calibration/selective-int-throughput.json) interleaved ten rounds
+of twelve openings at 150,000 nodes per engine (seed 613, load averages 3.39–3.87 on ten
+logical CPUs). The median within-round speed ratio to classic was 0.725 for the network
+(range 0.706–0.737) and 1.266 for Stash 14 (1.222–1.347). That puts the Stash target near
+25,325 nodes. On five opening roots Stash returned 28,672 nodes for limits of both 25,600
+and 27,648. The closer limit of 24,576 returned exactly 24,576 in all five checks.
 
-The [speed measurements](results/calibration/selective-throughput.json) used eight interleaved
-rounds of eight positions. Median throughput for Stash 14 relative to the core was 1.396
-(range 0.860–1.440) under load averages of 27.94–29.33 on 10 logical CPUs. The opponent's
-budget is the closest multiple of 1,024 to 20,000 times the median ratio, accounting for how
-often this version checks its node limit. The spread limits the precision of the time match.
+| Opponent | Evaluator | Wins / draws / losses | Score (paired 95% interval) |
+|---|---|---:|---:|
+| Stash 14, 24,576 nodes | Classic | 48 / 16 / 36 | 56.00% (46.31–65.69%) |
+| Stash 14, 24,576 nodes | Integer | 62 / 12 / 26 | 68.00% (60.13–75.87%) |
+
+No games ended in forfeits. For each opening, subtract the classic score across its two games
+from the integer score across its two games. Averaging these differences and using a two-sided
+Student t interval gives the following estimates.
+
+- Stash 14, 24,576 nodes — +12.00 percentage points (95% interval -0.28 to +24.28).
+
+Each interval treats one opening pair as one observation. A single opponent setting cannot
+locate a 50% crossing. The Stash and Stockfish settings are separate reference points and
+share a calibration anchor. These results do not give a human rating.
+
+To repeat the primary comparison, use the binaries listed in [issue #6](https://github.com/dosbenq/chessbot/issues/6#issuecomment-7665358184)
+and run the following from the repository root.
+
+```sh
+sh core/build.sh
+uv run python scripts/export_net_for_core.py int-eval.bin --weights chessbot/nn/weights/eval_net.npz --format int
+uv run python scripts/run_calibration.py speed \
+  'uci:core/chessbot-core@nodes=150000@Selective=true' \
+  'uci:core/chessbot-core@nodes=150000@Selective=true@EvalFile=int-eval.bin' \
+  'uci:stash-14@nodes=150000' --rounds 10 --positions 12 --seed 613 --out timing.json
+for mode in classic int; do
+  subject='uci:core/chessbot-core@nodes=20000@Selective=true'
+  if [ "$mode" = int ]; then
+    subject='uci:core/chessbot-core@nodes=14494@Selective=true@EvalFile=int-eval.bin'
+  fi
+  uv run python scripts/run_calibration.py --a "$subject" --seed 0 --games 100 --workers 4 \
+    --b 'uci:stash-14@nodes=24576' --level 2057 --scale 'CCRL Blitz (Stash reference)' \
+    --out "$mode-stash14-adjusted.json"
+  uv run python scripts/run_calibration.py --a "$subject" --seed 0 --games 200 --workers 5 \
+    --stockfish-elo 1900 --stockfish-nodes 100000 --out "$mode-sf1900.json"
+done
+```
+
+The calibration command checks that the compiled engine accepts the requested network before
+timing or playing. The report stores its SHA-256. The summary command rejects mismatched network
+digests even when two weight files have the same name.
+
+### Earlier Stash comparison
+
+The earlier classic build at `2f42415` scored 40/23/37 against Stash 14.0 over 50 opening
+pairs (51.5%, 95% interval 42.2–60.9%). Its 27,648-node Stash limit was based on an
+[earlier timing run](results/calibration/selective-throughput.json) and overshot the target
+on the five roots checked above. This comparison uses the same seed and openings and is
+kept separate. Stash 14.0 was listed at 2057 in the [CCRL Blitz reference supplied for the
+run](https://github.com/dosbenq/chessbot/issues/6#issuecomment-7665358184). A fixed node
+budget does not reproduce that list's time control.
 
 ## Running it
 
