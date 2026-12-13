@@ -82,8 +82,8 @@ int round_centipawns(double value) {
     return int(std::nearbyint(value));
 }
 
-void Evaluator::pop() {
-    if (depth_ == 0) throw std::logic_error("Evaluator::pop at depth 0");
+void AccumulatorStack::pop() {
+    if (depth_ == 0) throw std::logic_error("AccumulatorStack::pop at depth 0");
     --depth_;
 }
 
@@ -175,16 +175,16 @@ double Network::evaluate_float(const Accumulator& acc) const {
     return 400.0 * (sum + out_bias_);
 }
 
-Evaluator::Evaluator(const Network& network) : network_(network), stack_(64) {}
+AccumulatorStack::AccumulatorStack(const Network& network) : network_(network), stack_(64) {}
 
-void Evaluator::refresh(const Board& board) {
+void AccumulatorStack::refresh(const Board& board) {
     depth_ = 0;
     Accumulator& acc = stack_[0];
     for (const bool view : {WHITE, BLACK}) network_.refresh_view(board, view, acc.view[view].data());
     acc.turn = board.turn;
 }
 
-void Evaluator::push(const Board& after, const PieceChanges& changes) {
+void AccumulatorStack::push(const Board& after, const PieceChanges& changes) {
     if (std::size_t(depth_) + 2 > stack_.size()) stack_.resize(stack_.size() * 2);
     const Accumulator& before = stack_[depth_];
     Accumulator& next = stack_[depth_ + 1];

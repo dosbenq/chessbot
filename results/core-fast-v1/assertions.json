@@ -1,0 +1,56 @@
+{
+  "searches": 400,
+  "seed": 10101,
+  "nodes_searched": 768428,
+  "by_mode": {
+    "selective": 189,
+    "full-width": 211
+  },
+  "networks": [
+    "hidden128",
+    "saturated",
+    "shipped",
+    "wide",
+    "wideneg"
+  ],
+  "state_check_build": {
+    "exit_status": 0,
+    "stderr": "",
+    "states_compared_with_a_full_refresh": 1141782,
+    "answers_equal_to_the_plain_build": true
+  },
+  "every_build_variant_answers_like_the_plain_build": {
+    "no-prefetch": true,
+    "eager": true,
+    "portable": true,
+    "portable-eager": true,
+    "scalar": true,
+    "scalar-eager": true
+  },
+  "sanitizers": {
+    "address_undefined": {
+      "built": true,
+      "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all",
+      "searches": 150,
+      "exit_status": 0,
+      "stderr": "",
+      "clean": true
+    },
+    "address_undefined_with_state_check": {
+      "built": true,
+      "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DCORE_CHECK_EVAL_STATE",
+      "searches": 150,
+      "exit_status": 0,
+      "stderr": "",
+      "clean": true
+    },
+    "address_undefined_eager": {
+      "built": true,
+      "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DCORE_NNUE_EAGER",
+      "searches": 150,
+      "exit_status": 0,
+      "stderr": "",
+      "clean": true
+    }
+  }
+}

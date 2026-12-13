@@ -2,8 +2,9 @@
 
 // Neural evaluation for the compiled core, with an incrementally updated first layer.
 //
-// Self-contained: it depends on board.hpp only, and nothing here is called by the
-// search yet. The network is the one in chessbot/nn (feature contract and forward pass
+// Self-contained: it depends on board.hpp only. The search reaches it through the
+// evaluator seam of search.hpp; the adapter that does so is in main.cpp (the weights are
+// read when the EvalFile option is set, never during a search). The network is the one in chessbot/nn (feature contract and forward pass
 // of network version 1); weights come from the flat file written by
 // scripts/export_net_for_core.py and are read once, by Network::load.
 //
@@ -32,9 +33,10 @@
 //    clamp keeps it defined regardless.
 //  No fused multiply-add may be used anywhere above: it would change the products and
 //    sums. The #pragma in nnue.cpp is only a hint (it has no effect under
-//    -ffp-contract=fast); the build MUST pass -ffp-contract=off. core/tools/
-//    build_nnue_check.sh does; the engine build script must when nnue.cpp is linked
-//    into the engine.
+//    -ffp-contract=fast); the build MUST pass -ffp-contract=off. core/build.sh and
+//    core/tools/build_nnue_check.sh both do.
+//  What the search sees is this value clamped to +-max_static_score (search.hpp), so a
+//    network can never report a mate; the clamp is applied by the adapter, not here.
 //  Against chessbot/nn/infer.py (float32 sums, BLAS dot) the value agrees to float32
 //    rounding only; tests/test_core_nnue.py and results/core-nnue-v1/ quantify that.
 //
@@ -117,14 +119,17 @@ private:
 // Rounded centipawns, ties to even like Python's round().
 int round_centipawns(double value);
 
-// A stack of accumulator states along one line of play.
+// A stack of accumulator states along one line of play. (Named AccumulatorStack so it
+// cannot be confused with core::Evaluator, the search's evaluator seam in search.hpp.)
 //   refresh(board)       start (or restart) from a position: depth 0
 //   push(after, changes) the board after one move and the piece changes
-//                        Board::after(move, &changes) reported for it
+//                        Board::after(move, &changes) reported for it; a null move
+//                        (pass) is a push of the board with the other side to move
+//                        and an empty list
 //   pop()                exact undo of the last push
-class Evaluator {
+class AccumulatorStack {
 public:
-    explicit Evaluator(const Network& network);
+    explicit AccumulatorStack(const Network& network);
 
     void refresh(const Board& board);
     void push(const Board& after, const PieceChanges& changes);
@@ -140,6 +145,10 @@ private:
     std::vector<Accumulator> stack_;
     int depth_ = 0;
 };
+
+// The old name of AccumulatorStack, kept only because core/tools/nnue_check.cpp (outside
+// the scope of the wiring issue) still spells it. Do not use it in new code.
+using Evaluator = AccumulatorStack;
 
 // Equal sums for both colours and the same side to move.
 bool same_state(const Accumulator& a, const Accumulator& b, int hidden);

@@ -1,0 +1,120 @@
+{
+  "issue": 107,
+  "declared_before_any_training_run": true,
+  "network": "EvalNet, 768 inputs per view, 256 hidden, 1 output (what core/nnue.hpp loads)",
+  "seed": 0,
+  "batch_size": 16384,
+  "lr": 0.002,
+  "k": 400.0,
+  "first_layer_mode": "dense",
+  "control_reference": "chessbot/nn/weights/eval_net.npz: 80 epochs, batch 16384, lr 0.002, seed 0, K 400; Lichess validation loss 0.011551",
+  "lc0_sources_snapshot": [
+    "training-run1-test80-20240401-0117.tar",
+    "training-run1-test80-20240404-2217.tar",
+    "training-run1-test80-20240408-2017.tar",
+    "training-run1-test80-20240412-1817.tar",
+    "training-run1-test80-20240416-1617.tar",
+    "training-run1-test80-20240420-1717.tar",
+    "training-run1-test80-20240425-0117.tar",
+    "training-run1-test80-20240429-0117.tar",
+    "training-run1-test80-20240502-2317.tar",
+    "training-run1-test80-20240506-2017.tar",
+    "training-run1-test80-20240510-1817.tar",
+    "training-run1-test80-20240514-1617.tar",
+    "training-run1-test80-20240518-1417.tar",
+    "training-run1-test80-20240522-1117.tar",
+    "training-run1-test80-20240526-0917.tar",
+    "training-run1-test80-20240530-0717.tar",
+    "training-run1-test80-20240603-0517.tar",
+    "training-run1-test80-20240607-0817.tar",
+    "training-run1-test80-20240611-0717.tar",
+    "training-run1-test80-20240615-0517.tar",
+    "training-run1-test80-20240619-0317.tar",
+    "training-run1-test80-20240623-0217.tar",
+    "training-run1-test80-20240627-0017.tar",
+    "training-run1-test80-20240630-2217.tar",
+    "training-run1-test80-20240706-0017.tar",
+    "training-run1-test80-20240709-2117.tar",
+    "training-run1-test80-20240713-1917.tar",
+    "training-run1-test80-20240717-1717.tar",
+    "training-run1-test80-20240721-1517.tar",
+    "training-run1-test80-20240725-1217.tar",
+    "training-run1-test80-20240729-1117.tar",
+    "training-run1-test80-20240802-1017.tar",
+    "training-run1-test80-20240806-0817.tar",
+    "training-run1-test80-20240810-0617.tar",
+    "training-run1-test80-20240814-0417.tar",
+    "training-run1-test80-20240818-0417.tar",
+    "training-run1-test80-20240822-0417.tar",
+    "training-run1-test80-20240826-0117.tar",
+    "training-run1-test80-20240829-2317.tar",
+    "training-run1-test80-20240902-2117.tar",
+    "training-run1-test80-20240906-2017.tar"
+  ],
+  "runs": [
+    {
+      "name": "control-lichess",
+      "data": "lichess",
+      "lam": 1.0,
+      "epochs": 80,
+      "role": "control (eval_net.npz's recipe, this code)"
+    },
+    {
+      "name": "lc0-l100",
+      "data": "lc0",
+      "lam": 1.0,
+      "epochs": 20,
+      "role": "candidate"
+    },
+    {
+      "name": "lc0-l070",
+      "data": "lc0",
+      "lam": 0.7,
+      "epochs": 20,
+      "role": "candidate"
+    },
+    {
+      "name": "lc0-l050",
+      "data": "lc0",
+      "lam": 0.5,
+      "epochs": 20,
+      "role": "candidate"
+    },
+    {
+      "name": "mixed-l100",
+      "data": "mixed",
+      "lam": 1.0,
+      "epochs": 14,
+      "role": "candidate"
+    },
+    {
+      "name": "mixed-l070",
+      "data": "mixed",
+      "lam": 0.7,
+      "epochs": 14,
+      "role": "candidate"
+    }
+  ],
+  "short_match": {
+    "vs": "eval_net.npz exported for the core",
+    "nodes": 20000,
+    "pairs": 150,
+    "seed": 20261213,
+    "elo0": -0.5,
+    "elo1": 0.5,
+    "alpha": 1e-09,
+    "beta": 1e-09,
+    "note": "alpha and beta are so small that the sequential test was meant not to stop early: every candidate was to play the same 150 opening pairs (same seed)",
+    "correction_after_review": "The statement above was wrong: with these bounds the test CAN stop early, and mixed-l070 did, after 139 of 150 pairs (verdict 'gain'). A match that stops early stopped because it was running hot, so that match's +139.5 Elo is optimistic for that reason. The declared values and the selection rule are unchanged.",
+    "amendment": "The first pass used elo0 = -1000 and elo1 = 1000, which let the test stop with 'gain' after 24 to 30 pairs (the null 'at or below -1000 Elo' is rejected at once), so candidates saw different numbers of pairs. That pass was discarded before any selection (kept as match_short_first_pass in the private run folders, same seed, same opening order); all matches were replayed with elo0 = -0.5 and elo1 = 0.5. Seeds, nodes, pairs and the selection rule are unchanged."
+  },
+  "selection_rule": "Among the five candidates (the control is not eligible), take the highest short-match Elo (A minus B). Every candidate within 10 Elo of the highest is tied; among the tied take the lowest sum of the Leela validation loss and the Lichess validation loss (both against the search value, K=400). A candidate whose export check fails is out.",
+  "confirmation": {
+    "seed": 20261214,
+    "nodes": 20000,
+    "elo0": 0.0,
+    "elo1": 20.0,
+    "informational_seed": 20261215,
+    "informational_max_pairs": 500
+  }
+}

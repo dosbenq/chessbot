@@ -1,0 +1,6 @@
+uci:core@nodes=20280@Selective=true@QsSee=true@Rfp=true vs uci:core@nodes=20000@Selective=true@QsSee=true after 1023 opening pairs
+Nodes A 20280, B 20000
+W/D/L 877/392/777  Verdict gain
+Relative Elo (A minus B) +17.0  95% confidence sequence [+0.1, +29.7]
+Forfeits {"a": {}, "b": {}}
+Game digest 877df3d8d887c2647e66b2d1e2a7368bdd19c5ef428eee93de44d480b4f51b40

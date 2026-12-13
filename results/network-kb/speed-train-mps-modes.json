@@ -1,0 +1,97 @@
+{
+  "what": "training throughput, positions per second, whole step: derive inputs, forward, backward, Adam",
+  "rows_used": 400000,
+  "warmup_steps": 3,
+  "steps_per_repeat": 5,
+  "repeats": 2,
+  "PYTORCH_ENABLE_MPS_FALLBACK_set": false,
+  "torch": "2.15.0",
+  "results": [
+    {
+      "device": "mps",
+      "hidden": 256,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 86113,
+      "positions_per_second_min": 74193,
+      "positions_per_second_max": 98033,
+      "warnings": [],
+      "load1": 31.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 256,
+      "mode": "dense",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 114115,
+      "positions_per_second_min": 110563,
+      "positions_per_second_max": 117667,
+      "warnings": [],
+      "load1": 31.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 512,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 33638,
+      "positions_per_second_min": 28711,
+      "positions_per_second_max": 38566,
+      "warnings": [],
+      "load1": 31.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 512,
+      "mode": "dense",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 63348,
+      "positions_per_second_min": 57325,
+      "positions_per_second_max": 69372,
+      "warnings": [],
+      "load1": 31.9,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1024,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 16380,
+      "positions_per_second_min": 15763,
+      "positions_per_second_max": 16998,
+      "warnings": [],
+      "load1": 33.0,
+      "mps_memory_gb": 1.02
+    },
+    {
+      "device": "mps",
+      "hidden": 1024,
+      "mode": "dense",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 24101,
+      "positions_per_second_min": 19904,
+      "positions_per_second_max": 28297,
+      "warnings": [],
+      "load1": 33.8,
+      "mps_memory_gb": 1.02
+    }
+  ],
+  "command": "uv run --group train python scripts/run_kb_experiment.py speed-train --data-dir <data-dir> --devices mps --widths 256 512 1024 --modes gather dense --batch-sizes 4096 --buckets 8 --rows 400000",
+  "machine": "Darwin arm64, Python 3.12.15",
+  "cpu_count": 10,
+  "load_average_at_end_1_5_15": [
+    33.8,
+    39.1,
+    36.9
+  ]
+}
