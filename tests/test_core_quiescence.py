@@ -115,3 +115,29 @@ def test_clean_under_address_and_undefined_behaviour_sanitizers(tmp_path, tool):
     see = subprocess.run([str(sanitized), "--see"], input="\n".join(stage.see_positions(3, 300)) + "\n",
                          capture_output=True, text=True, timeout=900)
     assert see.returncode == 0, see.stderr
+
+
+def test_uci_exposes_both_options_off_by_default(tmp_path):
+    _compiler()
+    binary = tmp_path / "chessbot-core"
+    build = subprocess.run(["sh", "core/build.sh", str(binary)], cwd=stage.REPO_ROOT, capture_output=True,
+                           text=True, timeout=600)
+    assert build.returncode == 0, build.stderr
+
+    def talk(*commands):
+        run = subprocess.run([str(binary)], input="\n".join([*commands, "quit"]) + "\n", capture_output=True,
+                             text=True, timeout=120)
+        assert run.returncode == 0, run.stderr
+        return run.stdout.splitlines()
+
+    listing = talk("uci")
+    assert "option name QsSee type check default false" in listing
+    assert "option name QsDelta type check default false" in listing
+    fen = "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9"
+    go = ["setoption name Selective value true", f"position fen {fen}", "go nodes 20000"]
+    off = talk(*go)
+    on = talk("setoption name QsSee value true", "setoption name QsDelta value true", *go)
+    assert off[-1].startswith("bestmove") and on[-1].startswith("bestmove")
+    # The same search through the tool with the options on spends the same nodes.
+    assert off != on
+    assert talk("setoption name QsSee value false", *go) == off

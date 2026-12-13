@@ -573,13 +573,150 @@ def speed_report(tool: Path, fens: list[str], sets: list[str], nodes: int = 20_0
             "load_average_1min_range": [min(loads), max(loads)], "per_round": per_round}
 
 
+# ----------------------------------------------------------------- UCI identity
+def uci_script(cases: list[dict]) -> str:
+    lines = []
+    for c in cases:
+        lines.append(f"setoption name Selective value {'true' if c['selective'] else 'false'}")
+        moves = f" moves {' '.join(c['moves'])}" if c["moves"] else ""
+        lines.append(f"position fen {c['fen']}{moves}")
+        limit = []
+        if c["depth"]:
+            limit.append(f"depth {c['depth']}")
+        if c["nodes"]:
+            limit.append(f"nodes {c['nodes']}")
+        lines.append("go " + " ".join(limit))
+    lines.append("quit")
+    return "\n".join(lines) + "\n"
+
+
+def uci_identity_report(main_binary: Path, branch_binary: Path) -> dict:
+    """The UCI binary built from ``main`` and the one from this branch, options off, fed
+    the same 3,500 classic-evaluation searches of identity_cases(): the full output
+    (every info line and bestmove) must be byte-equal; ``uci`` differs only by two lines."""
+    cases = [c for c in identity_cases() if c.get("evaluator", "classic") == "classic"]
+    script = uci_script(cases)
+
+    def talk(binary: Path, text: str) -> list[str]:
+        run = subprocess.run([str(binary)], input=text, capture_output=True, text=True, timeout=7200)
+        if run.returncode != 0:
+            raise RuntimeError(run.stderr)
+        return run.stdout.splitlines()
+
+    old, new = talk(main_binary, script), talk(branch_binary, script)
+    old_uci, new_uci = talk(main_binary, "uci\nquit\n"), talk(branch_binary, "uci\nquit\n")
+    added = [x for x in new_uci if x not in old_uci]
+    removed = [x for x in old_uci if x not in new_uci]
+    return {
+        "searches": len(cases), "bestmove_lines": sum(x.startswith("bestmove") for x in old),
+        "output_lines": len(old), "identical_output": old == new,
+        "differing_lines": sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new)),
+        "uci_lines_added": added, "uci_lines_removed": removed,
+    }
+
+
+def uci_speed_report(binary: Path, fens: list[str], sets: dict[str, str], nodes: int = 100_000,
+                     rounds: int = 12) -> dict:
+    """Throughput of the UCI binary with each option set, interleaved (the order rotates
+    each round); one process per set per round runs every position to ``nodes`` nodes."""
+    import time
+
+    def once(options: str) -> tuple[int, float]:
+        lines = ["setoption name Selective value true"]
+        lines += [f"setoption name {name} value true" for name in options.split(",") if name]
+        for fen in fens:
+            lines += [f"position fen {fen}", f"go nodes {nodes}"]
+        lines.append("quit")
+        begin = time.perf_counter()
+        run = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True,
+                             text=True, timeout=3600)
+        seconds = time.perf_counter() - begin
+        total, last = 0, 0
+        for line in run.stdout.splitlines():
+            if line.startswith("info") and " nodes " in line:
+                last = int(line.split(" nodes ")[1].split()[0])
+            elif line.startswith("bestmove"):
+                total += last
+        return total, seconds
+
+    names = list(sets)
+    per_round = []
+    for r in range(rounds):
+        order = names[r % len(names):] + names[:r % len(names)]
+        before = os.getloadavg()[0]
+        row = {}
+        for name in order:
+            total, seconds = once(sets[name])
+            row[name] = total / seconds
+        per_round.append({"nps": row, "order": order, "load_before": before,
+                          "load_after": os.getloadavg()[0]})
+    first = names[0]
+    summary = {}
+    for name in names:
+        ratios = [p["nps"][name] / p["nps"][first] for p in per_round]
+        summary[name] = {"median_nodes_per_second": _median([p["nps"][name] for p in per_round]),
+                         "median_ratio_to_" + first: _median(ratios),
+                         "min_ratio": min(ratios), "max_ratio": max(ratios)}
+    loads = [x for p in per_round for x in (p["load_before"], p["load_after"])]
+    return {"binary": "UCI build of this branch", "nodes": nodes, "rounds": rounds, "positions": len(fens),
+            "summary": summary, "load_average_1min_range": [min(loads), max(loads)],
+            "per_round": per_round}
+
+
+def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, excluded: list[tuple[int, int]],
+                        pairs: int = 200, nodes: int = 20_000, workers: int = 2) -> dict:
+    """A fixed-sample paired match at equal time: the reference (``Selective=true`` alone)
+    gets ``nodes``, the candidate (``options`` added) gets ``nodes * ratio`` where ``ratio``
+    is its measured throughput relative to the reference. ``scripts/run_test.py`` cannot give
+    the two sides different budgets (issue #100), so the arena runs the games directly.
+    ``excluded`` lists (seed, pairs played) of the screens: those openings are not reused.
+    The interval is the paired t interval over the pair scores (colour-reversed)."""
+    import math
+
+    from chessbot.arena.match import _pair_tasks, run_games, tally
+    from chessbot.arena.openings_large import get_openings, select_openings
+    from chessbot.arena.spec import build_player
+
+    used = set()
+    for screen_seed, played in excluded:
+        used.update(select_openings(len(get_openings()), screen_seed)[:played])
+    order = [o for o in select_openings(len(get_openings()), seed) if o not in used][:pairs]
+    candidate_nodes = round(nodes * ratio)
+    a = f"uci:{binary}@Selective=true" + "".join(f"@{o}=true" for o in options.split(",")) + f"@nodes={candidate_nodes}"
+    b = f"uci:{binary}@Selective=true@nodes={nodes}"
+    name = build_player(a).name
+    games = run_games(_pair_tasks(a, b, order, 300), workers=workers)
+    assert len(games) == 2 * pairs and all(g.offender is None for g in games)
+    scores = [(x.score_for(name) + y.score_for(name)) / 2 for x, y in zip(games[::2], games[1::2], strict=True)]
+    mean = statistics.mean(scores)
+    t_value = {200: 1.9720, 100: 1.9842}[pairs]  # two-sided 95%, pairs - 1 degrees of freedom
+
+    def elo(p: float) -> float:
+        return 400 * math.log10(p / (1 - p))
+
+    margin = t_value * statistics.stdev(scores) / math.sqrt(pairs)
+    wins, draws, losses = tally(games, name)
+    return {"seed": seed, "pairs": pairs, "reference_nodes": nodes, "candidate_nodes": candidate_nodes,
+            "throughput_ratio": ratio, "candidate": options, "wins": wins, "draws": draws, "losses": losses,
+            "score": mean, "score_interval_95": [mean - margin, mean + margin],
+            "relative_elo": elo(mean), "elo_interval_95": [elo(mean - margin), elo(mean + margin)],
+            "forfeits": sum(g.offender is not None for g in games),
+            "excluded_openings": len(used)}
+
+
 # ---------------------------------------------------------------------------- main
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed"])
+    parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed", "uci-identity", "uci-speed", "time-adjusted"])
     parser.add_argument("--base", type=Path, help="search_check built from origin/main (identity)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--tool", type=Path, help="a built qs_check (default: build one in $TMPDIR)")
+    parser.add_argument("--main-uci", type=Path, help="UCI binary built from origin/main (uci-identity)")
+    parser.add_argument("--branch-uci", type=Path, help="UCI binary built from this branch (uci-identity)")
+    parser.add_argument("--options", default="QsSee,QsDelta", help="candidate options (time-adjusted)")
+    parser.add_argument("--ratio", type=float, help="candidate throughput relative to the reference")
+    parser.add_argument("--seed", type=int, help="opening-order seed (time-adjusted)")
+    parser.add_argument("--excluded", nargs="*", default=[], help="SEED:PAIRS of screens whose openings are not reused")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--positions", type=int, default=20_000)
     args = parser.parse_args()
@@ -623,6 +760,21 @@ def main() -> None:
                 for key in ("selective_on", "selective_off")}
         (args.out / "tactics.json").write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps(report["mates"], indent=1))
+    if args.command == "uci-identity":
+        report = uci_identity_report(args.main_uci, args.branch_uci)
+        (args.out / "uci-identity.json").write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
+    if args.command == "uci-speed":
+        fens = json.loads((args.out / "positions.json").read_text())["fens"][:100]
+        sets = {"off": "", "QsSee": "QsSee", "QsDelta": "QsDelta", "both": "QsSee,QsDelta"}
+        report = uci_speed_report(args.branch_uci, fens, sets)
+        (args.out / "uci-speed.json").write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps({k: v for k, v in report.items() if k != "per_round"}, indent=1))
+    if args.command == "time-adjusted":
+        report = time_adjusted_match(args.branch_uci, args.options, args.ratio, args.seed,
+                                     [tuple(map(int, x.split(":"))) for x in args.excluded])
+        (args.out / "time-adjusted.json").write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
     if args.command == "speed":
         fens = json.loads((args.out / "positions.json").read_text())["fens"]
         sets = ["selective", "selective,see", "selective,delta", "selective,see,delta"]

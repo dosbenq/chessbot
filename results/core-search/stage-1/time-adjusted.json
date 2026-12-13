@@ -1,0 +1,23 @@
+{
+ "seed": 1090104,
+ "pairs": 200,
+ "reference_nodes": 20000,
+ "candidate_nodes": 16010,
+ "throughput_ratio": 0.8005,
+ "candidate": "QsSee,QsDelta",
+ "wins": 208,
+ "draws": 54,
+ "losses": 138,
+ "score": 0.5875,
+ "score_interval_95": [
+  0.5440253884809345,
+  0.6309746115190655
+ ],
+ "relative_elo": 61.433567223132,
+ "elo_interval_95": [
+  30.671402300786337,
+  93.18225552806184
+ ],
+ "forfeits": 0,
+ "excluded_openings": 783
+}

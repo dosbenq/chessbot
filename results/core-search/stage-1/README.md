@@ -6,8 +6,8 @@ Base: `2f42415`. Everything here is produced by `scripts/run_core_search_stage.p
 mate positions 1090003, extra identity cases 1090004 (plus the parity step's 7401),
 throughput positions are the measured set. These are position seeds, not match seeds.
 
-**Status: the equal-node and time-adjusted matches are not in this directory yet.** They
-need the two UCI option rows, which wait for the pull request that holds `core/main.cpp`.
+**Recommended option set: `Selective=true QsSee=true QsDelta=true`** (both options on; the
+pair gains at equal nodes and at equal time).
 
 ## Options
 
@@ -28,6 +28,13 @@ to 60,000 and depths up to 7; 859 start in check, 352 end in a mate score, 1,395
 the node budget, 2,690 selective): move, score, depth and node count equal in the
 `search_check` built from `main` and from this branch, and in `qs_check` with the options
 off, on all 3,600 (3,500 for `qs_check`, which has no material evaluator). 0 mismatches.
+
+## UCI binaries, options off ([uci-identity.json](uci-identity.json))
+
+The UCI binary built from `main` (`93a061c`) and from this branch, fed the same 3,500
+classic-evaluation searches (selective on and off, depth and node limits, 859 starting in
+check): the entire output, every `info` line and `bestmove`, is byte-equal (7,000 lines, 0
+differing). The `uci` listing differs only by the two added option lines.
 
 ## SEE against exhaustive exchange search ([see.json](see.json))
 
@@ -65,7 +72,7 @@ Mean completed depth, selective on: 4.72 / 5.28 / 5.08 / 5.44 in 20,000 nodes an
 off: 3.82 / 4.12 / 4.00 / 4.18 and 5.49 / 5.71 / 5.67 / 5.86. Depths 2 to 6 with selective
 off are in `nodes.json`.
 
-## Throughput ([speed.json](speed.json))
+## Throughput of the tool ([speed.json](speed.json))
 
 20,000 nodes per search on the 240 positions, 12 interleaved rounds (order rotating),
 ratios taken within each round. Median nodes per second relative to off: QsSee 0.788,
@@ -73,6 +80,43 @@ QsDelta 0.830, both 0.757 (ranges 0.648 to 0.837, 0.711 to 0.877, 0.617 to 0.866
 average 23 to 29 on 10 cores. A node costs about a quarter more with the options on, so
 about a fifth of the node saving is spent again; time to a fixed depth is still lower
 (for both at depth 8: median nodes 0.60 of off, throughput 0.757, so about 0.79 of the time).
+
+## Throughput of the UCI binary ([uci-speed.json](uci-speed.json))
+
+Re-measured on the final binary: 100 positions to 100,000 nodes each, one process per option
+set per round, 12 interleaved rounds (order rotating), `Selective=true`. Median nodes per
+second 5.18 million with the options off. Median within-round ratio to off: QsSee 0.840
+(range 0.619 to 0.910), QsDelta 0.871 (0.664 to 1.042), both 0.801 (0.723 to 0.933). The
+machine was quiet this time: 1-minute load average 3.7 to 5.4 on 10 cores. (The earlier tool
+measurement, at load 23 to 29, gave 0.788 / 0.830 / 0.757.) The time-adjusted match uses
+0.8005 for both.
+
+## Matches (equal nodes, `scripts/run_test.py`)
+
+`uv run python scripts/run_test.py --a 'uci:<bin>@Selective=true@<opts>' --b 'uci:<bin>@Selective=true' --nodes 20000 --elo0 0 --elo1 10 --seed S --workers 2`,
+the same binary on both sides, 5,120-opening set, 300-ply cap, seeds written in the pull
+request before the first game. The first launch of the three used a mistyped option
+separator and stopped on a usage error before any game; it was relaunched with the same
+seeds (nothing else changed). Outputs: `match-see.txt`, `match-delta.txt`, `match-both.txt`.
+
+| Candidate adds | Seed | Pairs | W / D / L | Verdict | Relative Elo, 95% confidence sequence |
+|---|---|---:|---|---|---|
+| `QsSee` | 1090101 | 61 | 62 / 32 / 28 | gain | +99.5 [+1.0, +946.0] |
+| `QsDelta` | 1090102 | 663 | 595 / 230 / 501 | gain | +24.7 [+0.3, +51.1] |
+| both | 1090103 | 81 | 82 / 34 / 46 | gain | +78.5 [+3.2, +339.4] |
+
+The sequential test stops at the first verdict, so the intervals of the short runs are wide;
+they exclude 0 but say little about size.
+
+## Time-adjusted check ([time-adjusted.json](time-adjusted.json))
+
+Both options on, seed 1090104, run with the arena directly (`time-adjusted` subcommand of
+`scripts/run_core_search_stage.py`; `run_test.py` cannot give the sides different budgets,
+issue #100). The reference (`Selective=true` alone) gets 20,000 nodes, the candidate 16,010
+(20,000 x the measured 0.8005). 200 fresh colour-reversed pairs, excluding the 805 openings
+the three screens played. 208 wins, 54 draws, 138 losses, no forfeits: score 0.5875, 95%
+interval 0.544 to 0.631 (paired t, 199 degrees of freedom), **+61.4 relative Elo [+30.7,
++93.2]**. Gain at equal time on this ladder (relative, not absolute).
 
 ## Tactics ([tactics.json](tactics.json), positions in [mate-positions.json](mate-positions.json))
 
@@ -96,4 +140,25 @@ median of 5 to 24 centipawns, at most 260 (one position at depth 4, QsDelta). Ea
 difference is a capture pruned in some capture search that the unpruned search plays;
 that it matters is the whole risk of pruning. Where the score differs, the pruned score
 is nearer the depth 8 unpruned score in 5 of 18 positions at depth 4 for QsSee, and in
-14 of 28 at depth 6. These differences were not traced one by one.
+14 of 28 at depth 6. Two were traced to the exact capture (a tracing build that prunes only the named capture):
+
+* Depth 1, the 100 cp swing (position after 1...Bxg4 in the first position of the set with a
+  large difference): White's best is Bxf7+. In the line Bxf7+ Ke7 cxd4, Black's ...Nxe4 is
+  pruned by `QsSee` (exchange value -200: Ng5xe4 retakes). Pruning it alone changes the root
+  score from -1008 to -908. The exchange value is wrong for the move because the retaking
+  knight is what guards the bishop on f7: after ...Nxe4 Nxe4 Kxf7 Black comes out a pawn
+  ahead. SEE looks at one square only, and this is the case it cannot see. The unpruned
+  score is right here; by depth 8 the unpruned and pruned scores are 939 and 922.
+* The 260 cp difference (QsDelta, depth 4, the position `r6r/1pQBkpbp/3p1p2/p3p3/5B2/7P/PPP2PP1/2KR2NR w - - 1 17`):
+  of 4,039 distinct pruned captures, pruning only Qxf7 in the line Bc6 Kf8 Bd5 exf4 (the
+  queen takes the f7 pawn, supported by the bishop on d5, a checkmate) reproduces the
+  change by itself: best move d7c6 with 1981 becomes d7c8 with 1721. Delta pruned it because
+  the stand-pat score plus a pawn plus 200 did not reach alpha; it does not see that the
+  capture mates. At greater depth the pruned choice is the right one: from depth 5 both
+  searches play d7c8 with a forced mate in three (29995), so d7c6 was the wrong move and
+  1981 an overvalued score, and the pruned depth-4 move is the better move. That is not a
+  point in favour of pruning mating captures: `QsDelta` does skip a capture that mates when
+  the stand-pat is far below alpha (here in a line that was not best), which is its known
+  weakness; the mate-finding sets above show no loss from it.
+
+The other differences were not traced one by one.
