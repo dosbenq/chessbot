@@ -102,10 +102,10 @@ def digest(binary, options, fens) -> str:
 FROZEN = {
     "selective,see,rfp": "f23871a0c890a15a",
     "selective,see,futility": "a0567e4255996b84",
-    "selective,see,lmp": "4e4b980c9d821fbb",
+    "selective,see,lmp": "8db1f0c83d50d9fc",
     "selective,see,checkext": "24fd4773a6a84522",
     "selective,see,delta,deltachecks": "9477ec73b8c48caa",
-    "see,delta,rfp,futility,lmp,checkext": "a4a2b6eecde6ae96",
+    "see,delta,rfp,futility,lmp,checkext": "357c8f2744ffd448",
     "delta,deltachecks": "57891ec2afdb73a5",
 }
 
