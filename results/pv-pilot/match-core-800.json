@@ -1,0 +1,79 @@
+{
+  "a": "pv:b8c96-nall@playouts=800",
+  "a_losses": 36,
+  "a_wins": 42,
+  "b": "uci:chessbot-core@nodes=2580069",
+  "command": "run_pv_experiment.py match --name core-800 --games 100 --workers 1",
+  "draws": 22,
+  "elo_a_minus_b": {
+    "bound": null,
+    "draws": 22,
+    "elo": 20.9,
+    "games": 100,
+    "high": 82.3,
+    "losses": 36,
+    "low": -39.3,
+    "score": 0.53,
+    "wins": 42
+  },
+  "forfeits": {
+    "exceptions": 0,
+    "illegal_moves": 0
+  },
+  "games": 100,
+  "load_at_end": {
+    "cpus": 10,
+    "loadavg_1_5_15": [
+      6.6,
+      5.3,
+      4.8
+    ],
+    "top_processes_pcpu": [
+      {
+        "name": "python",
+        "pcpu": 160.8
+      },
+      {
+        "name": "python",
+        "pcpu": 98.7
+      },
+      {
+        "name": "qs-check",
+        "pcpu": 91.8
+      },
+      {
+        "name": "python",
+        "pcpu": 66.7
+      },
+      {
+        "name": "clang",
+        "pcpu": 65.7
+      },
+      {
+        "name": "Activity Monitor",
+        "pcpu": 6.2
+      }
+    ]
+  },
+  "max_plies": 300,
+  "name": "core-800",
+  "note": "Elo is relative to this match only, not an absolute rating.",
+  "opening_seed": 0,
+  "pilot_time": {
+    "pv:b8c96-nall@playouts=800": {
+      "moves": 6056,
+      "playouts": 4660388,
+      "seconds": 2707.24154825788,
+      "seconds_per_move": 0.4470346017598877
+    }
+  },
+  "score_a": 0.53,
+  "terminations": {
+    "checkmate": 78,
+    "fifty_moves": 2,
+    "insufficient_material": 2,
+    "ply_cap": 4,
+    "threefold_repetition": 14
+  },
+  "workers": 1
+}

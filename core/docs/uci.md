@@ -96,7 +96,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `QsDeltaChecks` | check | false | with `QsDelta`: a capture that gives check is never skipped by the delta bound (issue 122); no effect without `QsDelta` |
 | `Rfp` | check | false | reverse futility: at depth 1 to 4, not in check, not on the principal line, neither bound a mate score: return `static eval - 200 * depth` when that is at least beta |
 | `Futility` | check | false | at depth 1 to 3, under the same conditions: skip quiet, non-promoting, non-checking moves (never the first move or the hash move) when `static eval + 50 + 150 * depth` is not above alpha |
-| `Lmp` | check | false | late-move pruning: at depth 1 to 4, under the same conditions: after the first `3 + depth * depth` quiet moves skip the other quiet, non-promoting, non-checking moves (never the hash move) |
+| `Lmp` | check | false | late-move pruning: at depth 1 to 4, under the same conditions: after the first `3 + depth * depth` quiet moves (the hash move and the killers count) skip the other quiet, non-promoting, non-checking moves, except a move of a piece that the other side attacks where it stands, and never the hash move |
 | `CheckExt` | check | false | search one ply deeper at a node where the side to move is in check, while `ply < 2 * (depth of the iteration)` and `ply + depth < 96`: bounded whatever the checks |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
@@ -140,6 +140,10 @@ arm64 with an identical portable fallback, and the first layer updated lazily (a
 changes; the accumulator is brought up to date when a position is first evaluated). The integer network
 is a different function from the float network (the weights are quantised once, at export); its value is
 what the header defines, and `chessbot/nn/core_reference.py` (`CoreIntNetworkEvaluator`) is bit-equal to it.
+
+The adapter between the search and the networks (the clamp, the per-move state, and the choice of loader by
+the first four bytes) is `core/network_evaluator.hpp` and `.cpp`, shared by `main.cpp` and
+`core/tools/selfplay.cpp`, so the self-play tool takes either kind of network file too.
 
 With `EvalFile`, `Selective`, `QsSee` and `QsDelta` unset the engine is, byte for byte, the engine that had neither
 (`results/core-wired-v1/baseline.json`). Setting `EvalFile` reads the weights at once, in the option
