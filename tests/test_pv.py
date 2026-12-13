@@ -14,7 +14,7 @@ import pytest
 
 from chessbot.nn import lc0_format as L
 from chessbot.pv import encoding as E
-from chessbot.pv.search import HashEvaluator, Node, Search, TERMINAL
+from chessbot.pv.search import HashEvaluator, Node, Search, SearchResult, TERMINAL
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "lc0_fixture" / "fixture.tar"
@@ -492,3 +492,81 @@ def test_a_training_step_runs_and_overfits_a_handful_of_positions(shard_dir):
     assert float(loss) < first * 0.8
     held = T.evaluate(model, ds, "cpu", 0.5, limit=64)
     assert 0 <= held["top1"] <= held["top3"] <= 1 and np.isfinite(held["policy"])
+
+
+# --------------------------------------------------------------------------- the search's decisions (not only forced mates)
+
+
+def _kid(n, w, vl=0):
+    k = Node()
+    k.n, k.w, k.vl = n, w, vl
+    k.status = 2  # EXPANDED
+    return k
+
+
+def _parent(kids, priors, n=None, w=0.0):
+    p = Node()
+    p.moves = [chess.Move.from_uci(u) for u in ("a2a3", "b2b3", "c2c3", "d2d3")[: len(kids)]]
+    p.priors, p.kids, p.status = list(priors), list(kids), 2
+    p.n = n if n is not None else 1 + sum(k.n for k in kids)
+    p.w = w
+    return p
+
+
+def test_backup_alternates_the_sign_between_plies_and_clears_virtual_loss():
+    root, mid, leaf = Node(), Node(), Node()
+    for node in (root, mid, leaf):
+        node.vl = 1
+    Search(HashEvaluator())._backup([root, mid, leaf], 0.5)
+    assert (leaf.w, mid.w, root.w) == (0.5, -0.5, 0.5)  # each ply is the other side's point of view
+    assert (leaf.n, mid.n, root.n) == (1, 1, 1) and (leaf.vl, mid.vl, root.vl) == (0, 0, 0)
+
+
+def test_selection_prefers_the_child_that_is_bad_for_the_opponent():
+    # Child 0: its side to move has lost (mean -0.8) -> good for the chooser.  Child 1 is the opposite.
+    for losing_first in (True, False):
+        a, b = _kid(10, -8.0), _kid(10, 8.0)
+        kids = [a, b] if losing_first else [b, a]
+        parent = _parent(kids, [0.5, 0.5], w=0.0)
+        s = Search(HashEvaluator())
+        assert s._select(parent) == (0 if losing_first else 1)
+    # a virtual loss makes a child less attractive to the next descent in the batch
+    a, b = _kid(10, -8.0, vl=6), _kid(10, -7.0)
+    assert Search(HashEvaluator())._select(_parent([a, b], [0.5, 0.5])) == 1
+
+
+def test_the_most_visited_root_move_is_played_with_ties_to_the_better_value():
+    s = Search(HashEvaluator())
+    s._stats = SearchResult(None)
+    root = _parent([_kid(3, 0.0), _kid(50, 5.0), _kid(7, -7.0)], [0.3, 0.3, 0.4], n=61)
+    assert s._result(root, 60).move == root.moves[1]  # most visits, though its value is the worst of the three
+    tied = _parent([_kid(10, 2.0), _kid(10, -2.0), _kid(10, -2.0)], [0.3, 0.3, 0.4], n=31)
+    assert s._result(tied, 30).move == tied.moves[1]  # equal visits: the better value for the mover, then the lowest index
+
+
+class MaterialEvaluator:
+    """Uniform priors and a material count (side to move, in [-1, 1]): known values for a stub network."""
+
+    VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+    def __init__(self):
+        self.boards = {}
+
+    def __call__(self, compacts, legal_indices):
+        priors, values = [], []
+        for (planes, *_), idx in zip(compacts, legal_indices):
+            counts = [bin(p).count("1") for p in planes]
+            ours = sum(counts[i] * v for i, v in enumerate(self.VALUES.values()))
+            theirs = sum(counts[6 + i] * v for i, v in enumerate(self.VALUES.values()))
+            priors.append(np.full(len(idx), 1.0 / len(idx)))
+            values.append(float(np.tanh((ours - theirs) / 6.0)))
+        return priors, values
+
+
+@pytest.mark.parametrize("fen,expected", [
+    ("4k3/8/8/3q4/8/8/3Q4/4K3 w - - 0 1", "d2d5"),  # a queen hangs
+    ("4k3/3q4/8/8/8/8/3Q4/4K3 b - - 0 1", "d7d2"),  # the same for Black: the sign of the value is not tied to White
+])
+def test_with_known_values_the_search_takes_free_material(fen, expected):
+    result = Search(MaterialEvaluator(), playouts=300, batch_size=8).search(chess.Board(fen))
+    assert result.move.uci() == expected, result.visits

@@ -64,7 +64,7 @@ Held-out = games never seen in training (the `val` split, hash of the game). Top
 
 | Comparison | Games | W/D/L (first player) | Elo (first - second) | 95% interval | Pilot s/move | Forfeits |
 |---|---|---|---|---|---|---|
-| pv:b8c96-nall@playouts=800 vs uci:chessbot-core@nodes=2580069 | 100 | 42/22/36 | +21 | [-39, +82] | 0.45 | 0+0 |
+| pv:b8c96-nall@playouts=800 vs uci:chessbot-core@nodes=2580069 (classic full-width core of `main` at 6b47fb8, no selective search, no network) | 100 | 42/22/36 | +21 | [-39, +82] | 0.45 | 0+0 |
 | pv:b8c96-nall@playouts=100 vs pv:b8c96-nall@playouts=800 | 100 | 0/2/98 | -798 | [-800, -602] | 0.12; 0.77 | 0+0 |
 | pv:b8c96-nall@playouts=1600 vs pv:b8c96-nall@playouts=800 | 100 | 60/23/17 | +160 | [+100, +230] | 0.97; 0.49 | 0+0 |
 | pv:b8c96-nall@playouts=400 vs pv:b8c96-nall@playouts=800 | 100 | 11/14/75 | -263 | [-357, -194] | 0.42; 0.80 | 0+0 |
@@ -79,7 +79,8 @@ Assumptions: the log-linear trend continues (it flattens in practice, so these a
 ## 5. Reading the results
 
 - Equal time: opponents' node budgets = the pilot's measured mean seconds per move (`think.json`) x their measured nodes per second (`nps.json`, interleaved repeats; load and spread are in the files). The pilot's own seconds per move inside each match are in the strength table; where it exceeds the calibration, the opponent had less time than the pilot.
-- The compiled core in the comparison was built from `main` at 6b47fb8 with default options (classic evaluation; see `provenance.json`), not the configuration recommended later; nothing was replayed.
-- Fixed-playout matches do not depend on machine speed in their result; only the opponents' node budgets do. Other jobs shared the CPUs throughout; the GPU job that shared the GPU had finished before the first measurement.
+- **The compiled-core row is the classic full-width core of `main` at `6b47fb8` (12 December): no selective search, no network.** It is not the engine as recommended now. Measured since on this repository's own ladder (relative Elo, 95% intervals, different setups, not to be added up): the integer network with selective search against the classic evaluation with selective search at equal time, +77.7 [+19.9, +142.9] over 200 pairs (issue 56, reviewer of #102); `QsSee`+`QsDelta` against selective search alone at equal time, +61.4 [+30.7, +93.2] over 200 pairs (pull request 111, search stage 1; the baseline decision on issue 109 keeps `QsSee` only); `Rfp`, `Futility` and `CheckExt` with the integer network, +83.2 [+37.3, +105.1] over 500 pairs (issue 109, stages 2 and 2b). So 'no measurable difference' in the table says only that the pilot matched the old classic core.
+- **Equal time was not exact.** Against `stash-14` the pilot used 0.574 s per move against 0.457 calibrated (about 26% more), which favours the pilot. Against the core it used 0.447 s.
+- **The GPU was shared during two matches.** A network training grid ran on the same GPU from about 14:30 to 16:05 UTC on 13 December, during all of `self-100-v-800` and the first part of `self-400-v-800`. Fixed-playout results are not affected, but the seconds per move of the 800-playout side in those two matches (0.77 and 0.80 in the table; 0.65 to 1.15 while shared, about 0.44 normally) are inflated. The figures of `core-800`, `stash14-800` and `self-1600-v-800` are not from the shared period. Other jobs also used the CPUs throughout. The long training run that held the GPU earlier had finished before the driver started.
 - Training data provenance and weight hashes (weights are not committed): `provenance.json`.
 
