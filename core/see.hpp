@@ -13,8 +13,11 @@
 //  * X-rays: modelled. A rook, bishop or queen behind a piece that has captured (or
 //    behind the captured en passant pawn) joins the exchange once the piece in front
 //    of it has left the line.
-//  * The pieces recapture in order of value, the cheapest first. A king recaptures
-//    only when the other side has no further attacker on the square.
+//  * The pieces recapture in order of value, the cheapest first, the lowest square
+//    first among equals. A king recaptures only when the other side has no further
+//    attacker on the square. The fixed order is a simplification: an exhaustive search
+//    may prefer to recapture with a piece of equal value that leaves a blocking piece
+//    in place (for example one of two queens, to keep an enemy x-ray battery shut).
 //  * Pins: NOT modelled. A piece pinned to its king is treated as free to capture,
 //    and a recapture that would leave a king in check is treated as legal. So is a
 //    capture while the side is in check. These make the value differ from an exact
