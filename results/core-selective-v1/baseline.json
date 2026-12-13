@@ -1,0 +1,12 @@
+{
+  "binary": "UCI build of the core at ec198c8",
+  "searches": 2600,
+  "compared": [
+    "move",
+    "score",
+    "depth",
+    "nodes"
+  ],
+  "differences": 0,
+  "cases_sha256": "c400a4ffebc6880addb81317dea0d4ed8f4359b7f241eb91ec72d62fc268034a"
+}
