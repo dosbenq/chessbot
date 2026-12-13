@@ -13,6 +13,7 @@ import random
 import re
 import statistics
 from collections.abc import Sequence
+from pathlib import Path
 
 from .match import MatchResult
 
@@ -39,16 +40,25 @@ def _interval(scores: Sequence[float]) -> tuple[float, float, float]:
     return mean, max(0.0, mean - half), min(1.0, mean + half)
 
 
-def _public_spec(spec: str) -> str:
+def public_spec(spec: str) -> str:
     """Avoid writing a machine-specific executable path into a public result."""
     if not spec.startswith("uci:"):
         raise ValueError("calibration requires two uci: player specs")
-    command, sep, options = spec[4:].partition("@")
-    # A command with shell arguments can contain a path in any argument. The
-    # match itself accepts it, but public summaries require a portable label.
-    if "/" in command or "\\" in command:
-        raise ValueError("UCI commands in calibration reports must be bare executable names")
-    return spec if sep else f"uci:{command}"
+    command, *parts = spec[4:].split("@")
+    if not command.strip():
+        raise ValueError("uci: spec needs a command")
+    # UCI commands with arguments are still accepted by the arena. In reports
+    # only the executable's basename is retained; arguments are omitted.
+    command = Path(command.split()[0]).name
+    safe = [f"uci:{command}"]
+    for part in parts:
+        key, sep, value = part.partition("=")
+        if not sep:
+            raise ValueError(f"bad UCI setting {part!r}")
+        if value.startswith("/") or value.startswith("~/") or (key.casefold() in {"evalfile", "syzygypath", "bookfile"} and "/" in value):
+            value = Path(value).name
+        safe.append(f"{key}={value}")
+    return "@".join(safe)
 
 
 def _profile(spec: str) -> str:
@@ -66,11 +76,14 @@ def calibration_report(
     measured (for example ``Stockfish 19 UCI_Elo``); it is never silently
     combined with another scale. A forfeit invalidates calibration.
     """
-    a_spec, b_spec = _public_spec(a_spec), _public_spec(b_spec)
+    a_spec, b_spec = public_spec(a_spec), public_spec(b_spec)
     if not opponent_scale.strip():
         raise ValueError("opponent_scale is required")
     if opponent_level is not None and (type(opponent_level) is not int or opponent_level < 0):
         raise ValueError("opponent_level must be a non-negative integer")
+    elo_options = re.findall(r"@UCI_Elo=([^@]+)", b_spec)
+    if opponent_level is not None and elo_options and (len(elo_options) != 1 or elo_options[0] != str(opponent_level)):
+        raise ValueError("opponent_level disagrees with UCI_Elo in opponent_spec")
     if len(match.games) < 2 or len(match.games) % 2:
         raise ValueError("a match needs complete colour-reversed opening pairs")
     if any(g.offender is not None for g in match.games):
@@ -94,7 +107,7 @@ def calibration_report(
         "subject_spec": a_spec, "opponent_spec": b_spec,
         "opponent_profile": _profile(b_spec), "opponent_scale": opponent_scale,
         "opponent_level": opponent_level, "opponent_version": opponent_version,
-        "subject_name": match.a, "opponent_name": match.b,
+        "subject_name": a_spec, "opponent_name": b_spec,
         "games": len(match.games), "opening_pairs": len(pairs), "max_plies": match.max_plies,
         "record": {"wins": wins, "draws": draws, "losses": losses},
         "score_95": {"estimate": round(mean, 4), "low": round(low, 4), "high": round(high, 4),
@@ -113,15 +126,14 @@ def calibration_report(
 
 
 def _crossing(points: Sequence[tuple[int, float]]) -> float | None:
-    """Linear interpolation only inside an observed 50% bracket."""
+    """Linear interpolation only for one descending 50% crossing."""
+    crossings = []
     for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        if y0 == 0.5:
-            return float(x0)
-        if y1 == 0.5:
-            return float(x1)
-        if (y0 - 0.5) * (y1 - 0.5) < 0:
-            return x0 + (x1 - x0) * (0.5 - y0) / (y1 - y0)
-    return None
+        if y0 >= 0.5 >= y1 and y0 != y1:
+            crossings.append(x0 + (x1 - x0) * (0.5 - y0) / (y1 - y0))
+        elif y0 < 0.5 < y1:
+            return None  # inverted labels or a non-monotone response
+    return crossings[0] if len(crossings) == 1 else None
 
 
 def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -> dict:
@@ -131,8 +143,8 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
     nested same-seed samples retain their pairing. Unbracketed resamples make
     interval endpoints open rather than disappearing from the uncertainty.
     """
-    if not reports or bootstrap_samples < 1:
-        raise ValueError("need reports and at least one bootstrap sample")
+    if len(reports) < 2 or bootstrap_samples < 1:
+        raise ValueError("need at least two levels and one bootstrap sample")
     first = reports[0]
     identity = (first["subject_spec"], first["opponent_profile"], first["opponent_scale"],
                 first["opponent_version"], first["max_plies"])
@@ -147,7 +159,8 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
             raise ValueError("each report needs a unique opponent level")
         levels.add(level)
     ordered = sorted(reports, key=lambda r: r["opponent_level"])
-    points = [(r["opponent_level"], r["score_95"]["estimate"]) for r in ordered]
+    points = [(r["opponent_level"], statistics.mean(p["score"] for p in r["opening_scores"]))
+              for r in ordered]
     crossing = _crossing(points)
     beaten = [level for level, score in points if score > 0.5]
     lost = [level for level, score in points if score < 0.5]
@@ -179,8 +192,10 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
         else:
             samples.append(value)
     samples.sort()
-    low = None if open_low / bootstrap_samples >= 0.025 or not samples else round(samples[max(0, int(0.025 * len(samples)) - 1)], 1)
-    high = None if open_high / bootstrap_samples >= 0.025 or not samples else round(samples[min(len(samples)-1, int(0.975 * len(samples)))], 1)
+    low_rank = int(0.025 * bootstrap_samples)
+    high_rank = min(bootstrap_samples - 1, int(0.975 * bootstrap_samples))
+    low = None if low_rank < open_low or low_rank - open_low >= len(samples) else round(samples[low_rank - open_low], 1)
+    high = None if high_rank >= bootstrap_samples - open_high or high_rank - open_low < 0 else round(samples[high_rank - open_low], 1)
     return {
         "schema": 1, "opponent_scale": first["opponent_scale"],
         "opponent_version": first["opponent_version"],

@@ -1,0 +1,129 @@
+"""Measure one UCI-vs-UCI level, or summarise saved levels on one scale.
+
+Examples::
+
+    .venv/bin/python scripts/run_calibration.py --a 'uci:core/chessbot-core@nodes=20000' \
+        --stockfish-elo 1600 --stockfish-nodes 100000 --games 200 --out level1600.json
+    .venv/bin/python scripts/run_calibration.py summarize level1400.json level1600.json level1900.json
+
+The Stockfish shortcut expands to an explicit uci: spec. For a local core
+binary, run from the repository root and use a relative path in --a; the
+report keeps a portable label and never publishes a machine-specific path.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale  # noqa: E402
+from chessbot.arena.match import play_match  # noqa: E402
+from chessbot.arena.references import EngineStartError, UciPlayer  # noqa: E402
+from chessbot.arena.spec import SpecError, build_player  # noqa: E402
+
+
+def _identity(spec: str) -> dict:
+    player = build_player(spec)
+    if not isinstance(player, UciPlayer):
+        raise ValueError("both players must use uci: specs")
+    if player.limit.nodes is None or player.limit.depth is not None:
+        raise ValueError("calibration requires an explicit node limit for each player")
+    safe_player = build_player(public_spec(spec))
+    try:
+        engine = player.start_engine()
+        return {"uci_id": {key: Path(value).name if "/" in value else value
+                           for key, value in engine.id.items()},
+                "limit": {"nodes": player.limit.nodes}, "options": dict(safe_player.options)}
+    finally:
+        player.close()
+
+
+def _git_commit() -> str | None:
+    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[1],
+                            text=True, capture_output=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _write(report: dict, path: str | None) -> None:
+    body = json.dumps(report, indent=2, allow_nan=False) + "\n"
+    if path:
+        Path(path).write_text(body, encoding="utf-8")
+    else:
+        print(body, end="")
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "summarize":
+        parser = argparse.ArgumentParser(description="Summarise level reports from one opponent scale")
+        parser.add_argument("reports", nargs="+", help="one-level calibration JSON files")
+        parser.add_argument("--out", help="summary JSON path (default: stdout)")
+        args = parser.parse_args(argv[1:])
+        try:
+            reports = [json.loads(Path(path).read_text(encoding="utf-8")) for path in args.reports]
+            _write(summarize_scale(reports), args.out)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.exit(2, f"calibration: {exc}\n")
+        return 0
+
+    parser = argparse.ArgumentParser(description="Measure one fixed-node UCI-vs-UCI calibration level")
+    parser.add_argument("--a", required=True, help="subject uci: spec with @nodes=N or @depth=N")
+    opponent = parser.add_mutually_exclusive_group(required=True)
+    opponent.add_argument("--b", help="opponent uci: spec with explicit limit and options")
+    opponent.add_argument("--stockfish-elo", type=int, help="Stockfish UCI_Elo convenience level")
+    parser.add_argument("--stockfish-command", default="stockfish", help="bare command or relative executable")
+    parser.add_argument("--stockfish-nodes", type=int, help="required with --stockfish-elo")
+    parser.add_argument("--scale", help="opponent scale label (required with --b and --level)")
+    parser.add_argument("--level", type=int, help="opponent level in --b; enables a scale rating")
+    parser.add_argument("--games", type=int, default=200, help="even game count, both colours per opening")
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-plies", type=int, default=300)
+    parser.add_argument("--out", help="write strict JSON to this file (default: stdout)")
+    args = parser.parse_args(argv)
+    if args.max_plies < 1:
+        parser.error("--max-plies must be positive")
+
+    if args.stockfish_elo is not None:
+        if args.stockfish_nodes is None or args.stockfish_nodes < 1:
+            parser.error("--stockfish-elo requires --stockfish-nodes >= 1")
+        if args.level is not None:
+            parser.error("--level is implied by --stockfish-elo")
+        b = (f"uci:{args.stockfish_command}@nodes={args.stockfish_nodes}"
+             f"@UCI_LimitStrength=true@UCI_Elo={args.stockfish_elo}@Threads=1@Hash=16")
+        level = args.stockfish_elo
+        scale = args.scale or "Stockfish UCI_Elo"
+    else:
+        if args.stockfish_nodes is not None or args.stockfish_command != "stockfish":
+            parser.error("Stockfish flags require --stockfish-elo")
+        b, level, scale = args.b, args.level, args.scale
+        if level is not None and not scale:
+            parser.error("--level requires --scale")
+        scale = scale or "unlabelled opponent scale"
+    try:
+        public_a, public_b = public_spec(args.a), public_spec(b)
+        a_info, b_info = _identity(args.a), _identity(b)
+        match = play_match(args.a, b, games=args.games, workers=args.workers,
+                           max_plies=args.max_plies, seed=args.seed)
+        version = b_info["uci_id"].get("name")
+        report = calibration_report(
+            match, a_spec=public_a, b_spec=public_b, opponent_scale=scale,
+            opponent_level=level, opponent_version=version,
+            metadata={"git_commit": _git_commit(), "seed": args.seed,
+                      "subject": a_info, "opponent": b_info,
+                      "stockfish_weakening_randomized":
+                          b_info["options"].get("UCI_LimitStrength", "").lower() == "true"},
+        )
+        _write(report, args.out)
+    except (SpecError, EngineStartError, OSError, ValueError) as exc:
+        parser.exit(2, f"calibration: {exc}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
