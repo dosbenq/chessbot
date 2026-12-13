@@ -20,5 +20,11 @@ done
 [ -f "$src/main.cpp" ] || { echo "build.sh: $src/main.cpp is missing" >&2; exit 1; }
 
 # The sorted glob puts the sources in a fixed order; main.cpp is just one of them.
-exec "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -Wall -Wextra -Wpedantic \
-    "$src"/*.cpp -o "$out"
+# -ffp-contract=off is part of the engine's definition, not a tuning flag: the network's
+# value is defined by arithmetic without fused multiply-add (see core/nnue.hpp), and the
+# #pragma in nnue.cpp alone does not guarantee it under -ffp-contract=fast.
+# CORE_EXTRA_FLAGS adds flags after the defaults (tests and measurements use it for
+# -DCORE_CHECK_EVAL_STATE, -DCORE_NETWORK_REFRESH and sanitizers); it is split on spaces.
+# shellcheck disable=SC2086
+exec "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra -Wpedantic \
+    ${CORE_EXTRA_FLAGS:-} "$src"/*.cpp -o "$out"

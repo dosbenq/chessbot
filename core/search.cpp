@@ -2,10 +2,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <unordered_map>
 
 namespace core {
+
+#ifdef CORE_CHECK_EVAL_STATE
+std::uint64_t eval_state_checks = 0;
+#endif
+
 namespace {
 
 constexpr int inf = 1'000'000;
@@ -13,6 +20,7 @@ constexpr int mate = 30'000;
 constexpr int max_ply = 128;
 constexpr int mate_bound = mate - max_ply;
 constexpr int max_depth = 64;
+static_assert(max_static_score < mate_bound, "static scores must stay below the mate band");
 constexpr std::size_t tt_max_entries = 500'000;
 constexpr int max_qcheck_plies = 6;
 
@@ -69,6 +77,21 @@ struct OrderedMove {
 
 struct AbortSearch {};
 
+// Pops the evaluator state when a move made on it goes out of scope, however it
+// does (return, break or an abort of the search). Null for a stateless evaluator.
+class StatePop {
+public:
+    explicit StatePop(EvalState* state) : state_(state) {}
+    StatePop(const StatePop&) = delete;
+    StatePop& operator=(const StatePop&) = delete;
+    ~StatePop() {
+        if (state_) state_->pop();
+    }
+
+private:
+    EvalState* state_;
+};
+
 class ClassicEvaluator final : public Evaluator {
 public:
     int evaluate(const Board& board) const override {
@@ -83,7 +106,8 @@ public:
         : keys_(history),
           selective_(options.selective),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
-          node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()) {
+          node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
+          state_(eval_.start(board)) {
         if (keys_.empty()) {
             keys_.push_back(board.key());
         }
@@ -123,6 +147,9 @@ private:
     std::size_t rep_floor_ = 0;
     std::uint64_t node_limit_;
     std::uint64_t nodes_ = 0;
+    // Declared after node_limit_ because the constructor initialises it last. Null for
+    // a stateless evaluator (the classic one), which is then called position by position.
+    std::unique_ptr<EvalState> state_;
     bool can_abort_ = false;
     std::unordered_map<Key, Entry, KeyHash> table_;
     std::array<std::array<Move, 2>, max_ply + 2> killers_{};
@@ -131,6 +158,38 @@ private:
     // The node budget is read here and nowhere else.
     bool budget_spent() const {
         return nodes_ >= node_limit_;
+    }
+
+    // The static evaluation of `board`, the position the search is at now.
+    int static_eval(const Board& board) {
+        return state_ ? state_->evaluate(board) : eval_.evaluate(board);
+    }
+
+    // The board after `move`, with the evaluator state advanced to it. The caller
+    // owns a StatePop for the move, constructed right after this call returns.
+    Board make(const Board& board, Move move) {
+        if (!state_) {
+            return board.after(move);
+        }
+        PieceChanges changes;
+        Board child = board.after(move, &changes);
+        state_->push(child, changes);
+        return child;
+    }
+
+    // Debug builds: the evaluator state is at this ply and equals a full recomputation.
+    void check_state([[maybe_unused]] const Board& board, [[maybe_unused]] int ply) {
+#ifdef CORE_CHECK_EVAL_STATE
+        if (!state_) {
+            return;
+        }
+        ++eval_state_checks;
+        if (state_->depth() != ply || !state_->consistent(board)) {
+            std::fprintf(stderr, "evaluator state differs from a full refresh at ply %d (depth %d)\n",
+                         ply, state_->depth());
+            std::abort();
+        }
+#endif
     }
 
     void visit_node() {
@@ -206,7 +265,9 @@ private:
         Move best_move = no_move;
         for (const OrderedMove& ordered : order_moves(board, moves, pv_move, 0)) {
             const Move move = ordered.move;
-            const int score = -negamax(board.after(move), depth - 1, -inf, -best_score, 1);
+            const Board child = make(board, move);
+            const StatePop pop(state_.get());
+            const int score = -negamax(child, depth - 1, -inf, -best_score, 1);
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
@@ -240,6 +301,7 @@ private:
 
     int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true) {
         visit_node();
+        check_state(board, ply);
 
         // Path-dependent draws are checked before either the table or the
         // evaluation. Mate still takes priority over the fifty-move rule.
@@ -293,7 +355,7 @@ private:
         const bool in_check = selective_ && board.in_check();
         if (selective_ && allow_null && depth >= null_min_depth && !in_check
             && -mate_bound < beta && beta < mate_bound && has_pieces(board)
-            && eval_.evaluate(board) >= beta) {
+            && static_eval(board) >= beta) {
             keys_.push_back(key);
             const std::size_t saved_floor = rep_floor_;
             rep_floor_ = keys_.size(); // a pass is not part of any repetition
@@ -302,6 +364,11 @@ private:
             passed.turn = !passed.turn;
             passed.ep = -1;
             ++passed.halfmove;
+            // A pass changes no piece: an empty change list, the other side to move.
+            if (state_) {
+                state_->push(passed, PieceChanges{});
+            }
+            const StatePop pop(state_.get());
             const int score = -negamax(passed, depth - 1 - null_reduction, -beta, -beta + 1,
                                        ply + 1, false);
             rep_floor_ = saved_floor;
@@ -322,7 +389,8 @@ private:
         for (const OrderedMove& ordered : order_moves(board, moves, tt_move, ply)) {
             const Move move = ordered.move;
             const bool quiet = !board.is_capture(move);
-            const Board child = board.after(move);
+            const Board child = make(board, move);
+            const StatePop pop(state_.get()); // covers the reduced probe and the re-search
             int reduction = 0;
             if (use_lmr && index >= lmr_first && quiet && !move.promotion
                 && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
@@ -379,6 +447,7 @@ private:
     }
 
     int quiesce(const Board& board, int alpha, int beta, int ply, int checks, bool horizon) {
+        check_state(board, ply);
         const bool in_check = board.in_check();
         std::vector<Move> moves;
         int best_score;
@@ -396,7 +465,7 @@ private:
             if (!in_check && (horizon || checks > 0) && !board.has_legal_move()) {
                 return 0;
             }
-            best_score = eval_.evaluate(board);
+            best_score = static_eval(board);
             if (ply >= max_ply || best_score >= beta) {
                 return best_score;
             }
@@ -408,7 +477,9 @@ private:
         for (const OrderedMove& ordered : order_moves(board, moves, no_move, -1)) {
             const Move move = ordered.move;
             visit_node();
-            const int score = -quiesce(board.after(move), -beta, -alpha, ply + 1, checks, false);
+            const Board child = make(board, move);
+            const StatePop pop(state_.get());
+            const int score = -quiesce(child, -beta, -alpha, ply + 1, checks, false);
             if (score > best_score) {
                 best_score = score;
                 if (score > alpha) {
