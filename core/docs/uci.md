@@ -157,8 +157,8 @@ order among them), below every quiet move. Ties keep the generator's order.
   move that caused a cut-off after it. Not at the root, and not after a null move. It sits between the second killer
   and the history, and a killer that is also the counter move keeps the killer's score.
 * **`ContHistory`.** A table indexed by (side to move, previous move's piece and target, this move's piece and target),
-  16-bit scores bounded as above. A quiet move that causes a cut-off gets the bonus of `HistoryMalus` (the malus goes to
-  the tried moves only with `HistoryMalus` also on); its score is added to the move's history in the ordering (still
+  16-bit scores bounded as above. A quiet move that causes a cut-off gets the bonus of `HistoryMalus` and the quiet moves tried before it the
+  same malus, in these tables, whether or not `HistoryMalus` is on; its score is added to the move's history in the ordering (still
   capped at 700,000). Not at the root and not after a null move. `qs_check` also has `conthist2`, the same table
   for the move two plies back as well (a second table, measured, not offered over UCI).
 * **`SeeOrder`.** Moves that do not lose material by static exchange evaluation keep their place before the killers.

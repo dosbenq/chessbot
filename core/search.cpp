@@ -111,7 +111,7 @@ constexpr int losing_capture_base = -1'000'000;
 constexpr int hist_max = 16'384;
 constexpr int hist_bonus_per_depth_sq = 16;
 constexpr int hist_bonus_cap = 1'600;
-// A node tries at most this many quiet moves into its malus list; later ones are not penalised.
+// A node tries at most this many quiet moves into its malus list (HistoryMalus, ContHistory); later ones are not penalised.
 constexpr int tried_max = 64;
 
 // A zero-initialized move has identical from and to squares.
@@ -516,30 +516,28 @@ private:
             counters_[color][prev_[ply].piece][prev_[ply].to] = move;
         }
         auto& history = history_[color];
+        const int bonus = std::min(hist_bonus_per_depth_sq * depth * depth, hist_bonus_cap);
         if (history_malus_) {
-            const int bonus = std::min(hist_bonus_per_depth_sq * depth * depth, hist_bonus_cap);
             bounded_update(history[history_index(move)], bonus);
             for (int k = 0; k < tried_count; ++k) {
                 bounded_update(history[tried[k]], -bonus);
             }
-            if (cont_plies_ > 0) {
-                update_cont(board, piece, move.to, ply, bonus);
-                for (int k = 0; k < tried_count; ++k) {
-                    update_cont(board, board.piece_at(tried[k] / 64), tried[k] % 64, ply, -bonus);
+        } else {
+            int& score = history[history_index(move)];
+            score += depth * depth;
+            if (score > history_limit) {
+                for (int& value : history) {
+                    value >>= 1;
                 }
             }
-            return;
         }
-        int& score = history[history_index(move)];
-        score += depth * depth;
-        if (score > history_limit) {
-            for (int& value : history) {
-                value >>= 1;
-            }
-        }
+        // The continuation tables are bounded and take a malus whenever they are on (a bounded
+        // table that only ever gains would saturate instead of fading).
         if (cont_plies_ > 0) {
-            update_cont(board, piece, move.to, ply,
-                        std::min(hist_bonus_per_depth_sq * depth * depth, hist_bonus_cap));
+            update_cont(board, piece, move.to, ply, bonus);
+            for (int k = 0; k < tried_count; ++k) {
+                update_cont(board, board.piece_at(tried[k] / 64), tried[k] % 64, ply, -bonus);
+            }
         }
     }
 
@@ -830,7 +828,7 @@ private:
                     }
                 }
             }
-            if (history_malus_ && quiet && !move.promotion && tried_count < tried_max) {
+            if ((history_malus_ || cont_plies_ > 0) && quiet && !move.promotion && tried_count < tried_max) {
                 tried[tried_count++] = static_cast<std::uint16_t>(history_index(move));
             }
         }

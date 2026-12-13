@@ -181,6 +181,8 @@ class Model:
         extra = self.cont_terms(board.turn, steps, piece, move.to_square)
         if extra:
             self.seen["nonzero_cont"] += 1
+        if extra < 0:
+            self.seen["negative_cont"] += 1
         total += extra
         if total < 0:
             self.seen["negative_history"] += 1
@@ -217,21 +219,21 @@ class Model:
             if not board.is_capture(m) and not m.promotion and len(tried) < 64:
                 tried.append(m)
         bonus = min(16 * depth * depth, 1_600)
+        if 16 * depth * depth > 1_600:
+            self.seen["capped_bonus"] += 1
         if self.malus:
             table[index] = bounded(table[index], bonus)
             for m in tried:
                 table[m.from_square * 64 + m.to_square] = bounded(table[m.from_square * 64 + m.to_square], -bonus)
-            if self.cont_plies:
-                self.update_cont(board, steps, piece, move.to_square, bonus)
-                for m in tried:
-                    self.update_cont(board, steps, board.piece_type_at(m.from_square), m.to_square, -bonus)
-            return
-        table[index] += depth * depth
-        if table[index] > 1_000_000:
-            for key in list(table):
-                table[key] >>= 1
+        else:
+            table[index] += depth * depth
+            if table[index] > 1_000_000:
+                for key in list(table):
+                    table[key] >>= 1
         if self.cont_plies:
             self.update_cont(board, steps, piece, move.to_square, bonus)
+            for m in tried:
+                self.update_cont(board, steps, board.piece_type_at(m.from_square), m.to_square, -bonus)
 
 
 ENTER = re.compile(r"^E (\d+) (\d+) (\d+) (\d+) \[(.*?)\] (.*)$")
@@ -326,6 +328,31 @@ def test_the_model_with_no_option_is_the_original_ordering(tool, trace_tool):
     for fen in positions(4, 37):
         model = replay(tool, trace_tool, BASE, fen, 4)
         assert model.seen["negative_history"] == 0 and model.seen["counter_moves"] == 0
+
+
+def test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus(tool, trace_tool):
+    """Negative history scores appear (only the malus makes them), the scores equal the model's, and a
+    deep search of a small position reaches cut-offs at depth 8 and more, where the bonus is capped."""
+    negative = sum(replay(tool, trace_tool, f"{BASE},malus", fen, 5).seen["negative_history"]
+                   for fen in positions(3, 3)[:3])
+    assert negative > 0
+    deep = replay(tool, trace_tool, f"{BASE},malus", "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1", 12)
+    assert deep.seen["capped_bonus"] > 0
+
+
+def test_counter_move_is_the_quiet_refutation_of_the_previous_move(tool, trace_tool):
+    """A move scores 750,000 only with the option, and then it is the quiet move that last cut the
+    position after the same previous move (the replay recomputes that from the cut-offs)."""
+    fen = positions(1, 5)[0]
+    for line in trace(trace_tool, BASE, fen, 4):
+        assert f":{COUNTER} " not in line
+    assert replay(tool, trace_tool, f"{BASE},counter", fen, 4).seen["counter_moves"] > 0
+
+
+def test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus(tool, trace_tool):
+    """Without HistoryMalus the continuation tables still take a malus: negative terms appear."""
+    models = [replay(tool, trace_tool, f"{BASE},conthist", fen, 5) for fen in positions(3, 7)[:3]]
+    assert sum(m.seen["nonzero_cont"] for m in models) > 0 and sum(m.seen["negative_cont"] for m in models) > 0
 
 
 # ------------------------------------------------------------- the options, each in a fixed position
@@ -457,8 +484,8 @@ def digest(binary, options, fens) -> str:
 FROZEN = {
     "selective,see,malus": "01e06362422f2e56",
     "selective,see,counter": "82368b2d13342bd3",
-    "selective,see,conthist": "9d9f4f02dfea6cc6",
-    "selective,see,conthist2": "e24c08e313fcf386",
+    "selective,see,conthist": "b9b06433e9b15790",
+    "selective,see,conthist2": "6f2819f76a8f3fc4",
     "selective,see,seeorder": "bb1b3096ec733275",
     "selective,see,threat": "707f1dbe791d1850",
     "selective,see,rfp,futility,checkext,malus,counter,conthist2,seeorder,threat": "d2c6765b77a43c1d",
