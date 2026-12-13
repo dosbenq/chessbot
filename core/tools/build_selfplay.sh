@@ -7,11 +7,12 @@
 # -ffp-contract=off is part of the network's definition (see core/nnue.hpp), as in core/build.sh.
 set -eu
 src=$(dirname "$0")/..
-files=""
+out=${1:-$src/tools/selfplay}
+set --
 for f in "$src"/*.cpp; do
     [ "$(basename "$f")" = main.cpp ] && continue
-    files="$files $f"
+    set -- "$@" "$f"
 done
 # shellcheck disable=SC2086
 exec "${CXX:-c++}" -std=c++17 ${SELFPLAY_FLAGS:--O3 -DNDEBUG} -ffp-contract=off -Wall -Wextra -Wpedantic \
-    $files "$src/tools/selfplay.cpp" -o "${1:-$src/tools/selfplay}"
+    "$@" "$src/tools/selfplay.cpp" -o "$out"
