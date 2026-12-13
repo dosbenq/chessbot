@@ -76,7 +76,7 @@ def parity(path: Path) -> dict:
     records = [json.loads(line) for line in path.read_text().splitlines()]
     if [fen for fen, _ in records] != positions():
         raise ValueError("incomplete or different set of reference positions")
-    node_differences = 0
+    node_differences = []
     engine = chess.engine.SimpleEngine.popen_uci(BINARY)
     try:
         for fen, rows in records:
@@ -93,11 +93,16 @@ def parity(path: Path) -> dict:
                 )
                 if (result.move.uci(), cp, result.info["depth"]) != (move, score, depth):
                     raise ValueError(f"{fen} depth {depth}: expected {move} {score}, got {result}")
-                node_differences += result.info["nodes"] != nodes
+                if result.info["nodes"] != nodes:
+                    node_differences.append(f"{fen} depth {depth}: Python {nodes} nodes, C++ {result.info['nodes']}")
     finally:
         engine.quit()
+    if node_differences:
+        # Same engine means same node counts; a difference is a parity bug.
+        raise SystemExit(f"parity FAILED: {len(node_differences)} node-count differences, first: "
+                         f"{node_differences[0]}")
     return {"seed": SEED, "roots": len(records), "depths": [1, 2, 3, 4, 5],
-            "matching_moves_and_scores": 5 * len(records), "node_count_differences": node_differences,
+            "matching_moves_and_scores": 5 * len(records), "node_count_differences": 0,
             "reference_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -207,6 +212,10 @@ def main():
     elif args.check == "scaled":
         measurement = json.loads((args.out / "speed.json").read_text())
         report = match(measurement["compiled_nodes_for_5000"], 5000, args.workers)
+        # The node budget is only as good as the speed ratio it was built on.
+        report["provisional"] = measurement["provisional"]
+        report["ratio_used"] = measurement["median_ratio"]
+        report["load_when_ratio_measured"] = measurement["load_1_5_15"][0]
     else:
         nodes = 5000 if args.check == "equal-5k" else 20000
         report = match(nodes, nodes, args.workers)

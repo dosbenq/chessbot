@@ -170,5 +170,13 @@
     1.0,
     0.5,
     1.0
-  ]
+  ],
+  "provisional": true,
+  "ratio_used": 35.39029619629953,
+  "load_when_ratio_measured": [
+    30.39892578125,
+    34.318359375,
+    29.71630859375
+  ],
+  "provisional_note": "PROVISIONAL. Added by hand after the review of PR 62 (no re-run). The node budget 176,951 = 5,000 x 35.39, a ratio measured at 1-minute load 30 to 41 with a 93% spread. The reviewer re-measured the ratio at about 104 (range 97.5 to 105.7) at load about 5, 4.9 million nodes/s on the timing roots, so this match gave the compiled side roughly a third of its true equal-time budget. Read the +663 Elo as a floor on the sign of the equal-time gain, not as an equal-time figure. Review: https://github.com/dosbenq/chessbot/pull/62#issuecomment-7662967192"
 }

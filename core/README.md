@@ -72,6 +72,17 @@ uses 5,000 Python nodes and 5,000 times the median throughput ratio for C++,
 rounded to the nearest node. This is an estimate of equal thinking time.
 Neither engine reads a clock to choose a move.
 
+The equal-thinking-time result in `results/core-baseline-v1/scaled.json` is
+**provisional**: it used a ratio of about 35 measured on a loaded machine. The
+reviewer measured about 104 at a load of about 5 (see the review on PR 62), so
+that match gave the compiled side roughly a third of its true equal-time budget
+and its +663 Elo shows the sign of the gain, not an equal-time figure.
+
+A rejected `position` command leaves the engine with no position: `go` answers
+`info string error ...` and `bestmove 0000` until a valid `position` (or
+`ucinewgame`) arrives. The parity step exits with an error on any node-count
+difference.
+
 Reports go to `results/core-baseline-v1/`. Each match uses all 128 openings
 with both colours and reports C++ relative to Python. Each pair supplies one
 mean score for an approximate 95% Student t interval. If every opening gives
