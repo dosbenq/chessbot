@@ -226,5 +226,11 @@
   ],
   "first_mismatches": [],
   "stray_output_lines": [],
+  "mate_scores_compared_at_ply_resolution": {
+    "mate_scores": 155,
+    "raw_mismatches": 0,
+    "cpp_mate_scores": 155,
+    "first_raw_mismatches": []
+  },
   "seed": 9301
 }
