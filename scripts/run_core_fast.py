@@ -118,8 +118,8 @@ def guard(work: Path, searches: int, parity_scale: float, workers: int, with_con
     nets = wired.make_nets(work / "nets")
     stream = wired.command_stream(wired.SEED, searches)
     report: dict = {"reference": f"UCI engine built from core/ at {MAIN_COMMIT}", "stream_seed": wired.SEED,
-                    "excluded": "`uci` (the option list is unchanged but a timed `go` and `bench` print a clock), "
-                                "timed `go` and `bench`"}
+                    "excluded": "timed `go` and `bench` (they print a clock-dependent figure); `uci` is not in the stream "
+                                "(no option was added, so its answer is unchanged)"}
     report["default_engine"] = compare_streams(new, old, stream)
     for selective in (False, True):
         prefix = [stream[0], f"setoption name EvalFile value {nets['shipped'].bin}",
