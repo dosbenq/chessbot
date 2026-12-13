@@ -6,8 +6,8 @@ What is proved here, each by its own test:
   python-chess says it ends with the same result, and every stored row equals ``features.encode``
   of the replayed position (``test_two_thousand_games_replay_in_python_chess``);
 * the stored score, depth, node count and best move of a position equal what the real engine binary
-  returns over UCI for that position, with the same history, at that budget (classic and network
-  evaluators, selective on and off, ``test_stored_search_equals_the_uci_engine``);
+  returns over UCI for that position, with the same history, at that budget (classic, exact network
+  and integer network evaluators, selective on and off, ``test_stored_search_equals_the_uci_engine``);
 * the same seed gives byte-identical shards for 1 and for several processes, whatever order they finish
   in; an interrupted run (killed) and a run extended later resume without losing or repeating a game;
 * counts reconcile; every filter flag does what it says; adjudication ends games where it should;
@@ -65,9 +65,21 @@ def engine(work):
     return wired.build_core(work / "bin" / "chessbot-core")
 
 
+def make_test_nets(directory: Path) -> dict:
+    """The shipped and synthetic exact networks, and the shipped network in the integer format ("CBNI")."""
+    made = wired.make_nets(directory)
+    integer = directory / "shipped-int.bin"
+    done = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "export_net_for_core.py"), str(integer), "--format", "int"],
+                          capture_output=True, text=True, cwd=REPO_ROOT)
+    assert done.returncode == 0, done.stderr
+    assert integer.read_bytes()[:4] == b"CBNI"
+    made["integer"] = wired.Net("integer", made["shipped"].npz, integer)
+    return made
+
+
 @pytest.fixture(scope="session")
 def nets(work):
-    return wired.make_nets(work / "nets")
+    return make_test_nets(work / "nets")
 
 
 def cfg_of(**over) -> dict:
@@ -200,7 +212,9 @@ def uci_equality(tool: Path, engine: Path, games: int, nodes: int, stride: int, 
 
 
 @pytest.mark.parametrize("label,selective,net_name", [("classic", True, None), ("classic-selective-off", False, None),
-                                                      ("network-shipped", True, "shipped"), ("network-clamped", True, "wide")])
+                                                      ("network-shipped", True, "shipped"), ("network-clamped", True, "wide"),
+                                                      ("network-integer", True, "integer"),
+                                                      ("network-integer-selective-off", False, "integer")])
 def test_stored_search_equals_the_uci_engine(tool, engine, nets, label, selective, net_name):
     nodes = 1500 if net_name is None else 600
     result = uci_equality(tool, engine, games=12, nodes=nodes, stride=7, selective=selective,
@@ -351,7 +365,7 @@ def write_summaries(work: Path, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     tool = sp.build_tool(work / "bin" / "selfplay")
     engine = wired.build_core(work / "bin" / "chessbot-core")
-    nets = wired.make_nets(work / "nets")
+    nets = make_test_nets(work / "nets")
     replay_dir = work / "replay_2000"
     run_driver(tool, replay_dir, shards=8, workers=3, games_per_shard=250, nodes=100, seed=2024)
     rep = sp.Replay()
@@ -373,7 +387,8 @@ def write_summaries(work: Path, out: Path) -> None:
                               "games_by_termination", "game_length_plies")}}}
     cases = {}
     for label, selective, net_name, nodes in (("classic", True, None, 5000), ("classic-selective-off", False, None, 5000),
-                                              ("network-shipped", True, "shipped", 2000), ("network-clamped", True, "wide", 2000)):
+                                              ("network-shipped", True, "shipped", 2000), ("network-clamped", True, "wide", 2000),
+                                              ("network-integer", True, "integer", 2000)):
         r = uci_equality(tool, engine, games=30, nodes=nodes, stride=5, selective=selective, net=nets[net_name] if net_name else None)
         cases[label] = {"nodes_per_move": nodes, **r}
     summary["stored_search_vs_uci_engine"] = cases
