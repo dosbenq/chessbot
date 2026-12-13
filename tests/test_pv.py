@@ -331,3 +331,164 @@ def test_a_position_whose_every_move_draws_by_the_fifty_move_rule_stays_off_the_
     assert result.move is not None and result.playouts == 60
     assert result.terminal_visits == 60 and result.evaluations == 1  # only the root was evaluated
     assert abs(result.root_value) < 0.5
+
+
+# --------------------------------------------------------------------------- the data shards (NumPy only)
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_pv_data as B  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shard_dir(tmp_path_factory):
+    out = tmp_path_factory.mktemp("pv_shards")
+    B.convert_tar(FIXTURE, out, {"every": 1, "games_per_shard": 1000, "limit_games": None}, workers=1, log=open("/dev/null", "w"))
+    return out
+
+
+def test_shards_hold_the_legal_moves_and_the_recorded_distribution(shard_dir):
+    from chessbot.pv.data import load_split
+
+    ds = load_split(shard_dir, "train")
+    assert len(ds) > 100
+    batch = ds.batch(np.arange(len(ds)))
+    assert np.allclose(batch["policy"].sum(axis=1), 1.0, atol=1e-5)
+    assert np.allclose(batch["value"].sum(axis=1), 1.0, atol=1e-5)
+    assert batch["legal"][np.arange(len(ds)), batch["best_idx"]].all()
+    assert (batch["policy"][~batch["legal"]] == 0).all()
+    # the legal set and the planes of the first rows equal python-chess's, replaying the first fixture game
+    _, recs = [g for g in fixture_games() if L.starts_from_standard_position(g[1][0])][0]
+    board = L.decode_board(recs[0])
+    first_game_rows = np.nonzero(ds.a["game"] == ds.a["game"][0])[0]
+    assert len(first_game_rows) >= 8
+    for i in range(8):
+        row = first_game_rows[i]
+        expect = {L.move_to_index(m, board) for m in board.legal_moves}
+        assert set(np.nonzero(batch["legal"][row])[0].tolist()) == expect
+        assert tuple(int(v) for v in batch["planes"][row]) == E.board_to_compact(board)[0]
+        board.push(L.move_from_index(int(recs[i]["played_idx"]), board))
+
+
+def test_value_target_is_a_blend_of_search_and_result(shard_dir):
+    from chessbot.pv.data import load_split
+
+    ds = load_split(shard_dir, "train")
+    rows = np.arange(50)
+    search_only, result_only = ds.batch(rows, blend=1.0)["value"], ds.batch(rows, blend=0.0)["value"]
+    assert (result_only.max(axis=1) == 1.0).all()  # one-hot game result
+    mixed = ds.batch(rows, blend=0.5)["value"]
+    assert np.allclose(mixed, 0.5 * search_only + 0.5 * result_only, atol=1e-6)
+    assert np.allclose(search_only[:, 0] - search_only[:, 2], ds.a["root_q"][rows], atol=1e-5)
+
+
+def test_conversion_is_deterministic_resumable_and_reconciles(shard_dir, tmp_path):
+    cfg = {"every": 1, "games_per_shard": 1000, "limit_games": None}
+    again = tmp_path / "again"
+    B.convert_tar(FIXTURE, again, cfg, workers=1, log=open("/dev/null", "w"))
+    for path in shard_dir.glob("s*.npz"):
+        assert path.read_bytes() == (again / path.name).read_bytes()
+    out = B.convert_tar(FIXTURE, again, cfg, workers=1, log=open("/dev/null", "w"))
+    assert out["shards_written"] == 0 and out["shards_skipped"] == 1
+    rep = B.report(shard_dir)
+    c = rep["counts"]
+    assert c["records_read"] == c["kept"] + sum(c[f] for f in B.FILTERS)
+    assert c["chess960"] > 0  # the fixture has a Chess960 game; it is dropped
+    assert sum(rep["positions"].values()) == c["kept"]
+    with pytest.raises(SystemExit):
+        B.convert_tar(FIXTURE, again, {**cfg, "every": 2}, workers=1, log=open("/dev/null", "w"))
+
+
+# --------------------------------------------------------------------------- the network and the player (PyTorch)
+
+
+def tiny_weights(tmp_path, seed=0, channels=16, blocks=2):
+    torch = needs_torch()
+    from chessbot.pv.network import PVNet, save_checkpoint
+
+    torch.manual_seed(seed)
+    path = tmp_path / f"tiny{seed}.pt"
+    save_checkpoint(path, PVNet(channels, blocks, qk_dim=8, value_hidden=16))
+    return str(path)
+
+
+def test_network_shapes_and_the_policy_head_covers_all_1858_moves():
+    torch = needs_torch()
+    from chessbot.pv.network import PVNet, parameter_count, to_input
+
+    model = PVNet(16, 2, qk_dim=8, value_hidden=16).eval()
+    boards = [chess.Board(f) for f in SPECIAL_FENS[:4]]
+    x = to_input(E.stack_compact([E.board_to_compact(b) for b in boards]), "cpu")
+    logits, value = model(x)
+    assert logits.shape == (4, E.NUM_MOVES) and value.shape == (4, 3)
+    assert parameter_count(model) > 1000
+    assert torch.isfinite(logits).all() and logits[0].std() > 0
+
+
+def test_evaluator_priors_are_a_distribution_over_the_legal_moves(tmp_path):
+    needs_torch()
+    from chessbot.pv.player import TorchEvaluator, cached_model
+
+    ev = TorchEvaluator(cached_model(tiny_weights(tmp_path), "cpu"), "cpu")
+    boards = [chess.Board(f) for f in SPECIAL_FENS]
+    idx = [E.legal_move_indices(b)[1] for b in boards]
+    priors, values = ev([E.board_to_compact(b) for b in boards], idx)
+    for p, i, v in zip(priors, idx, values):
+        assert len(p) == len(i) and abs(p.sum() - 1) < 1e-5 and (p >= 0).all() and -1 <= v <= 1
+
+
+def test_torch_player_is_legal_deterministic_picklable_and_plays_in_the_arena(tmp_path):
+    needs_torch()
+    import pickle
+
+    from chessbot.arena.match import play_game
+    from chessbot.player import Player
+    from chessbot.pv.player import PVPlayer
+
+    weights = tiny_weights(tmp_path)
+    p1, p2 = PVPlayer(weights, playouts=24, batch_size=8), PVPlayer(weights, playouts=24, batch_size=8)
+    assert isinstance(p1, Player) and "tiny0" in p1.name and "/" not in p1.name
+    board = chess.Board("r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7")
+    m1, m2 = p1.choose_move(board), p2.choose_move(board)
+    assert m1 == m2 and m1 in board.legal_moves and p1.last.visits == p2.last.visits
+    assert pickle.loads(pickle.dumps(p1)).choose_move(board) == m1
+    result = play_game(PVPlayer(weights, playouts=8, batch_size=4), PVPlayer(weights, playouts=8, batch_size=4, name="other"), max_plies=30)
+    assert result.termination not in ("illegal_move", "exception")
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_random_torch_weights_find_mates_by_search_alone(tmp_path, seed):
+    needs_torch()
+    from chessbot.pv.player import PVPlayer
+
+    player = PVPlayer(tiny_weights(tmp_path, seed), playouts=1500, batch_size=16)
+    one = chess.Board(MATE_IN_ONE[0])
+    one.push(player.choose_move(one))
+    assert one.is_checkmate()
+    two = chess.Board(MATE_IN_TWO[0])
+    move = player.choose_move(two)
+    assert player.last.solved == 1 and player.last.mate_plies <= 8
+    two.push(move)
+    assert loses_within(two, player.last.mate_plies - 1)
+
+
+def test_a_training_step_runs_and_overfits_a_handful_of_positions(shard_dir):
+    torch = needs_torch()
+    import train_pv as T
+    from chessbot.pv.data import load_split
+    from chessbot.pv.network import PVNet
+
+    ds = load_split(shard_dir, "train")
+    torch.manual_seed(0)
+    model = PVNet(16, 2, qk_dim=8, value_hidden=16)
+    opt = torch.optim.Adam(model.parameters(), lr=3e-3)
+    batch = ds.batch(np.arange(64))
+    first = None
+    for _ in range(40):
+        loss, pol, val, _, _ = T.losses(model, batch, "cpu")
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        first = first if first is not None else float(loss)
+    assert float(loss) < first * 0.8
+    held = T.evaluate(model, ds, "cpu", 0.5, limit=64)
+    assert 0 <= held["top1"] <= held["top3"] <= 1 and np.isfinite(held["policy"])
