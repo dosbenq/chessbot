@@ -35,7 +35,8 @@ turned into a node budget before the search starts.
 | `go depth N`, `go nodes N` (both allowed) | exactly as in stage 1: same moves, scores and node counts; no benchmark is run, no clock is read, the `info` line has no `time`/`nps` |
 | `go wtime T btime T [winc I binc I] [movestogo M]` | timed, see below. Only the side to move's clock counts |
 | `go movetime T` | timed |
-| `go infinite`, bare `go`, `go ponder` | see Stop and infinite |
+| `go infinite`, `go ponder` | see Stop and infinite |
+| bare `go`, `go mate N`, a clock that is not the side to move's | searched with the fixed `InfiniteNodes` budget and answered at once (not held) |
 | `stop` | releases a held `go infinite` move; otherwise ignored |
 | `quit` | exit |
 | anything else (`debug`, `register`, `ponderhit`, unknown words) | ignored. Unknown words inside `go` are ignored; `searchmoves` and `mate` are accepted and not supported |
@@ -98,12 +99,15 @@ Adding an option is one line in `Engine::options()` in `main.cpp`.
 search that has started always runs to its limit before the next input line is
 read. Therefore:
 
-* `go infinite`, a bare `go` and `go ponder` search with the fixed budget
-  `InfiniteNodes`, print their `info` line at once, and **withhold `bestmove`
-  until `stop`** (so a GUI that waits for `stop` sees one `bestmove`). If the
+* `go infinite` and `go ponder` search with the fixed budget `InfiniteNodes`,
+  print their `info` line at once, and **withhold `bestmove` until `stop`** (so a GUI that waits for `stop` sees one `bestmove`). If the
   GUI sends `stop` while the search is still running, it is read when the search
   ends and answered immediately.
 * A new `position`, `go` or `ucinewgame` discards a withheld move.
+* The first timed `go` of a process runs the benchmark (a fraction of a second,
+  longer on a loaded machine), already counted off the clock. On a very small clock
+  that first move can still flag; send `setoption name Nps value <n>` (the
+  `bench` command prints a figure) to skip the benchmark.
 * `stop` during a timed or depth/node search does nothing (the move was already
   sent); a `stop` with nothing waiting prints nothing.
 * The engine does not ponder and does not advertise `Ponder`.

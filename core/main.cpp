@@ -267,7 +267,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     const bool timed = lim.movetime || own_time;
     int depth = lim.depth;
     std::uint64_t nodes = lim.nodes;
-    bool hold = false;
+    const bool hold = lim.infinite;  // `go infinite` / `go ponder`: announce the move only on `stop`
 
     if (timed) {
         // Speed first, from the fixed benchmark if no option gave it. The
@@ -293,11 +293,9 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         }
         nodes = nodes ? std::min(nodes, budget) : budget;
     } else if (!depth && !nodes) {
-        // `go infinite`, a bare `go`, or a clock that is not ours: a fixed budget
-        // stands in for a search that cannot be interrupted. Only the first two
-        // wait for `stop` before announcing the move.
+        // `go infinite`, a bare `go`, `go mate`, or a clock that is not ours: a fixed
+        // budget stands in for a search that cannot be interrupted.
         nodes = static_cast<std::uint64_t>(engine.infinite_nodes);
-        hold = lim.infinite || (!lim.wtime && !lim.btime);
     }
 
     const auto begin = Steady::now();

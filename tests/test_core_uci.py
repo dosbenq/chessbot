@@ -372,7 +372,7 @@ def test_go_infinite_waits_for_stop_and_stop_alone_is_harmless(core_binary):
             "isready",
             "stop",
             "stop",  # the move is released once
-            "go",  # a bare go is an infinite search too
+            "go",  # a bare go is answered at once, with the fixed budget
             "ponderhit",
             "stop",
             "go infinite",
@@ -505,7 +505,9 @@ def allotted_for(clock_ms: float, inc_ms: float) -> int:
     return model_allotted(int(clock_ms), int(inc_ms), 0, OVERHEAD_MS)
 
 
-def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_plies: int) -> dict:
+def play_clock_game(
+    binary: Path, index: int, base_s: float, inc_s: float, max_plies: int, options: dict | None = None
+) -> dict:
     """Two engine processes play each other, each side on a real clock.
 
     The harness is the GUI: it sends the clocks, times every move by the wall
@@ -523,6 +525,9 @@ def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_p
         chess.engine.SimpleEngine.popen_uci(str(binary), timeout=60) as black,
     ):
         engines = {chess.WHITE: white, chess.BLACK: black}
+        for engine in engines.values():
+            if options:
+                engine.configure(options)
         while not board.is_game_over(claim_draw=True) and board.ply() < max_plies and not (flagged or illegal or error):
             side = board.turn
             limit = chess.engine.Limit(
@@ -563,9 +568,11 @@ def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_p
     }
 
 
-def play_many(binary: Path, games: int, base_s: float, inc_s: float, max_plies: int, workers: int) -> list[dict]:
+def play_many(
+    binary: Path, games: int, base_s: float, inc_s: float, max_plies: int, workers: int, options: dict | None = None
+) -> list[dict]:
     with ThreadPoolExecutor(workers) as pool:
-        futures = [pool.submit(play_clock_game, binary, i, base_s, inc_s, max_plies) for i in range(games)]
+        futures = [pool.submit(play_clock_game, binary, i, base_s, inc_s, max_plies, options) for i in range(games)]
         return [f.result() for f in futures]
 
 
@@ -612,13 +619,17 @@ def assert_clean(results: list[dict]) -> None:
 
 
 def test_clock_games_short(core_binary):
-    """Two short games on a generous clock; legality and flagging only."""
-    results = play_many(core_binary, games=2, base_s=3.0, inc_s=0.05, max_plies=24, workers=2)
+    """Two short games through the whole clock path; legality and flagging only.
+
+    The speed is fixed with `Nps` (no benchmark, no adaptation), so each move
+    searches at most a few thousand nodes whatever the load: a flag here would
+    mean a broken budget, not a slow machine. Real-load timing is in the full run.
+    """
+    results = play_many(
+        core_binary, games=2, base_s=20.0, inc_s=0.05, max_plies=30, workers=2, options={"Nps": 20_000}
+    )
     assert_clean(results)
-    # The engine stays well inside its allotment's order of magnitude. Not a
-    # strict bound (load dependent), only a check that the budget is doing something.
-    summary = summarize(results, 3.0, 0.05, None)
-    assert summary["used_ms_mean"] < 1_000
+    assert all(r["plies"] >= 24 for r in results)
 
 
 @pytest.mark.skipif(
