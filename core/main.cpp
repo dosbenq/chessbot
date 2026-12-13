@@ -1,15 +1,22 @@
 #include "search.hpp"
+#include "timeman.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
+#include <chrono>
 #include <iostream>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
 
+// The UCI front end and the only place that reads a clock. The search below it
+// sees nothing but depth and node limits; time is turned into a node budget
+// here, before the search starts (see timeman.hpp and core/docs/uci.md).
 namespace {
 using namespace core;
+using Steady = std::chrono::steady_clock;
 constexpr auto start_fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 struct Position {
@@ -74,50 +81,308 @@ std::uint64_t number(std::istream& args) {
     return value;
 }
 
-void go(const Position& pos, std::istream& args) {
+// Clock values may be negative (a flagged side); everything else is unsigned.
+std::int64_t signed_number(std::istream& args) {
+    std::string word;
+    args >> word;
+    std::int64_t value = 0;
+    const auto end = word.data() + word.size();
+    auto parsed = std::from_chars(word.data(), end, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::invalid_argument("expected integer");
+    return value;
+}
+
+// ---------------------------------------------------------------- options
+
+// One row per option. Adding an option is one line in `Engine::options()`.
+// `check` options are stored as 0 or 1.
+struct Option {
+    enum Kind { Spin, Check } kind;
+    const char* name;
+    std::int64_t* value;
+    std::int64_t def, min, max;
+};
+
+bool same_name(const std::string& a, const std::string& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+               return std::tolower(x) == std::tolower(y);
+           });
+}
+
+struct Engine {
+    std::optional<Position> current{Position(start_fen)};
+    // Settings. Nps = 0 means "measure on the first timed go".
+    std::int64_t nps = 0, overhead_ms = 30, speed_percent = 80, infinite_nodes = 2'000'000;
+    // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
+    std::uint64_t measured_nps = 0;
+    // `go infinite` computes its result at once but may only announce it on `stop`.
+    std::optional<std::string> held_bestmove;
+
+    std::vector<Option> options() {
+        return {
+            {Option::Spin, "Nps", &nps, 0, 0, 10'000'000'000},
+            {Option::Spin, "MoveOverhead", &overhead_ms, 30, 0, 60'000},
+            {Option::Spin, "SpeedPercent", &speed_percent, 80, 1, 100},
+            {Option::Spin, "InfiniteNodes", &infinite_nodes, 2'000'000, 1, 4'000'000'000},
+        };
+    }
+
+    void list_options() {
+        for (const Option& o : options()) {
+            std::cout << "option name " << o.name << " type " << (o.kind == Option::Check ? "check" : "spin")
+                      << " default " << (o.kind == Option::Check ? (o.def ? "true" : "false") : std::to_string(o.def));
+            if (o.kind == Option::Spin) std::cout << " min " << o.min << " max " << o.max;
+            std::cout << '\n';
+        }
+    }
+
+    // setoption name <words> [value <words>]. Rejects bad input without changing anything.
+    void set_option(std::istream& args) {
+        std::string word, name, value;
+        args >> word;
+        if (word != "name") throw std::invalid_argument("setoption needs name");
+        bool in_value = false;
+        while (args >> word) {
+            if (!in_value && word == "value") { in_value = true; continue; }
+            std::string& dest = in_value ? value : name;
+            if (!dest.empty()) dest += ' ';
+            dest += word;
+        }
+        for (const Option& o : options()) {
+            if (!same_name(o.name, name)) continue;
+            std::int64_t v = 0;
+            if (o.kind == Option::Check) {
+                if (value == "true") v = 1;
+                else if (value != "false") throw std::invalid_argument("option " + name + " needs true or false");
+            } else {
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, v);
+                if (value.empty() || parsed.ec != std::errc{} || parsed.ptr != end)
+                    throw std::invalid_argument("option " + name + " needs an integer");
+                if (v < o.min || v > o.max)
+                    throw std::invalid_argument("option " + name + " is outside " + std::to_string(o.min) + ".." +
+                                                std::to_string(o.max));
+            }
+            *o.value = v;
+            if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
+            return;
+        }
+        throw std::invalid_argument("unknown option " + name);
+    }
+
+    Speed speed() const {
+        Speed s;
+        s.nps = measured_nps;
+        s.overhead_ms = static_cast<int>(overhead_ms);
+        s.safety_percent = static_cast<int>(speed_percent);
+        return s;
+    }
+};
+
+// ------------------------------------------------------------- benchmark
+
+// A fixed set of positions and a fixed node count each, so the work is the same
+// on every machine. Only the time it takes is measured.
+struct Bench {
+    std::uint64_t nodes;
+    std::int64_t ns;
+};
+
+Bench benchmark() {
+    static const char* const fens[] = {
+        start_fen,
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq - 2 5",
+        "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 2 9",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+    };
+    constexpr std::uint64_t nodes_each = 50'000;
+    Bench total{0, 0};
+    const auto begin = Steady::now();
+    for (const char* fen : fens) {
+        const Board board = Board::from_fen(fen);
+        total.nodes += search(board, {board.key()}, 0, nodes_each).nodes;
+    }
+    total.ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Steady::now() - begin).count();
+    return total;
+}
+
+std::uint64_t nps_of(std::uint64_t nodes, std::int64_t ns) {
+    return ns > 0 ? static_cast<std::uint64_t>(static_cast<double>(nodes) * 1e9 / static_cast<double>(ns)) : 0;
+}
+
+// ---------------------------------------------------------------------- go
+
+struct Limits {
     int depth = 0;
     std::uint64_t nodes = 0;
+    std::optional<std::int64_t> wtime, btime, movetime;
+    std::int64_t winc = 0, binc = 0;
+    int movestogo = 0;
+    bool infinite = false;
+};
+
+Limits parse_go(std::istream& args) {
+    Limits lim;
     for (std::string option; args >> option;) {
-        if (option != "depth" && option != "nodes")
-            throw std::invalid_argument("only depth and nodes supported");
-        const auto n = number(args);
-        if (!n) throw std::invalid_argument("limits must be positive");
-        if (option == "depth") depth = static_cast<int>(std::min<std::uint64_t>(n, 64));
-        else nodes = n;
+        if (option == "depth" || option == "nodes") {
+            const auto n = number(args);
+            if (!n) throw std::invalid_argument("limits must be positive");
+            if (option == "depth") lim.depth = static_cast<int>(std::min<std::uint64_t>(n, 64));
+            else lim.nodes = n;
+        } else if (option == "wtime") lim.wtime = signed_number(args);
+        else if (option == "btime") lim.btime = signed_number(args);
+        else if (option == "winc") lim.winc = signed_number(args);
+        else if (option == "binc") lim.binc = signed_number(args);
+        else if (option == "movetime") lim.movetime = signed_number(args);
+        else if (option == "movestogo") lim.movestogo = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 0, 1000));
+        else if (option == "infinite" || option == "ponder") lim.infinite = true;
+        else if (option == "mate") number(args);  // accepted, not supported
+        else if (option == "searchmoves") break;   // a move list to the end of the line; not supported
+        // Anything else is ignored, as UCI asks of unknown tokens.
     }
-    if (!depth && !nodes) throw std::invalid_argument("missing search limit");
-    if (!pos.board.has_legal_move()) {
-        std::cout << "bestmove 0000\n";
-        return;
-    }
-    const auto result = search(pos.board, pos.history, depth, nodes);
+    return lim;
+}
+
+void print_info(const Result& result, std::optional<std::int64_t> ms) {
     std::cout << "info depth " << result.depth << " score ";
     if (result.score > 29872) std::cout << "mate " << (30000 - result.score + 1) / 2;
     else if (result.score < -29872) std::cout << "mate " << -((30000 + result.score + 1) / 2);
     else std::cout << "cp " << result.score;
-    std::cout << " nodes " << result.nodes << "\nbestmove " << result.move.uci() << '\n';
+    std::cout << " nodes " << result.nodes;
+    if (ms) std::cout << " time " << *ms << " nps " << nps_of(result.nodes, *ms * 1'000'000);
+    std::cout << '\n';
+}
+
+void go(Engine& engine, const Position& pos, std::istream& args) {
+    const auto received = Steady::now();
+    const Limits lim = parse_go(args);
+    if (!pos.board.has_legal_move()) {
+        std::cout << "bestmove 0000\n";
+        return;
+    }
+    const bool white = pos.board.turn == WHITE;
+    const auto own_time = white ? lim.wtime : lim.btime;
+    const bool timed = lim.movetime || own_time;
+    int depth = lim.depth;
+    std::uint64_t nodes = lim.nodes;
+    bool hold = false;
+
+    if (timed) {
+        // Speed first, from the fixed benchmark if no option gave it. The
+        // benchmark runs here, once, and only for a timed search; the time it
+        // takes is already off the clock and is subtracted below.
+        if (!engine.measured_nps) {
+            const Bench b = benchmark();
+            engine.measured_nps = std::max<std::uint64_t>(nps_of(b.nodes, b.ns), 1000);
+            std::cout << "info string benchmark nodes " << b.nodes << " nps " << engine.measured_nps << '\n';
+        }
+        const std::int64_t spent =
+            std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - received).count();
+        const Speed speed = engine.speed();
+        std::uint64_t budget;
+        if (lim.movetime) {
+            budget = movetime_budget(*lim.movetime - spent, speed);
+        } else {
+            ClockState clock;
+            clock.time_ms = *own_time - spent;
+            clock.inc_ms = white ? lim.winc : lim.binc;
+            clock.moves_to_go = lim.movestogo;
+            budget = node_budget(clock, speed);
+        }
+        nodes = nodes ? std::min(nodes, budget) : budget;
+    } else if (!depth && !nodes) {
+        // `go infinite`, a bare `go`, or a clock that is not ours: a fixed budget
+        // stands in for a search that cannot be interrupted. Only the first two
+        // wait for `stop` before announcing the move.
+        nodes = static_cast<std::uint64_t>(engine.infinite_nodes);
+        hold = lim.infinite || (!lim.wtime && !lim.btime);
+    }
+
+    const auto begin = Steady::now();
+    const auto result = search(pos.board, pos.history, depth, nodes);
+    const std::int64_t ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - begin).count();
+    print_info(result, timed ? std::optional<std::int64_t>(ms) : std::nullopt);
+
+    // Keep the speed estimate honest when the machine gets busy: fall quickly,
+    // rise slowly. Only a user-set Nps is never revised.
+    if (timed && !engine.nps && ms >= 5 && result.nodes >= 2000) {
+        const std::uint64_t seen = nps_of(result.nodes, ms * 1'000'000);
+        std::uint64_t& est = engine.measured_nps;
+        est = seen < est ? (est + seen) / 2 : est + (seen - est) / 8;
+        est = std::max<std::uint64_t>(est, 1000);
+    }
+
+    const std::string best = "bestmove " + result.move.uci();
+    if (hold) engine.held_bestmove = best;
+    else std::cout << best << '\n';
+}
+
+// Debug: the pure time layer on its own. `budget time T [inc I] [togo M] [nps N] [overhead O]
+// [percent P]` or `budget movetime T ...` prints the allotment and the node budget.
+void budget(const Engine& engine, std::istream& args) {
+    ClockState clock;
+    Speed speed = engine.speed();
+    std::optional<std::int64_t> movetime;
+    for (std::string option; args >> option;) {
+        if (option == "time") clock.time_ms = signed_number(args);
+        else if (option == "inc") clock.inc_ms = signed_number(args);
+        else if (option == "togo") clock.moves_to_go = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 0, 1000));
+        else if (option == "movetime") movetime = signed_number(args);
+        else if (option == "nps") speed.nps = number(args);
+        else if (option == "overhead") speed.overhead_ms = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 0, 1'000'000));
+        else if (option == "percent") speed.safety_percent = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 1, 100));
+        else throw std::invalid_argument("unknown budget argument " + option);
+    }
+    if (movetime) {
+        std::cout << "budget nodes " << movetime_budget(*movetime, speed) << '\n';
+    } else {
+        std::cout << "budget allotted_ms " << allotted_ms(clock, speed.overhead_ms) << " nodes "
+                  << node_budget(clock, speed) << '\n';
+    }
 }
 } // namespace
 
 int main() {
-    // Empty after a rejected `position`: nothing is playable until a valid one arrives.
-    std::optional<Position> current{Position(start_fen)};
+    Engine engine;
+    // `engine.current` is empty after a rejected `position`: nothing is playable
+    // until a valid one arrives.
+    auto& current = engine.current;
     for (std::string line; std::getline(std::cin, line);) {
         std::istringstream args(line);
         std::string cmd;
         args >> cmd;
         try {
-            if (cmd == "position") current.reset();
-            else if (cmd == "go" || cmd == "eval" || cmd == "legal" || cmd == "perft") {
+            if (cmd == "position") {
+                current.reset();
+                engine.held_bestmove.reset();
+            } else if (cmd == "go" || cmd == "eval" || cmd == "legal" || cmd == "perft") {
                 if (!current) throw std::invalid_argument("no valid position (send position first)");
+                if (cmd == "go") engine.held_bestmove.reset();
             }
             Position* pp = current ? &*current : nullptr;
             if (cmd == "quit") break;
-            if (cmd == "uci") std::cout << "id name chessbot-core\nuciok\n";
+            if (cmd == "uci") {
+                std::cout << "id name chessbot-core\nid author chessbot\n";
+                engine.list_options();
+                std::cout << "uciok\n";
+            }
             else if (cmd == "isready") std::cout << "readyok\n";
-            else if (cmd == "ucinewgame") current.emplace(start_fen);
+            else if (cmd == "setoption") engine.set_option(args);
+            else if (cmd == "ucinewgame") {
+                current.emplace(start_fen);
+                engine.held_bestmove.reset();
+            }
             else if (cmd == "position") current.emplace(position(args));
-            else if (cmd == "go") go(*pp, args);
+            else if (cmd == "go") go(engine, *pp, args);
+            else if (cmd == "stop") {
+                // The search is synchronous, so a `stop` is read only after it has
+                // finished. It releases the move of a `go infinite`, if one is waiting.
+                if (engine.held_bestmove) std::cout << *engine.held_bestmove << '\n';
+                engine.held_bestmove.reset();
+            }
             else if (cmd == "eval") std::cout << "eval " << evaluate(pp->board) << '\n';
             else if (cmd == "legal") {
                 std::cout << "legal";
@@ -127,7 +392,12 @@ int main() {
                 auto depth = number(args);
                 if (depth > 10) throw std::invalid_argument("perft depth exceeds 10");
                 std::cout << "perft " << perft(pp->board, static_cast<int>(depth)) << '\n';
-            }
+            } else if (cmd == "bench") {
+                const Bench b = benchmark();
+                std::cout << "bench nodes " << b.nodes << " time_ms " << b.ns / 1'000'000 << " nps "
+                          << nps_of(b.nodes, b.ns) << '\n';
+            } else if (cmd == "budget") budget(engine, args);
+            // Anything else, including `ponderhit` and `debug`, is ignored.
         } catch (const std::exception& e) {
             std::cout << "info string error " << e.what() << '\n';
             if (cmd == "go") std::cout << "bestmove 0000\n";
