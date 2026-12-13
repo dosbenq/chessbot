@@ -79,12 +79,16 @@ namespace kernel {
 
 void update_scalar(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
                    const std::int16_t* const* sub, int subs, int n) {
-    // The int32 value of every sum is within int16 for an accepted network (see the header).
-    for (int j = 0; j < n; ++j) {
-        std::int32_t v = in[j];
-        for (int a = 0; a < adds; ++a) v += add[a][j];
-        for (int s = 0; s < subs; ++s) v -= sub[s][j];
-        out[j] = std::int16_t(v);
+    // One pass per row so that a compiler can vectorise each loop; the int32 value of every sum is within
+    // int16 for an accepted network (see the header), so narrowing back after each step loses nothing.
+    for (int j = 0; j < n; ++j) out[j] = in[j];
+    for (int a = 0; a < adds; ++a) {
+        const std::int16_t* row = add[a];
+        for (int j = 0; j < n; ++j) out[j] = std::int16_t(out[j] + row[j]);
+    }
+    for (int s = 0; s < subs; ++s) {
+        const std::int16_t* row = sub[s];
+        for (int j = 0; j < n; ++j) out[j] = std::int16_t(out[j] - row[j]);
     }
 }
 
