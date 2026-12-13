@@ -78,11 +78,11 @@ def positions() -> list[dict]:
         rows.append({"category": category, "start_fen": start_fen, "moves": moves})
 
     # Opening lines have short histories; the random group reaches later play.
-    for i in range(24):
+    for i in range(16):
         add("opening", chess.STARTING_FEN, _random_line(rng, chess.STARTING_FEN, 2 + i % 7))
-    for i in range(36):
+    for i in range(16):
         add("playout", chess.STARTING_FEN, _random_line(rng, chess.STARTING_FEN, 9 + i % 17))
-    for i in range(54):
+    for i in range(86):
         fen = SPARSE_FENS[i % len(SPARSE_FENS)]
         moves = _random_line(rng, fen, i // len(SPARSE_FENS))
         while _play(fen, moves).is_game_over():
@@ -112,7 +112,7 @@ def positions() -> list[dict]:
         add("repetition", chess.STARTING_FEN, prelude + cycles[i % 2])
 
     # Each position is unique by its reconstructed board and game history.
-    assert len(rows) == 144, len(rows)
+    assert len(rows) == 148, len(rows)
     assert len({(row["start_fen"], tuple(row["moves"])) for row in rows}) == len(rows)
     return rows
 

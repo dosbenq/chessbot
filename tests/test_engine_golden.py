@@ -30,7 +30,7 @@ def test_golden_coverage() -> None:
     assert DATA["seed"] == 54
     assert DATA["node_budget"] == 500
     assert Counter(row["category"] for row in POSITIONS) == {
-        "opening": 24, "playout": 36, "sparse": 54,
+        "opening": 16, "playout": 16, "sparse": 86,
         "check": 12, "mate": 6, "repetition": 12,
     }
     assert len({(row["start_fen"], tuple(row["moves"])) for row in POSITIONS}) == len(POSITIONS)
