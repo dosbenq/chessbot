@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import random
+import resource
 import statistics
 import subprocess
 import sys
@@ -101,18 +102,23 @@ def speed(main_binary: Path, branch_binary: Path, work: Path, rounds: int, nodes
             "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 2 9",
             "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1"]
 
-    def once(binary: Path, label: str) -> float:
+    def once(binary: Path, label: str) -> dict:
         lines = ["setoption name Selective value true", "setoption name QsSee value true",
                  f"setoption name EvalFile value {nets[label]}"]
         for fen in fens:
             lines += [f"position fen {fen}", f"go nodes {nodes}"]
         lines.append("quit")
+        # Wall-clock time is what a user sees but, on a shared machine, it also counts the time the process
+        # waited for a core; the CPU time (user + system) of the child is reported next to it.
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         begin = time.perf_counter()
         run = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=3600)
         seconds = time.perf_counter() - begin
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
         total = sum(int(line.split(" nodes ")[1].split()[0]) for line in run.stdout.splitlines()
                     if line.startswith("info depth"))
-        return total / seconds
+        return {"wall": total / seconds, "cpu": total / cpu}
 
     out = {}
     for label in ("integer-shipped", "exact-shipped"):
@@ -125,12 +131,15 @@ def speed(main_binary: Path, branch_binary: Path, work: Path, rounds: int, nodes
             row = {name: once(binary, label) for name, binary in order}
             per_round.append({"nps": row, "order": [n for n, _ in order], "load_before": before,
                               "load_after": os.getloadavg()})
-        ratios = [p["nps"]["branch"] / p["nps"]["main"] for p in per_round]
-        out[label] = {"rounds": rounds, "nodes_per_search": nodes, "searches_per_run": len(fens),
-                      "median_nps_main": statistics.median(p["nps"]["main"] for p in per_round),
-                      "median_nps_branch": statistics.median(p["nps"]["branch"] for p in per_round),
-                      "median_ratio_branch_over_main": statistics.median(ratios),
-                      "min_ratio": min(ratios), "max_ratio": max(ratios), "per_round": per_round}
+        entry = {"rounds": rounds, "nodes_per_search": nodes, "searches_per_run": len(fens)}
+        for kind in ("wall", "cpu"):
+            ratios = [p["nps"]["branch"][kind] / p["nps"]["main"][kind] for p in per_round]
+            entry[kind] = {"median_nps_main": statistics.median(p["nps"]["main"][kind] for p in per_round),
+                           "median_nps_branch": statistics.median(p["nps"]["branch"][kind] for p in per_round),
+                           "median_ratio_branch_over_main": statistics.median(ratios),
+                           "min_ratio": min(ratios), "max_ratio": max(ratios)}
+        entry["per_round"] = per_round
+        out[label] = entry
     return out
 
 
