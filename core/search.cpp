@@ -32,6 +32,39 @@ constexpr int max_qcheck_plies = 6;
 constexpr std::array<int, 7> delta_victim{0, 100, 340, 370, 520, 1030, 0};
 constexpr int delta_margin = 200;
 
+// Shallow-depth pruning (issue #109 stage 2). Every one of these applies only when the node is
+// not principal (not on the chain of first moves from the root, which gets the full window and
+// whose result is the reported line), the side to move is not in check, and neither bound is a
+// mate score (an open bound, +-inf, is not a mate score: there is just nothing to cut against).
+//
+// Rfp: at depth d <= 6, if static eval - 100 * d >= beta, return that. The static evaluation
+// ignores threats the remaining d plies could resolve; a pawn per ply is what the classic
+// evaluation (pawn 100) can plausibly be wrong by for a side that is already above beta and not
+// in check. The ceiling of 6 keeps it inside the depths the 20,000-node games reach.
+constexpr int rfp_max_depth = 6;
+constexpr int rfp_margin_per_depth = 100;
+// Futility: at depth d <= 3, a quiet non-promoting move that does not give check is skipped
+// when static eval + 50 + 150 * d <= alpha (200, 350, 500). A quiet move changes the evaluation
+// by positional terms only (the capture search resolves material at the horizon); 200 at depth 1
+// covers two pawns of such terms, and the margin grows by 150 per extra ply for threats it
+// creates. The first move of the node, the table move and every move once the best score found
+// is a mated score are never skipped, so the node always returns a searched score.
+constexpr int futility_max_depth = 3;
+constexpr int futility_base = 50;
+constexpr int futility_per_depth = 150;
+// Lmp: at depth d <= 4, after the first 3 + d * d quiet non-promoting moves (4, 7, 12, 19) the
+// remaining quiet moves that do not give check are skipped. The limit is generous because the
+// ordering after hash move, captures and killers is only the history table.
+constexpr int lmp_max_depth = 4;
+constexpr int lmp_base = 3;
+// CheckExt: one extra ply at a node whose side to move is in check, while ply < 2 * (depth of
+// this iteration) and ply + depth stays below ext_sum_cap. An extension adds one to ply + depth
+// and every other step leaves it unchanged, so no line is longer than ext_sum_cap plies,
+// whatever the checks. The node budget still ends the search (every iteration after the first
+// checks it at every node); the first iteration cannot abort, and there ply < 2 caps it at two
+// extensions.
+constexpr int ext_sum_cap = 96;
+
 // Selective search tuning, as in chessbot/engine/search.py.
 constexpr int null_reduction = 2;
 constexpr int null_min_depth = 3;
@@ -115,6 +148,11 @@ public:
           selective_(options.selective),
           qs_see_(options.qs_see),
           qs_delta_(options.qs_delta),
+          qs_delta_checks_(options.qs_delta_checks),
+          rfp_(options.rfp),
+          futility_(options.futility),
+          lmp_(options.lmp),
+          check_ext_(options.check_ext),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
@@ -134,6 +172,7 @@ public:
             // Always finish the first pass so even an extremely small budget
             // can return a searched move.
             can_abort_ = current > 1;
+            iter_depth_ = current;
             try {
                 result = search_root(board, root_moves, current,
                                      current > 1 ? result.move : no_move);
@@ -151,7 +190,10 @@ public:
 private:
     std::vector<Key> keys_;
     bool selective_;
-    bool qs_see_, qs_delta_;
+    bool qs_see_, qs_delta_, qs_delta_checks_;
+    bool rfp_, futility_, lmp_, check_ext_;
+    // The depth of the iteration being searched (CheckExt's cap on extended lines).
+    int iter_depth_ = 0;
     const Evaluator& eval_;
     // Repetitions are only looked for at or after this index of keys_:
     // positions before a null move are not part of the line being searched.
@@ -274,11 +316,14 @@ private:
     Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move) {
         int best_score = -inf;
         Move best_move = no_move;
+        bool first = true;
         for (const OrderedMove& ordered : order_moves(board, moves, pv_move, 0)) {
             const Move move = ordered.move;
             const Board child = make(board, move);
             const StatePop pop(state_.get());
-            const int score = -negamax(child, depth - 1, -inf, -best_score, 1);
+            // The first root move is the principal line (the previous iteration's best move).
+            const int score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+            first = false;
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
@@ -310,7 +355,17 @@ private:
         return (board.occupied[board.turn] & ~(board.pieces[PAWN] | board.pieces[KING])) != 0;
     }
 
-    int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true) {
+    // A bound the pruning rules may rely on: a plain score or an open bound (+-inf), not a mate score.
+    static bool not_mate_bound(int bound) {
+        return bound >= inf || bound <= -inf || (-mate_bound < bound && bound < mate_bound);
+    }
+
+    // `pv`: this node is on the principal line, the chain of first moves from the root (each
+    // searched with the full window). This search has no null-window principal variation
+    // search, so "beta - alpha > 1" would hold almost everywhere and say nothing; the chain is
+    // the line the iteration reports, and nothing on it is pruned.
+    int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true,
+                bool pv = false) {
         visit_node();
         check_state(board, ply);
 
@@ -329,6 +384,9 @@ private:
         if (!(board.pieces[PAWN] | board.pieces[ROOK] | board.pieces[QUEEN])
             && __builtin_popcountll(board.all()) <= 3) {
             return 0;
+        }
+        if (check_ext_ && ply < 2 * iter_depth_ && ply + depth + 1 <= ext_sum_cap && board.in_check()) {
+            ++depth;
         }
         if (depth <= 0) {
             return quiesce(board, alpha, beta, ply, 0, true);
@@ -364,9 +422,29 @@ private:
 
         // Checkmate and stalemate are scored above, before any pass is tried.
         const bool in_check = selective_ && board.in_check();
+        // The static evaluation of this node, taken at most once and before any move is made
+        // (the evaluator state is at this node only until then).
+        bool have_eval = false;
+        int eval = 0;
+        const auto node_eval = [&]() {
+            if (!have_eval) {
+                eval = static_eval(board);
+                have_eval = true;
+            }
+            return eval;
+        };
+        // Shallow pruning: not on the principal line, not in check, no mate-score bounds.
+        const bool prunable = (rfp_ || futility_ || lmp_) && !pv && !board.in_check()
+            && not_mate_bound(alpha) && not_mate_bound(beta);
+        if (rfp_ && prunable && depth <= rfp_max_depth && -mate_bound < beta && beta < mate_bound) {
+            const int margin = rfp_margin_per_depth * depth;
+            if (node_eval() - margin >= beta) {
+                return eval - margin;
+            }
+        }
         if (selective_ && allow_null && depth >= null_min_depth && !in_check
             && -mate_bound < beta && beta < mate_bound && has_pieces(board)
-            && static_eval(board) >= beta) {
+            && node_eval() >= beta) {
             keys_.push_back(key);
             const std::size_t saved_floor = rep_floor_;
             rep_floor_ = keys_.size(); // a pass is not part of any repetition
@@ -397,16 +475,33 @@ private:
         keys_.push_back(key);
         const bool use_lmr = selective_ && depth >= lmr_min_depth && !in_check;
         std::size_t index = 0;
+        const bool futile = futility_ && prunable && depth <= futility_max_depth
+            && -mate_bound < alpha && alpha < mate_bound
+            && node_eval() + futility_base + futility_per_depth * depth <= alpha;
+        const bool late = lmp_ && prunable && depth <= lmp_max_depth;
+        const int quiet_limit = lmp_base + depth * depth;
+        int quiet_seen = 0;
         for (const OrderedMove& ordered : order_moves(board, moves, tt_move, ply)) {
             const Move move = ordered.move;
             const bool quiet = !board.is_capture(move);
             const Board child = make(board, move);
             const StatePop pop(state_.get()); // covers the reduced probe and the re-search
+            if ((futile || late) && quiet && !move.promotion) {
+                ++quiet_seen;
+                // Never the first move of the node (so best_score is a searched score), never
+                // the table move, never once a mated score is the best found, never a check.
+                if (index > 0 && move != tt_move && best_score > -mate_bound
+                    && (futile || quiet_seen > quiet_limit) && !child.in_check()) {
+                    ++index;
+                    continue;
+                }
+            }
             int reduction = 0;
             if (use_lmr && index >= lmr_first && quiet && !move.promotion
                 && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
                 reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
             }
+            const bool child_pv = pv && index == 0;
             ++index;
             int score;
             if (reduction) {
@@ -416,7 +511,7 @@ private:
                     score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
                 }
             } else {
-                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, true, child_pv);
             }
             if (score > best_score) {
                 best_score = score;
@@ -494,7 +589,8 @@ private:
                 // A pruned move costs no node.
                 if (qs_delta_ && !move.promotion) {
                     const int target = board.piece_at(move.to);
-                    if (stand_pat + delta_victim[target == EMPTY ? PAWN : target] + delta_margin <= alpha) {
+                    if (stand_pat + delta_victim[target == EMPTY ? PAWN : target] + delta_margin <= alpha
+                        && !(qs_delta_checks_ && board.after(move).in_check())) {
                         continue;
                     }
                 }

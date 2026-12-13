@@ -141,3 +141,35 @@ def test_uci_exposes_both_options_off_by_default(tmp_path):
     # The same search through the tool with the options on spends the same nodes.
     assert off != on
     assert talk("setoption name QsSee value false", *go) == off
+
+
+# Issue 123: two rule breaks that the tests above did not catch. Each position was found by a seeded
+# search over small positions as one where the search with the option on returns exactly what the
+# search with every option off returns (move and score), and where breaking the rule changes it.
+# A capture-promotion wins a piece and a queen at once, so no victim-value bound may skip it:
+PROMOTION_CAPTURES = [
+    ("1k2r3/5P2/Q7/8/8/7K/8/8 w - - 0 1", 1),   # fxe8=Q
+    ("3r4/2P5/8/7k/6N1/4K3/8/8 w - - 0 1", 1),  # cxd8=Q
+    ("1n6/P1K5/R7/8/8/1k6/8/8 w - - 0 1", 1),   # axb8=Q
+]
+# An exchange that is exactly even (static exchange value 0) is not a losing capture and must be searched:
+EVEN_TRADES = [
+    ("7N/8/1n1r4/8/5Kb1/k3B1R1/8/8 b - - 0 1", 1),
+    ("n7/8/K7/1R2Nr2/4Pk2/8/Q7/8 b - - 0 1", 1),
+    ("1q6/n2P2Q1/3R4/8/K3B3/8/8/k7 b - - 0 1", 1),
+]
+
+
+def _move_and_score(tool, options, fen, depth):
+    (row,) = _rows(tool, ["--batch"], [f"{options}\t{depth}\t0\t{fen}\t"])
+    return row[0], int(row[1])
+
+
+@pytest.mark.parametrize("fen, depth", PROMOTION_CAPTURES)
+def test_delta_pruning_never_skips_a_promotion(tool, fen, depth):
+    assert _move_and_score(tool, "delta", fen, depth) == _move_and_score(tool, "-", fen, depth)
+
+
+@pytest.mark.parametrize("fen, depth", EVEN_TRADES)
+def test_see_pruning_never_skips_an_even_trade(tool, fen, depth):
+    assert _move_and_score(tool, "see", fen, depth) == _move_and_score(tool, "-", fen, depth)
