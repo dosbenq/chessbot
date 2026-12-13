@@ -113,7 +113,7 @@ def test_selective_off_is_the_default_search(check_binary, tmp_path):
     commands = []
     for case in cases:
         position = f"fen {case['fen']}" + (" moves " + " ".join(case["moves"]) if case["moves"] else "")
-        limit = f"depth {case['depth']}" if case["depth"] else f"nodes {case['nodes']}"
+        limit = (f"depth {case['depth']} " if case["depth"] else "") + (f"nodes {case['nodes']}" if case["nodes"] else "")
         commands += [f"position {position}", f"go {limit}"]
     run = subprocess.run([str(tmp_path / "core")], input="\n".join([*commands, "quit", ""]),
                          capture_output=True, text=True, timeout=300)
