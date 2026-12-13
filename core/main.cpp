@@ -101,11 +101,12 @@ std::int64_t signed_number(std::istream& args) {
 // +-max_static_score so that a network can never report a mate; the Python reference
 // (chessbot/nn/core_reference.py) clamps the same way.
 //
-// Build flags for tests and measurements, none of which changes play:
+// Build flags for tests and measurements (the first two change no answer, the third is wrong on purpose):
 //   -DCORE_CHECK_EVAL_STATE  every node compares the incremental state with a full
 //                            refresh (and its depth with the ply) and aborts on a difference
 //   -DCORE_NETWORK_REFRESH   no incremental update: every evaluation is a full refresh,
 //                            what a stateless evaluator seam would have to do
+//   -DCORE_TEST_DROP_CAPTURE_CHANGES  with the check: a wrong update, to show the check stops it
 int clamp_static(int centipawns) {
     return std::clamp(centipawns, -max_static_score, max_static_score);
 }
@@ -124,7 +125,17 @@ public:
     }
     int depth() const override { return depth_; }
 #else
-    void push(const Board& after, const PieceChanges& changes) override { stack_.push(after, changes); }
+    void push(const Board& after, const PieceChanges& changes) override {
+#ifdef CORE_TEST_DROP_CAPTURE_CHANGES
+        // Test only: a deliberately wrong update (a capture changes nothing), to show that
+        // CORE_CHECK_EVAL_STATE stops it.
+        if (changes.count == 3) {
+            stack_.push(after, PieceChanges{});
+            return;
+        }
+#endif
+        stack_.push(after, changes);
+    }
     void pop() override { stack_.pop(); }
     int evaluate(const Board&) override { return clamp_static(stack_.evaluate()); }
     int depth() const override { return stack_.depth(); }

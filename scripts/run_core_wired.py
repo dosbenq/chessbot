@@ -225,7 +225,8 @@ def python_run(case: dict) -> tuple[list, list]:
     board = chess.Board(case["fen"])
     for uci in case["moves"]:
         board.push_uci(uci)
-    searcher = Searcher(evaluate=_evaluator(_NET_PATHS[case["net"]]), selective=case["selective"])
+    evaluate = _evaluator(_NET_PATHS[case["net"]]) if case["net"] else None  # None: the classic evaluation
+    searcher = Searcher(evaluate=evaluate, selective=case["selective"])
     result = searcher.search(board, depth=case["depth"] or None, nodes=case["nodes"] or None)
     return ([result.move.uci(), result.score, result.depth, result.nodes],
             [searcher.null_tries, searcher.null_cutoffs, searcher.lmr_reductions, searcher.lmr_researches])
