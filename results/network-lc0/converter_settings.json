@@ -1,0 +1,27 @@
+{
+  "teacher": "Leela Chess Zero self-play training data, run 'test80' run 1 (training-run1-test80-*.tar), record version 6; the search value in each record is Leela's own (its network and search settings are those of the published games and are not ours to record)",
+  "licence": "Open Database License (ODbL), contents under the Database Contents License; see chessbot/nn/weights/DATA_LICENCES.md",
+  "converter": "scripts/build_lc0_data.py (issue 83), reader chessbot/nn/lc0_format.py, last changed in commit c6e7282; output byte-identical for the same input and flags",
+  "flags_in_every_shard": {
+    "every": 4,
+    "dedup_plies": 16,
+    "games_per_shard": 2000,
+    "keep_captures": false,
+    "keep_chess960": false,
+    "keep_in_check": false,
+    "limit_games": null
+  },
+  "flags_note": "read from the 'config' entry the converter writes into its report and into every shard; a resumed run must match it, so one setting covers all shards of the directory",
+  "filters_in_order": [
+    "malformed: the record fails a structural check",
+    "chess960: the game did not start from the standard position",
+    "subsample: keep one position in 4 per game (the phase is a hash of the game)",
+    "opening_duplicate: a position of the first 16 plies already kept earlier in the same shard",
+    "in_check: the side to move is in check",
+    "capture_or_promotion: the best move captures or promotes"
+  ],
+  "target": "y = centipawns from the side to move's view: q_to_cp(root_q) = round(400 * ln(s / (1 - s))), s = (root_q + 1) / 2, clipped to +-2000 (a won or lost game record lands on the clip)",
+  "other_columns_kept": ["root_q", "best_q", "root_d", "best_d", "result (1/0/-1 for the side to move)", "ply", "game", "white_to_move", "visits", "split", "src"],
+  "split": "uint8 per row from a hash of the game: 0 train, 1 validation, 2 test; a game is never split (checked on all 970 snapshot shards by the reviewer)",
+  "used_by_this_experiment": "the 41 source files listed in grid.json (lc0_sources_snapshot): 970 shards, 32,797,740 train rows, 1,815,391 validation rows; the test split was not read"
+}

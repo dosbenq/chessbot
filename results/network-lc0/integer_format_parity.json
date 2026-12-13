@@ -1,5 +1,5 @@
 {
-  "eval_net_int": {
+  "eval_net": {
     "positions": 2000,
     "seed": 10101,
     "sums_equal": 2000,
@@ -12,7 +12,72 @@
     "past_the_clamp": 0,
     "includes_a_64_piece_board": true
   },
-  "mixed-l070_int": {
+  "control-lichess": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -3014,
+      3388
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "lc0-l100": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -4869,
+      5002
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "lc0-l070": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -6574,
+      6585
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "lc0-l050": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -5005,
+      5041
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "mixed-l100": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -4680,
+      4900
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "mixed-l070": {
     "positions": 2000,
     "seed": 10101,
     "sums_equal": 2000,

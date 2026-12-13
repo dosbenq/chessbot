@@ -4,7 +4,8 @@ Same network shape as `eval_net.npz` (768 inputs per view, 256 hidden, 1 output)
 measured in the compiled core against `eval_net.npz`. Files: `grid.json` (the grid, selection rule and seeds, declared before the
 runs), `report.json` (every run: hyperparameters, seeds, both validation losses, per-epoch history, throughput, SHA-256 of the
 weights, export check, short match; the confirmation and informational matches of the chosen run), `runs.md` (the table),
-`integer_*` (the integer-format export checks). No weights are committed.
+`integer_*` (the integer-format export checks for all six runs and `eval_net`), `converter_settings.json` (the settings of the
+conversion that produced the Leela rows). No weights are committed.
 
 ## Data and licence
 
@@ -13,6 +14,10 @@ Open Database License, contents under the Database Contents License (see `chessb
 data is ODbL and the product side has not decided how that applies to weights trained on it, so no weights file is committed**;
 weights stay in the private data folder (`lc0_runs/<name>/weights.npz`, hashes in `report.json`). The Lichess rows (CC0) are as for
 `eval_net.npz`. Leela rows are training data only, never read when the engine chooses a move.
+
+The teacher's settings (the converter's flags: one position in 4 per game, the first 16 plies deduplicated per shard, captures and
+promotions as best move, positions in check and Chess960 games dropped, 2,000 games per shard; the filter order and the target
+formula) are in `converter_settings.json`.
 
 The grid trained on a **snapshot of 41 of the 100 source files** (the converter had finished 41 when the snapshot was taken; the
 list is in `grid.json`): 970 shards, 32,797,740 train rows, 1,815,391 validation rows. The download finished (all 100) only after the
@@ -46,14 +51,18 @@ or 0.5) does not lower the search-value loss, as expected, since that loss is me
 ## Short matches and the selection
 
 Each exported network (checked bit for bit against `core_reference.py` on 2,000 positions) played `eval_net.npz` in the compiled
-core: 20,000 nodes, `Selective=true`, `scripts/run_test.py` seed 20261213, up to 150 opening pairs, bounds chosen so the test
-should not stop early. Two facts to state plainly:
+core: 20,000 nodes, `Selective=true`, `scripts/run_test.py` seed 20261213, up to 150 opening pairs, with test bounds (-0.5/+0.5 Elo,
+alpha = beta = 1e-9) chosen so that the test would not stop early. **That did not hold:** the test can stop early with these
+bounds, and one match did (below). Two facts to state plainly:
 
 - **First-pass mistake.** The first pass used bounds of -1000/+1000 Elo, which let every match stop with "gain" after 24 to 30 pairs.
   That pass was discarded unused and every match replayed with elo0 -0.5, elo1 0.5 (the seed and pair count are unchanged; the
-  amendment is in `grid.json`).
+  amendment is in `grid.json`). The bounds were changed after the first-pass results were seen; in that pass `mixed-l070` was last of
+  the five candidates (+85 over 27 pairs) and `mixed-l100` led, so the change worked against the first pass's leader.
 - **One screening match is 139 pairs, not 150.** `mixed-l070` stopped at 139 pairs under the replayed bounds (the test reached its
-  verdict). It was not replayed.
+  "gain" verdict). It was not replayed. A match that stops early stopped because it was running hot, so **that match's +139.5 Elo is
+  optimistic for that reason** (this corrects the earlier statement that these bounds "cannot stop early"; the correction is also in
+  `grid.json`). The choice would flip to `mixed-l100` if `mixed-l070` had scored 2 or fewer of the 22 missing game points.
 
 Selection rule (declared before the runs): highest short-match Elo, candidates within 10 Elo of it tied, ties to the lowest sum of
 the two validation losses. `mixed-l070` has the highest Elo (+139.5, score 0.6906 over 139 pairs), 40 Elo above the next, so
@@ -86,9 +95,24 @@ is possible and the point estimate is probably optimistic.
 | `mixed-l070` integer format | `eval_net` integer format | 42 | 55/4/25 | gain | +130, [+8, +1031] |
 
 Both stopped early on "gain", so the intervals are very wide. Network v2 (`eval_net_v2.npz`) is not merged (PR 65); that comparison
-was skipped. The integer exports of both networks were checked: the core's sums and centipawns equal `CoreIntNetworkEvaluator` on
-2,000 of 2,000 positions (`integer_format_parity.json`); the quantisation error against the float network over 2,000 positions is
-at most 46 cp for `mixed-l070` and 28 cp for `eval_net`, mean about 8 and 6 cp (`integer_quantisation_*.txt`).
+was skipped. Integer-format export of every network (`export_net_for_core.py --format int`; the loader's refusal of overflowing weights was
+not triggered for any): the core's sums and centipawns equal `CoreIntNetworkEvaluator` on 2,000 of 2,000 positions for all seven
+(`integer_format_parity.json`). The rounding error is the integer network's value minus the float network's, rounded as the cores
+return them, over 2,000 seeded positions (seed 20261213; `integer_quantisation.json`, which also has the unrounded figures and the
+99th percentile):
+
+| network | integer export | largest rounding error (cp) | mean rounding error (cp) |
+|---|---|---|---|
+| `eval_net` | ok | 28 | 5.7 |
+| control-lichess | ok | 25 | 5.4 |
+| lc0-l100 | ok | 31 | 7.4 |
+| lc0-l070 | ok | **88** | 11.4 |
+| lc0-l050 | ok | 52 | 9.3 |
+| mixed-l100 | ok | 49 | 7.5 |
+| mixed-l070 | ok | 46 | 7.8 |
+
+`lc0-l070` has the largest error (88 cp at most, 11.4 on average). The reviewer's figures (a different 2,000 positions, seed 7)
+differ by a few cp and agree in order.
 
 ## What we learn
 
