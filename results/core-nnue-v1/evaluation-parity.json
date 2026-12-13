@@ -1,0 +1,21 @@
+{
+  "positions": 100000,
+  "seed": 7501,
+  "bit_equal_to_fixed_point_oracle": 100000,
+  "rounded_equal_to_oracle": 100000,
+  "rounded_equal": 99994,
+  "rounded_different": 6,
+  "rounded_different_fraction": 6e-05,
+  "max_abs_diff_cp": 0.0005834003873133042,
+  "mean_abs_diff_cp": 8.104722035471601e-05,
+  "p99_abs_diff_cp": 0.00028909179343941085,
+  "max_rounded_diff_cp": 1,
+  "tolerance_cp": 0.001,
+  "differences_beyond_tolerance": 0,
+  "rounded_differences_not_explained_by_tolerance": [],
+  "worst_boundary_distance_of_a_rounded_difference_cp": 0.00020182132720947266,
+  "cp_range": [
+    -3719,
+    4174
+  ]
+}

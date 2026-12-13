@@ -1,0 +1,20 @@
+{
+  "built": true,
+  "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all",
+  "eval": {
+    "exit_status": 0,
+    "stderr": "",
+    "stdout_tail": "941 940.91679386058195"
+  },
+  "check": {
+    "exit_status": 0,
+    "stderr": "",
+    "stdout_tail": "lines=500 plies=24642 undos=24642 siblings=24527 mismatches=0 castles=270 en_passant=72 promotions=287 captures=3066 king_moves=13294"
+  },
+  "bench": {
+    "exit_status": 0,
+    "stderr": "",
+    "stdout_tail": "round=0 strategy=incremental seconds=0.030730 evals=1951 checksum=129661"
+  },
+  "clean": true
+}
