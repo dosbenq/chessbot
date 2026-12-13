@@ -75,6 +75,25 @@ result does not depend on the worker count.
 - Weakness found: several games were drawn by the fifty-move rule with the deeper engine far ahead in material
   (tracked in #43).
 
+### External calibration of the compiled core
+
+This measurement asks which Stockfish 19 `UCI_Elo` setting gives the classic core about half the
+points at fixed node limits. It is an estimate on that opponent's scale under these conditions.
+It is neither a FIDE nor a Lichess rating. Different opponent families need separate measurements.
+
+To repeat one level, install Stockfish 19 as `stockfish`, then run from the repository root:
+
+```sh
+sh core/build.sh
+uv run python scripts/run_calibration.py --a 'uci:core/chessbot-core@nodes=20000' \
+  --stockfish-elo 1600 --stockfish-nodes 100000 --games 200 --workers 6 --seed 0 --out level1600.json
+```
+
+The shortcut sets `UCI_LimitStrength=true`, `Threads=1` and `Hash=16`. The seed fixes the opening
+order. Stockfish randomises its weaker play, so even identical commands can produce different games.
+For a different engine, replace the two Stockfish flags with `--b 'uci:COMMAND@nodes=N'` and specify
+the opponent's settings. Supply `--scale` and `--level` only with a known reference for that opponent.
+
 ## Running it
 
 ```bash
