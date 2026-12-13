@@ -10,6 +10,8 @@
 // multiply-add so the result is the same on every compiler and machine.
 #if defined(__clang__)
 #pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off") // untested: the development machine has only clang
 #endif
 
 namespace core::nnue {
