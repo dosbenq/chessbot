@@ -1,0 +1,117 @@
+# UCI front end, clock layer and build rule of the compiled core
+
+This page documents `core/main.cpp`, `core/timeman.*` and `core/build.sh`.
+(`core/README.md` belongs to another issue; fold this page into it when the
+shared files are next open.)
+
+## Build rule
+
+`sh core/build.sh [output]` compiles every `core/*.cpp` (top directory only) into
+one binary. A new engine source file, such as a future `core/nnue.cpp`, needs no
+edit to the script, and a file `main.cpp` does not yet use is harmless.
+
+* The engine's only `main` is in `core/main.cpp`.
+* A program with its own `main` (a benchmark, a data tool) lives in
+  `core/tools/` and has its own build script. `core/tools/` is never globbed.
+* If another top-level `core/*.cpp` defines `main`, the build stops with a
+  message naming the file instead of linking something unintended.
+
+## The fair-play split
+
+The search never reads a clock: it receives a depth and/or a node limit and
+nothing else. Everything that touches time lives in `main.cpp`, the separate
+layer, and in `timeman.*`, which is pure (no clock, no state). A timed `go` is
+turned into a node budget before the search starts.
+
+## Commands
+
+| Command | Behaviour |
+|---|---|
+| `uci` | `id name`, `id author`, one `option` line per option, `uciok` |
+| `isready` | `readyok` |
+| `setoption name <name> [value <v>]` | see Options; names are case-insensitive; a bad name, value or range prints `info string error ...` and changes nothing |
+| `ucinewgame` | start position; drops an unannounced `go infinite` result. The speed estimate is a property of the machine, not of the game, and is kept |
+| `position startpos\|fen <6 fields> [moves ...]` | built completely before it replaces the old one. If rejected, **no position is playable**: `go` answers `info string error ...` and `bestmove 0000` until a valid `position` or `ucinewgame` |
+| `go depth N`, `go nodes N` (both allowed) | exactly as in stage 1: same moves, scores and node counts; no benchmark is run, no clock is read, the `info` line has no `time`/`nps` |
+| `go wtime T btime T [winc I binc I] [movestogo M]` | timed, see below. Only the side to move's clock counts |
+| `go movetime T` | timed |
+| `go infinite`, `go ponder` | see Stop and infinite |
+| bare `go`, `go mate N`, a clock that is not the side to move's | searched with the fixed `InfiniteNodes` budget and answered at once (not held) |
+| `stop` | releases a held `go infinite` move; otherwise ignored |
+| `quit` | exit |
+| anything else (`debug`, `register`, `ponderhit`, unknown words) | ignored. Unknown words inside `go` are ignored; `searchmoves` and `mate` are accepted and not supported |
+| `eval`, `legal`, `perft D` | debug, unchanged |
+| `bench` | runs the fixed benchmark and prints `bench nodes N time_ms T nps X` |
+| `budget [time T] [inc I] [togo M] [nps N] [overhead O] [percent P]` or `budget movetime T ...` | prints the pure time layer's answer without searching. This is how the tests exercise it |
+
+`depth` and `nodes` given together with a clock all apply: the search stops at
+whichever is reached first (the node limit is the smaller of the explicit one
+and the budget).
+
+## The time layer (`timeman.hpp`)
+
+`allotted_ms(clock, overhead)`:
+
+```
+usable = max(0, time_left - overhead)
+moves  = movestogo if given, else 30            (clamped to 1..100)
+share  = usable / moves + increment / 2
+cap    = usable if moves == 1 else usable / 2
+allot  = min(share, cap)
+```
+
+So the allotment never exceeds `time_left - overhead`, rises with the clock and
+the increment, grows as `movestogo` shrinks, and is never negative. The node
+budget is `allot_ms * nps * speed_percent / 100000`, with a floor of one node
+(depth one always completes in the search). `go movetime T` uses `T - overhead`
+in place of the allotment. Inputs are clamped (about 11 days, 10^10 nps), so no
+GUI value overflows.
+
+### Where the nodes-per-second figure comes from
+
+1. The `Nps` option, if non-zero (set once, never revised).
+2. Otherwise a fixed benchmark, **run once, on the first timed `go`**, never for
+   `depth`/`nodes` only: five fixed positions at 50,000 nodes each, timed with
+   the system clock in `main.cpp`. It prints `info string benchmark ...`. The
+   time it took is subtracted from the clock before the budget is computed.
+3. After each timed search the estimate is revised from the observed speed:
+   halfway down at once if the machine got slower, one eighth of the way up if
+   it got faster. This is what keeps it safe when other jobs start; it still
+   cannot see a slowdown *during* a search.
+
+`SpeedPercent` (default 70) plans on 70% of the measured speed because the
+benchmark runs with warm positions and the first move of a game does not.
+
+### Options
+
+| Name | Type | Default | Meaning |
+|---|---|---|---|
+| `Nps` | spin 0..10^10 | 0 | nodes per second; 0 = measure |
+| `MoveOverhead` | spin 0..60000 | 30 | ms kept back per move for I/O and scheduling |
+| `SpeedPercent` | spin 1..100 | 70 | share of the measured speed to plan on |
+| `InfiniteNodes` | spin 1..4x10^9 | 2000000 | node budget standing in for `go infinite` |
+
+Adding an option is one line in `Engine::options()` in `main.cpp`.
+
+## Stop and `go infinite`: the limitation
+
+`core/search.*` cannot be interrupted and the front end is single threaded, so a
+search that has started always runs to its limit before the next input line is
+read. Therefore:
+
+* `go infinite` and `go ponder` search with the fixed budget `InfiniteNodes`,
+  print their `info` line at once, and **withhold `bestmove` until `stop`** (so a GUI that waits for `stop` sees one `bestmove`). If the
+  GUI sends `stop` while the search is still running, it is read when the search
+  ends and answered immediately.
+* A new `position`, `go` or `ucinewgame` discards a withheld move.
+* The first timed `go` of a process runs the benchmark (a fraction of a second,
+  longer on a loaded machine), already counted off the clock. On a very small clock
+  that first move can still flag; send `setoption name Nps value <n>` (the
+  `bench` command prints a figure) to skip the benchmark.
+* `stop` during a timed or depth/node search does nothing (the move was already
+  sent); a `stop` with nothing waiting prints nothing.
+* The engine does not ponder and does not advertise `Ponder`.
+* The time spent is only as accurate as the node budget: a machine that slows
+  down inside one search can overrun it. `MoveOverhead` and `SpeedPercent` are
+  the margin; the 50-game table in `results/core-uci-v1/` shows how well it
+  held under load.
