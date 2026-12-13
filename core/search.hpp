@@ -72,6 +72,20 @@ struct SearchOptions {
     // qs_delta: skip a capture (not a promotion) that cannot lift the stand-pat score to
     // alpha even with the victim's full value and a margin of 200 centipawns.
     bool qs_delta = false;
+    // qs_delta_checks (needs qs_delta): never delta-prune a capture that gives check.
+    bool qs_delta_checks = false;
+    // Shallow-depth pruning and the check extension, issue #109 stage 2. All off by default;
+    // with all off the search is exactly what it was before they existed. None of them acts
+    // in check, on the principal line (the chain of first moves from the root), or when a
+    // bound is a mate score; see the comments in search.cpp for margins and limits.
+    // rfp: reverse futility: at depth <= 4 return static eval - 200 * depth when that is >= beta.
+    bool rfp = false;
+    // futility: at depth <= 3 skip quiet moves when static eval + 50 + 150 * depth <= alpha.
+    bool futility = false;
+    // lmp: at depth <= 4 stop searching quiet moves after the first 3 + depth * depth of them.
+    bool lmp = false;
+    // check_ext: search one ply deeper where the side to move is in check.
+    bool check_ext = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

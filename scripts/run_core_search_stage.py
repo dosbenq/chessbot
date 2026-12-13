@@ -362,9 +362,10 @@ def _config_runs(job: tuple) -> dict:
 
 
 def nodes_report(tool: Path, fens: list[str], configs: list[str], selective: bool,
-                 depths: range, budgets: tuple[int, ...], workers: int = 2) -> dict:
-    """Nodes to finish each depth, and the depth finished within each node budget."""
-    base = "selective" if selective else ""
+                 depths: range, budgets: tuple[int, ...], workers: int = 2, base: str | None = None) -> dict:
+    """Nodes to finish each depth, and the depth finished within each node budget. ``base``
+    replaces the default base option set ("selective" or none) of every configuration."""
+    base = ("selective" if selective else "") if base is None else base
     names = {c: ",".join(x for x in (base, c) if x and x != "-") or "-" for c in configs}
     jobs = [(str(tool), names[c], fens, list(depths), list(budgets)) for c in configs]
     with ProcessPoolExecutor(workers) as pool:
@@ -663,8 +664,20 @@ def uci_speed_report(binary: Path, fens: list[str], sets: dict[str, str], nodes:
             "per_round": per_round}
 
 
+def t_quantile_975(degrees: int) -> float:
+    """The 97.5% quantile of Student's t for any ``degrees`` >= 3 (Cornish-Fisher expansion in the
+    normal quantile; agrees with the tables to four digits from 30 degrees up)."""
+    if degrees < 3:
+        raise ValueError("need at least 4 pairs")
+    z = statistics.NormalDist().inv_cdf(0.975)
+    n = degrees
+    return (z + (z**3 + z) / (4 * n) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * n**2)
+            + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * n**3))
+
+
 def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, excluded: list[tuple[int, int]],
-                        pairs: int = 200, nodes: int = 20_000, workers: int = 2) -> dict:
+                        pairs: int = 200, nodes: int = 20_000, workers: int = 2,
+                        raw_out: Path | None = None) -> dict:
     """A fixed-sample paired match at equal time: the reference (``Selective=true`` alone)
     gets ``nodes``, the candidate (``options`` added) gets ``nodes * ratio`` where ``ratio``
     is its measured throughput relative to the reference. ``scripts/run_test.py`` cannot give
@@ -686,10 +699,14 @@ def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, exc
     b = f"uci:{binary}@Selective=true@nodes={nodes}"
     name = build_player(a).name
     games = run_games(_pair_tasks(a, b, order, 300), workers=workers)
-    assert len(games) == 2 * pairs and all(g.offender is None for g in games)
+    assert len(games) == 2 * pairs
     scores = [(x.score_for(name) + y.score_for(name)) / 2 for x, y in zip(games[::2], games[1::2], strict=True)]
+    if raw_out is not None:  # the games are expensive: keep the raw result before any statistics
+        raw_out.write_text(json.dumps({"seed": seed, "pairs": pairs, "pair_scores": scores,
+                                       "offenders": [g.offender for g in games]}) + "\n")
+    assert all(g.offender is None for g in games)
     mean = statistics.mean(scores)
-    t_value = {200: 1.9720, 100: 1.9842}[pairs]  # two-sided 95%, pairs - 1 degrees of freedom
+    t_value = t_quantile_975(pairs - 1)  # two-sided 95%, pairs - 1 degrees of freedom
 
     def elo(p: float) -> float:
         return 400 * math.log10(p / (1 - p))
@@ -704,10 +721,284 @@ def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, exc
             "excluded_openings": len(used)}
 
 
+# ===================================================================== stage 2 (issue #109)
+# Baseline of every stage 2 measurement: classic evaluation, Selective and QsSee on.
+STAGE2_BASE = "selective,see"
+# Seeds of the stage 2 position sets (not match seeds): proved mates in two and in three,
+# the extra identity cases, the throughput positions (a prefix of the stage 1 set).
+MATE2_SEED = 1090208
+MATE3_SEED = 1090209
+IDENTITY2_SEED = 1090210
+STAGE1_POSITIONS = REPO_ROOT / "results" / "core-search" / "stage-1" / "positions.json"
+
+
+def mate_within(board: chess.Board, n: int) -> bool:
+    """The side to move can force checkmate within ``n`` of its own moves: exhaustive, by
+    python-chess, independent of the engine. Only a checking move can mate, so the last
+    move is tried among checks alone."""
+    moves = list(board.legal_moves)
+    checks = [m for m in moves if board.gives_check(m)]
+    for move in checks + ([m for m in moves if m not in checks] if n > 1 else []):
+        board.push(move)
+        try:
+            if board.is_checkmate():
+                return True
+            if n > 1:
+                replies = list(board.legal_moves)
+                if replies and all(_after_reply_mates(board, reply, n - 1) for reply in replies):
+                    return True
+        finally:
+            board.pop()
+    return False
+
+
+def _after_reply_mates(board: chess.Board, reply: chess.Move, n: int) -> bool:
+    board.push(reply)
+    try:
+        return mate_within(board, n)
+    finally:
+        board.pop()
+
+
+def move_forces_mate(fen: str, uci: str, n: int) -> bool:
+    """Does ``uci`` (a legal move) force checkmate within ``n`` of our own moves, counting it?"""
+    board = chess.Board(fen)
+    move = chess.Move.from_uci(uci)
+    if move not in board.legal_moves:
+        return False
+    board.push(move)
+    if board.is_checkmate():
+        return True
+    if n < 2:
+        return False
+    replies = list(board.legal_moves)
+    return bool(replies) and all(_after_reply_mates(board, reply, n - 1) for reply in replies)
+
+
+def _prove_three(job: tuple[str, str]) -> bool:
+    fen, uci = job
+    return move_forces_mate(fen, uci, 3)
+
+
+def _two_job(fen: str) -> list[str]:
+    return sorted(mating_first_moves(chess.Board(fen), 2))
+
+
+def build_mate_sets(tool: Path, candidates: int = 14_000, want: int = 200, workers: int = 2) -> dict:
+    """Mates in two (seed MATE2_SEED) and in three (seed MATE3_SEED), each proved by exhaustive
+    search with python-chess. The engine (every option off, selective off) only proposes
+    positions: depth 4 finding a mate in two, depth 6 finding a mate in three on positions it
+    scores at least +400 at depth 4. Every claim is then proved: for a mate in two, the full set
+    of first moves that force mate within two; for a mate in three, that no mate within two
+    exists and that the engine's first move forces mate within three. A position the proof does
+    not confirm is dropped and counted."""
+    two_fens = _mate_candidates(random.Random(MATE2_SEED), candidates)
+    shallow = _batch(tool, "-", 4, 0, two_fens)
+    two_claims = [f for f, r in zip(two_fens, shallow) if r[1] == MATE - 3]
+    with ProcessPoolExecutor(workers) as pool:
+        firsts = list(pool.map(_two_job, two_claims, chunksize=4))
+    two = [{"fen": f, "mating_first_moves": m} for f, m in zip(two_claims, firsts) if m]
+    refuted_two = len(two_claims) - len(two)
+
+    three_fens = _mate_candidates(random.Random(MATE3_SEED), candidates)
+    shallow = _batch(tool, "-", 4, 0, three_fens)
+    rest = [f for f, r in zip(three_fens, shallow) if -MATE_BOUND < r[1] and r[1] >= 400]
+    deep = _batch(tool, "-", 6, 0, rest)
+    claims = [(f, r[0]) for f, r in zip(rest, deep) if r[1] == MATE - 5]
+    with ProcessPoolExecutor(workers) as pool:
+        in_two = list(pool.map(_two_job, [f for f, _ in claims], chunksize=4))
+        proved = list(pool.map(_prove_three, [c for c, m in zip(claims, in_two) if not m], chunksize=2))
+    survivors = [c for c, m in zip(claims, in_two) if not m]
+    three = [{"fen": f, "engine_first_move": mv} for (f, mv), ok in zip(survivors, proved) if ok]
+    return {
+        "mate_in_two_seed": MATE2_SEED, "mate_in_three_seed": MATE3_SEED, "candidates_each": candidates,
+        "how": "seeded random playouts of 20 to 110 plies; the engine with every option off and selective "
+               "off proposed forced mates (depth 4 for mate in two; depth 6 for mate in three on positions "
+               "it scored at least +400 at depth 4); every proposal was then proved with python-chess by "
+               "exhaustive search. Test material only: the engine never reads these files.",
+        "mate_in_two_claims": len(two_claims), "mate_in_two_refuted": refuted_two,
+        "mate_in_two_available": len(two),
+        "mate_in_three_claims": len(claims), "mate_in_three_had_a_mate_in_two_or_less": sum(bool(m) for m in in_two),
+        "mate_in_three_unproved": len(survivors) - len(three), "mate_in_three_available": len(three),
+        "mate_in_two": two[:want], "mate_in_three": three[:want],
+    }
+
+
+def tactics_report(tool: Path, mates: dict, sets: dict[str, str], budgets=(5_000, 20_000),
+                   workers: int = 2) -> dict:
+    """Which proved mates each option set finds at each node budget, position by position, and
+    the positions lost and gained against the first set. A mate in two is found when the move
+    is one of the proved mating first moves; a mate in three when the move forces mate within
+    three (proved exhaustively on the move returned)."""
+    two = mates["mate_in_two"]
+    three = mates["mate_in_three"]
+    raw: dict[str, dict[int, dict]] = {}
+    for name, options in sets.items():
+        raw[name] = {}
+        for budget in budgets:
+            r2 = _batch(tool, options, 0, budget, [m["fen"] for m in two])
+            r3 = _batch(tool, options, 0, budget, [m["fen"] for m in three])
+            raw[name][budget] = {"two": [r[0] for r in r2], "three": [r[0] for r in r3],
+                                 "two_scores": [r[1] for r in r2], "three_scores": [r[1] for r in r3]}
+    jobs = sorted({(m["fen"], mv) for name in raw for budget in raw[name]
+                   for m, mv in zip(three, raw[name][budget]["three"])})
+    with ProcessPoolExecutor(workers) as pool:
+        verdicts = dict(zip(jobs, pool.map(_prove_three, jobs, chunksize=2)))
+    found: dict[str, dict[int, dict]] = {}
+    for name in raw:
+        found[name] = {}
+        for budget in budgets:
+            f2 = [int(mv in set(m["mating_first_moves"])) for m, mv in zip(two, raw[name][budget]["two"])]
+            f3 = [int(verdicts[(m["fen"], mv)]) for m, mv in zip(three, raw[name][budget]["three"])]
+            found[name][budget] = {"two": f2, "three": f3}
+    first = next(iter(sets))
+    report: dict = {"baseline": first, "options": sets, "budgets": list(budgets),
+                    "mate_in_two_total": len(two), "mate_in_three_total": len(three), "sets": {}}
+    for name in sets:
+        report["sets"][name] = {}
+        for budget in budgets:
+            entry = {}
+            for kind in ("two", "three"):
+                mine, base = found[name][budget][kind], found[first][budget][kind]
+                entry[kind] = {
+                    "found": sum(mine),
+                    "lost_positions": [i for i, (a, b) in enumerate(zip(mine, base)) if b and not a],
+                    "gained_positions": [i for i, (a, b) in enumerate(zip(mine, base)) if a and not b],
+                }
+            report["sets"][name][str(budget)] = entry
+    report["found_flags"] = {n: {str(b): found[n][b] for b in budgets} for n in found}
+    return report
+
+
+def uci_session(binary: Path, config: list[str], searches: list[dict], timeout: int = 7200) -> list[str]:
+    """One UCI process: ``config`` setoption lines, then the searches in order. Returns the
+    whole output (every line)."""
+    lines = list(config)
+    for c in searches:
+        moves = f" moves {' '.join(c['moves'])}" if c["moves"] else ""
+        lines.append(f"position fen {c['fen']}{moves}")
+        limit = []
+        if c["depth"]:
+            limit.append(f"depth {c['depth']}")
+        if c["nodes"]:
+            limit.append(f"nodes {c['nodes']}")
+        lines.append("go " + " ".join(limit))
+    lines.append("quit")
+    run = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True,
+                         timeout=timeout)
+    if run.returncode != 0:
+        raise RuntimeError(run.stderr)
+    return run.stdout.splitlines()
+
+
+def uci_identity2_report(main_binary: Path, branch_binary: Path, nets: dict[str, str]) -> dict:
+    """The UCI binary built from ``main`` against this branch's with every new option at its
+    default (and, for the branch, set explicitly to false): the whole output, every ``info`` line
+    and ``bestmove``, must be byte-equal. Configurations: classic evaluation, QsSee off and on,
+    over the 3,500 classic cases of identity_cases() (selective as the case says); and each
+    network file (float and integer format) over a seeded subset with QsSee alternating.
+    ``nets`` maps a label to an EvalFile path."""
+    cases = [c for c in identity_cases() if c.get("evaluator", "classic") == "classic"]
+    off_flags = [f"setoption name {n} value false" for n in ("Rfp", "Futility", "Lmp", "CheckExt", "QsDeltaChecks")]
+    rng = random.Random(IDENTITY2_SEED)
+    runs = []
+    plan = [("classic", None, True, cases), ("classic", None, False, cases)]
+    for label, path in nets.items():
+        subset = rng.sample(cases, 700)
+        plan.append((label, path, True, subset))
+        plan.append((label, path, False, subset))
+    total = mismatching = in_check = mates = 0
+    for label, path, see_on, subset in plan:
+        # Group by the Selective setting so a configuration is set once, not per search.
+        for selective in (True, False):
+            group = [c for c in subset if bool(c["selective"]) == selective]
+            config = [f"setoption name Selective value {'true' if selective else 'false'}",
+                      f"setoption name QsSee value {'true' if see_on else 'false'}"]
+            if path:
+                config.append(f"setoption name EvalFile value {path}")
+            old = uci_session(main_binary, config, group)
+            new = uci_session(branch_binary, config, group)
+            explicit = uci_session(branch_binary, config + off_flags, group)
+            differing = sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new))
+            differing += sum(a != b for a, b in zip(old, explicit)) + abs(len(old) - len(explicit))
+            total += len(group)
+            mismatching += differing
+            boards = []
+            for c in group:
+                board = chess.Board(c["fen"])
+                for uci in c["moves"]:
+                    board.push_uci(uci)
+                boards.append(board)
+            in_check += sum(b.is_check() for b in boards)
+            mates += sum(1 for line in old if " score mate " in line)
+            runs.append({"evaluation": label, "qs_see": see_on, "selective": selective, "searches": len(group),
+                         "output_lines": len(old), "differing_lines": differing})
+    def listing(binary: Path) -> list[str]:
+        run = subprocess.run([str(binary)], input="uci\nquit\n", capture_output=True, text=True, timeout=60)
+        return run.stdout.splitlines()
+    before, after = listing(main_binary), listing(branch_binary)
+    return {
+        "searches": total, "configurations": runs, "differing_output_lines": mismatching,
+        "searches_starting_in_check": in_check, "searches_ending_in_a_mate_score": mates,
+        "uci_lines_added": [x for x in after if x not in before],
+        "uci_lines_removed": [x for x in before if x not in after],
+        "compared": "every output line; branch run with the options at default and set to false",
+    }
+
+
+def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes: int = 300_000,
+                      rounds: int = 12, eval_file: str | None = None) -> dict:
+    """Throughput of the UCI binary with each option set (comma separated option names on top of
+    Selective and QsSee), interleaved, as uci_speed_report but with the stage 2 baseline."""
+    base = {"Selective": "true", "QsSee": "true"}
+    import time
+
+    def once(options: str) -> tuple[int, float]:
+        lines = [f"setoption name {k} value {v}" for k, v in base.items()]
+        if eval_file:
+            lines.append(f"setoption name EvalFile value {eval_file}")
+        lines += [f"setoption name {name} value true" for name in options.split(",") if name]
+        for fen in fens:
+            lines += [f"position fen {fen}", f"go nodes {nodes}"]
+        lines.append("quit")
+        begin = time.perf_counter()
+        run = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=3600)
+        seconds = time.perf_counter() - begin
+        total, last = 0, 0
+        for line in run.stdout.splitlines():
+            if line.startswith("info") and " nodes " in line:
+                last = int(line.split(" nodes ")[1].split()[0])
+            elif line.startswith("bestmove"):
+                total += last
+        return total, seconds
+
+    names = list(sets)
+    per_round = []
+    for r in range(rounds):
+        order = names[r % len(names):] + names[:r % len(names)]
+        before = os.getloadavg()[0]
+        row = {}
+        for name in order:
+            total, seconds = once(sets[name])
+            row[name] = total / seconds
+        per_round.append({"nps": row, "order": order, "load_before": before, "load_after": os.getloadavg()[0]})
+    first = names[0]
+    summary = {}
+    for name in names:
+        ratios = [p["nps"][name] / p["nps"][first] for p in per_round]
+        summary[name] = {"median_nodes_per_second": _median([p["nps"][name] for p in per_round]),
+                         "median_ratio_to_" + first: _median(ratios), "min_ratio": min(ratios),
+                         "max_ratio": max(ratios)}
+    loads = [x for p in per_round for x in (p["load_before"], p["load_after"])]
+    return {"nodes_per_search": nodes, "rounds": rounds, "positions": len(fens), "sets": sets, "summary": summary,
+            "load_average_1min_range": [min(loads), max(loads)], "per_round": per_round}
+
+
 # ---------------------------------------------------------------------------- main
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed", "uci-identity", "uci-speed", "time-adjusted"])
+    parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed", "uci-identity", "uci-speed", "time-adjusted",
+                                                  "nodes2", "mates2", "tactics2", "uci-identity2", "uci-speed2"])
     parser.add_argument("--base", type=Path, help="search_check built from origin/main (identity)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--tool", type=Path, help="a built qs_check (default: build one in $TMPDIR)")
@@ -719,6 +1010,14 @@ def main() -> None:
     parser.add_argument("--excluded", nargs="*", default=[], help="SEED:PAIRS of screens whose openings are not reused")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--positions", type=int, default=20_000)
+    parser.add_argument("--sets", nargs="*", default=[], help="LABEL=OPTIONS option sets (tactics2, nodes2, uci-speed2)")
+    parser.add_argument("--nets", nargs="*", default=[], help="LABEL=PATH EvalFile networks (uci-identity2)")
+    parser.add_argument("--speed-nodes", type=int, default=300_000)
+    parser.add_argument("--speed-positions", type=int, default=60)
+    parser.add_argument("--rounds", type=int, default=12)
+    parser.add_argument("--eval-file", default=None, help="EvalFile network for uci-speed2")
+    parser.add_argument("--pairs", type=int, default=200, help="opening pairs (time-adjusted)")
+    parser.add_argument("--tag", default="", help="prefix of the output file name (tactics2, uci-speed2)")
     args = parser.parse_args()
     tool = args.tool or build_tool(Path(os.environ.get("TMPDIR", "/tmp")) / "chessbot-qs-check")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -740,10 +1039,10 @@ def main() -> None:
             key = "selective_on" if selective else "selective_off"
             report[key] = nodes_report(tool, fens, configs, selective, depths, (20_000, 200_000), args.workers)
             print(key, "done", flush=True)
-        (args.out / "nodes-raw.json").write_text(json.dumps(report) + "\n")
+        (args.out / (args.tag + "nodes-raw.json")).write_text(json.dumps(report) + "\n")
         compact = {k: {kk: vv for kk, vv in v.items() if not kk.startswith("raw_")}
                    for k, v in report.items() if isinstance(v, dict)}
-        (args.out / "nodes.json").write_text(json.dumps(compact, indent=1) + "\n")
+        (args.out / (args.tag + "nodes.json")).write_text(json.dumps(compact, indent=1) + "\n")
         print(json.dumps(compact["selective_on"]["nodes_to_depth"], indent=1))
     if args.command == "mates":
         mates = build_mate_set(tool)
@@ -772,9 +1071,43 @@ def main() -> None:
         print(json.dumps({k: v for k, v in report.items() if k != "per_round"}, indent=1))
     if args.command == "time-adjusted":
         report = time_adjusted_match(args.branch_uci, args.options, args.ratio, args.seed,
-                                     [tuple(map(int, x.split(":"))) for x in args.excluded])
+                                     [tuple(map(int, x.split(":"))) for x in args.excluded], pairs=args.pairs,
+                                     raw_out=args.out / "time-adjusted-raw.json")
         (args.out / "time-adjusted.json").write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps(report, indent=1))
+    if args.command == "mates2":
+        mates = build_mate_sets(tool, workers=args.workers)
+        (args.out / "mate-positions.json").write_text(json.dumps(mates, indent=1) + "\n")
+        print({k: v for k, v in mates.items() if not isinstance(v, list)})
+    if args.command in ("nodes2", "tactics2", "uci-speed2"):
+        named = dict(x.split("=", 1) for x in args.sets)
+    if args.command == "nodes2":
+        fens = json.loads(STAGE1_POSITIONS.read_text())["fens"]
+        configs = list(named.values())
+        report = nodes_report(tool, fens, configs, True, range(2, 11), (20_000, 200_000), args.workers, base=STAGE2_BASE)
+        report["labels"] = {label: opts for label, opts in named.items()}
+        (args.out / (args.tag + "nodes-raw.json")).write_text(json.dumps(report) + "\n")
+        compact = {k: v for k, v in report.items() if not k.startswith("raw_")}
+        (args.out / (args.tag + "nodes.json")).write_text(json.dumps(compact, indent=1) + "\n")
+        print(json.dumps(compact["nodes_to_depth"], indent=1))
+    if args.command == "tactics2":
+        mates = json.loads((args.out / "mate-positions.json").read_text())
+        report = tactics_report(tool, mates, {label: ",".join(x for x in (STAGE2_BASE, opts) if x and x != "-")
+                                              for label, opts in named.items()}, workers=args.workers)
+        name = args.out / (args.tag + "tactics.json" if args.tag else "tactics.json")
+        name.write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps({k: v for k, v in report.items() if k != "found_flags"}, indent=1))
+    if args.command == "uci-identity2":
+        nets = dict(x.split("=", 1) for x in args.nets)
+        report = uci_identity2_report(args.main_uci, args.branch_uci, nets)
+        (args.out / "uci-identity.json").write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
+    if args.command == "uci-speed2":
+        fens = json.loads(STAGE1_POSITIONS.read_text())["fens"][:args.speed_positions]
+        sets = {label: opts for label, opts in named.items()}
+        report = uci_speed2_report(args.branch_uci, fens, sets, args.speed_nodes, args.rounds, args.eval_file)
+        (args.out / (args.tag + "speed.json" if args.tag else "speed.json")).write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps({k: v for k, v in report.items() if k != "per_round"}, indent=1))
     if args.command == "speed":
         fens = json.loads((args.out / "positions.json").read_text())["fens"]
         sets = ["selective", "selective,see", "selective,delta", "selective,see,delta"]

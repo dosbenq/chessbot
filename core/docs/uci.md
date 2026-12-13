@@ -93,9 +93,42 @@ benchmark runs with warm positions and the first move of a game does not.
 | `Selective` | check | false | null-move pruning and late-move reductions, ported exactly from `chessbot/engine/search.py` |
 | `QsSee` | check | false | capture search: skip a capture whose static exchange evaluation (`core/see.hpp`) is negative; never in check |
 | `QsDelta` | check | false | capture search: skip a capture (never a promotion, never in check) that cannot lift the stand-pat score to alpha with the victim's value (P 100, N 340, B 370, R 520, Q 1030) and a margin of 200 centipawns |
+| `QsDeltaChecks` | check | false | with `QsDelta`: a capture that gives check is never skipped by the delta bound (issue 122); no effect without `QsDelta` |
+| `Rfp` | check | false | reverse futility: at depth 1 to 4, not in check, not on the principal line, neither bound a mate score: return `static eval - 200 * depth` when that is at least beta |
+| `Futility` | check | false | at depth 1 to 3, under the same conditions: skip quiet, non-promoting, non-checking moves (never the first move or the hash move) when `static eval + 50 + 150 * depth` is not above alpha |
+| `Lmp` | check | false | late-move pruning: at depth 1 to 4, under the same conditions: after the first `3 + depth * depth` quiet moves skip the other quiet, non-promoting, non-checking moves (never the hash move) |
+| `CheckExt` | check | false | search one ply deeper at a node where the side to move is in check, while `ply < 2 * (depth of the iteration)` and `ply + depth < 96`: bounded whatever the checks |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
+
+### Shallow pruning and the check extension (issue 109, stage 2)
+
+`Rfp`, `Futility`, `Lmp`, `CheckExt` and `QsDeltaChecks` are off by default and independent of each
+other; with all of them off the search is, node for node, the search that did not have them.
+
+* **Principal node.** The search has no null-window principal variation search, so "window wider
+  than one" holds nearly everywhere and says nothing. A node is principal here when it lies on the
+  chain of first moves from the root: the first root move (the previous iteration's best move) and,
+  below it, each node's first move, all searched with the full window. Nothing on that chain is pruned.
+  A root move searched later is not principal, so if it turns out best it was not protected while it
+  was searched (there is no re-search of it).
+* **No pruning in check and none against a mate bound.** `Rfp`, `Futility` and `Lmp` do nothing when
+  the side to move is in check or when alpha or beta is a mate score (|score| above 29,872). An open
+  bound (plus or minus 1,000,000, meaning "no bound yet") is not a mate score, but `Rfp` needs a finite
+  beta and `Futility` a finite alpha. `Futility` and `Lmp` never skip the first move of a node, the
+  hash move, a promotion, a capture or a move that gives check, and never once the best score found
+  at the node is a mated score, so a node always returns a score that was searched.
+* **The static evaluation** is taken at most once per node through the evaluator, before any move is
+  made, and is shared by `Rfp`, `Futility` and the null-move test; it works with the classic evaluation
+  and both network formats. With the options off it is called exactly as before.
+* **`CheckExt`** adds one ply at a node in check. It is bounded in two ways: only while
+  `ply < 2 * (depth of the iteration)` (so the first iteration, which cannot be aborted, extends at most
+  twice) and only while `ply + depth + 1 <= 96` (an extension raises `ply + depth` by one, every other
+  step leaves it unchanged, so no line is longer than 96 plies whatever the checks); and the node budget
+  ends every iteration after the first as before.
+* **`QsDeltaChecks`** exempts a capture that gives check from the `QsDelta` bound. The check is made only
+  for a capture that the bound would skip.
 
 ### The network and selective search
 
