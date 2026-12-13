@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import random
+import resource
 import shutil
 import statistics
 import subprocess
@@ -464,23 +465,29 @@ def speed(work: Path, nets: dict[str, Net], rounds: int) -> dict:
         ("network, refresh at every evaluation, selective", refresh, True, True),
     ]
 
-    def one(binary: Path, network: bool, selective: bool) -> tuple[int, float]:
+    def one(binary: Path, network: bool, selective: bool) -> tuple[int, float, float]:
         lines = [f"setoption name EvalFile value {nets['shipped'].bin}" if network else "isready",
                  f"setoption name Selective value {'true' if selective else 'false'}", "bench", "quit"]
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         done = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=3600)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
         fields = done.stdout.split("bench")[-1].split()
-        return int(fields[fields.index("nodes") + 1]), float(fields[fields.index("nps") + 1])
+        nodes_run = int(fields[fields.index("nodes") + 1])
+        cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+        return nodes_run, float(fields[fields.index("nps") + 1]), nodes_run / cpu  # wall-clock nps, nodes per CPU second
 
     loads = [os.getloadavg()]
     samples: dict[str, list[float]] = {name: [] for name, *_ in configs}
+    cpu_samples: dict[str, list[float]] = {name: [] for name, *_ in configs}
     nodes: dict[str, list[int]] = {name: [] for name, *_ in configs}
     for r in range(rounds):
         order = configs[r % len(configs):] + configs[:r % len(configs)]  # rotate: no configuration always goes first
         if r % 2:
             order = order[::-1]
         for name, binary, network, selective in order:
-            n, nps = one(binary, network, selective)
+            n, nps, per_cpu = one(binary, network, selective)
             samples[name].append(nps)
+            cpu_samples[name].append(per_cpu)
             nodes[name].append(n)
         loads.append(os.getloadavg())
 
@@ -490,15 +497,22 @@ def speed(work: Path, nets: dict[str, Net], rounds: int) -> dict:
                 "relative_spread": (max(values) - min(values)) / median, "per_round": values}
 
     table = {name: summary(v) | {"nodes_per_run": sorted(set(nodes[name]))} for name, v in samples.items()}
-    ratios = {}
+    cpu_table = {name: summary(v) for name, v in cpu_samples.items()}
+    ratios, cpu_ratios = {}, {}
     for suffix in ("", ", selective"):
-        incremental = samples[f"network, incremental{suffix}"]
-        refreshed = samples[f"network, refresh at every evaluation{suffix}"]
-        classic_s = samples[f"classic{suffix}"]
-        ratios[f"incremental / refresh{suffix}"] = summary([a / b for a, b in zip(incremental, refreshed)])
-        ratios[f"network (incremental) / classic{suffix}"] = summary([a / b for a, b in zip(incremental, classic_s)])
+        for store, data in ((ratios, samples), (cpu_ratios, cpu_samples)):
+            incremental = data[f"network, incremental{suffix}"]
+            refreshed = data[f"network, refresh at every evaluation{suffix}"]
+            classic_s = data[f"classic{suffix}"]
+            store[f"incremental / refresh{suffix}"] = summary([a / b for a, b in zip(incremental, refreshed)])
+            store[f"network (incremental) / classic{suffix}"] = summary([a / b for a, b in zip(incremental, classic_s)])
     spread = max(t["relative_spread"] for t in table.values())
-    return {"rounds": rounds, "configurations": table, "ratios": ratios, "provisional": spread > 0.15,
+    cpu_spread = max(t["relative_spread"] for t in cpu_table.values())
+    return {"rounds": rounds, "configurations": table, "ratios": ratios,
+            "per_cpu_second": {"configurations": cpu_table, "ratios": cpu_ratios,
+                               "note": "nodes divided by the CPU time (user plus system) the child process used, "
+                                       "which a busy machine disturbs much less than wall-clock time"},
+            "provisional": spread > 0.15, "provisional_per_cpu_second": cpu_spread > 0.15,
             "load_average_1_5_15": loads, "logical_cpus": os.cpu_count(),
             "machine": {"system": platform.system(), "machine": platform.machine(),
                         "compiler": subprocess.run([compiler() or "c++", "--version"], capture_output=True,
@@ -534,12 +548,31 @@ def match(args: argparse.Namespace, nets: dict[str, Net]) -> int:
         a = f"{network}@nodes={args.network_nodes}@EvalFile={net}@Selective=true"
         b = f"{classic}@nodes={args.nodes}"
         nodes = args.nodes
+    # A path that cannot be loaded only prints `info string error`, and the "network" player would be classic.
+    # So before any game: the engine, set up through a UCI library as the arena does, must answer differently.
+    if not arena_self_check(binary, net, selective=(args.which == "selective-network")):
+        raise SystemExit(f"refusing to run: {net} did not change the engine's answers")
     original = run_test.with_budget
     run_test.with_budget = lambda spec, n: spec if "@nodes=" in spec else original(spec, n)
     argv = ["run_test.py", "--a", a, "--b", b, "--nodes", str(nodes), "--elo0", "0", "--elo1", "20",
             "--seed", str(args.seed), "--workers", str(args.workers), "--log", str(args.log)]
     sys.argv = argv
     return run_test.main()
+
+
+def arena_self_check(binary: Path, net: Path, selective: bool) -> bool:
+    import chess.engine
+
+    def answer(options: dict) -> tuple:
+        with chess.engine.SimpleEngine.popen_uci(str(binary), timeout=120) as engine:
+            engine.configure(options)
+            info = engine.analyse(chess.Board(), chess.engine.Limit(nodes=3000))
+            return str(info["score"].relative), info["nodes"]
+
+    with_net = answer({"EvalFile": str(net), "Selective": selective})
+    classic = answer({"Selective": selective})
+    print(f"self-check: with the network {with_net}, classic {classic}", flush=True)
+    return with_net != classic
 
 
 def self_check(nets: dict[str, Net], binary: Path, spec_extra: str = "") -> dict:

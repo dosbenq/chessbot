@@ -1,0 +1,15 @@
+{
+  "commands": 4007,
+  "searches": 1505,
+  "bytes_compared": 107356,
+  "stdout_identical": true,
+  "stderr_identical": true,
+  "exit_status": [
+    0,
+    0
+  ],
+  "stdout_sha256": "9a28ca88ff78b0806bb87c44a275c7d672572e37e89fe36f703f28e3c21b7862",
+  "reference": "UCI engine built from core/ at 6b47fb8",
+  "excluded": "`uci` (it lists two more options by design), timed `go` and `bench` (they print or depend on a clock)",
+  "seed": 9301
+}
