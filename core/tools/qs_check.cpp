@@ -12,7 +12,8 @@
 //                               with every option set, the order of the sets rotating from
 //                               round to round, and prints "round options nodes seconds"
 //
-// "options" is a comma separated list of: selective, see, delta, or "-" for none.
+// "options" is a comma separated list of: selective, see, delta, deltachecks, rfp, futility,
+// lmp, checkext (the last five are issue #109 stage 2), or "-" for none.
 // Zero means no limit for depth and nodes. The wall clock is read here, in the tool, to
 // measure throughput; the search itself reads no clock.
 #include "../search.hpp"
@@ -47,6 +48,11 @@ SearchOptions parse_options(const std::string& text) {
         if (word == "selective") options.selective = true;
         else if (word == "see") options.qs_see = true;
         else if (word == "delta") options.qs_delta = true;
+        else if (word == "deltachecks") options.qs_delta_checks = true;
+        else if (word == "rfp") options.rfp = true;
+        else if (word == "futility") options.futility = true;
+        else if (word == "lmp") options.lmp = true;
+        else if (word == "checkext") options.check_ext = true;
         else throw std::invalid_argument("unknown option " + word);
     }
     return options;

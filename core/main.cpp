@@ -198,6 +198,8 @@ struct Engine {
     std::int64_t selective = 0;
     // Capture search pruning (issue #109, stage 1): check options (0 or 1).
     std::int64_t qs_see = 0, qs_delta = 0;
+    // Shallow pruning and the check extension (issue #109, stage 2): check options (0 or 1).
+    std::int64_t rfp = 0, futility = 0, lmp = 0, check_ext = 0, qs_delta_checks = 0;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -215,6 +217,11 @@ struct Engine {
             {Option::Check, "Selective", &selective, 0, 0, 1},
             {Option::Check, "QsSee", &qs_see, 0, 0, 1},
             {Option::Check, "QsDelta", &qs_delta, 0, 0, 1},
+            {Option::Check, "QsDeltaChecks", &qs_delta_checks, 0, 0, 1},
+            {Option::Check, "Rfp", &rfp, 0, 0, 1},
+            {Option::Check, "Futility", &futility, 0, 0, 1},
+            {Option::Check, "Lmp", &lmp, 0, 0, 1},
+            {Option::Check, "CheckExt", &check_ext, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -225,6 +232,11 @@ struct Engine {
         options.selective = selective != 0;
         options.qs_see = qs_see != 0;
         options.qs_delta = qs_delta != 0;
+        options.qs_delta_checks = qs_delta_checks != 0;
+        options.rfp = rfp != 0;
+        options.futility = futility != 0;
+        options.lmp = lmp != 0;
+        options.check_ext = check_ext != 0;
         options.evaluator = network.get();
         return options;
     }
@@ -276,7 +288,7 @@ struct Engine {
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
             // The speed depends on the search being run, so it is measured again.
-            if (o.value == &selective || o.value == &qs_see || o.value == &qs_delta) measured_nps = static_cast<std::uint64_t>(nps);
+            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
