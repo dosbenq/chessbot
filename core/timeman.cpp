@@ -18,9 +18,9 @@ std::int64_t allotted_ms(const ClockState& clock, int overhead_ms) {
     const std::int64_t usable = std::max<std::int64_t>(0, clamp_ms(clock.time_ms) - overhead);
     const int moves_left =
         std::clamp(clock.moves_to_go > 0 ? clock.moves_to_go : default_moves_left, 1, max_moves_left);
-    // An equal share of the time left plus most of the increment. The increment
+    // An equal share of the time left plus half of the increment. The increment
     // arrives only after the move, so `usable` still bounds what may be spent.
-    const std::int64_t share = usable / moves_left + clamp_ms(clock.inc_ms) * 3 / 4;
+    const std::int64_t share = usable / moves_left + clamp_ms(clock.inc_ms) / 2;
     // Keep half in reserve unless this is the last move before the next control.
     const std::int64_t cap = moves_left == 1 ? usable : usable / 2;
     return std::min(share, cap);

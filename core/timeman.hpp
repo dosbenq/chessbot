@@ -16,7 +16,7 @@ struct ClockState {
 struct Speed {
     std::uint64_t nps = 0;     // measured nodes per second; 0 means unknown
     int overhead_ms = 30;      // reserved per move for I/O and scheduling delay
-    int safety_percent = 80;   // share of the measured speed we plan to rely on
+    int safety_percent = 70;   // share of the measured speed we plan to rely on
 };
 
 constexpr int default_moves_left = 30;  // horizon when the clock has no moves-to-go

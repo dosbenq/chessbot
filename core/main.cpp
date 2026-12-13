@@ -113,7 +113,7 @@ bool same_name(const std::string& a, const std::string& b) {
 struct Engine {
     std::optional<Position> current{Position(start_fen)};
     // Settings. Nps = 0 means "measure on the first timed go".
-    std::int64_t nps = 0, overhead_ms = 30, speed_percent = 80, infinite_nodes = 2'000'000;
+    std::int64_t nps = 0, overhead_ms = 30, speed_percent = 70, infinite_nodes = 2'000'000;
     // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
     std::uint64_t measured_nps = 0;
     // `go infinite` computes its result at once but may only announce it on `stop`.
@@ -123,7 +123,7 @@ struct Engine {
         return {
             {Option::Spin, "Nps", &nps, 0, 0, 10'000'000'000},
             {Option::Spin, "MoveOverhead", &overhead_ms, 30, 0, 60'000},
-            {Option::Spin, "SpeedPercent", &speed_percent, 80, 1, 100},
+            {Option::Spin, "SpeedPercent", &speed_percent, 70, 1, 100},
             {Option::Spin, "InfiniteNodes", &infinite_nodes, 2'000'000, 1, 4'000'000'000},
         };
     }

@@ -69,7 +69,7 @@ def model_allotted(time_ms: int, inc_ms: int, togo: int, overhead: int) -> int:
     """An independent restatement of the documented rule (core/docs/uci.md)."""
     usable = max(0, min(max(time_ms, 0), MAX_MS) - min(max(overhead, 0), 1_000_000))
     moves_left = min(max(togo if togo > 0 else 30, 1), 100)
-    share = usable // moves_left + min(max(inc_ms, 0), MAX_MS) * 3 // 4
+    share = usable // moves_left + min(max(inc_ms, 0), MAX_MS) // 2
     return min(share, usable if moves_left == 1 else usable // 2)
 
 
@@ -186,7 +186,7 @@ def test_movetime_budget(core_binary):
          "budget movetime 100 nps 100000 overhead 0 percent 100"],
     )
     assert lines == [
-        f"budget nodes {model_nodes(970, 100_000, 80)}",
+        f"budget nodes {model_nodes(970, 100_000, 70)}",
         "budget nodes 1",
         "budget nodes 1",
         "budget nodes 10000",
@@ -264,8 +264,8 @@ def test_setoption_changes_the_budget_and_bad_ones_change_nothing(core_binary):
     assert len(errors) == 6, lines
     first, second, third, fourth, last = [line for line in lines if line.startswith("budget")]
     assert first.endswith("nodes 1")
-    assert second == f"budget allotted_ms {model_allotted(10_000, 0, 0, 30)} nodes {model_nodes(model_allotted(10_000, 0, 0, 30), 1_000_000, 80)}"
-    assert third == f"budget allotted_ms {model_allotted(10_000, 0, 0, 0)} nodes {model_nodes(model_allotted(10_000, 0, 0, 0), 1_000_000, 80)}"
+    assert second == f"budget allotted_ms {model_allotted(10_000, 0, 0, 30)} nodes {model_nodes(model_allotted(10_000, 0, 0, 30), 1_000_000, 70)}"
+    assert third == f"budget allotted_ms {model_allotted(10_000, 0, 0, 0)} nodes {model_nodes(model_allotted(10_000, 0, 0, 0), 1_000_000, 70)}"
     assert fourth == f"budget allotted_ms {model_allotted(10_000, 0, 0, 0)} nodes {model_nodes(model_allotted(10_000, 0, 0, 0), 1_000_000, 100)}"
     assert last == fourth
 
@@ -517,6 +517,7 @@ def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_p
     clocks = {chess.WHITE: base_s * 1000, chess.BLACK: base_s * 1000}
     inc = inc_s * 1000
     moves, flagged, illegal, error = [], None, None, None
+    lowest = base_s * 1000  # lowest clock seen after a move, before the increment
     with (
         chess.engine.SimpleEngine.popen_uci(str(binary), timeout=60) as white,
         chess.engine.SimpleEngine.popen_uci(str(binary), timeout=60) as black,
@@ -539,6 +540,7 @@ def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_p
                 break
             used = (time.perf_counter() - started) * 1000
             clocks[side] -= used
+            lowest = min(lowest, clocks[side])
             if result.move is None or result.move not in board.legal_moves:
                 illegal = str(result.move)
                 break
@@ -556,6 +558,7 @@ def play_clock_game(binary: Path, index: int, base_s: float, inc_s: float, max_p
         "flagged": flagged,
         "illegal": illegal,
         "error": error,
+        "lowest_clock_ms": round(lowest, 1),
         "moves": moves,
     }
 
@@ -590,6 +593,7 @@ def summarize(results: list[dict], base_s: float, inc_s: float, load: tuple[floa
         "used_over_allotted_median": round(pct(ratios, 0.5), 3),
         "used_over_allotted_p95": round(pct(ratios, 0.95), 3),
         "used_over_allotted_max": round(ratios[-1], 3),
+        "lowest_clock_ms_any_game": min(r["lowest_clock_ms"] for r in results),
         "moves_over_allotted": sum(o > 0 for o in over),
         "moves_over_allotted_by_more_than_overhead": sum(o > OVERHEAD_MS for o in over),
         "worst_overrun_ms": round(max(over), 1),
