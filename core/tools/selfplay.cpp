@@ -12,7 +12,8 @@
 //   --games N          number of games, indices A .. A+N-1
 //   --nodes B          node budget of every search (the search is told nodes=B, depth unlimited)
 //   --selective 0|1    null-move pruning and late-move reductions (default 1)
-//   --eval-file PATH   exported network (scripts/export_net_for_core.py); default the classic evaluation
+//   --eval-file PATH   exported network, exact or integer (scripts/export_net_for_core.py [--format int]; the
+//                      file's first four bytes choose, as for the UCI EvalFile option); default the classic evaluation
 //   --random-plies K   the first K plies are uniformly random legal moves (default 8)
 //   --max-plies M      a game longer than M plies is a draw (default 1000)
 //   --win-cp T --win-count C    end the game as a win for a side whose score has been >= T for
@@ -41,11 +42,12 @@
 // How a position is searched: exactly as core/main.cpp answers `go nodes B` after
 // `position startpos moves ...`: search(board, history, 0, B, options) with the history
 // that main.cpp keeps (cleared at every irreversible move, the root last), the same
-// SearchOptions, and, for a network, scores clamped to +-max_static_score. Each search is
+// SearchOptions, and, for a network, the same adapter (core/network_evaluator.hpp: the same loader and
+// scores clamped to +-max_static_score). Each search is
 // a fresh Search (its table starts empty), so the stored score of a position is what the
 // engine returns for it with that history and nothing else.
 #include "../board.hpp"
-#include "../nnue.hpp"
+#include "../network_evaluator.hpp"
 #include "../search.hpp"
 
 #include <algorithm>
@@ -93,42 +95,6 @@ struct Rng {
     std::uint64_t state;
     // Uniform in [0, n); the modulo bias is below 2^-56 for n <= 256, irrelevant for data variety.
     std::uint64_t below(std::uint64_t n) { return splitmix_step(state) % n; }
-};
-
-// -------------------------------------------------------------- the network
-
-// The same adapter as core/main.cpp (NetworkState / NetworkEvaluator), written against the
-// public nnue.hpp because main.cpp's copy is private to that file: scores clamped to
-// +-max_static_score so a network can never report a mate. tests/test_selfplay.py proves
-// the equality with the engine, search for search, with a network.
-int clamp_static(int centipawns) { return std::clamp(centipawns, -max_static_score, max_static_score); }
-
-class NetworkState final : public EvalState {
-public:
-    NetworkState(const nnue::Network& network, const Board& root) : stack_(network) { stack_.refresh(root); }
-    void push(const Board& after, const PieceChanges& changes) override { stack_.push(after, changes); }
-    void pop() override { stack_.pop(); }
-    int evaluate(const Board&) override { return clamp_static(stack_.evaluate()); }
-    int depth() const override { return stack_.depth(); }
-
-private:
-    nnue::AccumulatorStack stack_;
-};
-
-class NetworkEvaluator final : public Evaluator {
-public:
-    explicit NetworkEvaluator(nnue::Network network) : network_(std::move(network)) {}
-    int evaluate(const Board& board) const override {
-        nnue::AccumulatorStack stack(network_);
-        stack.refresh(board);
-        return clamp_static(stack.evaluate());
-    }
-    std::unique_ptr<EvalState> start(const Board& root) const override {
-        return std::make_unique<NetworkState>(network_, root);
-    }
-
-private:
-    nnue::Network network_;
 };
 
 // -------------------------------------------------------------- rules
@@ -354,8 +320,8 @@ Options parse(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         const Options opt = parse(argc, argv);
-        std::unique_ptr<NetworkEvaluator> network;
-        if (!opt.eval_file.empty()) network = std::make_unique<NetworkEvaluator>(nnue::Network::load(opt.eval_file));
+        std::unique_ptr<Evaluator> network;
+        if (!opt.eval_file.empty()) network = load_network_evaluator(opt.eval_file);
         SearchOptions search_options;
         search_options.selective = opt.selective;
         search_options.evaluator = network.get();

@@ -1,5 +1,4 @@
-#include "nnue.hpp"
-#include "nnue_int.hpp"
+#include "network_evaluator.hpp"
 #include "search.hpp"
 #include "timeman.hpp"
 
@@ -94,82 +93,6 @@ std::int64_t signed_number(std::istream& args) {
     if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::invalid_argument("expected integer");
     return value;
 }
-
-// --------------------------------------------------------------- the network
-
-// The network behind the search's evaluator seam (search.hpp). The weights are read once,
-// by the EvalFile option, and are never touched by a search. Scores are clamped to
-// +-max_static_score so that a network can never report a mate; the Python reference
-// (chessbot/nn/core_reference.py) clamps the same way.
-//
-// Build flags for tests and measurements (the first two change no answer, the third is wrong on purpose):
-//   -DCORE_CHECK_EVAL_STATE  every node compares the incremental state with a full
-//                            refresh (and its depth with the ply) and aborts on a difference
-//   -DCORE_NETWORK_REFRESH   no incremental update: every evaluation is a full refresh,
-//                            what a stateless evaluator seam would have to do
-//   -DCORE_TEST_DROP_CAPTURE_CHANGES  with the check: a wrong update, to show the check stops it
-int clamp_static(int centipawns) {
-    return std::clamp(centipawns, -max_static_score, max_static_score);
-}
-
-class NetworkState final : public EvalState {
-public:
-    NetworkState(const nnue::Network& network, const Board& root) : network_(network), stack_(network) {
-        stack_.refresh(root);
-    }
-#ifdef CORE_NETWORK_REFRESH
-    void push(const Board&, const PieceChanges&) override { ++depth_; }
-    void pop() override { --depth_; }
-    int evaluate(const Board& board) override {
-        stack_.refresh(board);
-        return clamp_static(stack_.evaluate());
-    }
-    int depth() const override { return depth_; }
-#else
-    void push(const Board& after, const PieceChanges& changes) override {
-#ifdef CORE_TEST_DROP_CAPTURE_CHANGES
-        // Test only: a deliberately wrong update (a capture changes nothing), to show that
-        // CORE_CHECK_EVAL_STATE stops it.
-        if (changes.count == 3) {
-            stack_.push(after, PieceChanges{});
-            return;
-        }
-#endif
-        stack_.push(after, changes);
-    }
-    void pop() override { stack_.pop(); }
-    int evaluate(const Board&) override { return clamp_static(stack_.evaluate()); }
-    int depth() const override { return stack_.depth(); }
-    bool consistent(const Board& board) const override {
-        nnue::Accumulator fresh;
-        fresh.turn = board.turn;
-        for (const bool view : {WHITE, BLACK}) network_.refresh_view(board, view, fresh.view[view].data());
-        return nnue::same_state(fresh, stack_.accumulator(), network_.hidden());
-    }
-#endif
-
-private:
-    [[maybe_unused]] const nnue::Network& network_;
-    nnue::AccumulatorStack stack_;
-    [[maybe_unused]] int depth_ = 0;
-};
-
-class NetworkEvaluator final : public Evaluator {
-public:
-    explicit NetworkEvaluator(nnue::Network network) : network_(std::move(network)) {}
-    // The stateless path: a full refresh of the one position.
-    int evaluate(const Board& board) const override {
-        nnue::AccumulatorStack stack(network_);
-        stack.refresh(board);
-        return clamp_static(stack.evaluate());
-    }
-    std::unique_ptr<EvalState> start(const Board& root) const override {
-        return std::make_unique<NetworkState>(network_, root);
-    }
-
-private:
-    nnue::Network network_;
-};
 
 // ---------------------------------------------------------------- options
 
@@ -299,15 +222,8 @@ struct Engine {
     // refused, with the reason, and the previous evaluator stays.
     void set_eval_file(const std::string& path) {
         std::unique_ptr<Evaluator> next;
-        if (!path.empty() && path != "<empty>") {
-            // The file's first four bytes select the kind; anything else goes to the exact loader,
-            // which refuses it with its own message, as before.
-            if (nnue_int::is_integer_network_file(path)) {
-                next = nnue_int::load_evaluator(path);  // throws on a bad file
-            } else {
-                next = std::make_unique<NetworkEvaluator>(nnue::Network::load(path));  // throws on a bad file
-            }
-        }
+        // The file's first four bytes select the kind (network_evaluator.hpp).
+        if (!path.empty() && path != "<empty>") next = load_network_evaluator(path);  // throws on a bad file
         network = std::move(next);
         measured_nps = static_cast<std::uint64_t>(nps);  // the speed changes with the evaluator
     }

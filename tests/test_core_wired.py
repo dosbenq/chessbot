@@ -315,15 +315,13 @@ def test_assertion_mode_catches_a_wrong_accumulator(work, nets):
 
 def test_no_clock_in_the_search_or_the_evaluation():
     code = lambda text: re.sub(r"//[^\n]*", "", text)  # noqa: E731
-    for name in ("search.cpp", "search.hpp", "nnue.cpp", "nnue.hpp", "evaluate.cpp"):
+    # The network adapter (it moved out of main.cpp, the one file that reads a clock, in issue #106) is held to
+    # the same rule as the search and the evaluation: nothing in it may read a clock or a source of randomness.
+    for name in ("search.cpp", "search.hpp", "nnue.cpp", "nnue.hpp", "evaluate.cpp",
+                 "network_evaluator.cpp", "network_evaluator.hpp"):
         text = code((REPO_ROOT / "core" / name).read_text())
-        for forbidden in ("chrono", "<ctime>", "time(", "clock(", "steady_clock", "rand(", "random", "getenv"):
+        for forbidden in ("chrono", "<ctime>", "time(", "clock(", "steady_clock", "Steady", "rand(", "random", "getenv"):
             assert forbidden not in text, (name, forbidden)
-    main = (REPO_ROOT / "core" / "main.cpp").read_text()
-    adapter = code(main[main.index("// --------------------------------------------------------------- the network"):
-                        main.index("// ---------------------------------------------------------------- options")])
-    for forbidden in ("Steady", "chrono", "time(", "clock("):
-        assert forbidden not in adapter, forbidden
 
 
 def test_build_script_passes_the_fp_contract_flag():
