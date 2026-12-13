@@ -421,6 +421,15 @@ def test_exporter_refuses_what_cannot_be_represented_or_could_overflow(key, valu
         export.quantise_int(arrays)
 
 
+@pytest.mark.parametrize("key", ["ft_weight", "ft_bias", "out_weight", "out_bias"])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_exporter_refuses_non_finite_values(key, bad):
+    arrays = _arrays(64, ft=0.1, out=0.1)
+    arrays[key].reshape(-1)[0] = bad
+    with pytest.raises(ValueError, match="non-finite"):
+        export.quantise_int(arrays)
+
+
 def test_exporter_accepts_the_largest_representable_first_layer_sum():
     # 64 inputs of w each plus bias just fit int16 at the limit; one more unit does not
     limit = 32767
@@ -590,3 +599,28 @@ def test_no_clock_randomness_or_floating_point_in_the_integer_evaluator():
     code = "\n".join(line.split("//")[0] for line in text.splitlines())
     for word in ("chrono", "rand(", "random", "double", "float ", "time(", "fma"):
         assert word not in code, word
+
+
+def _tight_file(path: Path, weight: int, bias: int) -> Path:
+    q = {"ft_weight": np.full((768, 64), weight, "<i2"), "ft_bias": np.full(64, bias, "<i2"),
+         "out_weight": np.zeros(128, "<i2"), "out_bias": 0}
+    path.write_bytes(export.encode_int(q))
+    return path
+
+
+@pytest.mark.parametrize("weight, bias, accepted", [
+    (511, 63, True),     # 64 * 511 + 63 = 32,767: the largest sum int16 holds
+    (511, 64, False),    # 32,768
+    (-511, -64, True),   # -64 * 511 - 64 = -32,768: the smallest
+    (-511, -65, False),  # -32,769
+])
+def test_engine_loader_overflow_bound_is_exact_at_its_edge(work, tmp_path, weight, bias, accepted):
+    from scripts import run_core_wired as wired
+
+    binary = wired.build_core(work / "engine-bound") if not (work / "engine-bound").exists() else work / "engine-bound"
+    net = _tight_file(tmp_path / "tight.bin", weight, bias)
+    done = subprocess.run([str(binary)], input=f"setoption name EvalFile value {net}\nquit\n", capture_output=True,
+                          text=True, timeout=120)
+    assert ("info string error" not in done.stdout) == accepted, done.stdout
+    if not accepted:
+        assert "overflow" in done.stdout

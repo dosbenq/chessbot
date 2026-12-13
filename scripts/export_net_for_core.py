@@ -141,6 +141,8 @@ def decode(data: bytes) -> dict:
 def quantise_int(arrays: dict[str, np.ndarray]) -> dict:
     """Float arrays -> the integer arrays of the ``CBNI`` format; raises ValueError for weights it cannot hold."""
     def scaled(values: np.ndarray, bits: int, name: str, limit: int) -> np.ndarray:
+        if not np.isfinite(values).all():
+            raise ValueError(f"{name} has non-finite values")
         wide = np.rint(np.ldexp(values.astype(np.float64), bits))
         if np.abs(wide).max() > limit:
             raise ValueError(f"{name} does not fit at scale 2^{bits}: |value| up to {np.abs(values).max():.6g}, "
