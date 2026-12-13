@@ -1,0 +1,107 @@
+{
+  "what": "engine nodes per second with each evaluation (random weights), against version 1 (eval_net.npz)",
+  "positions": 40,
+  "node_budget_per_position": 1000,
+  "rounds": 5,
+  "buckets": 8,
+  "timing": "process CPU time, single process, rotating interleaved order",
+  "median_nps": {
+    "v1-256": 18938,
+    "kb8-256": 14667,
+    "kb8-512": 13707,
+    "kb8-1024": 12297,
+    "kb8-1536": 11058
+  },
+  "ratio_over_v1": {
+    "v1-256": {
+      "median": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "kb8-256": {
+      "median": 0.7846,
+      "min": 0.7714,
+      "max": 0.8184
+    },
+    "kb8-512": {
+      "median": 0.7198,
+      "min": 0.7067,
+      "max": 0.7649
+    },
+    "kb8-1024": {
+      "median": 0.6544,
+      "min": 0.6428,
+      "max": 0.6862
+    },
+    "kb8-1536": {
+      "median": 0.5854,
+      "min": 0.5826,
+      "max": 0.5923
+    }
+  },
+  "microseconds_per_evaluation": {
+    "v1-256": {
+      "median": 28.9,
+      "min": 28.2,
+      "max": 29.4
+    },
+    "kb8-256": {
+      "median": 45.3,
+      "min": 45.0,
+      "max": 46.5
+    },
+    "kb8-512": {
+      "median": 54.6,
+      "min": 53.8,
+      "max": 55.0
+    },
+    "kb8-1024": {
+      "median": 67.9,
+      "min": 66.3,
+      "max": 68.9
+    },
+    "kb8-1536": {
+      "median": 82.0,
+      "min": 80.8,
+      "max": 83.3
+    }
+  },
+  "incremental_vs_refresh": {
+    "256": {
+      "push_with_incremental_update_us": 34.5,
+      "two_view_refresh_us": 66.1,
+      "note": "push includes python-chess move making, delta computation and any king-move refresh"
+    },
+    "512": {
+      "push_with_incremental_update_us": 35.4,
+      "two_view_refresh_us": 70.9,
+      "note": "push includes python-chess move making, delta computation and any king-move refresh"
+    },
+    "1024": {
+      "push_with_incremental_update_us": 36.0,
+      "two_view_refresh_us": 79.2,
+      "note": "push includes python-chess move making, delta computation and any king-move refresh"
+    },
+    "1536": {
+      "push_with_incremental_update_us": 38.2,
+      "two_view_refresh_us": 90.7,
+      "note": "push includes python-chess move making, delta computation and any king-move refresh"
+    }
+  },
+  "load_average_1min_per_round": [
+    45.4,
+    54.3,
+    40.7,
+    35.9,
+    30.7
+  ],
+  "command": "uv run python scripts/run_kb_experiment.py speed-infer --widths 256 512 1024 1536 --buckets 8 --positions 40 --nodes 1000 --rounds 5",
+  "idle_machine": false,
+  "machine": "Darwin arm64, Python 3.12.15",
+  "cpu_count": 10,
+  "load_average_at_end_1_5_15": [
+    30.9,
+    39.5,
+    37.0
+  ]
+}

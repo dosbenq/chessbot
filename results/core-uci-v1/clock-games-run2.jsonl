@@ -1,0 +1,50 @@
+{"game": 0, "opening": "", "plies": 102, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2761.9, "moves": 102}
+{"game": 1, "opening": "e2e4 e7e5", "plies": 134, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2551.0, "moves": 132}
+{"game": 2, "opening": "d2d4 d7d5", "plies": 143, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2549.5, "moves": 141}
+{"game": 3, "opening": "c2c4 e7e5", "plies": 151, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2922.8, "moves": 149}
+{"game": 4, "opening": "g1f3 d7d5", "plies": 91, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3314.9, "moves": 89}
+{"game": 5, "opening": "e2e4 c7c5", "plies": 177, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3129.1, "moves": 175}
+{"game": 6, "opening": "d2d4 g8f6", "plies": 104, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3572.8, "moves": 102}
+{"game": 7, "opening": "e2e4 e7e6", "plies": 117, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3465.8, "moves": 115}
+{"game": 8, "opening": "c2c4 c7c5", "plies": 115, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3353.1, "moves": 113}
+{"game": 9, "opening": "e2e4 c7c6", "plies": 136, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3311.4, "moves": 134}
+{"game": 10, "opening": "", "plies": 75, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3705.6, "moves": 75}
+{"game": 11, "opening": "e2e4 e7e5", "plies": 63, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3616.9, "moves": 61}
+{"game": 12, "opening": "d2d4 d7d5", "plies": 150, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3268.7, "moves": 148}
+{"game": 13, "opening": "c2c4 e7e5", "plies": 187, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3153.8, "moves": 185}
+{"game": 14, "opening": "g1f3 d7d5", "plies": 155, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3276.6, "moves": 153}
+{"game": 15, "opening": "e2e4 c7c5", "plies": 143, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3291.2, "moves": 141}
+{"game": 16, "opening": "d2d4 g8f6", "plies": 82, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3610.2, "moves": 80}
+{"game": 17, "opening": "e2e4 e7e6", "plies": 151, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3369.4, "moves": 149}
+{"game": 18, "opening": "c2c4 c7c5", "plies": 107, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3438.8, "moves": 105}
+{"game": 19, "opening": "e2e4 c7c6", "plies": 131, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3478.0, "moves": 129}
+{"game": 20, "opening": "", "plies": 75, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3677.6, "moves": 75}
+{"game": 21, "opening": "e2e4 e7e5", "plies": 63, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3616.8, "moves": 61}
+{"game": 22, "opening": "d2d4 d7d5", "plies": 139, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3338.1, "moves": 137}
+{"game": 23, "opening": "c2c4 e7e5", "plies": 156, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3200.0, "moves": 154}
+{"game": 24, "opening": "g1f3 d7d5", "plies": 146, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3353.3, "moves": 144}
+{"game": 25, "opening": "e2e4 c7c5", "plies": 155, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3274.6, "moves": 153}
+{"game": 26, "opening": "d2d4 g8f6", "plies": 139, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3394.4, "moves": 137}
+{"game": 27, "opening": "e2e4 e7e6", "plies": 151, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3358.4, "moves": 149}
+{"game": 28, "opening": "c2c4 c7c5", "plies": 115, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3423.8, "moves": 113}
+{"game": 29, "opening": "e2e4 c7c6", "plies": 136, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3373.7, "moves": 134}
+{"game": 30, "opening": "", "plies": 75, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3688.6, "moves": 75}
+{"game": 31, "opening": "e2e4 e7e5", "plies": 63, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3725.2, "moves": 61}
+{"game": 32, "opening": "d2d4 d7d5", "plies": 117, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2843.2, "moves": 115}
+{"game": 33, "opening": "c2c4 e7e5", "plies": 51, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3703.1, "moves": 49}
+{"game": 34, "opening": "g1f3 d7d5", "plies": 143, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2577.8, "moves": 141}
+{"game": 35, "opening": "e2e4 c7c5", "plies": 189, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2454.6, "moves": 187}
+{"game": 36, "opening": "d2d4 g8f6", "plies": 139, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2838.4, "moves": 137}
+{"game": 37, "opening": "e2e4 e7e6", "plies": 161, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3233.3, "moves": 159}
+{"game": 38, "opening": "c2c4 c7c5", "plies": 107, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3418.2, "moves": 105}
+{"game": 39, "opening": "e2e4 c7c6", "plies": 51, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3863.8, "moves": 49}
+{"game": 40, "opening": "", "plies": 75, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3738.9, "moves": 75}
+{"game": 41, "opening": "e2e4 e7e5", "plies": 86, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3591.3, "moves": 84}
+{"game": 42, "opening": "d2d4 d7d5", "plies": 68, "result": "0-1", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3745.6, "moves": 66}
+{"game": 43, "opening": "c2c4 e7e5", "plies": 113, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3498.0, "moves": 111}
+{"game": 44, "opening": "g1f3 d7d5", "plies": 133, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3068.9, "moves": 131}
+{"game": 45, "opening": "e2e4 c7c5", "plies": 101, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 3548.8, "moves": 99}
+{"game": 46, "opening": "d2d4 g8f6", "plies": 185, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2308.8, "moves": 183}
+{"game": 47, "opening": "e2e4 e7e6", "plies": 117, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2684.0, "moves": 115}
+{"game": 48, "opening": "c2c4 c7c5", "plies": 95, "result": "1-0", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2789.7, "moves": 93}
+{"game": 49, "opening": "e2e4 c7c6", "plies": 147, "result": "1/2-1/2", "flagged": null, "illegal": null, "error": null, "lowest_clock_ms": 2239.8, "moves": 145}

@@ -566,6 +566,46 @@ def test_presets_and_spec_errors():
     assert "definitely-not-a-spec" in str(err.value)
 
 
+def test_serve_defaults_offer_labelled_neural_presets(monkeypatch, tmp_path):
+    from scripts import serve
+
+    seen = []
+    monkeypatch.setattr(serve, "run", lambda service, **kwargs: seen.append(service.config()))
+    assert serve.main(["--games-dir", str(tmp_path)]) == 0
+    presets = seen.pop()["presets"]
+    assert [p["id"] for p in presets[:3]] == [
+        "builtin:random", "builtin:greedy", "builtin:lookahead"
+    ]
+    engines = presets[3:]
+    assert {p["spec"] for p in engines} == {
+        "engine:nodes=5000,eval=hce",
+        "engine:nodes=2500,eval=nn",
+        "engine:nodes=5000,eval=nn",
+    }
+    assert all("hand-written" in p["label"] for p in engines if "eval=hce" in p["id"])
+    assert all("neural" in p["label"] for p in engines if "eval=nn" in p["id"])
+
+    assert serve.main(["--player", "engine:depth=2", "--games-dir", str(tmp_path)]) == 0
+    assert seen.pop()["presets"] == [{
+        "id": "engine:depth=2", "label": "engine:depth=2", "spec": "engine:depth=2"
+    }]
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_serve_reports_bad_network_weights(monkeypatch, tmp_path, capsys, corrupt):
+    from chessbot.nn import infer
+    from scripts import serve
+
+    weights = tmp_path / "broken.npz"
+    if corrupt:
+        weights.write_bytes(b"not an npz file")
+    monkeypatch.setattr(infer, "DEFAULT_WEIGHTS", weights)
+    monkeypatch.setattr(serve, "run", lambda *args, **kwargs: pytest.fail("server should not start"))
+    assert serve.main(["--player", "engine:nodes=100,eval=nn", "--games-dir", str(tmp_path)]) == 2
+    error = capsys.readouterr().err
+    assert "engine:nodes=100,eval=nn" in error and "broken.npz" in error
+
+
 def test_builtin_opponents_always_return_legal_moves():
     for preset in resolve_presets(["builtin"], think_delay=0):
         for seed in range(3):

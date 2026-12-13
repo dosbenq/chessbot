@@ -1,0 +1,75 @@
+{
+  "reference": "UCI engine built from core/ at 2f42415",
+  "stream_seed": 9301,
+  "excluded": "timed `go` and `bench` (they print a clock-dependent figure); `uci` is not in the stream (no option was added, so its answer is unchanged)",
+  "default_engine": {
+    "commands": 1087,
+    "searches": 405,
+    "bytes_compared": 28503,
+    "stdout_identical": true,
+    "stderr_identical": true,
+    "exit_status": [
+      0,
+      0
+    ],
+    "stdout_sha256": "6b202c7ae3bb126312642defa960044c143a77f2bd82115318010f294e810794"
+  },
+  "exact_float_network_full_width": {
+    "commands": 1089,
+    "searches": 405,
+    "bytes_compared": 28547,
+    "stdout_identical": true,
+    "stderr_identical": true,
+    "exit_status": [
+      0,
+      0
+    ],
+    "stdout_sha256": "f7511f83dd19b1c9df4953e7cfe6036ade62bdb955d1531967be5b6ad7d433a0"
+  },
+  "exact_float_network_selective": {
+    "commands": 1089,
+    "searches": 405,
+    "bytes_compared": 28545,
+    "stdout_identical": true,
+    "stderr_identical": true,
+    "exit_status": [
+      0,
+      0
+    ],
+    "stdout_sha256": "beb85cbf5a31f09f4d675a4c308b8bc44d004e8d4067ca0fd2b3a927a43220af"
+  },
+  "exact_float_network_parity": {
+    "searches": 1950,
+    "mismatches": 0,
+    "by_mode": {
+      "selective": {
+        "searches": 1030,
+        "mismatches": 0
+      },
+      "full-width": {
+        "searches": 920,
+        "mismatches": 0
+      }
+    },
+    "cases_sha256": "ac2a6692ebb2af0dc9fa402b04f3c989752896cbcbd70dce47985f2f8ad11154",
+    "compared": [
+      "move",
+      "score",
+      "depth",
+      "nodes"
+    ],
+    "mate_scores_raw_mismatches": 0,
+    "scale": 1.0
+  },
+  "conformance_new": {
+    "passed": 699,
+    "total": 699,
+    "exit_status": 0
+  },
+  "conformance_main": {
+    "passed": 699,
+    "total": 699,
+    "exit_status": 0
+  },
+  "ok": true
+}

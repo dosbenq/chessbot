@@ -1,0 +1,230 @@
+{
+ "binary": "UCI build of this branch",
+ "nodes": 100000,
+ "rounds": 12,
+ "positions": 100,
+ "summary": {
+  "off": {
+   "median_nodes_per_second": 5178846.38836403,
+   "median_ratio_to_off": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "QsSee": {
+   "median_nodes_per_second": 4326491.833583472,
+   "median_ratio_to_off": 0.8395495388384466,
+   "min_ratio": 0.6189406531573931,
+   "max_ratio": 0.910139180987012
+  },
+  "QsDelta": {
+   "median_nodes_per_second": 4516723.890279229,
+   "median_ratio_to_off": 0.8712135052966986,
+   "min_ratio": 0.6644641929567301,
+   "max_ratio": 1.041934643844603
+  },
+  "both": {
+   "median_nodes_per_second": 4104632.313811314,
+   "median_ratio_to_off": 0.8005405680782961,
+   "min_ratio": 0.7232828747083578,
+   "max_ratio": 0.9332447748583322
+  }
+ },
+ "load_average_1min_range": [
+  3.650390625,
+  5.3583984375
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "off": 5140286.1186566455,
+    "QsSee": 4335652.719470073,
+    "QsDelta": 4550628.384540535,
+    "both": 4091895.2379817576
+   },
+   "order": [
+    "off",
+    "QsSee",
+    "QsDelta",
+    "both"
+   ],
+   "load_before": 3.650390625,
+   "load_after": 3.93115234375
+  },
+  {
+   "nps": {
+    "QsSee": 4377291.921639662,
+    "QsDelta": 5427361.404395712,
+    "both": 4861203.821029195,
+    "off": 5208926.909627897
+   },
+   "order": [
+    "QsSee",
+    "QsDelta",
+    "both",
+    "off"
+   ],
+   "load_before": 3.93115234375,
+   "load_after": 4.0966796875
+  },
+  {
+   "nps": {
+    "QsDelta": 4389269.45810649,
+    "both": 4069583.3641809155,
+    "off": 5221294.3355434025,
+    "QsSee": 4246582.03248669
+   },
+   "order": [
+    "QsDelta",
+    "both",
+    "off",
+    "QsSee"
+   ],
+   "load_before": 4.0966796875,
+   "load_after": 4.22900390625
+  },
+  {
+   "nps": {
+    "both": 4117369.38964087,
+    "off": 5692612.853997236,
+    "QsSee": 4711628.599430825,
+    "QsDelta": 4439570.617651611
+   },
+   "order": [
+    "both",
+    "off",
+    "QsSee",
+    "QsDelta"
+   ],
+   "load_before": 4.22900390625,
+   "load_after": 4.193359375
+  },
+  {
+   "nps": {
+    "off": 5076868.658150493,
+    "QsSee": 4274554.720752625,
+    "QsDelta": 4529283.032215658,
+    "both": 4087066.5064816726
+   },
+   "order": [
+    "off",
+    "QsSee",
+    "QsDelta",
+    "both"
+   ],
+   "load_before": 4.193359375,
+   "load_after": 4.310546875
+  },
+  {
+   "nps": {
+    "QsSee": 4317330.947696871,
+    "QsDelta": 4504164.7483428,
+    "both": 4496721.413254379,
+    "off": 5093431.357399826
+   },
+   "order": [
+    "QsSee",
+    "QsDelta",
+    "both",
+    "off"
+   ],
+   "load_before": 4.310546875,
+   "load_after": 4.44580078125
+  },
+  {
+   "nps": {
+    "QsDelta": 4404247.045118834,
+    "both": 4080365.378614516,
+    "off": 5064348.027623551,
+    "QsSee": 4609261.566094488
+   },
+   "order": [
+    "QsDelta",
+    "both",
+    "off",
+    "QsSee"
+   ],
+   "load_before": 4.44580078125,
+   "load_after": 4.53662109375
+  },
+  {
+   "nps": {
+    "both": 4010057.693414767,
+    "off": 5148765.867100163,
+    "QsSee": 3629555.3600704125,
+    "QsDelta": 3421170.5566058685
+   },
+   "order": [
+    "both",
+    "off",
+    "QsSee",
+    "QsDelta"
+   ],
+   "load_before": 4.53662109375,
+   "load_after": 5.068359375
+  },
+  {
+   "nps": {
+    "off": 3994749.767642564,
+    "QsSee": 3322999.7739603296,
+    "QsDelta": 3668796.4069826053,
+    "both": 3436510.504274015
+   },
+   "order": [
+    "off",
+    "QsSee",
+    "QsDelta",
+    "both"
+   ],
+   "load_before": 5.068359375,
+   "load_after": 5.3583984375
+  },
+  {
+   "nps": {
+    "QsSee": 3782366.300093478,
+    "QsDelta": 5266579.2052584505,
+    "both": 5022356.182551073,
+    "off": 6111032.26262251
+   },
+   "order": [
+    "QsSee",
+    "QsDelta",
+    "both",
+    "off"
+   ],
+   "load_before": 5.3583984375,
+   "load_after": 5.21630859375
+  },
+  {
+   "nps": {
+    "QsDelta": 5457366.791308994,
+    "both": 4934921.342063216,
+    "off": 6252928.457957511,
+    "QsSee": 5244673.757812323
+   },
+   "order": [
+    "QsDelta",
+    "both",
+    "off",
+    "QsSee"
+   ],
+   "load_before": 5.21630859375,
+   "load_after": 5.11865234375
+  },
+  {
+   "nps": {
+    "both": 4924615.930131686,
+    "off": 6201979.076383142,
+    "QsSee": 5277031.396036506,
+    "QsDelta": 4930739.139832673
+   },
+   "order": [
+    "both",
+    "off",
+    "QsSee",
+    "QsDelta"
+   ],
+   "load_before": 5.11865234375,
+   "load_after": 4.8662109375
+  }
+ ]
+}

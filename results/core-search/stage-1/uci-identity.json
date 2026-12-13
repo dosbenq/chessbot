@@ -1,0 +1,12 @@
+{
+ "searches": 3500,
+ "bestmove_lines": 3500,
+ "output_lines": 7000,
+ "identical_output": true,
+ "differing_lines": 0,
+ "uci_lines_added": [
+  "option name QsSee type check default false",
+  "option name QsDelta type check default false"
+ ],
+ "uci_lines_removed": []
+}
