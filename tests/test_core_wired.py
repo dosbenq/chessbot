@@ -144,16 +144,18 @@ def test_reference_equals_the_core_bit_for_bit(work, nets, name):
 # ---------------------------------------------------------------- the same engine
 
 @pytest.mark.parametrize("category", wired.CATEGORIES)
-def test_compiled_engine_equals_python_engine_with_the_network(core, nets, category):
+def test_compiled_engine_equals_python_engine_with_the_network(core, checked_core, nets, category):
     cases = [c for c in wired.generate(scale=SAMPLE_SCALE) if c["category"] == category]
     assert {c["selective"] for c in cases} == {True, False}
-    report = wired.parity(core, nets, cases, workers=1)
+    report = wired.parity(core, nets, cases, workers=1, checked=checked_core)
     assert report["mismatches"] == 0, report["first_mismatches"]
+    assert report["mate_scores_compared_at_ply_resolution"]["raw_mismatches"] == 0
 
 
-def test_sample_covers_the_hard_cases(core, nets):
+def test_sample_covers_the_hard_cases(core, checked_core, nets):
     cases = wired.generate(scale=SAMPLE_SCALE)
-    report = wired.parity(core, nets, cases, workers=1)
+    report = wired.parity(core, nets, cases, workers=1, checked=checked_core)
+    assert report["mate_scores_compared_at_ply_resolution"]["raw_mismatches"] == 0
     rows = [row for per_mode in report["by_category"].values() for row in per_mode.values()]
     assert sum(r["stopped_by_node_budget"] for r in rows) >= 8, "searches that stop in the middle of an iteration"
     assert sum(r["root_in_check"] for r in rows) >= 6, "roots in check"
@@ -271,12 +273,19 @@ def test_a_saturated_network_never_reports_a_mate(core, nets):
     assert abs(int(words[words.index("cp") + 1])) == STATIC_SCORE_LIMIT  # the opponent's static value, negated
 
 
-def test_timed_search_measures_the_active_evaluator(core, nets):
+def test_timed_search_measures_the_speed_again_when_the_evaluator_changes(core, nets):
     """The speed estimate comes from the evaluator and options in force when the first timed search runs."""
-    commands = [f"setoption name EvalFile value {nets['shipped'].bin}", "bench", "setoption name EvalFile", "bench"]
-    lines = [line.split() for line in _session(core, commands, timeout=600) if line.startswith("bench")]
-    network, classic = (int(line[line.index("nps") + 1]) for line in lines)
-    assert network < classic  # the network is much slower per node; a classic estimate would hand it far too much time
+    lines = _session(core, [
+        "position startpos", "go movetime 20", "go movetime 20",
+        f"setoption name EvalFile value {nets['shipped'].bin}", "go movetime 20",
+        "setoption name Selective value true", "go movetime 20", "go movetime 20",
+        "setoption name EvalFile", "go movetime 20",
+    ], timeout=600)
+    benchmarks = [i for i, line in enumerate(lines) if line.startswith("info string benchmark")]
+    searches = [i for i, line in enumerate(lines) if line.startswith("info depth")]
+    # one measurement before the first search, then again before the first search after each change
+    assert len(searches) == 6 and len(benchmarks) == 4
+    assert [sum(b < s for b in benchmarks) for s in searches] == [1, 1, 2, 3, 3, 4]
 
 
 # ---------------------------------------------------------------- assertion mode

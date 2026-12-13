@@ -298,10 +298,34 @@ def compare(cases, python_rows, cpp_rows) -> list[dict]:
     return [{"case": c, "python": p, "cpp": q} for c, p, q in zip(cases, python_rows, cpp_rows) if p != q]
 
 
-def parity(binary: Path, nets: dict[str, Net], cases: list[dict], workers: int) -> dict:
+def raw_mate_scores(checked: Path, cases: list[dict], nets: dict[str, Net], python_rows: list[list]) -> dict:
+    """The UCI ``info`` line gives a mate in full moves, so plies 29,994 and 29,995 read alike.  A build with
+    -DCORE_CHECK_EVAL_STATE also prints the raw score; compare it, for every search with a mate score in either engine."""
+    picked = [i for i, row in enumerate(python_rows) if abs(row[1]) > MATE_BOUND]
+    subset = [cases[i] for i in picked]
+    if not subset:
+        return {"mate_scores": 0, "raw_mismatches": 0}
+    done = subprocess.run([str(checked)], input="\n".join([*uci_script(subset, nets), "quit", ""]),
+                          capture_output=True, text=True, timeout=7200)
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr[-2000:])
+    raw = [int(line.split()[-1]) for line in done.stdout.splitlines() if line.startswith("info string raw score")]
+    rows, _ = parse_uci(done.stdout)
+    if len(raw) != len(subset) or len(rows) != len(subset):
+        raise RuntimeError("raw score lines are missing")
+    bad = [{"case": c, "python": python_rows[i], "raw_cpp_score": r}
+           for c, i, r in zip(subset, picked, raw) if r != python_rows[i][1]]
+    # a mate that only one engine sees would be a mismatch of the main comparison; count the C++ side too
+    other_side = sum(abs(r) > MATE_BOUND for r in raw)
+    return {"mate_scores": len(subset), "raw_mismatches": len(bad), "cpp_mate_scores": other_side,
+            "first_raw_mismatches": bad[:3]}
+
+
+def parity(binary: Path, nets: dict[str, Net], cases: list[dict], workers: int, checked: Path | None = None) -> dict:
     py, counters = python_results(cases, nets, workers)
     cc, other, _ = uci_results(binary, cases, nets)
     bad = compare(cases, py, cc)
+    raw = raw_mate_scores(checked, cases, nets, py) if checked else None
     table = defaultdict(lambda: defaultdict(lambda: {"searches": 0, "mismatches": 0, "stopped_by_node_budget": 0,
                                                      "root_in_check": 0, "mate_scores": 0,
                                                      "scores_at_the_clamp": 0, "null_move_cutoffs": 0,
@@ -326,7 +350,7 @@ def parity(binary: Path, nets: dict[str, Net], cases: list[dict], workers: int) 
             "by_category": {k: dict(v) for k, v in table.items()},
             "networks": sorted({c["net"] for c in cases}), "cases_sha256": digest(cases),
             "compared": ["move", "score", "depth", "nodes"], "first_mismatches": bad[:5],
-            "stray_output_lines": other[:5]}
+            "stray_output_lines": other[:5], "mate_scores_compared_at_ply_resolution": raw}
 
 
 # ---------------------------------------------------------------- the default engine is unchanged
@@ -628,10 +652,11 @@ def main() -> int:
         return 0 if report["stdout_identical"] and report["stderr_identical"] else 1
     if args.step == "parity":
         cases = generate(scale=args.scale)
-        report = parity(build_core(args.work / "core-plain"), nets, cases, args.workers)
+        report = parity(build_core(args.work / "core-plain"), nets, cases, args.workers,
+                        checked=build_core(args.work / "core-check", "-DCORE_CHECK_EVAL_STATE"))
         report["seed"] = SEED
         write("parity.json", report, args.out)
-        return 0 if report["mismatches"] == 0 else 1
+        return 0 if report["mismatches"] == 0 and report["mate_scores_compared_at_ply_resolution"]["raw_mismatches"] == 0 else 1
     if args.step == "assertions":
         report = assertions(args.work, nets, args.searches, args.sanitizer_searches)
         write("assertions.json", report, args.out)

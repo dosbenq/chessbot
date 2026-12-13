@@ -420,6 +420,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     print_info(result, timed ? std::optional<std::int64_t>(ms) : std::nullopt);
 #ifdef CORE_CHECK_EVAL_STATE
     std::cout << "info string state checks " << eval_state_checks << '\n';
+    std::cout << "info string raw score " << result.score << '\n';  // the `info` line rounds a mate to full moves
     eval_state_checks = 0;
 #endif
 
