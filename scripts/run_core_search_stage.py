@@ -946,6 +946,44 @@ def uci_identity2_report(main_binary: Path, branch_binary: Path, nets: dict[str,
     }
 
 
+def uci_identity_on_report(old_binary: Path, new_binary: Path, option_sets: dict[str, str],
+                           nets: dict[str, str], subset: int = 700) -> dict:
+    """Two UCI binaries with options ON: for every option set (comma separated option names, on top
+    of Selective as each case says and QsSee on) over the 3,500 classic cases of identity_cases(),
+    and over ``subset`` of them with each network file, every output line (info and bestmove: move,
+    score, depth, nodes) must be equal. Used to prove that a change which must not change what is
+    searched (stage 2 follow-up, part 2) did not."""
+    cases = [c for c in identity_cases() if c.get("evaluator", "classic") == "classic"]
+    rng = random.Random(IDENTITY2_SEED)
+    plan = [("classic", None, cases)] + [(label, path, rng.sample(cases, subset)) for label, path in nets.items()]
+    runs, total, differing, in_check = [], 0, 0, 0
+    for label, path, chosen in plan:
+        for set_name, options in option_sets.items():
+            for selective in (True, False):
+                group = [c for c in chosen if bool(c["selective"]) == selective]
+                config = [f"setoption name Selective value {'true' if selective else 'false'}",
+                          "setoption name QsSee value true"]
+                config += [f"setoption name {name} value true" for name in options.split(",") if name]
+                if path:
+                    config.append(f"setoption name EvalFile value {path}")
+                old = uci_session(old_binary, config, group)
+                new = uci_session(new_binary, config, group)
+                diff = sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new))
+                total += len(group)
+                differing += diff
+                boards = []
+                for c in group:
+                    board = chess.Board(c["fen"])
+                    for uci in c["moves"]:
+                        board.push_uci(uci)
+                    boards.append(board)
+                in_check += sum(b.is_check() for b in boards)
+                runs.append({"evaluation": label, "options": set_name, "selective": selective,
+                             "searches": len(group), "differing_lines": diff})
+    return {"searches": total, "differing_output_lines": differing, "searches_starting_in_check": in_check,
+            "configurations": runs}
+
+
 def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes: int = 300_000,
                       rounds: int = 12, eval_file: str | None = None) -> dict:
     """Throughput of the UCI binary with each option set (comma separated option names on top of
@@ -998,7 +1036,7 @@ def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed", "uci-identity", "uci-speed", "time-adjusted",
-                                                  "nodes2", "mates2", "tactics2", "uci-identity2", "uci-speed2"])
+                                                  "nodes2", "mates2", "tactics2", "uci-identity2", "uci-speed2", "uci-identity-on"])
     parser.add_argument("--base", type=Path, help="search_check built from origin/main (identity)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--tool", type=Path, help="a built qs_check (default: build one in $TMPDIR)")
@@ -1079,7 +1117,7 @@ def main() -> None:
         mates = build_mate_sets(tool, workers=args.workers)
         (args.out / "mate-positions.json").write_text(json.dumps(mates, indent=1) + "\n")
         print({k: v for k, v in mates.items() if not isinstance(v, list)})
-    if args.command in ("nodes2", "tactics2", "uci-speed2"):
+    if args.command in ("nodes2", "tactics2", "uci-speed2", "uci-identity-on"):
         named = dict(x.split("=", 1) for x in args.sets)
     if args.command == "nodes2":
         fens = json.loads(STAGE1_POSITIONS.read_text())["fens"]
@@ -1102,6 +1140,12 @@ def main() -> None:
         report = uci_identity2_report(args.main_uci, args.branch_uci, nets)
         (args.out / "uci-identity.json").write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps(report, indent=1))
+    if args.command == "uci-identity-on":
+        sets_on = dict(x.split("=", 1) for x in args.sets)
+        nets = dict(x.split("=", 1) for x in args.nets)
+        report = uci_identity_on_report(args.main_uci, args.branch_uci, sets_on, nets)
+        (args.out / (args.tag + "identity.json")).write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps({k: v for k, v in report.items() if k != "configurations"}, indent=1))
     if args.command == "uci-speed2":
         fens = json.loads(STAGE1_POSITIONS.read_text())["fens"][:args.speed_positions]
         sets = {label: opts for label, opts in named.items()}
