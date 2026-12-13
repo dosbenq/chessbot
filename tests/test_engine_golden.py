@@ -30,10 +30,15 @@ def test_golden_coverage() -> None:
     assert DATA["seed"] == 54
     assert DATA["node_budget"] == 500
     assert Counter(row["category"] for row in POSITIONS) == {
-        "opening": 16, "playout": 16, "sparse": 86,
+        "opening": 17, "playout": 16, "sparse": 86,
         "check": 12, "mate": 6, "repetition": 12,
     }
     assert len({(row["start_fen"], tuple(row["moves"])) for row in POSITIONS}) == len(POSITIONS)
+    depth_five = [row for row in POSITIONS if "depth_5" in row["results"]]
+    assert len(depth_five) == 1
+    assert depth_five[0]["category"] == "opening"
+    assert depth_five[0]["start_fen"] == chess.STARTING_FEN
+    assert depth_five[0]["moves"] == []
     for row in POSITIONS:
         board = _board(row)
         assert board.is_valid() and not board.is_game_over()
@@ -43,7 +48,10 @@ def test_golden_coverage() -> None:
             assert board.is_repetition(2)
         if row["category"] == "mate":
             assert abs(row["results"]["depth_4"]["score"]) > MATE_BOUND
-        assert set(row["results"]) == {"depth_1", "depth_2", "depth_3", "depth_4", "nodes_500"}
+        expected_limits = {"depth_1", "depth_2", "depth_3", "depth_4", "nodes_500"}
+        if row is depth_five[0]:
+            expected_limits.add("depth_5")
+        assert set(row["results"]) == expected_limits
 
 
 @pytest.mark.parametrize(

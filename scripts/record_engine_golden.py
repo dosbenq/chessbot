@@ -77,6 +77,8 @@ def positions() -> list[dict]:
             return
         rows.append({"category": category, "start_fen": start_fen, "moves": moves})
 
+    add("opening", chess.STARTING_FEN, [])
+
     # Opening lines have short histories; the random group reaches later play.
     for i in range(16):
         add("opening", chess.STARTING_FEN, _random_line(rng, chess.STARTING_FEN, 2 + i % 7))
@@ -112,7 +114,7 @@ def positions() -> list[dict]:
         add("repetition", chess.STARTING_FEN, prelude + cycles[i % 2])
 
     # Each position is unique by its reconstructed board and game history.
-    assert len(rows) == 148, len(rows)
+    assert len(rows) == 149, len(rows)
     assert len({(row["start_fen"], tuple(row["moves"])) for row in rows}) == len(rows)
     return rows
 
@@ -122,7 +124,11 @@ def main() -> None:
     for row in rows:
         board = _play(row["start_fen"], row["moves"])
         results = {}
-        for depth in range(1, 5):
+        # A depth-5 root reaches depth-4 interior nodes where a late quiet
+        # move could be reduced. The initial position exercises that case.
+        is_initial_position = row["start_fen"] == chess.STARTING_FEN and not row["moves"]
+        max_depth = 5 if is_initial_position else 4
+        for depth in range(1, max_depth + 1):
             result = Searcher().search(board, depth=depth)
             results[f"depth_{depth}"] = {
                 "move": result.move.uci(), "score": result.score,
