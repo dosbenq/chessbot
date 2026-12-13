@@ -1,10 +1,14 @@
-"""Measure one UCI-vs-UCI level, or summarise saved levels on one scale.
+"""Measure a calibration level, summarise levels, or compare UCI throughput.
 
 Examples::
 
     .venv/bin/python scripts/run_calibration.py --a 'uci:core/chessbot-core@nodes=20000' \
         --stockfish-elo 1600 --stockfish-nodes 100000 --games 200 --out level1600.json
     .venv/bin/python scripts/run_calibration.py summarize level1400.json level1600.json level1900.json
+    .venv/bin/python scripts/run_calibration.py speed \
+        'uci:core/chessbot-core@nodes=150000' 'uci:stash-14@nodes=150000' \
+        'uci:stash-20.0.1@nodes=150000' 'uci:stash-28.0@nodes=150000@Threads=1' \
+        --out speed.json
 
 The Stockfish shortcut expands to an explicit uci: spec. For a local core
 binary, run from the repository root and use a relative path in --a; the
@@ -19,9 +23,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import chess.engine
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale, validate_level  # noqa: E402
+from chessbot.arena.calibration import (  # noqa: E402
+    calibration_report, measure_speed, public_spec, summarize_scale, validate_level,
+)
 from chessbot.arena.match import play_match  # noqa: E402
 from chessbot.arena.references import EngineStartError, UciPlayer  # noqa: E402
 from chessbot.arena.spec import SpecError, build_player  # noqa: E402
@@ -59,6 +67,21 @@ def _write(report: dict, path: str | None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "speed":
+        parser = argparse.ArgumentParser(description="Interleaved UCI throughput measurement")
+        parser.add_argument("specs", nargs="+", help="two or more node-limited uci: player specs")
+        parser.add_argument("--rounds", type=int, default=8)
+        parser.add_argument("--positions", type=int, default=8)
+        parser.add_argument("--seed", type=int, default=601)
+        parser.add_argument("--out", help="speed JSON path (default: stdout)")
+        args = parser.parse_args(argv[1:])
+        try:
+            _write(measure_speed(args.specs, rounds=args.rounds, positions=args.positions,
+                                 seed=args.seed), args.out)
+        except (SpecError, EngineStartError, chess.engine.EngineError, OSError, ValueError,
+                ZeroDivisionError) as exc:
+            parser.exit(2, f"calibration speed: {exc}\n")
+        return 0
     if argv and argv[0] == "summarize":
         parser = argparse.ArgumentParser(description="Summarise level reports from one opponent scale")
         parser.add_argument("reports", nargs="+", help="one-level calibration JSON files")

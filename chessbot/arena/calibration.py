@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import re
 import statistics
+import time
 from collections.abc import Sequence
 
+import chess
+import chess.engine
+
 from .match import MatchResult
+from .openings import select_openings
 from .references import UciPlayer
 from .spec import build_player
 
@@ -219,3 +225,84 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
                            "samples": bootstrap_samples, "ambiguous": ambiguous,
                            "unbracketed_low": open_low, "unbracketed_high": open_high},
     }
+
+
+def measure_speed(specs: Sequence[str], *, rounds: int = 8, positions: int = 8,
+                  seed: int = 601) -> dict:
+    """Interleave node-limited UCI searches to compare observed throughput.
+
+    Each round resets the engines' game tokens, warms each on the start
+    position at 5,000 nodes, then searches the same opening positions. The
+    interleaving and JSON fields match the original exploratory measurement.
+    Timings depend on machine load and are not playing-strength ratings.
+    """
+    if len(specs) < 2:
+        raise ValueError("speed measurement needs at least two UCI specs")
+    for label, value in (("rounds", rounds), ("positions", positions)):
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{label} must be a positive integer")
+    if type(seed) is not int:
+        raise ValueError("seed must be an integer")
+    safe_specs = [public_spec(spec) for spec in specs]
+    if len(set(safe_specs)) != len(safe_specs):
+        raise ValueError("speed measurement needs distinct player specs")
+    boards = []
+    for line in select_openings(positions, seed):
+        board = chess.Board()
+        for move in line:
+            board.push_uci(move)
+        boards.append(board)
+    players: list[UciPlayer] = []
+    result = {"specs": safe_specs, "positions": positions, "seed": seed,
+              "cpus": os.cpu_count(), "rounds": []}
+    try:
+        for spec in specs:
+            player = build_player(spec)
+            if not isinstance(player, UciPlayer):  # public_spec already checks
+                raise ValueError("speed measurement requires UCI specs")
+            players.append(player)
+        engines = [player.start_engine() for player in players]
+        names = []
+        for engine in engines:
+            name = engine.id.get("name")
+            if not isinstance(name, str) or not name:
+                raise ValueError("a UCI engine did not report an id name")
+            names.append(name.replace("\\", "/").rsplit("/", 1)[-1])
+        result["names"] = names
+        for round_index in range(rounds):
+            load = os.getloadavg()[0]
+            elapsed = [0.0] * len(players)
+            counts = [0] * len(players)
+            # Fresh game token per round; retain each engine's hash within it.
+            for player, engine in zip(players, engines, strict=True):
+                player.new_game()
+                engine.play(chess.Board(), chess.engine.Limit(nodes=5000), game=player._game_token)
+            for board_index, board in enumerate(boards):
+                for slot in range(len(players)):
+                    index = (round_index + board_index + (slot if round_index % 2 == 0 else -slot)) % len(players)
+                    player = players[index]
+                    start = time.perf_counter()
+                    answer = engines[index].play(board, player.limit, game=player._game_token,
+                                                 info=chess.engine.INFO_BASIC)
+                    elapsed[index] += time.perf_counter() - start
+                    if answer.move not in board.legal_moves:
+                        raise ValueError(f"{safe_specs[index]} returned an illegal move in speed measurement")
+                    nodes = answer.info.get("nodes")
+                    if type(nodes) is not int or nodes < 1:
+                        raise ValueError(f"{safe_specs[index]} did not report a valid node count")
+                    counts[index] += nodes
+            nps = [round(count / seconds) for count, seconds in zip(counts, elapsed, strict=True)]
+            if nps[0] < 1:
+                raise ValueError(f"{safe_specs[0]} reported no measurable throughput")
+            result["rounds"].append({"load": round(load, 2), "nodes": counts,
+                                     "seconds": [round(seconds, 6) for seconds in elapsed], "nps": nps})
+        result["ratios"] = []
+        for index in range(len(players)):
+            ratios = [row["nps"][index] / row["nps"][0] for row in result["rounds"]]
+            result["ratios"].append({"median": statistics.median(ratios),
+                                     "minimum": min(ratios), "maximum": max(ratios)})
+        json.dumps(result, allow_nan=False)
+        return result
+    finally:
+        for player in players:
+            player.close()

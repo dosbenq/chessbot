@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
 
-from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale
+from chessbot.arena.calibration import calibration_report, measure_speed, public_spec, summarize_scale
 from chessbot.arena.match import GameResult, MatchResult
 from test_arena_uci_options import Fake
 
@@ -149,3 +151,95 @@ def test_options_and_limits_fail_before_launch():
     with pytest.raises(ValueError, match="UCI_LimitStrength"):
         validate_level("uci:stub@nodes=1@UCI_Elo=1600", 1600)
     assert public_spec('uci:"dir with spaces/engine"@nodes=1@EvalFile=dir/file') == "uci:engine@nodes=1@EvalFile=file"
+
+
+SPEED_UCI = textwrap.dedent("""
+    import sys
+    import chess
+
+    logfile, tag = sys.argv[1:3]
+    board = chess.Board()
+    for line in sys.stdin:
+        parts = line.split()
+        if not parts:
+            continue
+        command = parts[0]
+        if command == "uci":
+            print("id name speed-" + tag, flush=True)
+            print("option name Threads type spin default 1 min 1 max 8", flush=True)
+            print("uciok", flush=True)
+        elif command == "isready":
+            print("readyok", flush=True)
+        elif command == "position":
+            board = chess.Board()
+            if "moves" in parts:
+                for move in parts[parts.index("moves") + 1:]:
+                    board.push_uci(move)
+        elif command == "go":
+            with open(logfile, "a") as handle:
+                handle.write(tag + " " + line)
+            print("info nodes 11", flush=True)
+            print("bestmove " + sorted(board.legal_moves, key=lambda move: move.uci())[0].uci(), flush=True)
+        elif command == "quit":
+            with open(logfile, "a") as handle:
+                handle.write(tag + " quit\\n")
+            break
+""")
+
+
+def _speed_specs(tmp_path, count=3):
+    script = tmp_path / "speed_uci.py"
+    script.write_text(SPEED_UCI)
+    log = tmp_path / "speed.log"
+    specs = [f"uci:{shlex.join([sys.executable, str(script), str(log), str(i)])}@nodes={10 + i}"
+             + ("@Threads=1" if i == 2 else "")
+             for i in range(count)]
+    return specs, log
+
+
+def test_speed_cli_matches_interleaved_timing_shape_and_closes_engines(tmp_path):
+    specs, log = _speed_specs(tmp_path)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_calibration.py"
+    output = tmp_path / "speed.json"
+    run = subprocess.run([sys.executable, str(script), "speed", *specs, "--rounds", "2",
+                          "--positions", "2", "--seed", "601", "--out", str(output)],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    report = json.loads(output.read_text())
+    assert set(report) == {"specs", "positions", "seed", "cpus", "rounds", "names", "ratios"}
+    assert report["positions"] == 2 and report["seed"] == 601
+    assert report["names"] == ["speed-0", "speed-1", "speed-2"]
+    assert all(row["nodes"] == [22, 22, 22] for row in report["rounds"])
+    assert all(set(row) == {"load", "nodes", "seconds", "nps"} for row in report["rounds"])
+    assert all(row["nps"][0] > 0 for row in report["rounds"])
+    assert all(set(ratio) == {"median", "minimum", "maximum"} for ratio in report["ratios"])
+    assert report["specs"][2].endswith("@Threads=1")
+    assert all("/private/" not in spec for spec in report["specs"])
+    calls = log.read_text().splitlines()
+    assert [line.split()[0] for line in calls if "go nodes" in line] == [
+        "0", "1", "2", "0", "1", "2", "1", "2", "0",
+        "0", "1", "2", "1", "0", "2", "2", "1", "0",
+    ]
+    assert sum("go nodes 5000" in line for line in calls) == 6
+    assert sorted(line for line in calls if "quit" in line) == ["0 quit", "1 quit", "2 quit"]
+
+
+def test_speed_rejects_bad_arguments_without_starting_engines(tmp_path):
+    specs, log = _speed_specs(tmp_path, count=2)
+    with pytest.raises(ValueError, match="rounds"):
+        measure_speed(specs, rounds=0)
+    with pytest.raises(ValueError, match="positions"):
+        measure_speed(specs, positions=0)
+    with pytest.raises(ValueError, match="node limit"):
+        measure_speed(["uci:stub@depth=1", specs[1]])
+    with pytest.raises(ValueError, match="distinct"):
+        measure_speed([specs[0], specs[0]])
+    assert not log.exists()
+
+
+def test_speed_closes_started_engine_when_another_fails(tmp_path):
+    specs, log = _speed_specs(tmp_path, count=1)
+    with pytest.raises(ValueError, match="cannot start external engine"):
+        measure_speed([specs[0], "uci:absent-calibration-speed-test@nodes=1"],
+                      rounds=1, positions=1)
+    assert "0 quit" in log.read_text()
