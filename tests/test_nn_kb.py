@@ -386,3 +386,122 @@ def test_padding_row_never_receives_a_gradient():
         assert float(net.table.grad[-1].abs().sum()) == 0.0, mode
         grads.append(net.table.grad[:-1].clone())
     assert torch.allclose(grads[0], grads[1], atol=1e-2) and torch.allclose(grads[0], grads[2], atol=1e-2)
+
+
+# ------------------------------------------------------------------------------------------ pinned layouts
+
+# Bucket of the own king by view square, rank by rank (rank 0 first), files a..h.  Literal on purpose: a
+# change of a rank group or of the file grouping of a layout must make these fail.
+PINNED_BUCKET_TABLES = {
+    4: [
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [2, 2, 2, 2, 2, 2, 2, 2],
+        [2, 2, 2, 2, 2, 2, 2, 2],
+        [3, 3, 3, 3, 3, 3, 3, 3],
+        [3, 3, 3, 3, 3, 3, 3, 3],
+        [3, 3, 3, 3, 3, 3, 3, 3],
+        [3, 3, 3, 3, 3, 3, 3, 3],
+    ],
+    8: [
+        [0, 0, 1, 1, 1, 1, 0, 0],
+        [2, 2, 3, 3, 3, 3, 2, 2],
+        [4, 4, 5, 5, 5, 5, 4, 4],
+        [4, 4, 5, 5, 5, 5, 4, 4],
+        [6, 6, 7, 7, 7, 7, 6, 6],
+        [6, 6, 7, 7, 7, 7, 6, 6],
+        [6, 6, 7, 7, 7, 7, 6, 6],
+        [6, 6, 7, 7, 7, 7, 6, 6],
+    ],
+    16: [
+        [0, 1, 2, 3, 3, 2, 1, 0],
+        [4, 5, 6, 7, 7, 6, 5, 4],
+        [8, 9, 10, 11, 11, 10, 9, 8],
+        [8, 9, 10, 11, 11, 10, 9, 8],
+        [12, 13, 14, 15, 15, 14, 13, 12],
+        [12, 13, 14, 15, 15, 14, 13, 12],
+        [12, 13, 14, 15, 15, 14, 13, 12],
+        [12, 13, 14, 15, 15, 14, 13, 12],
+    ],
+}
+
+
+@pytest.mark.parametrize("nb", sorted(PINNED_BUCKET_TABLES))
+def test_bucket_tables_are_pinned(nb):
+    expected = [b for rank in PINNED_BUCKET_TABLES[nb] for b in rank]
+    assert KF.bucket_table(nb).tolist() == expected
+
+
+def test_32_bucket_table_is_one_bucket_per_mirrored_square():
+    table = KF.bucket_table(32).tolist()
+    assert table == [(k >> 3) * 4 + min(k & 7, 7 - (k & 7)) for k in range(64)]
+
+
+# ------------------------------------------------------------------------------------------ shard settings
+
+
+def _builder():
+    import importlib
+
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    return importlib.import_module("build_kb_data")
+
+
+def _args(**kw):
+    import argparse
+
+    return argparse.Namespace(**{"sample_fraction": 1.0, "min_depth": 20, **kw})
+
+
+def test_shards_built_with_the_same_settings_are_reused(tmp_path):
+    B = _builder()
+    B.check_shard_config(tmp_path, B.shard_config(_args()))  # fresh directory: written
+    (tmp_path / "s_000000000000.npz").write_bytes(b"x")
+    B.check_shard_config(tmp_path, B.shard_config(_args()))  # same settings: accepted
+    # settings that do not shape a shard may differ
+    B.check_shard_config(tmp_path, B.shard_config(_args(seed=5, workers=2, limit_frames=3)))
+
+
+@pytest.mark.parametrize("change", [{"min_depth": 25}, {"sample_fraction": 0.3}])
+def test_shards_built_with_other_settings_are_refused(tmp_path, change):
+    B = _builder()
+    B.check_shard_config(tmp_path, B.shard_config(_args()))
+    (tmp_path / "s_000000000000.npz").write_bytes(b"x")
+    with pytest.raises(SystemExit) as exc:
+        B.check_shard_config(tmp_path, B.shard_config(_args(**change)))
+    assert "other settings" in str(exc.value) and list(change)[0] in str(exc.value)
+
+
+def test_legacy_shards_need_an_explicit_assumption(tmp_path):
+    import json
+
+    B = _builder()
+    (tmp_path / "s_000000000000.npz").write_bytes(b"x")  # a shard from before the settings were recorded
+    with pytest.raises(SystemExit) as exc:
+        B.check_shard_config(tmp_path, B.shard_config(_args()))
+    assert "--assume-flags-match" in str(exc.value)
+    assert not (tmp_path / B.CONFIG_NAME).exists()  # refusing writes nothing
+    B.check_shard_config(tmp_path, B.shard_config(_args()), assume_flags_match=True)
+    assert json.loads((tmp_path / B.CONFIG_NAME).read_text())["assumed"] is True
+    # later runs still compare against what was recorded, assumed or not
+    with pytest.raises(SystemExit):
+        B.check_shard_config(tmp_path, B.shard_config(_args(min_depth=30)))
+    B.check_shard_config(tmp_path, B.shard_config(_args()))
+
+
+def test_leftover_temporary_shard_is_not_a_legacy_shard(tmp_path):
+    B = _builder()
+    (tmp_path / "s_000000000000.tmp.npz").write_bytes(b"x")
+    B.check_shard_config(tmp_path, B.shard_config(_args()))
+
+
+def test_build_command_refuses_before_doing_any_work(tmp_path):
+    B = _builder()
+    shards = tmp_path / "out" / "shards"
+    shards.mkdir(parents=True)
+    (shards / "s_000000000000.npz").write_bytes(b"x")
+    args = _args(out=str(tmp_path / "out"), source=[str(tmp_path)], workers=1, seed=0, limit_frames=None, assume_flags_match=False)
+    with pytest.raises(SystemExit):
+        B.cmd_build(args)

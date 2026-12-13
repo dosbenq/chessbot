@@ -143,6 +143,54 @@ def frame_tasks(sources: list[Path]) -> list[tuple[str, int, int]]:
     return tasks
 
 
+CONFIG_NAME = "config.json"
+SHARD_FORMAT = 1
+
+
+def shard_config(args) -> dict:
+    """Every setting that changes what a shard contains (``--seed``, ``--workers`` and ``--limit-frames`` do not)."""
+    return {
+        "format": SHARD_FORMAT,
+        "sample_fraction": args.sample_fraction,
+        "min_depth": args.min_depth,
+        "hash_salt": BD.HASH_SALT.decode(),
+        "max_active": 32,
+        "target_clip": BD.F.TARGET_CLIP,
+    }
+
+
+def check_shard_config(shards_dir: Path, config: dict, assume_flags_match: bool = False) -> None:
+    """Refuse to reuse shards built with other settings.
+
+    * ``config.json`` present and equal: reuse.  Present and different: stop, naming the differences.
+    * Absent, and no shard files yet: write it.
+    * Absent, and shards exist (built before this record existed, "legacy"): stop, unless
+      ``--assume-flags-match`` says the operator knows they were built with these settings; the config is then
+      written with ``"assumed": true`` so the report can say it was not verified.
+    """
+    path = shards_dir / CONFIG_NAME
+    if path.exists():
+        found = json.loads(path.read_text())
+        assumed = found.pop("assumed", False)
+        if found != config:
+            diff = {k: (found.get(k), config.get(k)) for k in sorted(set(found) | set(config)) if found.get(k) != config.get(k)}
+            raise SystemExit(
+                f"the shards in {shards_dir.name}/ were built with other settings (recorded, requested): {diff}. "
+                "Use a new --out directory, or delete the shards, instead of reusing them."
+            )
+        return
+    if any(f for f in shards_dir.glob("*.npz") if not f.name.endswith(".tmp.npz")):
+        if not assume_flags_match:
+            raise SystemExit(
+                f"{shards_dir.name}/ holds shards without a {CONFIG_NAME} (built before the settings were recorded), so their "
+                "--min-depth and --sample-fraction cannot be verified. If you know they match the settings now requested, "
+                "rerun with --assume-flags-match; otherwise use a new --out directory."
+            )
+        path.write_text(json.dumps({**config, "assumed": True}, indent=2, sort_keys=True) + "\n")
+        return
+    path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+
+
 def shard_task(task: tuple) -> dict:
     """Decode one frame and write its shard (``us`` rows only).  Skipped when the shard exists."""
     path, offset, length, shard_path, fraction, min_depth = task
@@ -166,6 +214,7 @@ def cmd_build(args) -> int:
     out = Path(args.out)
     shards_dir = out / "shards"
     shards_dir.mkdir(parents=True, exist_ok=True)
+    check_shard_config(shards_dir, shard_config(args), getattr(args, "assume_flags_match", False))
     sources = [Path(s) for s in args.source]
     frames = frame_tasks(sources)
     if args.limit_frames:
@@ -257,6 +306,7 @@ def cmd_build(args) -> int:
             arr.flush()
 
     report = {
+        "shard_config": json.loads((shards_dir / CONFIG_NAME).read_text()),
         "sources": [s.name for s in sources], "frames": len(tasks), "sample_fraction": args.sample_fraction,
         "min_depth": args.min_depth, "seed_for_train_order": args.seed,
         "lines_read": totals["lines"], "selected_by_hash": totals["selected"], "kept_before_dedup": totals["kept"],
@@ -289,6 +339,8 @@ def main() -> int:
     p.add_argument("--min-depth", type=int, default=BD.MIN_DEPTH)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--limit-frames", type=int)
+    p.add_argument("--assume-flags-match", action="store_true",
+                   help="reuse legacy shards that have no config.json (built before the settings were recorded) without verification")
     p.set_defaults(fn=cmd_build)
     args = parser.parse_args()
     return args.fn(args)

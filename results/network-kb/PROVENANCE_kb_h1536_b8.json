@@ -1,6 +1,6 @@
 {
-  "weights_in_repository": false,
-  "weights_note": "The weights were not merged (product decision on #72 after the confirmation verdict 'no gain'). They are kept in a private location outside the repository; this file is their provenance.",
+  "weights_in_main": false,
+  "weights_note": "The weights are not part of main and are not shipped (product decision on #72 after the confirmation verdict 'no gain'). An earlier commit of the pull request #73 branch still contains the file, so it is publicly reachable; nothing about it is confidential: it was trained only on the Lichess evaluation database (CC0; chessbot/nn/weights/PROVENANCE.json records that licence for the same data, and DATA_LICENCES.md in the same directory covers the Leela data, which was not used here). This file is its provenance.",
   "weights_file": "eval_kb_h1536_b8.npz",
   "weights_sha256": "d7fbb4160188321133726bc03c71a99120474f2767dfdb600b558d1df2d2bc01",
   "weights_bytes": 39348730,
@@ -57,5 +57,6 @@
     }
   },
   "trained_at_commit": "d79ade36c30449dba1f68a0977342d3dd26d1032",
-  "trained_utc": "2026-12-13"
+  "trained_utc": "2026-12-13",
+  "dataset_note": "The dataset was built before build_kb_data.py recorded shard settings (shards/config.json); its shards were built with --sample-fraction 1.0 and --min-depth 20. Rebuilding from them now needs --assume-flags-match."
 }

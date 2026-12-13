@@ -450,8 +450,11 @@ def cmd_report(args) -> int:
               f"[{low:+.1f}, {high:+.1f}]: no gain at equal nodes. Command: `{c['command']}`.", "",
               f"In the Python engine the network searches at {st['ratio_over_v1']['kb8-1536-trained']['median']} times the nodes per second of version 1 "
               f"(range {st['ratio_over_v1']['kb8-1536-trained']['min']} to {st['ratio_over_v1']['kb8-1536-trained']['max']}, load average about 10), "
-              "so at equal time it would lose. The network is therefore not shipped; the weights are not in the repository "
-              "(`PROVENANCE_kb_h1536_b8.json` has their SHA-256 and how to regenerate them).", "",
+              "so at equal time it would lose. The network is therefore not shipped: the weights are not part of `main`. "
+              "(An earlier commit of the pull request branch still contains the file, so it is publicly reachable; nothing about it is "
+              "confidential, because it was trained only on the Lichess evaluation database, CC0 as `chessbot/nn/weights/PROVENANCE.json` "
+              "records for the same data.) SHA-256 `d7fbb4160188321133726bc03c71a99120474f2767dfdb600b558d1df2d2bc01`, 39,348,730 bytes; "
+              "`PROVENANCE_kb_h1536_b8.json` has how to regenerate them.", "",
               "What this suggests, without claiming more than was measured: a much larger network on more data, with a lower held-out error, "
               "was not stronger in play than the small one. What a network is trained on and how (the labels, their weighting, the positions) "
               "probably matters more here than its size; see #57 stage 1 and #107. Validation loss was lowest at epoch 11 and rose slowly after it.", "",
