@@ -1,0 +1,333 @@
+"""The policy-and-value pilot (issue #98): encoding, search, and (when PyTorch is installed) the network.
+
+Everything that needs PyTorch skips by itself when the ``train`` group is not installed.
+"""
+
+import random
+import subprocess
+import sys
+from pathlib import Path
+
+import chess
+import numpy as np
+import pytest
+
+from chessbot.nn import lc0_format as L
+from chessbot.pv import encoding as E
+from chessbot.pv.search import HashEvaluator, Node, Search, TERMINAL
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests" / "lc0_fixture" / "fixture.tar"
+
+
+def needs_torch():
+    return pytest.importorskip("torch")
+
+
+# --------------------------------------------------------------------------- isolation
+
+
+def test_pv_is_not_imported_by_the_engine_or_the_default_arena():
+    code = (
+        "import sys, chessbot.engine, chessbot.nn.infer, chessbot.arena, chessbot.arena.spec, chessbot.player\n"
+        "bad = [m for m in sys.modules if m == 'chessbot.pv' or m.startswith('chessbot.pv.')]\n"
+        "assert not bad, bad\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
+    for path in list((ROOT / "chessbot" / "engine").rglob("*.py")) + [ROOT / "chessbot" / "nn" / "infer.py"] + list(
+        (ROOT / "chessbot" / "arena").rglob("*.py")
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert "chessbot.pv" not in text and "from . import pv" not in text and "from .pv" not in text, path
+
+
+def test_encoding_and_search_do_not_import_torch():
+    code = "import sys, chessbot.pv.encoding, chessbot.pv.search\nassert 'torch' not in sys.modules\n"
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
+
+
+# --------------------------------------------------------------------------- moves
+
+
+SPECIAL_FENS = [
+    chess.STARTING_FEN,
+    "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1",  # both castlings, white
+    "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq - 0 1",  # both castlings, black
+    "4k3/1P6/8/8/8/8/6p1/4K3 w - - 0 1",  # white promotes on b8
+    "4k3/1P6/8/8/8/8/6p1/4K3 b - - 0 1",  # black promotes on g1
+    "r3k2r/1P4P1/8/8/8/8/1p4p1/R3K2R w KQkq - 0 1",  # promotion with capture, all four pieces
+    "r3k2r/1P4P1/8/8/8/8/1p4p1/R3K2R b KQkq - 0 1",
+    "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2",  # en passant, white
+    "4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 2",  # en passant, black
+    "rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 3",
+]
+
+
+def random_positions(n_games: int, plies: int, seed: int):
+    rng = random.Random(seed)
+    for _ in range(n_games):
+        board = chess.Board()
+        for _ in range(plies):
+            moves = list(board.legal_moves)
+            if not moves:
+                break
+            board.push(rng.choice(moves))
+            yield board.copy()
+
+
+def check_round_trip(board: chess.Board) -> int:
+    seen = {}
+    for move in board.legal_moves:
+        index = E.move_to_index(move, board)
+        assert 0 <= index < E.NUM_MOVES
+        assert index not in seen, f"{move} and {seen[index]} share index {index} in {board.fen()}"
+        seen[index] = move
+        assert E.move_from_index(index, board) == move, (board.fen(), move)
+    moves, idx = E.legal_move_indices(board)
+    assert list(idx) == sorted(idx) and len(set(idx.tolist())) == len(moves) == board.legal_moves.count()
+    return len(seen)
+
+
+def test_move_encoding_round_trips_on_special_positions():
+    total = sum(check_round_trip(chess.Board(fen)) for fen in SPECIAL_FENS)
+    assert total > 150
+
+
+def test_move_encoding_covers_underpromotions_castling_and_en_passant():
+    board = chess.Board("r3k2r/1P4P1/8/8/8/8/1p4p1/R3K2R w KQkq - 0 1")
+    promos = {m.promotion for m in board.legal_moves if m.promotion}
+    assert promos == {chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT}
+    assert len({E.move_to_index(m, board) for m in board.legal_moves if m.promotion and m.from_square == chess.B7}) == 8
+    for fen in (SPECIAL_FENS[1], SPECIAL_FENS[2]):
+        castle = chess.Board(fen)
+        assert sum(castle.is_castling(m) for m in castle.legal_moves) == 2
+    ep = chess.Board("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2")
+    assert any(ep.is_en_passant(m) for m in ep.legal_moves)
+
+
+def test_move_encoding_round_trips_on_many_seeded_positions():
+    count = 0
+    for board in random_positions(n_games=60, plies=90, seed=2024):
+        count += check_round_trip(board)
+    assert count > 3000
+
+
+# --------------------------------------------------------------------------- positions
+
+
+def fixture_games():
+    with open(FIXTURE, "rb") as f:
+        return [(name, L.parse_records(data)) for name, data in L.iter_games(f)]
+
+
+def test_compact_form_from_a_board_equals_the_one_from_the_record():
+    """Train/play parity: replay every fixture game with python-chess and compare every position."""
+    checked = 0
+    for _, recs in fixture_games():
+        if not L.starts_from_standard_position(recs[0]):
+            continue
+        board = L.decode_board(recs[0])
+        for i, rec in enumerate(recs):
+            assert E.board_to_compact(board) == E.record_to_compact(rec), f"record {i}"
+            checked += 1
+            if i + 1 < len(recs):
+                move = L.move_from_index(int(rec["played_idx"]), board)
+                assert move in board.legal_moves
+                board.push(move)
+    assert checked > 100
+
+
+def test_vectorised_compact_form_matches_the_per_record_form():
+    for _, recs in fixture_games()[:3]:
+        batch = E.records_to_compact(recs)
+        for i in range(0, len(recs), 7):
+            planes, castle, ep, rule50 = E.record_to_compact(recs[i])
+            assert tuple(int(v) for v in batch["planes"][i]) == planes
+            assert (int(batch["castle"][i]), int(batch["ep"][i]), int(batch["rule50"][i])) == (castle, ep, rule50)
+
+
+def test_planes_of_the_start_position_and_of_black_are_in_the_side_to_move_frame():
+    board = chess.Board()
+    x = E.compact_to_planes(**E.stack_compact([E.board_to_compact(board)]))
+    assert x.shape == (1, E.NUM_PLANES, 8, 8)
+    assert x[0, 0].sum() == 8 and x[0, 0, 1].sum() == 8  # our pawns on rank index 1
+    assert x[0, 5, 0, 4] == 1 and x[0, 11, 7, 4] == 1  # our king e1, theirs e8
+    assert x[0, 12:16, 0, 0].tolist() == [1, 1, 1, 1] and x[0, 18].min() == 1
+    board.push_san("e4")
+    black = E.compact_to_planes(**E.stack_compact([E.board_to_compact(board)]))
+    assert black[0, 0, 1].sum() == 8 and black[0, 5, 0, 4] == 1  # Black's pawns and king look like White's did
+    assert black[0, 6, 4, 4] == 1  # their (White's) e-pawn on e4 is on rank index 7 - 3 = 4 in Black's frame
+    board.push_san("d5")
+    board.push_san("e5")
+    board.push_san("f5")
+    x = E.compact_to_planes(**E.stack_compact([E.board_to_compact(board)]))
+    assert board.ep_square == chess.F6 and x[0, 16].sum() == 1 and x[0, 16, 5, 5] == 1
+
+
+# --------------------------------------------------------------------------- search (no torch)
+
+
+def run_search(fen, playouts=200, batch=16, seed=0):
+    return Search(HashEvaluator(seed), playouts=playouts, batch_size=batch).search(chess.Board(fen))
+
+
+def brute_mate_in_one(board):
+    out = []
+    for m in board.legal_moves:
+        board.push(m)
+        if board.is_checkmate():
+            out.append(m)
+        board.pop()
+    return out
+
+
+def brute_mate_in_two_first_moves(board):
+    out = []
+    for m in list(board.legal_moves):
+        board.push(m)
+        replies = list(board.legal_moves)
+        ok = bool(replies) and not board.is_game_over()
+        for r in replies:
+            board.push(r)
+            if not brute_mate_in_one(board):
+                ok = False
+            board.pop()
+            if not ok:
+                break
+        board.pop()
+        if ok:
+            out.append(m)
+    return out
+
+
+def loses_within(board, plies):
+    """Does the side to move lose by force within ``plies`` plies (the last one the mating move)?  Brute force."""
+    if board.is_checkmate():
+        return True
+    moves = list(board.legal_moves)
+    if plies < 2 or not moves:
+        return False
+    for m in moves:
+        board.push(m)
+        ok = wins_within(board, plies - 1)
+        board.pop()
+        if not ok:
+            return False
+    return True
+
+
+def wins_within(board, plies):
+    for m in list(board.legal_moves):
+        board.push(m)
+        ok = board.is_checkmate() or (plies >= 3 and loses_within(board, plies - 1))
+        board.pop()
+        if ok:
+            return True
+    return False
+
+
+MATE_IN_ONE = [
+    "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1",  # back rank
+    "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR b KQkq - 1 3",  # fool's mate, Black to move
+    "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",  # scholar's mate
+]
+MATE_IN_TWO = [
+    "7k/8/8/8/8/8/R7/1R4K1 w - - 0 1",  # two rooks on a lone king
+    "k7/8/2K5/8/8/8/8/7R w - - 0 1",  # king and rook against a lone king
+]
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("fen", MATE_IN_ONE)
+def test_search_finds_a_mate_in_one_with_random_weights(fen, seed):
+    board = chess.Board(fen)
+    assert brute_mate_in_one(board)
+    result = run_search(fen, playouts=200, seed=seed)
+    board.push(result.move)
+    assert board.is_checkmate(), result.move
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("fen", MATE_IN_TWO)
+def test_search_finds_a_mate_in_two_with_random_weights(fen, seed):
+    board = chess.Board(fen)
+    assert not brute_mate_in_one(board)
+    winners = brute_mate_in_two_first_moves(board)
+    assert winners, "the test position must have a mate in two"
+    result = run_search(fen, playouts=1500, seed=seed)
+    # A proven win, delivered by a move that really forces mate within the plies the search reports
+    # (it may be a longer mate than the shortest one, since the search stops at the first proof).
+    assert result.solved == 1 and result.mate_plies is not None and result.mate_plies <= 8
+    board.push(result.move)
+    assert loses_within(board, result.mate_plies - 1)
+
+
+def test_terminal_positions_return_immediately_without_the_network():
+    evaluator = HashEvaluator()
+    mate = chess.Board("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1")
+    assert mate.is_checkmate()
+    result = Search(evaluator, playouts=500).search(mate)
+    assert result.move is None and result.evaluations == 0 and evaluator.calls == 0 and result.solved == -1
+    stale = chess.Board("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")
+    assert stale.is_stalemate()
+    result = Search(evaluator, playouts=500).search(stale)
+    assert result.move is None and evaluator.calls == 0 and result.root_value == 0.0
+
+
+def test_a_single_legal_move_is_returned_without_searching():
+    evaluator = HashEvaluator()
+    board = chess.Board("7k/8/8/8/6p1/8/2q3P1/K7 w - - 0 1")
+    legal = list(board.legal_moves)
+    assert len(legal) == 1
+    result = Search(evaluator, playouts=500).search(board)
+    assert result.move == legal[0] and evaluator.calls == 0
+
+
+@pytest.mark.parametrize("batch", [1, 5, 16])
+@pytest.mark.parametrize("playouts", [1, 37, 100])
+def test_root_visits_equal_the_playout_count(batch, playouts):
+    for fen in (chess.STARTING_FEN, "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7"):
+        result = run_search(fen, playouts=playouts, batch=batch)
+        assert sum(result.visits.values()) == playouts == result.playouts
+        assert result.evaluations <= playouts + 1
+
+
+def test_the_search_is_deterministic_and_leaves_the_board_alone():
+    board = chess.Board("r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7")
+    before = (board.fen(), len(board.move_stack))
+    runs = [Search(HashEvaluator(3), playouts=300, batch_size=16).search(board) for _ in range(3)]
+    assert board.fen() == before[0] and len(board.move_stack) == before[1]
+    assert all(r.move == runs[0].move and r.visits == runs[0].visits for r in runs)
+    assert runs[0].move in board.legal_moves
+
+
+def test_fifty_move_and_repetition_draws_are_scored_exactly():
+    s = Search(HashEvaluator())
+    # fifty-move rule: any quiet move makes the clock 100
+    board = chess.Board("7k/8/5K2/8/8/8/8/Q7 w - - 99 80")
+    board.push(chess.Move.from_uci("a1a2"))
+    node = Node()
+    assert s._classify(board, node) and node.status == TERMINAL and node.tval == 0.0
+    # but a mate on the move that reaches 100 is a mate
+    board = chess.Board("7k/5Q2/5K2/8/8/8/8/8 w - - 99 80")
+    board.push(chess.Move.from_uci("f7g7"))
+    node = Node()
+    assert s._classify(board, node) and node.tval == -1.0 and node.solved == -1
+    # threefold repetition, counted with the move stack
+    board = chess.Board()
+    for uci in ("g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"):
+        board.push(chess.Move.from_uci(uci))
+    node = Node()
+    assert board.is_repetition(3) and s._classify(board, node) and node.tval == 0.0
+    # insufficient material
+    node = Node()
+    assert s._classify(chess.Board("8/8/4k3/8/8/3K4/8/6N1 w - - 0 1"), node) and node.tval == 0.0
+
+
+def test_a_position_whose_every_move_draws_by_the_fifty_move_rule_stays_off_the_network():
+    board = chess.Board("7k/8/5K2/8/8/8/8/Q7 w - - 99 80")  # no mate in one; every move reaches 100 plies
+    evaluator = HashEvaluator()
+    result = Search(evaluator, playouts=60).search(board)
+    assert result.move is not None and result.playouts == 60
+    assert result.terminal_visits == 60 and result.evaluations == 1  # only the root was evaluated
+    assert abs(result.root_value) < 0.5
