@@ -991,7 +991,9 @@ def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes
     base = {"Selective": "true", "QsSee": "true"}
     import time
 
-    def once(options: str) -> tuple[int, float]:
+    def once(spec: str) -> tuple[int, float]:
+        options, _, other = spec.partition("@")  # "Opt1,Opt2@path": another binary for this set
+        exe = Path(other) if other else binary
         lines = [f"setoption name {k} value {v}" for k, v in base.items()]
         if eval_file:
             lines.append(f"setoption name EvalFile value {eval_file}")
@@ -1000,7 +1002,7 @@ def uci_speed2_report(binary: Path, fens: list[str], sets: dict[str, str], nodes
             lines += [f"position fen {fen}", f"go nodes {nodes}"]
         lines.append("quit")
         begin = time.perf_counter()
-        run = subprocess.run([str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=3600)
+        run = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=3600)
         seconds = time.perf_counter() - begin
         total, last = 0, 0
         for line in run.stdout.splitlines():
