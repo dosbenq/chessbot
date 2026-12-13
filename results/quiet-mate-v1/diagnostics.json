@@ -1,0 +1,116 @@
+{
+  "depth 1 off": {
+    "depth": {
+      "attack": 1,
+      "trap": 1,
+      "middle": 1,
+      "issue": 1
+    },
+    "attack_solved": 2,
+    "mate_2_reported": 1,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "1",
+      "cp",
+      "117",
+      "91",
+      "h2g3"
+    ]
+  },
+  "depth 1 on": {
+    "depth": {
+      "attack": 1,
+      "trap": 1,
+      "middle": 1,
+      "issue": 1
+    },
+    "attack_solved": 16,
+    "mate_2_reported": 16,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "1",
+      "cp",
+      "62",
+      "487",
+      "f1b5"
+    ]
+  },
+  "nodes 20000 off": {
+    "depth": {
+      "attack": 5.812,
+      "trap": 6.062,
+      "middle": 4.312,
+      "issue": 4
+    },
+    "attack_solved": 16,
+    "mate_2_reported": 16,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "4",
+      "cp",
+      "-2",
+      "20000",
+      "f1b5"
+    ]
+  },
+  "nodes 20000 on": {
+    "depth": {
+      "attack": 5.312,
+      "trap": 4.938,
+      "middle": 4.062,
+      "issue": 3
+    },
+    "attack_solved": 16,
+    "mate_2_reported": 16,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "3",
+      "cp",
+      "-219",
+      "20000",
+      "f1b5"
+    ]
+  },
+  "nodes 5000 off": {
+    "depth": {
+      "attack": 4.25,
+      "trap": 4.375,
+      "middle": 2.75,
+      "issue": 3
+    },
+    "attack_solved": 16,
+    "mate_2_reported": 16,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "3",
+      "cp",
+      "133",
+      "5000",
+      "h2g3"
+    ]
+  },
+  "nodes 5000 on": {
+    "depth": {
+      "attack": 3.688,
+      "trap": 3.375,
+      "middle": 2.5,
+      "issue": 2
+    },
+    "attack_solved": 16,
+    "mate_2_reported": 16,
+    "queen_traps": 0,
+    "false_mates": 0,
+    "issue": [
+      "2",
+      "cp",
+      "62",
+      "5000",
+      "f1b5"
+    ]
+  }
+}
