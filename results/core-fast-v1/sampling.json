@@ -1,0 +1,21 @@
+{
+  "method": "macOS `sample` on a build with -O3 -g -fno-omit-frame-pointer, four seconds of repeated `bench` (5 positions x 50,000 nodes each, Selective off), share of the samples whose top stack frame is the named function. Taken on a machine with load 14 to 24, so the shares are what matters, not the speeds.",
+  "exact_float_network_as_on_main": {
+    "samples": 3303,
+    "share_percent": {
+      "Network::evaluate_float (512-term double dot product)": 37.2,
+      "AccumulatorStack::push (copy of 2 x 256 int64 sums, then the row additions)": 27.7,
+      "memmove (the copies of the int64 accumulators)": 10.2,
+      "everything else (move generation, ordering, table, search)": 24.9
+    }
+  },
+  "integer_network_neon_lazy_before_the_prefetch_and_the_shape_specialisation": {
+    "samples": 2537,
+    "share_percent": {
+      "AccumulatorStack::apply (the first-layer update, inlined kernel)": 28.8,
+      "AccumulatorStack::evaluate (catch-up check and the 512-term integer dot product, inlined)": 9.9,
+      "everything else (move generation, ordering, table, search, allocation)": 61.3
+    }
+  },
+  "counts_on_the_fixed_benchmark": "see profile.json: about 0.82 evaluations per push in both modes, and the lazy stack computes 0.97 accumulator slots per push, so lazy updates skip about 3 percent of the updates a move-by-move stack would do (quiescence evaluates nearly every node it enters)"
+}
