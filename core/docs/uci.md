@@ -91,6 +91,8 @@ benchmark runs with warm positions and the first move of a game does not.
 | `SpeedPercent` | spin 1..100 | 70 | share of the measured speed to plan on |
 | `InfiniteNodes` | spin 1..4x10^9 | 2000000 | node budget standing in for `go infinite` |
 | `Selective` | check | false | null-move pruning and late-move reductions, ported exactly from `chessbot/engine/search.py` |
+| `QsSee` | check | false | capture search: skip a capture whose static exchange evaluation (`core/see.hpp`) is negative; never in check |
+| `QsDelta` | check | false | capture search: skip a capture (never a promotion, never in check) that cannot lift the stand-pat score to alpha with the victim's value (P 100, N 340, B 370, R 520, Q 1030) and a margin of 200 centipawns |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -106,7 +108,7 @@ changes; the accumulator is brought up to date when a position is first evaluate
 is a different function from the float network (the weights are quantised once, at export); its value is
 what the header defines, and `chessbot/nn/core_reference.py` (`CoreIntNetworkEvaluator`) is bit-equal to it.
 
-With `EvalFile` and `Selective` unset the engine is, byte for byte, the engine that had neither
+With `EvalFile`, `Selective`, `QsSee` and `QsDelta` unset the engine is, byte for byte, the engine that had neither
 (`results/core-wired-v1/baseline.json`). Setting `EvalFile` reads the weights at once, in the option
 handler; a search never touches the file, and a file that cannot be loaded (missing, truncated,
 checksum, unknown contract, hidden size other than 64, 128 or 256) prints `info string error ...`

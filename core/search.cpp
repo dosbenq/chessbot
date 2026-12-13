@@ -1,5 +1,7 @@
 #include "search.hpp"
 
+#include "see.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
@@ -23,6 +25,12 @@ constexpr int max_depth = 64;
 static_assert(max_static_score < mate_bound, "static scores must stay below the mate band");
 constexpr std::size_t tt_max_entries = 500'000;
 constexpr int max_qcheck_plies = 6;
+
+// QsDelta: an upper bound on what winning a piece can add to the evaluation (the larger
+// of its opening and endgame material values in evaluate.cpp, rounded up), and a margin
+// for the positional terms a capture can change.
+constexpr std::array<int, 7> delta_victim{0, 100, 340, 370, 520, 1030, 0};
+constexpr int delta_margin = 200;
 
 // Selective search tuning, as in chessbot/engine/search.py.
 constexpr int null_reduction = 2;
@@ -105,6 +113,8 @@ public:
            const SearchOptions& options)
         : keys_(history),
           selective_(options.selective),
+          qs_see_(options.qs_see),
+          qs_delta_(options.qs_delta),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
@@ -141,6 +151,7 @@ public:
 private:
     std::vector<Key> keys_;
     bool selective_;
+    bool qs_see_, qs_delta_;
     const Evaluator& eval_;
     // Repetitions are only looked for at or after this index of keys_:
     // positions before a null move are not part of the line being searched.
@@ -474,8 +485,23 @@ private:
             checks = 0;
         }
 
+        // Only the stand-pat branch prunes: never while in check (evasions or not).
+        const bool prune = (qs_see_ || qs_delta_) && !in_check;
+        const int stand_pat = best_score;
         for (const OrderedMove& ordered : order_moves(board, moves, no_move, -1)) {
             const Move move = ordered.move;
+            if (prune && board.is_capture(move)) {
+                // A pruned move costs no node.
+                if (qs_delta_ && !move.promotion) {
+                    const int target = board.piece_at(move.to);
+                    if (stand_pat + delta_victim[target == EMPTY ? PAWN : target] + delta_margin <= alpha) {
+                        continue;
+                    }
+                }
+                if (qs_see_ && see(board, move) < 0) {
+                    continue;
+                }
+            }
             visit_node();
             const Board child = make(board, move);
             const StatePop pop(state_.get());
