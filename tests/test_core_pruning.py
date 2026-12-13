@@ -102,10 +102,10 @@ def digest(binary, options, fens) -> str:
 FROZEN = {
     "selective,see,rfp": "f23871a0c890a15a",
     "selective,see,futility": "a0567e4255996b84",
-    "selective,see,lmp": "4e4b980c9d821fbb",
+    "selective,see,lmp": "8db1f0c83d50d9fc",
     "selective,see,checkext": "24fd4773a6a84522",
     "selective,see,delta,deltachecks": "9477ec73b8c48caa",
-    "see,delta,rfp,futility,lmp,checkext": "a4a2b6eecde6ae96",
+    "see,delta,rfp,futility,lmp,checkext": "357c8f2744ffd448",
     "delta,deltachecks": "57891ec2afdb73a5",
 }
 
@@ -215,6 +215,58 @@ def test_the_evasion_of_a_check_is_always_searched(tool):
 ])
 def test_rfp_depth_ceiling(tool, fen, depth, expected):
     assert _one(tool, "selective,see,rfp", fen, depth) == expected
+
+
+# Issue 129: tests that name the guards, so that regenerating the digest cannot hide a broken one.
+# Each row (option, position, depth, move, score, depth, nodes) was found by a seeded search over
+# the proved mates and over seeded and thrown-on-the-board positions as one where removing the named
+# guard changes the row; the rows were recorded from the guarded search.
+#   mate bound: with a mate score as alpha or beta no pruning may happen (mutation: drop
+#   `not_mate_bound(alpha)` / `not_mate_bound(beta)` from `prunable`);
+#   principal line: nothing on the chain of first moves is pruned (mutation: drop `!pv`; for `Rfp`
+#   and `Futility` that guard is redundant, the chain has an open bound, so only `Lmp` shows it);
+#   Lmp count: counted per node (mutation: `static int quiet_seen`) and quiet moves only (mutation:
+#   captures counted too).
+MATE_BOUND_ROWS = [
+    ("rfp", "5k2/8/P7/7Q/3P4/1R6/8/5K2 w - - 11 48", 5, ("b3b7", 29997, 5, 17989)),
+    ("futility", "5k2/8/P3P3/8/3K4/8/6Q1/8 w - - 2 54", 5, ("g2b7", 29995, 5, 6055)),
+    ("lmp", "5k2/8/P3P3/8/3K4/8/6Q1/8 w - - 2 54", 5, ("g2b7", 29995, 5, 6693)),
+    ("lmp", "8/7p/8/8/6k1/8/4r3/7K b - - 11 55", 3, ("g4g3", 29997, 3, 584)),
+]
+PRINCIPAL_LINE_ROWS = [
+    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 4, ("d2d3", -448, 4, 255)),
+    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 5, ("d2d3", -447, 5, 559)),
+]
+LMP_COUNT_ROWS = [  # the count restarts at every node
+    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 4, ("d2d3", -448, 4, 255)),
+    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 5, ("d2d3", -447, 5, 559)),
+]
+LMP_CAPTURES_ROWS = [  # captures do not count toward the limit
+    ("lmp", "8/8/2p5/7K/1N3k2/8/8/8 w - - 3 44", 3, ("h5h4", 139, 3, 261)),
+    ("lmp", "1r4k1/p7/6K1/1r2PP2/4b3/8/8/8 b - - 2 37", 3, ("b5e5", 1392, 3, 655)),
+    ("lmp", "1r4k1/p7/6K1/1r2PP2/4b3/8/8/8 b - - 2 37", 4, ("b5e5", 1427, 4, 2083)),
+]
+
+
+@pytest.mark.parametrize("option, fen, depth, expected", MATE_BOUND_ROWS + PRINCIPAL_LINE_ROWS + LMP_COUNT_ROWS
+                         + LMP_CAPTURES_ROWS)
+def test_the_named_guards_of_the_pruning_options(tool, option, fen, depth, expected):
+    assert _one(tool, f"selective,see,{option}", fen, depth) == expected
+
+
+# Issue 128: Lmp spares a quiet move of an attacked piece (the other side attacks the square it
+# stands on). Rows from the search with the exemption; each differs from the search without it,
+# from one that spares only unattacked pieces, and from one that asks about its own side's attackers.
+LMP_ATTACKED_ROWS = [
+    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 4, ("g5g6", 359, 4, 759)),
+    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 5, ("g5g6", 364, 5, 1366)),
+    ("lmp", "8/4k3/8/8/2Q5/3P4/2K3n1/8 b - - 0 44", 5, ("g2e3", -129, 5, 767)),
+]
+
+
+@pytest.mark.parametrize("option, fen, depth, expected", LMP_ATTACKED_ROWS)
+def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece(tool, option, fen, depth, expected):
+    assert _one(tool, f"selective,see,{option}", fen, depth) == expected
 
 
 def test_results_over_a_seeded_set_are_frozen(tool):

@@ -1,0 +1,6 @@
+uci:core@nodes=15020@Selective=true@QsSee=true@Lmp=true vs uci:core@nodes=20000@Selective=true@QsSee=true after 130 opening pairs
+Nodes A 15020, B 20000
+W/D/L 89/42/129  Verdict no gain
+Relative Elo (A minus B) -53.9  95% confidence sequence [-166.9, +8.7]
+Forfeits {"a": {}, "b": {}}
+Game digest 5055bac9b3fefe159d9db1b87a4b5dc2f500952997326ea22013c77519081e4c
