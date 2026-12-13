@@ -74,3 +74,61 @@ digest covers the ordered moves, opening IDs, results and termination reasons.
 Use a clean checkout for recorded experiments. For scratch runs, use
 `--log` to select a temporary JSONL file. Keep the default log under version
 control alongside the data and append new runs without rewriting history.
+
+## Unequal budgets, fixed length, fresh openings
+
+All three options are off by default. Without them the runner writes the same
+output, the same log row and the same game digest as before.
+
+```sh
+# an equal-time match between players of different speed: each gets its own node budget
+uv run python scripts/run_test.py --a "uci:ENGINE@EvalFile=NET" --b "uci:ENGINE" \
+    --nodes-a 3759 --nodes-b 20000 --elo0 0 --elo1 20 --seed 1234 --workers 2
+
+# exactly 200 opening pairs, no early stop
+uv run python scripts/run_test.py --a engine --b greedy --nodes 5000 --fixed-pairs 200 --seed 77
+
+# a confirmation on openings that earlier runs did not play (repeat --exclude-log for several logs)
+uv run python scripts/run_test.py --a engine --b greedy --nodes 5000 --fixed-pairs 200 --seed 78 \
+    --exclude-log chessbot/arena/data/experiments.jsonl
+```
+
+**Budgets.** `--nodes` is the budget of both players. `--nodes-a` and `--nodes-b`
+set one side (the other falls back to `--nodes`; without `--nodes` give both). A
+spec whose own `@nodes=`, `@depth=` or `:nodes=` does not match its player's
+budget is refused. A row that used these flags records `nodes_a` and `nodes_b`;
+`nodes` is kept only when the two are equal.
+
+**Fixed length.** `--fixed-pairs N` plays N opening pairs and never stops early.
+It rejects `--elo0`, `--elo1`, `--alpha`, `--beta` and `--max-pairs`: there is no
+hypothesis test. It reports wins, draws, losses, the Elo estimate (A minus B,
+from the mean pair score) and the 95% interval over opening pairs, taken from
+`SequentialTest.interval()` of `chessbot/arena/sequential.py` after N pairs,
+the same code the screening test uses. That interval is a confidence sequence, so
+it is valid at any stopping time and therefore at N, and it is wider than a
+fixed-sample interval would be. The test object's bets are tuned to fixed
+internal hypotheses (0 and 20 Elo, not recorded as hypotheses); this affects the
+width, not the validity. Rows have `mode` `"fixed"`, `verdict` `"fixed"` and
+null `elo0`, `elo1`, `alpha`, `beta`.
+
+**Fresh openings.** `--exclude-log FILE` (repeatable) removes from the seeded
+order every opening that the runs in FILE played, then takes the first N (or the
+first `--max-pairs`) of what is left. The remaining pool is the population of the
+test. The runner stops with an error if a file cannot be read, is empty, has a
+line that is not a run record, or has a row from which the openings cannot be
+told, or if too few openings are left.
+
+What a row must contain for its openings to be known, either:
+
+- `opening_ids`: a list of indices into `openings.txt` (0 to 5119), the
+  openings played, in order. Rows written with `--nodes-a`, `--nodes-b`,
+  `--fixed-pairs` or `--exclude-log` have it; or
+- `seed`, `pairs` and `population` (integers, `population` equal to the 5,120 of
+  this pool). Every row written before this option existed has these and no
+  `opening_ids`. They are rebuilt exactly, because those runs played the first
+  `pairs` openings of the order that `seed` gives over the whole pool. A row
+  with exclusions always has `opening_ids`, so the rebuild is only used for runs
+  that had no exclusion.
+
+The games of a run with an excluded set are not comparable with a run on the
+full order by seed alone; compare by the recorded `opening_ids`.
