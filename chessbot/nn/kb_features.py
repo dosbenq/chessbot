@@ -63,8 +63,8 @@ colour ``m`` the active inputs change, in every view, as follows (``move_deltas`
 Cost, in additions or subtractions of one first-layer column of ``H`` floats:
   quiet move 4 (2 per view), capture 6, en passant 6, castling 8, promotion 4, promotion capture 6,
   king move with a refresh: ``refresh`` + 2 for the other view.
-  A full refresh of one view costs at most 31 column additions (32 pieces - 1, after the bias) and of a
-  whole position at most 62, typically about 20 per view in a middlegame.  Both are independent of the
+  A full refresh of one view costs at most 32 column additions (one per piece, starting from the bias) and
+  of a whole position at most 64, typically about 20 per view in a middlegame.  Both are independent of the
   number of buckets; the bucket count only changes the size of ``W1`` (``NUM_BUCKETS*768*H`` floats).
 
 3. The forward pass (arithmetic, ``kb_infer.forward`` is the reference)

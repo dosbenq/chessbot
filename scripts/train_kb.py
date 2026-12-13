@@ -129,6 +129,7 @@ def main() -> None:
     parser.add_argument("--export", default=None, help="write the final weights (npz) here; PROVENANCE_kb*.json beside it")
     parser.add_argument("--final", action="store_true", help="also evaluate the test split, once")
     args = parser.parse_args()
+    commit_at_start = git_commit()  # the code that trains, not whatever is checked out when training ends
 
     data_dir = Path(args.data_dir)
     device = pick_device(args.device)
@@ -163,7 +164,7 @@ def main() -> None:
     net = KBNet(args.hidden, args.buckets, args.mode)  # initialised on the CPU: independent of the device
     net.to(device)
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
-    state = {"epoch": 0, "chunk": 0, "step": 0, "seconds": 0.0, "positions": 0, "history": []}
+    state = {"epoch": 0, "chunk": 0, "step": 0, "seconds": 0.0, "positions": 0, "history": [], "best": None}
     if args.resume and ckpt_path.exists():
         ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         net.load_state_dict(ck["model"])
@@ -228,14 +229,22 @@ def main() -> None:
             if state["chunk"] == len(chunks):
                 state["epoch"] += 1
                 state["chunk"] = 0
-                val_record("epoch")
+                rec = val_record("epoch")
+                atomic_save(net.state_dict(), run_dir / f"epoch_{state['epoch']:03d}.pt")  # model only, one per epoch
+                if state["best"] is None or rec["val_loss"] < state["best"]["val_loss"]:
+                    state["best"] = {"epoch": state["epoch"], "val_loss": rec["val_loss"]}
                 save_checkpoint()
                 break
             val_record("chunk")
             save_checkpoint()
 
+    # Export the epoch with the lowest validation loss (validation data only; the test split is not used for this choice).
+    exported_epoch = state["epoch"]
+    if state["best"] is not None and state["best"]["epoch"] != state["epoch"]:
+        exported_epoch = state["best"]["epoch"]
+        net.load_state_dict(torch.load(run_dir / f"epoch_{exported_epoch:03d}.pt", map_location=device))
     final_val = evaluate(net, vx, vy, device, args.k)
-    result = {"final_val": final_val, "train_seconds": round(state["seconds"], 1),
+    result = {"exported_epoch": exported_epoch, "last_epoch": state["epoch"], "final_val": final_val, "train_seconds": round(state["seconds"], 1),
               "positions_per_second": round(state["positions"] / max(state["seconds"], 1e-9))}
 
     if args.export:
@@ -289,7 +298,7 @@ def main() -> None:
             "positions_per_second": result["positions_per_second"],
             "final_val": final_val,
             "result": result,
-            "trained_at_commit": git_commit(),
+            "trained_at_commit": commit_at_start,
             "trained_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         }
         suffix = export_path.stem.replace("eval_kb", "")
