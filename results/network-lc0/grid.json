@@ -100,11 +100,12 @@
     "nodes": 20000,
     "pairs": 150,
     "seed": 20261213,
-    "elo0": -1000.0,
-    "elo1": 1000.0,
+    "elo0": -0.5,
+    "elo1": 0.5,
     "alpha": 1e-09,
     "beta": 1e-09,
-    "note": "alpha and beta are so small that the sequential test cannot stop early: every candidate plays the same 150 opening pairs (same seed)"
+    "note": "alpha and beta are so small that the sequential test cannot stop early: every candidate plays the same 150 opening pairs (same seed)",
+    "amendment": "The first pass used elo0 = -1000 and elo1 = 1000, which let the test stop with 'gain' after 24 to 30 pairs (the null 'at or below -1000 Elo' is rejected at once), so candidates saw different numbers of pairs. That pass was discarded before any selection (kept as match_short_first_pass in the private run folders, same seed, same opening order); all matches were replayed with elo0 = -0.5 and elo1 = 0.5. Seeds, nodes, pairs and the selection rule are unchanged."
   },
   "selection_rule": "Among the five candidates (the control is not eligible), take the highest short-match Elo (A minus B). Every candidate within 10 Elo of the highest is tied; among the tied take the lowest sum of the Leela validation loss and the Lichess validation loss (both against the search value, K=400). A candidate whose export check fails is out.",
   "confirmation": {
