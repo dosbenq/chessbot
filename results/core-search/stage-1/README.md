@@ -6,8 +6,12 @@ Base: `2f42415`. Everything here is produced by `scripts/run_core_search_stage.p
 mate positions 1090003, extra identity cases 1090004 (plus the parity step's 7401),
 throughput positions are the measured set. These are position seeds, not match seeds.
 
-**Recommended option set: `Selective=true QsSee=true QsDelta=true`** (both options on; the
-pair gains at equal nodes and at equal time).
+**Option set.** The author's measurements below favoured both options on
+(`Selective=true QsSee=true QsDelta=true`): the pair gains at equal nodes and at equal time.
+**The product decision after review (issue 109) is `Selective=true QsSee=true` as the
+baseline for stage 2.** `QsDelta` passed its gate at equal nodes and stays in the code, off
+by default, but stays out of the baseline until issue 122 (exempt checking captures) is
+measured. See "Independent review" at the end.
 
 ## Options
 
@@ -131,7 +135,7 @@ selective on, options off / QsSee / QsDelta / both:
 | 5,000 nodes | 75 / 78 / 79 / 79 | 32 / 33 / 32 / 31 |
 | 20,000 nodes | 79 / 79 / 79 / 79 | 59 / 60 / 61 / 60 |
 
-Selective off is in `tactics.json`; no option set finds fewer at 20,000 nodes.
+Selective off is in `tactics.json`; on this set, in total, no option set finds fewer at 20,000 nodes. The reviewer's proved set shows `QsDelta` losing individual mates (see "Independent review" and issue 122).
 
 Fixed-depth comparison with the unpruned capture search (`tactics.json`, 240 positions,
 depths 2 to 8, selective on): no mate score differs. For both options the score differs
@@ -162,3 +166,23 @@ is nearer the depth 8 unpruned score in 5 of 18 positions at depth 4 for QsSee, 
   weakness; the mate-finding sets above show no loss from it.
 
 The other differences were not traced one by one.
+
+## Independent review
+
+Numbers from the independent review of this pull request (Claude Opus), not produced by the
+author:
+
+* Throughput, both options vs off: 0.777 (range 0.68 to 0.90).
+* Match X, both vs off at equal time (15,533 vs 20,000 nodes), seed 1110201: 292 / 102 / 206
+  over 300 pairs, +50.1 [+26.1, +74.6].
+* Match Y, `QsDelta` vs off at equal nodes, seed 1110202: 212 / 72 / 152 over 218 pairs, gain,
+  +48.1 [+0.9, +116.4].
+* Match Z, both vs `QsSee` alone at equal time, seed 1110203: 158 / 63 / 179 over 200 pairs,
+  -18.3 [-43.3, +6.6]: no measurable change.
+* SEE against the reviewer's own evaluator: 2 disagreements in 35,588 captures under the stated
+  model, 115 (0.32%) against fully legal play.
+* 120 mates in three proved by exhaustive search: `QsDelta` loses mates that the unpruned capture
+  search finds (12 lost, 6 gained at 5,000 nodes; 3 lost, 17 gained at 20,000 nodes), and a
+  variant that never prunes checking captures loses none. This is the subject of issue 122.
+
+Hence the baseline for stage 2 is `Selective=true QsSee=true`.
