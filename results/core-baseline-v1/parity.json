@@ -1,0 +1,14 @@
+{
+  "seed": 5601,
+  "roots": 300,
+  "depths": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "matching_moves_and_scores": 1500,
+  "node_count_differences": 0,
+  "reference_sha256": "7def54ceb051ed630155c62fb5a6958b6f12147b8094ea6fe923adb4298324ba"
+}
