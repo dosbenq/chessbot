@@ -28,9 +28,10 @@
 //     chessbot/nn/features.py), at most one per occupied square, so at most MAX_ACTIVE = 64.
 //  2. First layer: acc_c[j] = ft_bias[j] + sum over the active inputs i of ft_weight[i][j],
 //     an int16. The sum is exact in integers; any order, any path of pushes and pops, lazy or
-//     eager, and a full refresh give the same value. (Piece changes of one move are applied as
-//     "- captured, - mover, + mover or promoted"; a sum of a subset of the active inputs is
-//     bounded like the sum of all of them, see the overflow argument.)
+//     eager, and a full refresh give the same value. (The piece changes of one move are applied
+//     as "- captured, - mover, + mover or promoted": every row to subtract first, then every row
+//     to add, in all the kernels, so that each partial sum is a sum over a set of at most 64
+//     inputs; see the overflow argument.)
 //  3. Activation: a_k = min(max(acc[j], 0), QA), k = 0 .. 2*hidden-1; the side to move's view
 //     first (k < hidden), then the other view.
 //  4. Output layer: S = out_bias + sum_k a_k * out_weight[k], in integers (int64 for the sum

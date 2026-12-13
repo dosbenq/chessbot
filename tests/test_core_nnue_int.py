@@ -303,6 +303,38 @@ def many_pieces_fen() -> str:
     return "KQRBNPkq/qrbnpKQR/BNPkqrbn/pKQRBNPk/qrbnpKQR/BNPkqrbn/pKQRBNPk/qrbnpkqr w - - 0 1"
 
 
+def full_board_capture_lines(count: int, seed: int) -> list[str]:
+    """Sixty-four pieces (one king each) and a legal capture: the largest first-layer sum a board can reach."""
+    rng = random.Random(seed)
+    lines: list[str] = []
+    while len(lines) < count:
+        board = chess.Board(None)
+        squares = list(range(64))
+        rng.shuffle(squares)
+        board.set_piece_at(squares[0], chess.Piece(chess.KING, chess.WHITE))
+        board.set_piece_at(squares[1], chess.Piece(chess.KING, chess.BLACK))
+        for square in squares[2:]:
+            board.set_piece_at(square, chess.Piece(rng.choice([chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN]),
+                                                   rng.random() < 0.5))
+        board.turn = rng.random() < 0.5
+        captures = [m for m in board.legal_moves if board.is_capture(m)]
+        if captures:
+            lines.append(" ".join([board.fen(), rng.choice(captures).uci()]))
+    return lines
+
+
+def tight_net(path: Path) -> Path:
+    """The largest first-layer sums the loader accepts: 64 inputs of 511 and a bias of 63 reach exactly 32,767."""
+    q = {"ft_weight": np.full((768, 64), 511, "<i2"), "ft_bias": np.full(64, 63, "<i2"),
+         "out_weight": np.full(128, 100, "<i2"), "out_bias": 0}
+    assert ref.int_bounds_violation(q["ft_weight"], q["ft_bias"].astype(np.int64), q["out_weight"]) is None
+    q["ft_weight"][0, 0] = 512  # one more unit would be refused
+    assert ref.int_bounds_violation(q["ft_weight"], q["ft_bias"].astype(np.int64), q["out_weight"]) is not None
+    q["ft_weight"][0, 0] = 511
+    path.write_bytes(export.encode_int(q))
+    return path
+
+
 def run_driver(binary: Path, net: Path, mode: str, lines: list[str], *extra: str, timeout: int = 1800):
     return subprocess.run([str(binary), str(net), mode, *extra], input="\n".join(lines) + "\n", capture_output=True,
                           text=True, timeout=timeout)
@@ -499,6 +531,20 @@ def test_lazy_accumulator_equals_a_full_refresh_at_every_evaluation(driver, nets
     assert "mismatches=0" in done.stdout and "sums_differ=0" in done.stdout
 
 
+def test_capture_from_a_full_board_on_the_tightest_accepted_network(driver, tmp_path):
+    net = tight_net(tmp_path / "tight.int.bin")
+    lines = full_board_capture_lines(60, SEED + 11)
+    done = run_driver(driver, net, "lines", lines)
+    assert done.returncode == 0 and "mismatches=0" in done.stdout, done.stdout + done.stderr
+    fens = [line.rsplit(" ", 1)[0] for line in lines]
+    done = run_driver(driver, net, "eval", fens)
+    reference = CoreIntNetworkEvaluator(net)
+    for fen, row in zip(fens, done.stdout.splitlines(), strict=True):
+        assert reference.evaluate_sum(chess.Board(fen)) == int(row.split()[0])
+    # every first-layer value is the largest the loader allows: 32,767 (no wrap), clipped to 128 by the activation
+    assert set(reference.accumulators(chess.Board(fens[0])).reshape(-1).tolist()) == {32767}
+
+
 def test_king_dependent_feature_set_refreshes_the_right_views(driver, nets):
     lines = [" ".join([s, *m]) for s, m in random_lines(300, SEED + 2)]
     done = run_driver(driver, nets["shipped"], "lines", lines, "toy")
@@ -532,7 +578,7 @@ def test_clean_under_address_and_undefined_behaviour_sanitizers(work, nets):
     build = build_driver(binary, SANITIZE_FLAGS)
     assert build.returncode == 0, build.stdout + build.stderr
     fens = [b.fen() for b in seeded_positions(1500, SEED + 6)] + [many_pieces_fen()]
-    lines = [" ".join([s, *m]) for s, m in random_lines(120, SEED + 7)]
+    lines = [" ".join([s, *m]) for s, m in random_lines(120, SEED + 7)] + full_board_capture_lines(20, SEED + 8)
     for name in ("shipped", "wide"):
         for mode, data, extra in (("eval", fens, ()), ("lines", lines, ()), ("lines", lines[:40], ("toy",)), ("kernels", [], ())):
             done = run_driver(binary, nets[name], mode, data, *extra)

@@ -79,16 +79,17 @@ namespace kernel {
 
 void update_scalar(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
                    const std::int16_t* const* sub, int subs, int n) {
+    // Subtract first, then add (the header's argument: every partial sum is a sum over at most 64 inputs).
     // One pass per row so that a compiler can vectorise each loop; the int32 value of every sum is within
     // int16 for an accepted network (see the header), so narrowing back after each step loses nothing.
     for (int j = 0; j < n; ++j) out[j] = in[j];
-    for (int a = 0; a < adds; ++a) {
-        const std::int16_t* row = add[a];
-        for (int j = 0; j < n; ++j) out[j] = std::int16_t(out[j] + row[j]);
-    }
     for (int s = 0; s < subs; ++s) {
         const std::int16_t* row = sub[s];
         for (int j = 0; j < n; ++j) out[j] = std::int16_t(out[j] - row[j]);
+    }
+    for (int a = 0; a < adds; ++a) {
+        const std::int16_t* row = add[a];
+        for (int j = 0; j < n; ++j) out[j] = std::int16_t(out[j] + row[j]);
     }
 }
 
@@ -110,19 +111,19 @@ inline void update_neon_shape(std::int16_t* out, const std::int16_t* in, const s
     for (int j = 0; j < n; j += 32) {
         int16x8_t v0 = vld1q_s16(in + j), v1 = vld1q_s16(in + j + 8), v2 = vld1q_s16(in + j + 16),
                   v3 = vld1q_s16(in + j + 24);
-        for (int a = 0; a < A; ++a) {
-            const std::int16_t* r = add[a] + j;
-            v0 = vaddq_s16(v0, vld1q_s16(r));
-            v1 = vaddq_s16(v1, vld1q_s16(r + 8));
-            v2 = vaddq_s16(v2, vld1q_s16(r + 16));
-            v3 = vaddq_s16(v3, vld1q_s16(r + 24));
-        }
         for (int s = 0; s < S; ++s) {
             const std::int16_t* r = sub[s] + j;
             v0 = vsubq_s16(v0, vld1q_s16(r));
             v1 = vsubq_s16(v1, vld1q_s16(r + 8));
             v2 = vsubq_s16(v2, vld1q_s16(r + 16));
             v3 = vsubq_s16(v3, vld1q_s16(r + 24));
+        }
+        for (int a = 0; a < A; ++a) {
+            const std::int16_t* r = add[a] + j;
+            v0 = vaddq_s16(v0, vld1q_s16(r));
+            v1 = vaddq_s16(v1, vld1q_s16(r + 8));
+            v2 = vaddq_s16(v2, vld1q_s16(r + 16));
+            v3 = vaddq_s16(v3, vld1q_s16(r + 24));
         }
         vst1q_s16(out + j, v0);
         vst1q_s16(out + j + 8, v1);
@@ -143,19 +144,19 @@ void update_neon(std::int16_t* out, const std::int16_t* in, const std::int16_t* 
     for (int j = 0; j < n; j += 32) {
         int16x8_t v0 = vld1q_s16(in + j), v1 = vld1q_s16(in + j + 8), v2 = vld1q_s16(in + j + 16),
                   v3 = vld1q_s16(in + j + 24);
-        for (int a = 0; a < adds; ++a) {
-            const std::int16_t* r = add[a] + j;
-            v0 = vaddq_s16(v0, vld1q_s16(r));
-            v1 = vaddq_s16(v1, vld1q_s16(r + 8));
-            v2 = vaddq_s16(v2, vld1q_s16(r + 16));
-            v3 = vaddq_s16(v3, vld1q_s16(r + 24));
-        }
         for (int s = 0; s < subs; ++s) {
             const std::int16_t* r = sub[s] + j;
             v0 = vsubq_s16(v0, vld1q_s16(r));
             v1 = vsubq_s16(v1, vld1q_s16(r + 8));
             v2 = vsubq_s16(v2, vld1q_s16(r + 16));
             v3 = vsubq_s16(v3, vld1q_s16(r + 24));
+        }
+        for (int a = 0; a < adds; ++a) {
+            const std::int16_t* r = add[a] + j;
+            v0 = vaddq_s16(v0, vld1q_s16(r));
+            v1 = vaddq_s16(v1, vld1q_s16(r + 8));
+            v2 = vaddq_s16(v2, vld1q_s16(r + 16));
+            v3 = vaddq_s16(v3, vld1q_s16(r + 24));
         }
         vst1q_s16(out + j, v0);
         vst1q_s16(out + j + 8, v1);
