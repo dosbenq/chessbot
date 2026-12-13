@@ -1,0 +1,33 @@
+{
+  "games": 50,
+  "clock": "5 s + 0.1 s per move, each side",
+  "moves": 5915,
+  "plies_per_game_mean": 120.1,
+  "losses_on_time": 0,
+  "illegal_moves": 0,
+  "engine_errors": 0,
+  "results": {
+    "1-0": 33,
+    "0-1": 9,
+    "1/2-1/2": 8,
+    "*": 0
+  },
+  "used_ms_mean": 126.6,
+  "used_ms_median": 118.4,
+  "used_ms_p95": 191.0,
+  "used_ms_max": 635.0,
+  "allotted_ms_mean": 174.9,
+  "used_over_allotted_median": 0.678,
+  "used_over_allotted_p95": 1.076,
+  "used_over_allotted_max": 2.954,
+  "lowest_clock_ms_any_game": 2239.8,
+  "moves_over_allotted": 457,
+  "moves_over_allotted_by_more_than_overhead": 194,
+  "worst_overrun_ms": 420.0,
+  "load_average_start_end": [
+    15.7,
+    26.4
+  ],
+  "note": "allotted_ms is the engine's own allotment (before its 30 ms overhead is added back); used_ms is wall time from the harness sending go to receiving bestmove",
+  "workers": 3
+}
