@@ -78,7 +78,7 @@ struct SearchOptions {
     // with all off the search is exactly what it was before they existed. None of them acts
     // in check, on the principal line (the chain of first moves from the root), or when a
     // bound is a mate score; see the comments in search.cpp for margins and limits.
-    // rfp: reverse futility: at depth <= 6 return static eval - 100 * depth when that is >= beta.
+    // rfp: reverse futility: at depth <= 4 return static eval - 200 * depth when that is >= beta.
     bool rfp = false;
     // futility: at depth <= 3 skip quiet moves when static eval + 50 + 150 * depth <= alpha.
     bool futility = false;

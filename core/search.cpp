@@ -37,12 +37,13 @@ constexpr int delta_margin = 200;
 // whose result is the reported line), the side to move is not in check, and neither bound is a
 // mate score (an open bound, +-inf, is not a mate score: there is just nothing to cut against).
 //
-// Rfp: at depth d <= 6, if static eval - 100 * d >= beta, return that. The static evaluation
-// ignores threats the remaining d plies could resolve; a pawn per ply is what the classic
-// evaluation (pawn 100) can plausibly be wrong by for a side that is already above beta and not
-// in check. The ceiling of 6 keeps it inside the depths the 20,000-node games reach.
-constexpr int rfp_max_depth = 6;
-constexpr int rfp_margin_per_depth = 100;
+// Rfp: at depth d <= 4, if static eval - 200 * d >= beta, return that. The static evaluation
+// ignores threats the remaining d plies could resolve. On the positions and mates of stage 1 (not
+// those of the stage 2 report): 100 per ply (a pawn) lost 3 of 79 proved mates in two at 20,000
+// nodes, 150 lost 2, 200 lost none and still cut the nodes to depth 6 by 18%. Allowing depths 5 and
+// 6 (margins of 1000 and 1200) changed that node count by 0.05%, so the ceiling is 4.
+constexpr int rfp_max_depth = 4;
+constexpr int rfp_margin_per_depth = 200;
 // Futility: at depth d <= 3, a quiet non-promoting move that does not give check is skipped
 // when static eval + 50 + 150 * d <= alpha (200, 350, 500). A quiet move changes the evaluation
 // by positional terms only (the capture search resolves material at the horizon); 200 at depth 1

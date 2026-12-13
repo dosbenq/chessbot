@@ -173,3 +173,9 @@ def test_delta_pruning_never_skips_a_promotion(tool, fen, depth):
 @pytest.mark.parametrize("fen, depth", EVEN_TRADES)
 def test_see_pruning_never_skips_an_even_trade(tool, fen, depth):
     assert _move_and_score(tool, "see", fen, depth) == _move_and_score(tool, "-", fen, depth)
+
+
+@pytest.mark.parametrize("degrees, expected", [(9, 2.2622), (29, 2.0452), (99, 1.9842), (199, 1.9720), (299, 1.9679)])
+def test_t_quantile_of_the_time_adjusted_match_for_any_pair_count(degrees, expected):
+    """Issue 123: the lookup used to know two pair counts only, and failed after the games."""
+    assert stage.t_quantile_975(degrees) == pytest.approx(expected, abs=2e-3)

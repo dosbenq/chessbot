@@ -664,8 +664,20 @@ def uci_speed_report(binary: Path, fens: list[str], sets: dict[str, str], nodes:
             "per_round": per_round}
 
 
+def t_quantile_975(degrees: int) -> float:
+    """The 97.5% quantile of Student's t for any ``degrees`` >= 3 (Cornish-Fisher expansion in the
+    normal quantile; agrees with the tables to four digits from 30 degrees up)."""
+    if degrees < 3:
+        raise ValueError("need at least 4 pairs")
+    z = statistics.NormalDist().inv_cdf(0.975)
+    n = degrees
+    return (z + (z**3 + z) / (4 * n) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * n**2)
+            + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * n**3))
+
+
 def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, excluded: list[tuple[int, int]],
-                        pairs: int = 200, nodes: int = 20_000, workers: int = 2) -> dict:
+                        pairs: int = 200, nodes: int = 20_000, workers: int = 2,
+                        raw_out: Path | None = None) -> dict:
     """A fixed-sample paired match at equal time: the reference (``Selective=true`` alone)
     gets ``nodes``, the candidate (``options`` added) gets ``nodes * ratio`` where ``ratio``
     is its measured throughput relative to the reference. ``scripts/run_test.py`` cannot give
@@ -687,10 +699,14 @@ def time_adjusted_match(binary: Path, options: str, ratio: float, seed: int, exc
     b = f"uci:{binary}@Selective=true@nodes={nodes}"
     name = build_player(a).name
     games = run_games(_pair_tasks(a, b, order, 300), workers=workers)
-    assert len(games) == 2 * pairs and all(g.offender is None for g in games)
+    assert len(games) == 2 * pairs
     scores = [(x.score_for(name) + y.score_for(name)) / 2 for x, y in zip(games[::2], games[1::2], strict=True)]
+    if raw_out is not None:  # the games are expensive: keep the raw result before any statistics
+        raw_out.write_text(json.dumps({"seed": seed, "pairs": pairs, "pair_scores": scores,
+                                       "offenders": [g.offender for g in games]}) + "\n")
+    assert all(g.offender is None for g in games)
     mean = statistics.mean(scores)
-    t_value = {200: 1.9720, 100: 1.9842}[pairs]  # two-sided 95%, pairs - 1 degrees of freedom
+    t_value = t_quantile_975(pairs - 1)  # two-sided 95%, pairs - 1 degrees of freedom
 
     def elo(p: float) -> float:
         return 400 * math.log10(p / (1 - p))
@@ -768,7 +784,7 @@ def _two_job(fen: str) -> list[str]:
     return sorted(mating_first_moves(chess.Board(fen), 2))
 
 
-def build_mate_sets(tool: Path, candidates: int = 14_000, want: int = 120, workers: int = 2) -> dict:
+def build_mate_sets(tool: Path, candidates: int = 14_000, want: int = 200, workers: int = 2) -> dict:
     """Mates in two (seed MATE2_SEED) and in three (seed MATE3_SEED), each proved by exhaustive
     search with python-chess. The engine (every option off, selective off) only proposes
     positions: depth 4 finding a mate in two, depth 6 finding a mate in three on positions it
@@ -997,6 +1013,7 @@ def main() -> None:
     parser.add_argument("--speed-nodes", type=int, default=300_000)
     parser.add_argument("--speed-positions", type=int, default=60)
     parser.add_argument("--rounds", type=int, default=12)
+    parser.add_argument("--pairs", type=int, default=200, help="opening pairs (time-adjusted)")
     parser.add_argument("--tag", default="", help="prefix of the output file name (tactics2, uci-speed2)")
     args = parser.parse_args()
     tool = args.tool or build_tool(Path(os.environ.get("TMPDIR", "/tmp")) / "chessbot-qs-check")
@@ -1051,7 +1068,8 @@ def main() -> None:
         print(json.dumps({k: v for k, v in report.items() if k != "per_round"}, indent=1))
     if args.command == "time-adjusted":
         report = time_adjusted_match(args.branch_uci, args.options, args.ratio, args.seed,
-                                     [tuple(map(int, x.split(":"))) for x in args.excluded])
+                                     [tuple(map(int, x.split(":"))) for x in args.excluded], pairs=args.pairs,
+                                     raw_out=args.out / "time-adjusted-raw.json")
         (args.out / "time-adjusted.json").write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps(report, indent=1))
     if args.command == "mates2":
