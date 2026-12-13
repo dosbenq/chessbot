@@ -1,0 +1,53 @@
+{
+  "what": "king-bucketed network (first) against version 1 (eval_net.npz), same search, 128-opening pool, both colours",
+  "weights": "kb_weights_pilot2-b8-h256.npz",
+  "kb_nodes": 1000,
+  "v1_nodes": 1000,
+  "games": 256,
+  "workers": 3,
+  "seed": 0,
+  "wdl_kb": [
+    118,
+    42,
+    96
+  ],
+  "score": 0.543,
+  "arena_elo": {
+    "elo": 29.9,
+    "low": -8.9,
+    "high": 69.5,
+    "bound": null,
+    "score": 0.543,
+    "games": 256,
+    "wins": 118,
+    "draws": 42,
+    "losses": 96
+  },
+  "paired_elo": {
+    "openings": 128,
+    "mean_score": 0.54297,
+    "sd": 0.32771,
+    "score_low": 0.48565,
+    "score_high": 0.60029,
+    "elo": 29.9,
+    "low": -10.0,
+    "high": 70.6
+  },
+  "illegal_or_exceptions": {
+    "kb-n1000": {
+      "illegal_moves": 0,
+      "exceptions": 0
+    },
+    "v1-n1000": {
+      "illegal_moves": 0,
+      "exceptions": 0
+    }
+  },
+  "wall_seconds": 3901,
+  "load_average_at_end": [
+    20.4,
+    25.5,
+    33.5
+  ],
+  "command": "uv run python scripts/run_kb_experiment.py match --weights <weights file kb_weights_pilot2-b8-h256.npz> --nodes 1000 --kb-nodes 1000 --games 256 --workers 3 --seed 0 --name pilot2-b8-h256-n1000"
+}

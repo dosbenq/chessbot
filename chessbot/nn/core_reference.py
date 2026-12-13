@@ -24,6 +24,7 @@ NumPy and python-chess only.  Nothing here may import PyTorch or anything else f
 
 from __future__ import annotations
 
+import struct
 from pathlib import Path
 
 import chess
@@ -122,4 +123,139 @@ class CoreNetworkEvaluator:
         return clamp_static(self.evaluate(board))
 
 
-__all__ = ["CoreNetworkEvaluator", "STATIC_SCORE_LIMIT", "clamp_static", "round_centipawns", "to_fixed"]
+# ---------------------------------------------------------------- the integer network
+
+# core/nnue_int.hpp is the definition; this is the same arithmetic in NumPy.  Nothing below touches a
+# floating-point number: the file holds integers and so does every step.
+INT_MAGIC = b"CBNI"
+INT_FORMAT_VERSION = 1
+INT_FT_SHIFT = 7
+INT_OUT_SHIFT = 12
+INT_QA = 1 << INT_FT_SHIFT  # a first-layer value v stands for v / QA; activations are clipped to [0, QA]
+INT_QB = 1 << INT_OUT_SHIFT  # an output weight w stands for w / QB
+INT_FINAL_SHIFT = INT_FT_SHIFT + INT_OUT_SHIFT - 4  # 400 / (QA * QB) = 25 / 2^15
+INT_FINAL_MUL = 25
+INT_MAX_ACTIVE = 64  # at most one input per occupied square
+INT_HEADER_BYTES = 40
+_FNV_OFFSET, _FNV_PRIME, _MASK64 = 0xCBF29CE484222325, 0x100000001B3, (1 << 64) - 1
+
+
+def fnv1a64(data: bytes) -> int:
+    value = _FNV_OFFSET
+    for byte in data:
+        value = ((value ^ byte) * _FNV_PRIME) & _MASK64
+    return value
+
+
+def int_centipawns(total: int) -> int:
+    """cp = floor((25 * S + 2^14) / 2^15), the floor of the exact rational (Python ints: ``>>`` floors)."""
+    return (INT_FINAL_MUL * int(total) + (1 << (INT_FINAL_SHIFT - 1))) >> INT_FINAL_SHIFT
+
+
+def int_bounds_violation(ft_weight: np.ndarray, ft_bias: np.ndarray, out_weight: np.ndarray) -> str | None:
+    """Why the integer arrays could overflow, or None.  The loader of the core applies the same rules.
+
+    First layer: for every hidden unit, bias + the 64 largest positive entries of its column <= 32767 and
+    bias - the 64 largest negative ones >= -32768 (so any sum over at most 64 inputs is an int16).
+    Output layer: QA * sum|out_weight| <= 2^31 - 1 (so any partial sum of products is an int32)."""
+    weight = ft_weight.astype(np.int64)
+    top = min(INT_MAX_ACTIVE, weight.shape[0])
+    high = np.sort(np.maximum(weight, 0), axis=0)[-top:].sum(axis=0) + ft_bias
+    low = ft_bias - np.sort(np.maximum(-weight, 0), axis=0)[-top:].sum(axis=0)
+    if high.max() > 32767 or low.min() < -32768:
+        unit = int(np.argmax(np.maximum(high - 32767, -32768 - low)))
+        return (f"first-layer sums can overflow int16 (hidden unit {unit}: largest possible sum {int(high[unit])}, "
+                f"smallest {int(low[unit])})")
+    if INT_QA * int(np.abs(out_weight.astype(np.int64)).sum()) > 2**31 - 1:
+        return "output layer too large: QA * sum|w| exceeds 2^31 - 1"
+    return None
+
+
+def decode_int_network(data: bytes, contract_inputs: dict[str, int] | None = None) -> dict:
+    """Read and validate a ``CBNI`` file; raises ValueError exactly where the core's loader throws."""
+    contract_inputs = contract_inputs or {"psq768-v1": 768}
+    if len(data) < INT_HEADER_BYTES + 8 or data[:4] != INT_MAGIC:
+        raise ValueError("not an integer network file")
+    (stored,) = struct.unpack("<Q", data[-8:])
+    if stored != fnv1a64(data[:-8]):
+        raise ValueError("checksum mismatch")
+    (version,) = struct.unpack("<I", data[4:8])
+    contract = data[8:24].rstrip(b"\0").decode("ascii")
+    inputs, hidden, ft_shift, out_shift = struct.unpack("<IIII", data[24:40])
+    if version != INT_FORMAT_VERSION or contract not in contract_inputs or inputs != contract_inputs[contract]:
+        raise ValueError("unsupported version or contract, or inconsistent input count")
+    if hidden not in HIDDEN_SIZES or (ft_shift, out_shift) != (INT_FT_SHIFT, INT_OUT_SHIFT):
+        raise ValueError("unsupported hidden size or scales")
+    count = inputs * hidden + hidden + 2 * hidden
+    if len(data) != INT_HEADER_BYTES + 2 * count + 4 + 8:
+        raise ValueError("size does not match the header")
+    flat = np.frombuffer(data, dtype="<i2", count=count, offset=INT_HEADER_BYTES)
+    (out_bias,) = struct.unpack("<i", data[INT_HEADER_BYTES + 2 * count : INT_HEADER_BYTES + 2 * count + 4])
+    arrays = {
+        "ft_weight": flat[: inputs * hidden].reshape(inputs, hidden),
+        "ft_bias": flat[inputs * hidden : inputs * hidden + hidden],
+        "out_weight": flat[inputs * hidden + hidden :],
+        "out_bias": out_bias,
+    }
+    problem = int_bounds_violation(arrays["ft_weight"], arrays["ft_bias"].astype(np.int64), arrays["out_weight"])
+    if problem:
+        raise ValueError(problem)
+    return {"contract": contract, "inputs": inputs, "hidden": hidden, "checksum": stored, "arrays": arrays}
+
+
+class CoreIntNetworkEvaluator:
+    """``board -> int`` centipawns of the integer network, as ``core/nnue_int.hpp`` defines them.
+
+    Loads a ``CBNI`` file (``scripts/export_net_for_core.py --format int``).  ``evaluate(board)`` is the
+    unclamped integer, ``evaluate_sum(board)`` the integer ``S`` before the final scale, and calling the
+    object gives what the search sees (clamped strictly inside the non-mate range).  Every step is integer
+    arithmetic; the first-layer sums are taken modulo 2^16 as int16 (the loader's bounds make that exact
+    for every board), the products and the output sum are exact in int64.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        self._ready = False
+
+    def __getstate__(self) -> dict:
+        return {"_path": self._path}
+
+    def __setstate__(self, state: dict) -> None:
+        self._path = state["_path"]
+        self._ready = False
+
+    @property
+    def weights_path(self) -> Path:
+        return self._path
+
+    def _load(self) -> None:
+        info = decode_int_network(self._path.read_bytes())
+        arrays = info["arrays"]
+        self.hidden = info["hidden"]
+        self._weight = arrays["ft_weight"].astype(np.int64)
+        self._bias = arrays["ft_bias"].astype(np.int64)
+        self._out_weight = arrays["out_weight"].astype(np.int64)
+        self._out_bias = int(arrays["out_bias"])
+        self._ready = True
+
+    def accumulators(self, board: chess.Board) -> np.ndarray:
+        """The two int16 first-layer sums, side to move's view first: shape (2, hidden)."""
+        if not self._ready:
+            self._load()
+        us, them = NetworkEvaluator._active_features(board)
+        rows = np.stack((self._bias + self._weight.take(us, 0).sum(axis=0), self._bias + self._weight.take(them, 0).sum(axis=0)))
+        return rows.astype(np.int16)  # wraps modulo 2^16, as the core's lanes do
+
+    def evaluate_sum(self, board: chess.Board) -> int:
+        acc = self.accumulators(board).reshape(-1).astype(np.int64)
+        return int(np.dot(np.clip(acc, 0, INT_QA), self._out_weight)) + self._out_bias
+
+    def evaluate(self, board: chess.Board) -> int:
+        return int_centipawns(self.evaluate_sum(board))
+
+    def __call__(self, board: chess.Board) -> int:
+        return clamp_static(self.evaluate(board))
+
+
+__all__ = ["CoreNetworkEvaluator", "CoreIntNetworkEvaluator", "STATIC_SCORE_LIMIT", "clamp_static",
+           "decode_int_network", "int_bounds_violation", "int_centipawns", "round_centipawns", "to_fixed"]

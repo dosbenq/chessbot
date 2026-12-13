@@ -1,0 +1,62 @@
+{
+  "weights_in_main": false,
+  "weights_note": "The weights are not part of main and are not shipped (product decision on #72 after the confirmation verdict 'no gain'). An earlier commit of the pull request #73 branch still contains the file, so it is publicly reachable; nothing about it is confidential: it was trained only on the Lichess evaluation database (CC0; chessbot/nn/weights/PROVENANCE.json records that licence for the same data, and DATA_LICENCES.md in the same directory covers the Leela data, which was not used here). This file is its provenance.",
+  "weights_file": "eval_kb_h1536_b8.npz",
+  "weights_sha256": "d7fbb4160188321133726bc03c71a99120474f2767dfdb600b558d1df2d2bc01",
+  "weights_bytes": 39348730,
+  "weights_arrays": "ft_weight (6144, 1536), ft_bias, l2_weight (8, 16, 3072), l2_bias, l3_weight (8, 32, 16), l3_bias, out_weight (8, 32), out_bias; float32",
+  "how_to_regenerate": "Build the dataset with scripts/build_kb_data.py (report: results/network-kb/dataset-report.json), then run the training command below. The export is the epoch with the lowest validation loss (epoch 11 of 16). Training on the Apple GPU is not bit-reproducible (atomic adds); expect the same quality, not the same bytes.",
+  "dataset_build_commands": [
+    "uv run --group train python scripts/build_kb_data.py build --source <data-dir>/raw --out <data-dir>/kb_dataset --workers 6"
+  ],
+  "training_log_summary": "results/network-kb/long-run.json",
+  "confirmation": "results/network-kb/confirmation.jsonl (verdict: no gain)",
+  "data_source": "Lichess evaluation database (CC0), https://database.lichess.org/#evals; labels are the deepest stored evaluation, side to move's view, prepared by scripts/build_dataset.py or scripts/build_kb_data.py",
+  "train_set": "kb_dataset",
+  "val_set": "dataset",
+  "train_rows": 52670301,
+  "val_rows": 880086,
+  "architecture": "king buckets x768 (8 buckets, mirrored) -> 1536 per view (shared) -> clipped squared -> concat 2x1536 -> 16 -> 32 -> 1, 8 output heads by piece count; output x400 cp",
+  "hidden": 1536,
+  "buckets": 8,
+  "parameters": 9836680,
+  "loss": "MSE of sigmoid(cp/400.0) (expected result), K=400.0",
+  "training_command": "uv run --group train python scripts/train_kb.py --data-dir <data-dir> --train-set kb_dataset --val-set dataset --name long2-b8-h1536 --hidden 1536 --buckets 8 --epochs 16 --batch-size 16384 --lr 0.002 --k 400.0 --seed 0 --mode bag --export chessbot/nn/weights/eval_kb_h1536_b8.npz",
+  "seed": 0,
+  "epochs": 16,
+  "batch_size": 16384,
+  "device": "mps",
+  "train_seconds": 13817.5,
+  "positions_per_second": 60975,
+  "final_val": {
+    "loss": 0.0081209704560522,
+    "mae_cp": 150.14053001638476,
+    "rmse_cp": 322.7008029973002,
+    "n": 880086
+  },
+  "result": {
+    "exported_epoch": 11,
+    "last_epoch": 16,
+    "final_val": {
+      "loss": 0.0081209704560522,
+      "mae_cp": 150.14053001638476,
+      "rmse_cp": 322.7008029973002,
+      "n": 880086
+    },
+    "train_seconds": 13817.5,
+    "positions_per_second": 60975,
+    "parity": {
+      "positions": 4096,
+      "max_abs_diff_cp": 0.0020486116409301758
+    },
+    "test": {
+      "loss": 0.008172894867281665,
+      "mae_cp": 150.28964163152025,
+      "rmse_cp": 322.70790096114024,
+      "n": 880602
+    }
+  },
+  "trained_at_commit": "d79ade36c30449dba1f68a0977342d3dd26d1032",
+  "trained_utc": "2026-12-13",
+  "dataset_note": "The dataset was built before build_kb_data.py recorded shard settings (shards/config.json); its shards were built with --sample-fraction 1.0 and --min-depth 20. Rebuilding from them now needs --assume-flags-match."
+}

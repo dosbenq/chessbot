@@ -1,0 +1,229 @@
+{
+ "nodes": 20000,
+ "rounds": 12,
+ "positions": 240,
+ "summary": {
+  "selective": {
+   "median_nodes_per_second": 2012088.2401407007,
+   "median_ratio_to_selective": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "selective,see": {
+   "median_nodes_per_second": 1521380.8954634033,
+   "median_ratio_to_selective": 0.7879527668589512,
+   "min_ratio": 0.6475599829659696,
+   "max_ratio": 0.8370360795027758
+  },
+  "selective,delta": {
+   "median_nodes_per_second": 1717764.6366269845,
+   "median_ratio_to_selective": 0.8303179039391,
+   "min_ratio": 0.7108861042738868,
+   "max_ratio": 0.8774870154337179
+  },
+  "selective,see,delta": {
+   "median_nodes_per_second": 1525530.3374264378,
+   "median_ratio_to_selective": 0.7569651285152734,
+   "min_ratio": 0.616883495145631,
+   "max_ratio": 0.8656928293038436
+  }
+ },
+ "load_average_1min_range": [
+  23.1865234375,
+  28.708984375
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "selective": 1888603.84960418,
+    "selective,see": 1421598.824811638,
+    "selective,delta": 1342582.2331617812,
+    "selective,see,delta": 1165048.5436893203
+   },
+   "load_before": 24.60009765625,
+   "load_after": 24.134765625,
+   "order": [
+    "selective",
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see": 1293723.822307033,
+    "selective,delta": 1600661.6067974763,
+    "selective,see,delta": 1417610.2634983077,
+    "selective": 1997843.9933571687
+   },
+   "load_before": 24.134765625,
+   "load_after": 23.83447265625,
+   "order": [
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta",
+    "selective"
+   ]
+  },
+  {
+   "nps": {
+    "selective,delta": 1718643.7036771814,
+    "selective,see,delta": 1570362.033880561,
+    "selective": 2103842.1417113002,
+    "selective,see": 1581725.7946524487
+   },
+   "load_before": 23.83447265625,
+   "load_after": 26.3740234375,
+   "order": [
+    "selective,delta",
+    "selective,see,delta",
+    "selective",
+    "selective,see"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see,delta": 1389516.1010178206,
+    "selective": 1940209.2192274735,
+    "selective,see": 1450037.1572021532,
+    "selective,delta": 1590420.3679835128
+   },
+   "load_before": 26.3740234375,
+   "load_after": 25.46728515625,
+   "order": [
+    "selective,see,delta",
+    "selective",
+    "selective,see",
+    "selective,delta"
+   ]
+  },
+  {
+   "nps": {
+    "selective": 1756928.8883032459,
+    "selective,see": 1461035.9962743581,
+    "selective,delta": 1495569.3757244165,
+    "selective,see,delta": 1520960.7402008935
+   },
+   "load_before": 25.46728515625,
+   "load_after": 24.291015625,
+   "order": [
+    "selective",
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see": 1457770.218969235,
+    "selective,delta": 1487385.1149934616,
+    "selective,see,delta": 1435071.962879472,
+    "selective": 1879353.3458362536
+   },
+   "load_before": 24.291015625,
+   "load_after": 23.87109375,
+   "order": [
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta",
+    "selective"
+   ]
+  },
+  {
+   "nps": {
+    "selective,delta": 1773141.3415291868,
+    "selective,see,delta": 1530099.934651982,
+    "selective": 2020703.7942923538,
+    "selective,see": 1667610.4878802935
+   },
+   "load_before": 23.87109375,
+   "load_after": 24.14990234375,
+   "order": [
+    "selective,delta",
+    "selective,see,delta",
+    "selective",
+    "selective,see"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see,delta": 1587690.1093521563,
+    "selective": 2003472.6859890476,
+    "selective,see": 1676978.9224711682,
+    "selective,delta": 1716885.5695767878
+   },
+   "load_before": 24.14990234375,
+   "load_after": 28.708984375,
+   "order": [
+    "selective,see,delta",
+    "selective",
+    "selective,see",
+    "selective,delta"
+   ]
+  },
+  {
+   "nps": {
+    "selective": 2083432.8027813828,
+    "selective,see": 1671704.999791037,
+    "selective,delta": 1783094.0396366946,
+    "selective,see,delta": 1631959.2010199744
+   },
+   "load_before": 28.708984375,
+   "load_after": 27.1162109375,
+   "order": [
+    "selective",
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see": 1447828.4082031543,
+    "selective,delta": 1732820.707207451,
+    "selective,see,delta": 1473038.786952559,
+    "selective": 2160371.583912433
+   },
+   "load_before": 27.1162109375,
+   "load_after": 26.58203125,
+   "order": [
+    "selective,see",
+    "selective,delta",
+    "selective,see,delta",
+    "selective"
+   ]
+  },
+  {
+   "nps": {
+    "selective,delta": 1755528.0847920065,
+    "selective,see,delta": 1579747.6353152583,
+    "selective": 2087628.1934187522,
+    "selective,see": 1688820.710571314
+   },
+   "load_before": 26.58203125,
+   "load_after": 24.4130859375,
+   "order": [
+    "selective,delta",
+    "selective,see,delta",
+    "selective",
+    "selective,see"
+   ]
+  },
+  {
+   "nps": {
+    "selective,see,delta": 1628189.3855620306,
+    "selective": 2133276.445961441,
+    "selective,see": 1707109.7564879062,
+    "selective,delta": 1837594.8945488513
+   },
+   "load_before": 24.4130859375,
+   "load_after": 23.1865234375,
+   "order": [
+    "selective,see,delta",
+    "selective",
+    "selective,see",
+    "selective,delta"
+   ]
+  }
+ ]
+}

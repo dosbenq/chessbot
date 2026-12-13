@@ -1,0 +1,38 @@
+{
+  "full-width, lazy": {
+    "pushes": 250003,
+    "evaluations": 205232,
+    "slots_applied": 243277,
+    "refreshes": 0,
+    "bench_nodes": 250000,
+    "evaluations_per_push": 0.8209181489822122,
+    "slots_computed_per_push": 0.9730963228441258
+  },
+  "full-width, eager": {
+    "pushes": 250003,
+    "evaluations": 205232,
+    "slots_applied": 250003,
+    "refreshes": 0,
+    "bench_nodes": 250000,
+    "evaluations_per_push": 0.8209181489822122,
+    "slots_computed_per_push": 1.0
+  },
+  "selective, lazy": {
+    "pushes": 249889,
+    "evaluations": 205038,
+    "slots_applied": 241699,
+    "refreshes": 0,
+    "bench_nodes": 250000,
+    "evaluations_per_push": 0.8205163092413031,
+    "slots_computed_per_push": 0.9672254480989559
+  },
+  "selective, eager": {
+    "pushes": 249889,
+    "evaluations": 205038,
+    "slots_applied": 249889,
+    "refreshes": 0,
+    "bench_nodes": 250000,
+    "evaluations_per_push": 0.8205163092413031,
+    "slots_computed_per_push": 1.0
+  }
+}

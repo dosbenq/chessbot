@@ -1,0 +1,29 @@
+{
+  "build_seconds": 414,
+  "duplicates_dropped": 329821,
+  "filters_sequential_dropped": {
+    "capture_or_promotion": 0,
+    "illegal_position": 0,
+    "in_check": 0,
+    "malformed": 0,
+    "no_best_move": 0,
+    "shallow": 0
+  },
+  "frames": 825,
+  "kept_before_dedup": 0,
+  "layout": "x: (N, 32) uint16, the side-to-move view in the 768 layout, padded with 768",
+  "lines_read": 0,
+  "min_depth": 20,
+  "note": "shard counters only cover shards built in this run (a resumed run reports a partial filter count)",
+  "sample_fraction": 1.0,
+  "seed_for_train_order": 0,
+  "selected_by_hash": 0,
+  "sources": [
+    "raw"
+  ],
+  "split_sizes": {
+    "test": 2925440,
+    "train": 52670301,
+    "val": 2923619
+  }
+}
