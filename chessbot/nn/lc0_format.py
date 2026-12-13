@@ -419,6 +419,11 @@ def _castling_rights(board: chess.Board, record, chess960: bool) -> int:
 
     Standard chess: the corner rooks.  Chess960: the outermost rook of that colour on its back rank,
     on the queen side (files below the king) or the king side (files above it).
+
+    The record only says that a right is held, not which rook holds it.  In Chess960 a second rook
+    can later arrive further out on the back rank, and then "outermost" names the wrong rook (one
+    link in 271,000 of the sampled games, see ``results/lc0-data/verification.json``).  This does
+    not touch the features, which ignore castling.
     """
     black = board.turn == chess.BLACK
     flags = (

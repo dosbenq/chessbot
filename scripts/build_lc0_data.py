@@ -57,6 +57,7 @@ the content of a shard never depends on whether an earlier shard was skipped.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -64,6 +65,7 @@ import multiprocessing as mp
 import os
 import re
 import sys
+import tarfile
 import time
 import urllib.parse
 import urllib.request
@@ -532,22 +534,24 @@ def run_download(args, cfg: dict) -> int:
 # --------------------------------------------------------------------------- verification
 
 
-def _verify_chunk(games: list[bytes]) -> dict:
+def _verify_chunk(games: list[tuple[int, bytes]]) -> dict:
     total = L.GameCheck()
-    for gz in games:
-        total.add(L.verify_game(L.parse_records(L.gunzip_game(gz))))
+    for index, gz in games:
+        check = L.verify_game(L.parse_records(L.gunzip_game(gz)))
+        check.failures = [f"game {index}, {f}" for f in check.failures]
+        total.add(check)
     return total.__dict__
 
 
 def run_verify(args) -> int:
     """Run ``verify_game`` on a sample of games of a file; write the totals."""
-    chosen: list[bytes] = []
+    chosen: list[tuple[int, bytes]] = []
     with open(args.tar, "rb") as f:
         index = -1
         for _, _, reader in L.iter_tar_members(f):
             index += 1
             if index % args.stride == 0:
-                chosen.append(reader.read())
+                chosen.append((index, reader.read()))
                 if len(chosen) >= args.games:
                     break
     chunks = [chosen[i : i + 20] for i in range(0, len(chosen), 20)]
@@ -577,6 +581,43 @@ def run_verify(args) -> int:
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(text)
     print(text)
+    return 0
+
+
+# --------------------------------------------------------------------------- test fixture
+
+
+def run_fixture(args) -> int:
+    """Cut a few real games (optionally only their first plies) out of a file into a small tar for the tests.
+
+    ``--pick INDEX[:PLIES]`` selects the INDEX-th game (0-based), keeping its first PLIES records.  The
+    output is deterministic (fixed timestamps) and has the same shape as an official file.
+    """
+    picks = []
+    for item in args.pick:
+        index, _, plies = item.partition(":")
+        picks.append((int(index), int(plies) if plies else None))
+    wanted = {i: k for k, (i, _) in enumerate(picks)}
+    found: dict[int, bytes] = {}
+    with open(args.tar, "rb") as f:
+        for index, (_, _, reader) in enumerate(L.iter_tar_members(f)):
+            if index in wanted:
+                found[index] = L.gunzip_game(reader.read())
+            if len(found) == len(wanted):
+                break
+    if len(found) != len(wanted):
+        raise SystemExit("some picked games are beyond the end of the file")
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(args.out, "w", format=tarfile.USTAR_FORMAT) as tf:
+        for k, (index, plies) in enumerate(picks):
+            data = found[index]
+            if plies is not None:
+                data = data[: plies * L.RECORD_SIZE]
+            gz = gzip.compress(data, 9, mtime=0)
+            info = tarfile.TarInfo(f"lc0-fixture/game-{k:02d}.gz")
+            info.size, info.mtime, info.mode = len(gz), 0, 0o644
+            tf.addfile(info, io.BytesIO(gz))
+    print(f"wrote {args.out}: {Path(args.out).stat().st_size} bytes, {len(picks)} games")
     return 0
 
 
@@ -633,6 +674,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--summary", help="write the totals here as JSON")
 
+    p = sub.add_parser("fixture", help="cut a few real games into a small tar (for the tests)")
+    p.add_argument("tar")
+    p.add_argument("--out", required=True)
+    p.add_argument("--pick", nargs="+", required=True, help="INDEX[:PLIES] ...")
+
     p = sub.add_parser("report", help="summarize a finished output directory")
     p.add_argument("--out", default="data/lc0_dataset")
     p.add_argument("--compare", help="a directory holding the Lichess dataset (dataset/train_y.npy) to compare targets with")
@@ -653,6 +699,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_download(args, config_from_args(args))
     if args.command == "verify":
         return run_verify(args)
+    if args.command == "fixture":
+        return run_fixture(args)
     if args.command == "report":
         report = summarize(Path(args.out), Path(args.compare) if args.compare else None)
         text = json.dumps(report, indent=2, sort_keys=True) + "\n"
