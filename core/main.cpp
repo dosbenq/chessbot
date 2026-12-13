@@ -1,3 +1,4 @@
+#include "nnue.hpp"
 #include "search.hpp"
 #include "timeman.hpp"
 
@@ -6,6 +7,7 @@
 #include <charconv>
 #include <chrono>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -92,12 +94,78 @@ std::int64_t signed_number(std::istream& args) {
     return value;
 }
 
+// --------------------------------------------------------------- the network
+
+// The network behind the search's evaluator seam (search.hpp). The weights are read once,
+// by the EvalFile option, and are never touched by a search. Scores are clamped to
+// +-max_static_score so that a network can never report a mate; the Python reference
+// (chessbot/nn/core_reference.py) clamps the same way.
+//
+// Build flags for tests and measurements, none of which changes play:
+//   -DCORE_CHECK_EVAL_STATE  every node compares the incremental state with a full
+//                            refresh (and its depth with the ply) and aborts on a difference
+//   -DCORE_NETWORK_REFRESH   no incremental update: every evaluation is a full refresh,
+//                            what a stateless evaluator seam would have to do
+int clamp_static(int centipawns) {
+    return std::clamp(centipawns, -max_static_score, max_static_score);
+}
+
+class NetworkState final : public EvalState {
+public:
+    NetworkState(const nnue::Network& network, const Board& root) : network_(network), stack_(network) {
+        stack_.refresh(root);
+    }
+#ifdef CORE_NETWORK_REFRESH
+    void push(const Board&, const PieceChanges&) override { ++depth_; }
+    void pop() override { --depth_; }
+    int evaluate(const Board& board) override {
+        stack_.refresh(board);
+        return clamp_static(stack_.evaluate());
+    }
+    int depth() const override { return depth_; }
+#else
+    void push(const Board& after, const PieceChanges& changes) override { stack_.push(after, changes); }
+    void pop() override { stack_.pop(); }
+    int evaluate(const Board&) override { return clamp_static(stack_.evaluate()); }
+    int depth() const override { return stack_.depth(); }
+    bool consistent(const Board& board) const override {
+        nnue::Accumulator fresh;
+        fresh.turn = board.turn;
+        for (const bool view : {WHITE, BLACK}) network_.refresh_view(board, view, fresh.view[view].data());
+        return nnue::same_state(fresh, stack_.accumulator(), network_.hidden());
+    }
+#endif
+
+private:
+    [[maybe_unused]] const nnue::Network& network_;
+    nnue::AccumulatorStack stack_;
+    [[maybe_unused]] int depth_ = 0;
+};
+
+class NetworkEvaluator final : public Evaluator {
+public:
+    explicit NetworkEvaluator(nnue::Network network) : network_(std::move(network)) {}
+    // The stateless path: a full refresh of the one position.
+    int evaluate(const Board& board) const override {
+        nnue::AccumulatorStack stack(network_);
+        stack.refresh(board);
+        return clamp_static(stack.evaluate());
+    }
+    std::unique_ptr<EvalState> start(const Board& root) const override {
+        return std::make_unique<NetworkState>(network_, root);
+    }
+
+private:
+    nnue::Network network_;
+};
+
 // ---------------------------------------------------------------- options
 
 // One row per option. Adding an option is one line in `Engine::options()`.
-// `check` options are stored as 0 or 1.
+// `check` options are stored as 0 or 1. A `string` option has no stored integer:
+// `Engine::set_option` handles it by name.
 struct Option {
-    enum Kind { Spin, Check } kind;
+    enum Kind { Spin, Check, String } kind;
     const char* name;
     std::int64_t* value;
     std::int64_t def, min, max;
@@ -114,6 +182,10 @@ struct Engine {
     std::optional<Position> current{Position(start_fen)};
     // Settings. Nps = 0 means "measure on the first timed go".
     std::int64_t nps = 0, overhead_ms = 30, speed_percent = 70, infinite_nodes = 2'000'000;
+    // Search settings. `selective` is a check option (0 or 1).
+    std::int64_t selective = 0;
+    // The network of the EvalFile option, or none (the classic evaluation).
+    std::unique_ptr<NetworkEvaluator> network;
     // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
     std::uint64_t measured_nps = 0;
     // `go infinite` computes its result at once but may only announce it on `stop`.
@@ -125,11 +197,25 @@ struct Engine {
             {Option::Spin, "MoveOverhead", &overhead_ms, 30, 0, 60'000},
             {Option::Spin, "SpeedPercent", &speed_percent, 70, 1, 100},
             {Option::Spin, "InfiniteNodes", &infinite_nodes, 2'000'000, 1, 4'000'000'000},
+            {Option::Check, "Selective", &selective, 0, 0, 1},
+            {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
+    }
+
+    // The options of every search: selective or full-width, network or classic.
+    SearchOptions search_options() const {
+        SearchOptions options;
+        options.selective = selective != 0;
+        options.evaluator = network.get();
+        return options;
     }
 
     void list_options() {
         for (const Option& o : options()) {
+            if (o.kind == Option::String) {
+                std::cout << "option name " << o.name << " type string default <empty>\n";
+                continue;
+            }
             std::cout << "option name " << o.name << " type " << (o.kind == Option::Check ? "check" : "spin")
                       << " default " << (o.kind == Option::Check ? (o.def ? "true" : "false") : std::to_string(o.def));
             if (o.kind == Option::Spin) std::cout << " min " << o.min << " max " << o.max;
@@ -151,6 +237,10 @@ struct Engine {
         }
         for (const Option& o : options()) {
             if (!same_name(o.name, name)) continue;
+            if (o.kind == Option::String) {
+                set_eval_file(value);
+                return;
+            }
             std::int64_t v = 0;
             if (o.kind == Option::Check) {
                 if (value == "true") v = 1;
@@ -166,9 +256,23 @@ struct Engine {
             }
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
+            // The speed depends on the search being run, so it is measured again.
+            if (o.value == &selective) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
+    }
+
+    // EvalFile: read the weights now, never during a search. An empty value (or the UCI
+    // spelling "<empty>") selects the classic evaluation. A file that cannot be loaded is
+    // refused, with the reason, and the previous evaluator stays.
+    void set_eval_file(const std::string& path) {
+        std::unique_ptr<NetworkEvaluator> next;
+        if (!path.empty() && path != "<empty>") {
+            next = std::make_unique<NetworkEvaluator>(nnue::Network::load(path));  // throws on a bad file
+        }
+        network = std::move(next);
+        measured_nps = static_cast<std::uint64_t>(nps);  // the speed changes with the evaluator
     }
 
     Speed speed() const {
@@ -189,7 +293,7 @@ struct Bench {
     std::int64_t ns;
 };
 
-Bench benchmark() {
+Bench benchmark(const SearchOptions& options) {
     static const char* const fens[] = {
         start_fen,
         "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -202,7 +306,7 @@ Bench benchmark() {
     const auto begin = Steady::now();
     for (const char* fen : fens) {
         const Board board = Board::from_fen(fen);
-        total.nodes += search(board, {board.key()}, 0, nodes_each).nodes;
+        total.nodes += search(board, {board.key()}, 0, nodes_each, options).nodes;
     }
     total.ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Steady::now() - begin).count();
     return total;
@@ -274,7 +378,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         // benchmark runs here, once, and only for a timed search; the time it
         // takes is already off the clock and is subtracted below.
         if (!engine.measured_nps) {
-            const Bench b = benchmark();
+            const Bench b = benchmark(engine.search_options());
             engine.measured_nps = std::max<std::uint64_t>(nps_of(b.nodes, b.ns), 1000);
             std::cout << "info string benchmark nodes " << b.nodes << " nps " << engine.measured_nps << '\n';
         }
@@ -299,10 +403,14 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     }
 
     const auto begin = Steady::now();
-    const auto result = search(pos.board, pos.history, depth, nodes);
+    const auto result = search(pos.board, pos.history, depth, nodes, engine.search_options());
     const std::int64_t ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - begin).count();
     print_info(result, timed ? std::optional<std::int64_t>(ms) : std::nullopt);
+#ifdef CORE_CHECK_EVAL_STATE
+    std::cout << "info string state checks " << eval_state_checks << '\n';
+    eval_state_checks = 0;
+#endif
 
     // Keep the speed estimate honest when the machine gets busy: fall quickly,
     // rise slowly. Only a user-set Nps is never revised.
@@ -391,7 +499,7 @@ int main() {
                 if (depth > 10) throw std::invalid_argument("perft depth exceeds 10");
                 std::cout << "perft " << perft(pp->board, static_cast<int>(depth)) << '\n';
             } else if (cmd == "bench") {
-                const Bench b = benchmark();
+                const Bench b = benchmark(engine.search_options());
                 std::cout << "bench nodes " << b.nodes << " time_ms " << b.ns / 1'000'000 << " nps "
                           << nps_of(b.nodes, b.ns) << '\n';
             } else if (cmd == "budget") budget(engine, args);
