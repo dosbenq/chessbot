@@ -34,6 +34,22 @@ struct Key {
     }
 };
 
+// One piece appearing on, or leaving, a square. A move reports at most four of
+// these (castling: king off, king on, rook off, rook on), in the order they are made.
+struct PieceChange {
+    int piece = EMPTY, square = 0;
+    bool colour = WHITE, added = false;
+};
+
+struct PieceChanges {
+    static constexpr int MAX = 4;
+    std::array<PieceChange, MAX> items{};
+    int count = 0;
+    void add(PieceChange change) { items[count++] = change; }
+    const PieceChange* begin() const { return items.data(); }
+    const PieceChange* end() const { return items.data() + count; }
+};
+
 struct Board {
     std::array<Bits, 7> pieces{};
     std::array<Bits, 2> occupied{}; // indexed by colour
@@ -51,6 +67,15 @@ struct Board {
     bool in_check() const;
     Key key() const; // include ep only if a legal en passant capture exists
     Board after(Move move) const;
+    // The same move, also appending every piece it adds or removes to *changes
+    // (which may be null). The resulting board is identical to after(move).
+    Board after(Move move, PieceChanges* changes) const;
+    // Primitives: change one square of the piece bitboards and the colour
+    // occupancy together, and record it in *log when given. They do not touch
+    // rights, ep, halfmove or turn, and do not check that the square is free.
+    void put(int piece, bool colour, int square, PieceChanges* log = nullptr);
+    void remove(int piece, bool colour, int square, PieceChanges* log = nullptr);
+    void move_piece(int piece, bool colour, int from, int to, PieceChanges* log = nullptr);
     std::vector<Move> legal_moves() const;
     bool has_legal_move() const;
     std::vector<Move> tactical_moves() const; // captures, then quiet promotions
