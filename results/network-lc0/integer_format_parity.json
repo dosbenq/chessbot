@@ -1,0 +1,28 @@
+{
+  "eval_net_int": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -3184,
+      3526
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "mixed-l070_int": {
+    "positions": 2000,
+    "seed": 10101,
+    "sums_equal": 2000,
+    "centipawns_equal": 2000,
+    "vector_equals_portable": 2000,
+    "cp_range": [
+      -4357,
+      4620
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  }
+}

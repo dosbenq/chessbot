@@ -1,0 +1,13 @@
+<work>/mixed-l070_int.bin: integer network, contract psq768-v1, hidden 256, 394804 bytes, fnv1a64 ddb90b134e2ceb49
+{
+  "positions": 2000,
+  "seed": 20261213,
+  "largest_abs_difference_cp": 46.2246066375036,
+  "mean_abs_difference_cp": 7.792869538024431,
+  "mean_difference_cp": -0.17968004461293474,
+  "p99_abs_difference_cp": 34.00679105694317,
+  "largest_abs_difference_rounded_cp": 46,
+  "mean_abs_difference_rounded_cp": 7.8045,
+  "share_where_rounded_values_differ": 0.9505,
+  "values_past_the_search_clamp": 0
+}
