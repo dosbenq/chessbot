@@ -102,8 +102,44 @@ std::int32_t dot_scalar(const std::int16_t* a, const std::int16_t* w, int n) {
 }
 
 #ifdef CORE_NNUE_NEON
+namespace {
+// The same loop with the number of rows to add and to subtract known at compile time, so that it unrolls.
+template <int A, int S>
+inline void update_neon_shape(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add,
+                              const std::int16_t* const* sub, int n) {
+    for (int j = 0; j < n; j += 32) {
+        int16x8_t v0 = vld1q_s16(in + j), v1 = vld1q_s16(in + j + 8), v2 = vld1q_s16(in + j + 16),
+                  v3 = vld1q_s16(in + j + 24);
+        for (int a = 0; a < A; ++a) {
+            const std::int16_t* r = add[a] + j;
+            v0 = vaddq_s16(v0, vld1q_s16(r));
+            v1 = vaddq_s16(v1, vld1q_s16(r + 8));
+            v2 = vaddq_s16(v2, vld1q_s16(r + 16));
+            v3 = vaddq_s16(v3, vld1q_s16(r + 24));
+        }
+        for (int s = 0; s < S; ++s) {
+            const std::int16_t* r = sub[s] + j;
+            v0 = vsubq_s16(v0, vld1q_s16(r));
+            v1 = vsubq_s16(v1, vld1q_s16(r + 8));
+            v2 = vsubq_s16(v2, vld1q_s16(r + 16));
+            v3 = vsubq_s16(v3, vld1q_s16(r + 24));
+        }
+        vst1q_s16(out + j, v0);
+        vst1q_s16(out + j + 8, v1);
+        vst1q_s16(out + j + 16, v2);
+        vst1q_s16(out + j + 24, v3);
+    }
+}
+} // namespace
+
 void update_neon(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
                  const std::int16_t* const* sub, int subs, int n) {
+    // The shapes of nearly every move: a quiet move or a promotion (1, 1), a capture or en passant
+    // (1, 2), castling (2, 2), a pass (0, 0). Anything else takes the general loop below.
+    if (adds == 1 && subs == 1) return update_neon_shape<1, 1>(out, in, add, sub, n);
+    if (adds == 1 && subs == 2) return update_neon_shape<1, 2>(out, in, add, sub, n);
+    if (adds == 2 && subs == 2) return update_neon_shape<2, 2>(out, in, add, sub, n);
+    if (adds == 0 && subs == 0) return update_neon_shape<0, 0>(out, in, add, sub, n);
     for (int j = 0; j < n; j += 32) {
         int16x8_t v0 = vld1q_s16(in + j), v1 = vld1q_s16(in + j + 8), v2 = vld1q_s16(in + j + 16),
                   v3 = vld1q_s16(in + j + 24);
@@ -301,9 +337,22 @@ void AccumulatorStack::push(const Board& after, const PieceChanges& changes) {
     }
     COUNT(pushes);
     Entry& next = stack_[depth_ + 1];
-    next.changes = changes;
     next.acc.turn = after.turn;
     next.computed = false;
+    if (network_.psq768()) {
+        // Find the rows now (a measured prefetch of them here made no difference).
+        next.adds = next.subs = 0;
+        for (const PieceChange& c : changes) (c.added ? next.adds : next.subs) += 1;
+        for (const bool view : {WHITE, BLACK}) {
+            int adds = 0, subs = 0;
+            for (const PieceChange& c : changes) {
+                const std::int16_t* row = network_.row(psq768_index(view, c.piece, c.colour, c.square));
+                (c.added ? next.add[view][adds++] : next.sub[view][subs++]) = row;
+            }
+        }
+    } else {
+        next.changes = changes;
+    }
     if (!boards_.empty()) boards_[depth_ + 1] = after;
     ++depth_;
 #ifdef CORE_NNUE_EAGER
@@ -311,19 +360,25 @@ void AccumulatorStack::push(const Board& after, const PieceChanges& changes) {
 #endif
 }
 
-void AccumulatorStack::apply(Accumulator& next, const Accumulator& before, const PieceChanges& changes,
+void AccumulatorStack::apply(Accumulator& next, const Accumulator& before, const Entry& entry,
                              const Board* after) const {
-    const nnue::FeatureSet& features = network_.features();
-    const bool psq = network_.psq768();
     const int hidden = network_.hidden();
-    const bool king_dependent = !psq && features.depends_on_king();
+    if (network_.psq768()) {
+        for (const bool view : {WHITE, BLACK}) {
+            kernel::update(next.view[view].data(), before.view[view].data(), entry.add[view], entry.adds,
+                           entry.sub[view], entry.subs, hidden);
+        }
+        return;
+    }
+    const nnue::FeatureSet& features = network_.features();
+    const bool king_dependent = features.depends_on_king();
     for (const bool view : {WHITE, BLACK}) {
         int own_king = -1;
         if (king_dependent) {
             const Bits kings = after->pieces[KING] & after->occupied[view];
             own_king = kings ? highest_square(kings) : -1;
             int from = -1, to = -1;
-            for (const PieceChange& c : changes) {
+            for (const PieceChange& c : entry.changes) {
                 if (c.piece == KING && c.colour == view) (c.added ? to : from) = c.square;
             }
             if (from >= 0 && to >= 0 && features.refresh_needed(view, from, to)) {
@@ -335,9 +390,8 @@ void AccumulatorStack::apply(Accumulator& next, const Accumulator& before, const
         const std::int16_t* add[PIECE_CHANGES_MAX];
         const std::int16_t* sub[PIECE_CHANGES_MAX];
         int adds = 0, subs = 0;
-        for (const PieceChange& c : changes) {
-            const int index = psq ? psq768_index(view, c.piece, c.colour, c.square)
-                                  : features.index(view, c.piece, c.colour, c.square, own_king);
+        for (const PieceChange& c : entry.changes) {
+            const int index = features.index(view, c.piece, c.colour, c.square, own_king);
             (c.added ? add[adds++] : sub[subs++]) = network_.row(index);
         }
         kernel::update(next.view[view].data(), before.view[view].data(), add, adds, sub, subs, hidden);
@@ -349,7 +403,7 @@ void AccumulatorStack::materialise() {
     while (!stack_[k].computed) --k;
     for (int i = k + 1; i <= depth_; ++i) {
         Entry& e = stack_[i];
-        apply(e.acc, stack_[i - 1].acc, e.changes, boards_.empty() ? nullptr : &boards_[i]);
+        apply(e.acc, stack_[i - 1].acc, e, boards_.empty() ? nullptr : &boards_[i]);
         e.computed = true;
         COUNT(slots_applied);
     }
@@ -371,7 +425,7 @@ void AccumulatorStack::peek(Accumulator& out) const {
     Accumulator* current = &a;
     Accumulator* next = &b;
     for (int i = k + 1; i <= depth_; ++i) {
-        apply(*next, *current, stack_[i].changes, boards_.empty() ? nullptr : &boards_[i]);
+        apply(*next, *current, stack_[i], boards_.empty() ? nullptr : &boards_[i]);
         next->turn = stack_[i].acc.turn;
         std::swap(current, next);
     }

@@ -173,12 +173,18 @@ public:
     int evaluate() { return network_.evaluate(accumulator()); }
 
 private:
+    // What one move does to the first layer. For the built-in contract the rows to add and to subtract
+    // are found at push (and prefetched); for any other feature set the change list is kept and the rows
+    // are found when the pending move is applied, with the board of that ply when the set depends on the king.
     struct Entry {
         Accumulator acc;
+        const std::int16_t* add[2][PieceChanges::MAX];
+        const std::int16_t* sub[2][PieceChanges::MAX];
+        int adds = 0, subs = 0;
         PieceChanges changes;
         bool computed = false;
     };
-    void apply(Accumulator& next, const Accumulator& before, const PieceChanges& changes, const Board* after) const;
+    void apply(Accumulator& next, const Accumulator& before, const Entry& entry, const Board* after) const;
     void materialise();
 
     const Network& network_;
