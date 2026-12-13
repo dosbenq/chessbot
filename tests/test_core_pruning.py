@@ -254,6 +254,21 @@ def test_the_named_guards_of_the_pruning_options(tool, option, fen, depth, expec
     assert _one(tool, f"selective,see,{option}", fen, depth) == expected
 
 
+# Issue 128: Lmp spares a quiet move of an attacked piece (the other side attacks the square it
+# stands on). Rows from the search with the exemption; each differs from the search without it,
+# from one that spares only unattacked pieces, and from one that asks about its own side's attackers.
+LMP_ATTACKED_ROWS = [
+    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 4, ("g5g6", 359, 4, 759)),
+    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 5, ("g5g6", 364, 5, 1366)),
+    ("lmp", "8/4k3/8/8/2Q5/3P4/2K3n1/8 b - - 0 44", 5, ("g2e3", -129, 5, 767)),
+]
+
+
+@pytest.mark.parametrize("option, fen, depth, expected", LMP_ATTACKED_ROWS)
+def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece(tool, option, fen, depth, expected):
+    assert _one(tool, f"selective,see,{option}", fen, depth) == expected
+
+
 def test_results_over_a_seeded_set_are_frozen(tool):
     fens = frozen_positions()
     got = {options: digest(tool, options, fens) for options in FROZEN_SETS}

@@ -392,6 +392,13 @@ private:
                 | (tables.bishop(king, occupied) & (board.pieces[BISHOP] | board.pieces[QUEEN]) & ours)) != 0;
     }
 
+    // Is the piece that `move` moves attacked by the other side where it stands? Late-move pruning
+    // spares such a move: the quiet moves are ordered only by history, which never sees a threat,
+    // so the retreat of an attacked piece is often beyond the limit (issue #128).
+    static bool moves_an_attacked_piece(const Board& board, Move move) {
+        return (see_detail::attackers_to(board, move.from, board.all()) & board.occupied[!board.turn]) != 0;
+    }
+
     // A bound the pruning rules may rely on: a plain score or an open bound (+-inf), not a mate score.
     static bool not_mate_bound(int bound) {
         return bound >= inf || bound <= -inf || (-mate_bound < bound && bound < mate_bound);
@@ -528,7 +535,8 @@ private:
                 // Decided before the move is made, so a skipped move costs neither a board nor
                 // an evaluator update.
                 if (index > 0 && move != tt_move && best_score > -mate_bound
-                    && (futile || quiet_seen > quiet_limit) && !quiet_move_gives_check(board, move)) {
+                    && (futile || (quiet_seen > quiet_limit && !moves_an_attacked_piece(board, move)))
+                    && !quiet_move_gives_check(board, move)) {
                     ++index;
                     continue;
                 }
