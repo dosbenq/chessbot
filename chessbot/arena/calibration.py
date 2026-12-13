@@ -140,6 +140,16 @@ def _crossing(points: Sequence[tuple[int, float]]) -> float | None:
     return crossings.pop() if len(crossings) == 1 else None
 
 
+def _network_digests(report: dict) -> dict:
+    metadata = report.get("metadata", {})
+    digests = {}
+    for side in ("subject", "opponent"):
+        digest = metadata.get(side, {}).get("eval_sha256")
+        if digest is not None:
+            digests[side] = digest
+    return digests
+
+
 def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -> dict:
     """Bracket and estimate the 50% crossing on one opponent scale.
 
@@ -152,12 +162,15 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
     first = reports[0]
     identity = (first["subject_spec"], first["opponent_profile"], first["opponent_scale"],
                 first["opponent_version"], first["max_plies"])
+    digests = _network_digests(first)
     levels = set()
     for report in reports:
         other = (report["subject_spec"], report["opponent_profile"], report["opponent_scale"],
                  report["opponent_version"], report["max_plies"])
         if other != identity:
             raise ValueError("reports have different subjects, opponent configurations, or scales")
+        if _network_digests(report) != digests:
+            raise ValueError("reports have different EvalFile digests")
         level = report["opponent_level"]
         if level is None or level in levels:
             raise ValueError("each report needs a unique opponent level")
@@ -204,7 +217,7 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
     tail = int(0.025 * bootstrap_samples)
     low = quantile(tail - open_low - ambiguous)
     high = quantile(bootstrap_samples - 1 - tail - open_low)
-    return {
+    summary = {
         "schema": 1, "opponent_scale": first["opponent_scale"],
         "opponent_version": first["opponent_version"],
         "subject_spec": first["subject_spec"], "opponent_profile": first["opponent_profile"],
@@ -219,3 +232,6 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
                            "samples": bootstrap_samples, "ambiguous": ambiguous,
                            "unbracketed_low": open_low, "unbracketed_high": open_high},
     }
+    if digests:
+        summary["eval_sha256"] = digests
+    return summary

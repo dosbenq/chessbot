@@ -18,13 +18,16 @@ report keeps a portable label and never publishes a machine-specific path.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 import chess
@@ -41,12 +44,64 @@ from chessbot.arena.references import EngineStartError, UciPlayer  # noqa: E402
 from chessbot.arena.spec import SpecError, build_player  # noqa: E402
 
 
-def _identity(spec: str) -> dict:
+class _CalibrationPlayer(UciPlayer):
+    eval_sha256: str | None = None
+    expected_eval_sha256: str | None = None
+
+    def _typed_options(self, engine: chess.engine.SimpleEngine) -> dict[str, object]:
+        options = super()._typed_options(engine)
+        if engine.id.get("name") != "chessbot-core":
+            return options
+        # Keep python-chess from reapplying defaults under the advertised names
+        # when the same options were requested with different casing.
+        declared = engine.options
+        options = {declared[key].name if key in declared else key: value for key, value in options.items()}
+        eval_file = options.get("EvalFile")
+        if eval_file is None:
+            return options
+        value = str(eval_file)
+        if "\n" in value or "\r" in value:
+            raise ValueError("chessbot-core EvalFile cannot contain line breaks")
+        # The core assembles the path from whitespace-delimited UCI words.
+        path = " ".join(re.findall(r"\S+", value, flags=re.ASCII))
+        if path in ("", "<empty>"):
+            return options
+        try:
+            network = Path(path)
+            if not network.is_file():
+                raise ValueError("chessbot-core EvalFile must name a readable file")
+            with network.open("rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            if self.expected_eval_sha256 is not None:
+                if digest != self.expected_eval_sha256:
+                    raise ValueError("chessbot-core EvalFile changed since calibration started")
+                return options
+            # A rejected load prints an error and leaves classic evaluation active.
+            # Capture the core's response directly since python-chess can miss it.
+            probe = subprocess.run(self.argv, input=f"uci\nsetoption name EvalFile value {path}\nisready\nquit\n",
+                                   capture_output=True, encoding="utf-8", errors="replace", timeout=engine.timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("could not verify chessbot-core EvalFile") from exc
+        lines = probe.stdout.splitlines()
+        if probe.returncode or "readyok" not in lines or any(line.startswith("info string error ") for line in lines):
+            raise ValueError("chessbot-core rejected EvalFile")
+        self.eval_sha256 = digest
+        return options
+
+
+def _calibration_player(spec: str, expected_eval_sha256: str | None = None) -> _CalibrationPlayer:
     player = build_player(spec)
     if not isinstance(player, UciPlayer):
-        raise ValueError("both players must use uci: specs")
+        raise ValueError("calibration players must use uci: specs")
     if player.limit.nodes is None or player.limit.depth is not None:
         raise ValueError("calibration requires an explicit node limit for each player")
+    calibration_player = _CalibrationPlayer(player.argv, player.options, player.limit, player.name)
+    calibration_player.expected_eval_sha256 = expected_eval_sha256
+    return calibration_player
+
+
+def _identity(spec: str) -> dict:
+    player = _calibration_player(spec)
     safe_options = dict(s.split("=", 1) for s in player.name.split("@")[1:] if not s.startswith("nodes="))
     try:
         engine = player.start_engine()
@@ -56,8 +111,11 @@ def _identity(spec: str) -> dict:
         # UCI id author can contain a personal handle. Only the engine's name
         # identifies the build in a public calibration report.
         name = name.replace("\\", "/").rsplit("/", 1)[-1]
-        return {"uci_id": {"name": name},
-                "limit": {"nodes": player.limit.nodes}, "options": safe_options}
+        identity = {"uci_id": {"name": name},
+                    "limit": {"nodes": player.limit.nodes}, "options": safe_options}
+        if player.eval_sha256 is not None:
+            identity["eval_sha256"] = player.eval_sha256
+        return identity
     finally:
         player.close()
 
@@ -101,16 +159,15 @@ def measure_speed(specs: Sequence[str], *, rounds: int = 8, positions: int = 8,
         for move in line:
             board.push_uci(move)
         boards.append(board)
-    players: list[UciPlayer] = []
+    players: list[_CalibrationPlayer] = []
     result = {"specs": safe_specs, "positions": positions, "seed": seed,
               "cpus": os.cpu_count(), "rounds": []}
     try:
-        for spec in specs:
-            player = build_player(spec)
-            if not isinstance(player, UciPlayer):  # public_spec already checks
-                raise ValueError("speed measurement requires UCI specs")
-            players.append(player)
+        players.extend(_calibration_player(spec) for spec in specs)
         engines = [player.start_engine() for player in players]
+        digests = [player.eval_sha256 for player in players]
+        if any(digest is not None for digest in digests):
+            result["eval_sha256"] = digests
         names = []
         for engine in engines:
             name = engine.id.get("name")
@@ -227,7 +284,10 @@ def main(argv: list[str] | None = None) -> int:
         if not scale.strip():
             raise ValueError("opponent scale cannot be blank")
         a_info, b_info = _identity(args.a), _identity(b)
-        match = play_match(args.a, b, games=args.games, workers=args.workers,
+        a_player, b_player = [partial(_calibration_player, spec, info.get("eval_sha256"))
+                              if info["uci_id"]["name"] == "chessbot-core" else spec
+                              for spec, info in ((args.a, a_info), (b, b_info))]
+        match = play_match(a_player, b_player, games=args.games, workers=args.workers,
                            max_plies=args.max_plies, seed=args.seed)
         version = b_info["uci_id"].get("name")
         report = calibration_report(

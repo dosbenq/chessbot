@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shlex
 import subprocess
@@ -97,6 +98,20 @@ def test_scale_summary_refuses_mixed_scale_and_one_level():
         summarize_scale([report, other])
 
 
+@pytest.mark.parametrize("side", ["subject", "opponent"])
+def test_scale_summary_requires_matching_network_digests(side):
+    low, high = _report(1600, [0.75, 0.75]), _report(1800, [0.25, 0.25])
+    low["metadata"][side] = {"eval_sha256": "a" * 64}
+    with pytest.raises(ValueError, match="different EvalFile digests"):
+        summarize_scale([low, high])
+    high["metadata"][side] = {"eval_sha256": "b" * 64}
+    with pytest.raises(ValueError, match="different EvalFile digests"):
+        summarize_scale([low, high])
+    high["metadata"][side]["eval_sha256"] = "a" * 64
+    summary = summarize_scale([low, high], bootstrap_samples=50)
+    assert summary["eval_sha256"] == {side: "a" * 64}
+
+
 def test_increasing_scores_do_not_get_a_50_percent_crossing():
     summary = summarize_scale([_report(1400, [0, 0.25]), _report(1800, [0.75, 1])], bootstrap_samples=50)
     assert summary["crossing_50_95"]["estimate"] is None
@@ -142,6 +157,7 @@ def test_level_report_keeps_only_uci_name_and_sanitizes_evalfile_paths(tmp_path)
     assert report["metadata"]["opponent"]["uci_id"] == {"name": "fake"}
     assert report["metadata"]["subject"]["options"] == {"EvalFile": "net.nnue"}
     assert report["metadata"]["opponent"]["options"] == {"EvalFile": "net.nnue"}
+    assert all("eval_sha256" not in report["metadata"][side] for side in ("subject", "opponent"))
     assert report["subject_spec"].endswith("@EvalFile=net.nnue")
     assert report["opponent_spec"].endswith("@EvalFile=net.nnue")
     assert report["opponent_version"] == "fake"
@@ -191,16 +207,33 @@ SPEED_UCI = textwrap.dedent("""
     import chess
 
     logfile, tag = sys.argv[1:3]
+    own_core = tag == "core"
     board = chess.Board()
+    loaded = selective = False
     for line in sys.stdin:
         parts = line.split()
         if not parts:
             continue
         command = parts[0]
         if command == "uci":
-            print("id name speed-" + tag, flush=True)
+            print("id name " + ("chessbot-core" if own_core else "speed-" + tag), flush=True)
+            if own_core:
+                print("option name EvalFile type string default <empty>", flush=True)
+                print("option name Selective type check default false", flush=True)
             print("option name Threads type spin default 1 min 1 max 8", flush=True)
             print("uciok", flush=True)
+        elif command == "setoption" and own_core:
+            option = parts[2].casefold()
+            if option == "evalfile":
+                path = " ".join(parts[4:])
+                loaded = False
+                if path not in ("", "<empty>"):
+                    with open(path, "rb") as handle:
+                        loaded = handle.read() == b"CBNI-valid-fixture"
+                    if not loaded:
+                        print("info string error integer network file: checksum mismatch", flush=True)
+            elif option == "selective":
+                selective = parts[4] == "true"
         elif command == "isready":
             print("readyok", flush=True)
         elif command == "position":
@@ -209,6 +242,8 @@ SPEED_UCI = textwrap.dedent("""
                 for move in parts[parts.index("moves") + 1:]:
                     board.push_uci(move)
         elif command == "go":
+            if own_core and not (loaded and selective):
+                raise RuntimeError("search started without the requested options")
             with open(logfile, "a") as handle:
                 handle.write(tag + " " + line)
             print("info nodes 11", flush=True)
@@ -228,6 +263,56 @@ def _speed_specs(tmp_path, count=3):
              + ("@Threads=1" if i == 2 else "")
              for i in range(count)]
     return specs, log
+
+
+def _network_uci_specs(tmp_path, network):
+    script = tmp_path / "core_uci.py"
+    script.write_text(SPEED_UCI)
+    log = tmp_path / "network-uci.log"
+    core = shlex.join([sys.executable, str(script), str(log), "core"])
+    opponent = shlex.join([sys.executable, str(script), str(log), "opponent"])
+    return [f"uci:{core}@nodes=10@evalFILE={network}@selective=true", f"uci:{opponent}@nodes=11"], log
+
+
+def _run_network_calibration(tmp_path, speed, specs):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_calibration.py"
+    args = (["speed", *specs, "--rounds", "1", "--positions", "1"] if speed else
+            ["--a", specs[0], "--b", specs[1], "--games", "2", "--workers", "2", "--max-plies", "10"])
+    out = tmp_path / "calibration.json"
+    run = subprocess.run([sys.executable, str(script), *args, "--out", str(out)],
+                         capture_output=True, text=True)
+    return run, out
+
+
+@pytest.mark.parametrize("speed", [False, True])
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_cli_rejects_bad_core_evalfile_before_searching(tmp_path, speed, corrupt):
+    network = tmp_path / "bad network.bin"
+    if corrupt:
+        network.write_bytes(b"CBNI-corrupt-fixture")
+    specs, log = _network_uci_specs(tmp_path, network)
+    run, out = _run_network_calibration(tmp_path, speed, specs)
+    assert run.returncode == 2, run.stderr
+    assert "chessbot-core" in run.stderr and "EvalFile" in run.stderr
+    assert str(tmp_path) not in run.stderr
+    assert not out.exists()
+    assert "go nodes" not in log.read_text()
+
+
+@pytest.mark.parametrize("speed", [False, True])
+def test_cli_records_the_core_network_digest(tmp_path, speed):
+    network = tmp_path / "valid network.bin"
+    network.write_bytes(b"CBNI-valid-fixture")
+    specs, _ = _network_uci_specs(tmp_path, network)
+    run, out = _run_network_calibration(tmp_path, speed, specs)
+    assert run.returncode == 0, run.stderr
+    report = json.loads(out.read_text())
+    digest = hashlib.sha256(network.read_bytes()).hexdigest()
+    if speed:
+        assert report["eval_sha256"] == [digest, None]
+    else:
+        assert report["metadata"]["subject"]["eval_sha256"] == digest
+    assert str(tmp_path) not in out.read_text()
 
 
 def test_speed_cli_matches_interleaved_timing_shape_and_closes_engines(tmp_path):
