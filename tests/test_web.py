@@ -579,8 +579,8 @@ def test_serve_defaults_offer_labelled_neural_presets(monkeypatch, tmp_path):
     engines = presets[3:]
     assert {p["spec"] for p in engines} == {
         "engine:nodes=5000,eval=hce",
+        "engine:nodes=2500,eval=nn",
         "engine:nodes=5000,eval=nn",
-        "engine:nodes=10000,eval=nn",
     }
     assert all("hand-written" in p["label"] for p in engines if "eval=hce" in p["id"])
     assert all("neural" in p["label"] for p in engines if "eval=nn" in p["id"])

@@ -23,8 +23,6 @@ directory, because results are published.
 
 from __future__ import annotations
 
-from zipfile import BadZipFile
-
 import chess.engine
 
 from chessbot.player import Player
@@ -87,6 +85,8 @@ def build_player(spec: str) -> Player:
                 f"cannot build {spec!r}: chessbot.engine.EnginePlayer is not available ({exc})"
             ) from exc
         if evaluation == "nn":
+            from zipfile import BadZipFile
+
             try:
                 from chessbot.nn.infer import NetworkEvaluator
             except ImportError as exc:

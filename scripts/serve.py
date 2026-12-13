@@ -25,8 +25,8 @@ from chessbot.web.server import run  # noqa: E402
 DEFAULT_PLAYERS = [
     ("builtin", None),
     ("engine:nodes=5000,eval=hce", "Engine · hand-written · 5,000 nodes"),
+    ("engine:nodes=2500,eval=nn", "Engine · neural · 2,500 nodes"),
     ("engine:nodes=5000,eval=nn", "Engine · neural · 5,000 nodes"),
-    ("engine:nodes=10000,eval=nn", "Engine · neural · 10,000 nodes"),
 ]
 
 
