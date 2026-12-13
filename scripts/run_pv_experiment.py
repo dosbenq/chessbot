@@ -412,6 +412,12 @@ def cmd_report(args) -> int:
                   "a larger network learns faster per position (see the table above for what the two larger networks gained on the same data); "
                   "policy accuracy is a proxy for strength and its mapping to Elo is NOT measured here; training time scales linearly with "
                   "positions seen times network cost, using the measured training minutes in the table.", ""]
+    lines += ["## 5. Reading the results", "",
+              "- Equal time: opponents' node budgets = the pilot's measured mean seconds per move (`think.json`) x their measured nodes per second (`nps.json`, interleaved repeats; load and spread are in the files). "
+              "The pilot's own seconds per move inside each match are in the strength table; where it exceeds the calibration, the opponent had less time than the pilot.",
+              "- The compiled core in the comparison was built from `main` at 6b47fb8 with default options (classic evaluation; see `provenance.json`), not the configuration recommended later; nothing was replayed.",
+              "- Fixed-playout matches do not depend on machine speed in their result; only the opponents' node budgets do. Other jobs shared the CPUs throughout; the GPU job that shared the GPU had finished before the first measurement.",
+              "- Training data provenance and weight hashes (weights are not committed): `provenance.json`.", ""]
     write_json(RESULTS / "REPORT.json", {"files": sorted(p.name for p in RESULTS.glob("*.json"))})
     (RESULTS / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("wrote", RESULTS / "REPORT.md")

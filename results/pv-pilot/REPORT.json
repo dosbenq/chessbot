@@ -1,5 +1,6 @@
 {
   "files": [
+    "REPORT.json",
     "data.json",
     "match-core-800.json",
     "match-self-100-v-800.json",
@@ -7,6 +8,7 @@
     "match-self-400-v-800.json",
     "match-stash14-800.json",
     "nps.json",
+    "provenance.json",
     "speed.json",
     "think.json",
     "train-b10c128-nall.json",
