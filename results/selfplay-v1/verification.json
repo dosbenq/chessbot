@@ -1,0 +1,79 @@
+{
+  "replay": {
+    "failures": [],
+    "games_replayed": 2000,
+    "moves_replayed": 228682,
+    "nodes_per_move": 100,
+    "report": {
+      "dropped_by_filter": {
+        "dropped_capture": 32374,
+        "dropped_in_check": 16600,
+        "dropped_mate": 1716,
+        "dropped_random": 15999
+      },
+      "game_length_plies": {
+        "max": 607,
+        "mean": 114.3,
+        "quantiles": {
+          "0.05": 38.0,
+          "0.25": 69.0,
+          "0.5": 102.0,
+          "0.75": 144.0,
+          "0.95": 241.0,
+          "0.99": 351.0899999999999
+        }
+      },
+      "games": 2000,
+      "games_by_result": {
+        "black_wins": 686,
+        "draws": 392,
+        "white_wins": 922
+      },
+      "games_by_termination": {
+        "checkmate": 1608,
+        "draw_adjudication": 0,
+        "fifty_moves": 57,
+        "insufficient_material": 4,
+        "max_plies": 0,
+        "repetition": 329,
+        "stalemate": 2,
+        "win_adjudication": 0
+      },
+      "kept": 161993,
+      "positions_played": 228682,
+      "reconciles": true
+    },
+    "rows_checked_against_features_encode": 161993,
+    "seed": 2024
+  },
+  "stored_search_vs_uci_engine": {
+    "classic": {
+      "first": [],
+      "mate_scores": 18,
+      "mismatches": 0,
+      "nodes_per_move": 5000,
+      "searches": 796
+    },
+    "classic-selective-off": {
+      "first": [],
+      "mate_scores": 20,
+      "mismatches": 0,
+      "nodes_per_move": 5000,
+      "searches": 780
+    },
+    "network-clamped": {
+      "first": [],
+      "mate_scores": 7,
+      "mismatches": 0,
+      "nodes_per_move": 2000,
+      "searches": 1092
+    },
+    "network-shipped": {
+      "first": [],
+      "mate_scores": 23,
+      "mismatches": 0,
+      "nodes_per_move": 2000,
+      "searches": 728
+    }
+  }
+}

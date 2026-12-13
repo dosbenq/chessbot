@@ -1,0 +1,76 @@
+{
+  "seed": 1090001,
+  "positions": 20000,
+  "captures": 58020,
+  "positions_sha256": "3aeb6fa70e26dfb31454738a01b10852c3223d121b346540f002f9bd9cf7ff06",
+  "pseudo_legal_disagreements": 40,
+  "pseudo_legal_disagreement_rate": 0.0006894174422612892,
+  "legal_disagreements": 390,
+  "legal_disagreement_rate": 0.00672182006204757,
+  "captures_with_negative_see": 11949,
+  "legal_disagreements_that_flip_the_prune_decision": 139,
+  "first_pseudo_legal_disagreements": [
+    {
+      "fen": "Q3N3/3b4/r3P2k/2qPnP2/Q2N2q1/4P3/Qq2R3/2nK4 b - - 0 1",
+      "move": "c1e2",
+      "see": 200,
+      "pseudo_legal": 500
+    },
+    {
+      "fen": "6N1/1KBr1Q1q/2Rp4/1PRR3p/8/3pp3/5BQ1/1k1qNqrR b - - 0 1",
+      "move": "h7g8",
+      "see": -200,
+      "pseudo_legal": -600
+    },
+    {
+      "fen": "3q4/p1k2B1Q/K6Q/bR1q2pP/1q3n1P/1pprQnb1/3q2p1/7Q w - g6 0 1",
+      "move": "h6g5",
+      "see": -500,
+      "pseudo_legal": -600
+    },
+    {
+      "fen": "B1nr4/3q4/PB4n1/2Nr1q2/6R1/bPk1NQ1p/1p3q2/n3n2K w - - 0 1",
+      "move": "f3d5",
+      "see": 500,
+      "pseudo_legal": 400
+    },
+    {
+      "fen": "k2rNn1N/p5P1/p7/b7/nB1N2N1/K1r3Qq/B1Rn4/6r1 w - - 0 1",
+      "move": "g3c3",
+      "see": -400,
+      "pseudo_legal": -100
+    }
+  ],
+  "first_legal_disagreements": [
+    {
+      "fen": "B1K1nQ1n/3Q4/2PP4/1k2pb2/4RpP1/3q4/1b3R2/6bN b - g3 0 1",
+      "move": "e8d6",
+      "see": -200,
+      "legal": 100
+    },
+    {
+      "fen": "B1K1nQ1n/3Q4/2PP4/1k2pb2/4RpP1/3q4/1b3R2/6bN b - g3 0 1",
+      "move": "d3d6",
+      "see": -200,
+      "legal": 100
+    },
+    {
+      "fen": "8/1q3q1k/4rn2/1B3R2/2K2B2/4Qp2/8/8 b - - 0 1",
+      "move": "e6e3",
+      "see": 400,
+      "legal": 900
+    },
+    {
+      "fen": "8/k4P2/2r1B2P/2R5/n7/1P3p2/R1KbP2q/5rQ1 b - - 0 1",
+      "move": "c6c5",
+      "see": 500,
+      "legal": 0
+    },
+    {
+      "fen": "nk2K1N1/3QP3/2rN4/1bb1p3/1Rp1Bq1B/3n2r1/8/5nn1 w - - 0 1",
+      "move": "d7c6",
+      "see": -100,
+      "legal": 500
+    }
+  ]
+}

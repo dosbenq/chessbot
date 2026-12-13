@@ -1,0 +1,18 @@
+{
+  "positions": 100000,
+  "seed": 20261213,
+  "largest_abs_difference_cp": 35.636527743373904,
+  "mean_abs_difference_cp": 5.8630203561970475,
+  "mean_difference_cp": -0.5067074941429387,
+  "p99_abs_difference_cp": 19.986779776636542,
+  "largest_abs_difference_rounded_cp": 36,
+  "mean_abs_difference_rounded_cp": 5.86275,
+  "share_where_rounded_values_differ": 0.93916,
+  "values_past_the_search_clamp": 0,
+  "format": {
+    "ft_scale": 128,
+    "out_scale": 4096,
+    "final": "cp = floor((25 * S + 2^14) / 2^15)"
+  },
+  "network": "chessbot/nn/weights/eval_net.npz"
+}

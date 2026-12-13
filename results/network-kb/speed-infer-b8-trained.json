@@ -1,0 +1,55 @@
+{
+  "what": "engine nodes per second with each evaluation (random weights), against version 1 (eval_net.npz)",
+  "positions": 40,
+  "node_budget_per_position": 1000,
+  "rounds": 7,
+  "buckets": 8,
+  "timing": "process CPU time, single process, rotating interleaved order",
+  "median_nps": {
+    "v1-256": 17811,
+    "kb8-1536-trained": 9031
+  },
+  "ratio_over_v1": {
+    "v1-256": {
+      "median": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "kb8-1536-trained": {
+      "median": 0.5076,
+      "min": 0.4766,
+      "max": 0.552
+    }
+  },
+  "microseconds_per_evaluation": {
+    "v1-256": {
+      "median": 26.2,
+      "min": 25.3,
+      "max": 27.2
+    },
+    "kb8-1536-trained": {
+      "median": 79.9,
+      "min": 78.3,
+      "max": 81.8
+    }
+  },
+  "incremental_vs_refresh": {},
+  "load_average_1min_per_round": [
+    11.0,
+    10.6,
+    10.1,
+    9.7,
+    9.5,
+    9.6,
+    9.3
+  ],
+  "command": "uv run python scripts/run_kb_experiment.py speed-infer --widths 256 512 1024 1536 --buckets 8 --positions 40 --nodes 1000 --rounds 7",
+  "idle_machine": false,
+  "machine": "Darwin arm64, Python 3.12.15",
+  "cpu_count": 10,
+  "load_average_at_end_1_5_15": [
+    9.3,
+    6.7,
+    11.5
+  ]
+}

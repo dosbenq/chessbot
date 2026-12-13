@@ -1,4 +1,5 @@
 #include "nnue.hpp"
+#include "nnue_int.hpp"
 #include "search.hpp"
 #include "timeman.hpp"
 
@@ -195,8 +196,11 @@ struct Engine {
     std::int64_t nps = 0, overhead_ms = 30, speed_percent = 70, infinite_nodes = 2'000'000;
     // Search settings. `selective` is a check option (0 or 1).
     std::int64_t selective = 0;
-    // The network of the EvalFile option, or none (the classic evaluation).
-    std::unique_ptr<NetworkEvaluator> network;
+    // Capture search pruning (issue #109, stage 1): check options (0 or 1).
+    std::int64_t qs_see = 0, qs_delta = 0;
+    // The network of the EvalFile option, or none (the classic evaluation): the exact network
+    // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
+    std::unique_ptr<Evaluator> network;
     // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
     std::uint64_t measured_nps = 0;
     // `go infinite` computes its result at once but may only announce it on `stop`.
@@ -209,6 +213,8 @@ struct Engine {
             {Option::Spin, "SpeedPercent", &speed_percent, 70, 1, 100},
             {Option::Spin, "InfiniteNodes", &infinite_nodes, 2'000'000, 1, 4'000'000'000},
             {Option::Check, "Selective", &selective, 0, 0, 1},
+            {Option::Check, "QsSee", &qs_see, 0, 0, 1},
+            {Option::Check, "QsDelta", &qs_delta, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -217,6 +223,8 @@ struct Engine {
     SearchOptions search_options() const {
         SearchOptions options;
         options.selective = selective != 0;
+        options.qs_see = qs_see != 0;
+        options.qs_delta = qs_delta != 0;
         options.evaluator = network.get();
         return options;
     }
@@ -268,7 +276,7 @@ struct Engine {
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
             // The speed depends on the search being run, so it is measured again.
-            if (o.value == &selective) measured_nps = static_cast<std::uint64_t>(nps);
+            if (o.value == &selective || o.value == &qs_see || o.value == &qs_delta) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
@@ -278,9 +286,15 @@ struct Engine {
     // spelling "<empty>") selects the classic evaluation. A file that cannot be loaded is
     // refused, with the reason, and the previous evaluator stays.
     void set_eval_file(const std::string& path) {
-        std::unique_ptr<NetworkEvaluator> next;
+        std::unique_ptr<Evaluator> next;
         if (!path.empty() && path != "<empty>") {
-            next = std::make_unique<NetworkEvaluator>(nnue::Network::load(path));  // throws on a bad file
+            // The file's first four bytes select the kind; anything else goes to the exact loader,
+            // which refuses it with its own message, as before.
+            if (nnue_int::is_integer_network_file(path)) {
+                next = nnue_int::load_evaluator(path);  // throws on a bad file
+            } else {
+                next = std::make_unique<NetworkEvaluator>(nnue::Network::load(path));  // throws on a bad file
+            }
         }
         network = std::move(next);
         measured_nps = static_cast<std::uint64_t>(nps);  // the speed changes with the evaluator
