@@ -1,0 +1,149 @@
+"""Record default-search results for a reproducible set of chess positions.
+
+Run from the repository root with ``python scripts/record_engine_golden.py``.
+The test reads the generated JSON; it never invokes this script.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import chess
+
+from chessbot.engine.search import Searcher
+
+
+OUTPUT = Path(__file__).resolve().parent.parent / "tests/data/engine_golden.json"
+NODE_BUDGET = 500
+SEED = 54
+
+SPARSE_FENS = (
+    "4k3/8/8/8/8/8/3P4/4K2R w K - 0 1",
+    "4k3/8/8/8/8/8/3P4/R3K3 w Q - 0 1",
+    "4k3/8/8/8/8/3p4/8/R3K3 b Q - 0 1",
+    "4k3/8/8/8/8/8/3P4/4K1N1 w - - 0 1",
+    "4k3/8/8/8/8/3p4/8/4K1N1 b - - 0 1",
+    "4k3/8/8/8/8/8/3P4/3QK3 w - - 0 1",
+)
+
+CHECK_FENS = (
+    "4k3/8/8/8/8/8/4r3/R3K3 w Q - 0 1",
+    "4k3/8/8/8/8/4q3/8/R3K3 w Q - 0 1",
+    "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1",
+    "4k3/4R3/8/8/8/8/8/4K3 b - - 0 1",
+    "4k3/8/8/8/Q7/8/8/4K3 b - - 0 1",
+    "4k3/8/8/8/4Q3/8/8/4K3 b - - 0 1",
+)
+
+MATE_FENS = (
+    "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+    "k7/8/2K5/8/8/8/8/7R w - - 0 1",
+    "1k6/8/1K6/8/8/8/R7/8 w - - 0 1",
+)
+
+
+def _play(start_fen: str, moves: list[str]) -> chess.Board:
+    board = chess.Board(start_fen)
+    for uci in moves:
+        board.push_uci(uci)
+    return board
+
+
+def _random_line(rng: random.Random, start_fen: str, plies: int) -> list[str]:
+    board = chess.Board(start_fen)
+    moves = []
+    for _ in range(plies):
+        assert board.is_valid(), (category, start_fen, moves)
+        if board.is_game_over():
+            break
+        move = rng.choice(sorted(board.legal_moves, key=chess.Move.uci))
+        moves.append(move.uci())
+        board.push(move)
+    return moves
+
+
+def positions() -> list[dict]:
+    rng = random.Random(SEED)
+    rows = []
+
+    def add(category: str, start_fen: str, moves: list[str]) -> None:
+        board = _play(start_fen, moves)
+        if board.is_game_over():
+            return
+        rows.append({"category": category, "start_fen": start_fen, "moves": moves})
+
+    # Opening lines have short histories; the random group reaches later play.
+    for i in range(24):
+        add("opening", chess.STARTING_FEN, _random_line(rng, chess.STARTING_FEN, 2 + i % 7))
+    for i in range(36):
+        add("playout", chess.STARTING_FEN, _random_line(rng, chess.STARTING_FEN, 9 + i % 17))
+    for i in range(54):
+        fen = SPARSE_FENS[i % len(SPARSE_FENS)]
+        moves = _random_line(rng, fen, i // len(SPARSE_FENS))
+        while _play(fen, moves).is_game_over():
+            moves.pop()
+        add("sparse", fen, moves)
+    for fen in CHECK_FENS:
+        for checked in (chess.Board(fen), chess.Board(fen).mirror()):
+            assert checked.is_check() and checked.is_valid(), checked.fen()
+            add("check", checked.fen(), [])
+    for fen in MATE_FENS:
+        for forced_mate in (chess.Board(fen), chess.Board(fen).mirror()):
+            assert forced_mate.is_valid(), forced_mate.fen()
+            add("mate", forced_mate.fen(), [])
+
+    # The final board has occurred before, but is not yet a threefold draw.
+    preludes = (
+        [], ["e2e4", "e7e5"], ["d2d4", "d7d5"],
+        ["c2c4", "e7e5"], ["g2g3", "d7d5"], ["b2b3", "e7e5"],
+        ["e2e4", "c7c5"], ["d2d4", "c7c5"], ["c2c4", "c7c5"],
+        ["g2g3", "c7c5"], ["b2b3", "c7c5"], ["e2e4", "e7e6"],
+    )
+    cycles = (
+        ["g1f3", "g8f6", "f3g1", "f6g8"],
+        ["b1c3", "b8c6", "c3b1", "c6b8"],
+    )
+    for i, prelude in enumerate(preludes):
+        add("repetition", chess.STARTING_FEN, prelude + cycles[i % 2])
+
+    # Each position is unique by its reconstructed board and game history.
+    assert len(rows) == 144, len(rows)
+    assert len({(row["start_fen"], tuple(row["moves"])) for row in rows}) == len(rows)
+    return rows
+
+
+def main() -> None:
+    rows = positions()
+    for row in rows:
+        board = _play(row["start_fen"], row["moves"])
+        results = {}
+        for depth in range(1, 5):
+            result = Searcher().search(board, depth=depth)
+            results[f"depth_{depth}"] = {
+                "move": result.move.uci(), "score": result.score,
+                "depth": result.depth, "nodes": result.nodes,
+            }
+        result = Searcher().search(board, nodes=NODE_BUDGET)
+        results[f"nodes_{NODE_BUDGET}"] = {
+            "move": result.move.uci(), "score": result.score,
+            "depth": result.depth, "nodes": result.nodes,
+        }
+        row["results"] = results
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    contents = ["{", f'  "seed": {SEED},', f'  "node_budget": {NODE_BUDGET},', '  "positions": [']
+    contents.extend(
+        "    " + json.dumps(row, separators=(",", ":")) + ("," if i < len(rows) - 1 else "")
+        for i, row in enumerate(rows)
+    )
+    contents.extend(["  ]", "}"])
+    OUTPUT.write_text("\n".join(contents) + "\n")
+    print(f"Wrote {len(rows)} positions to {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()
