@@ -47,7 +47,8 @@ from chessbot.arena.match import (  # noqa: E402
 from chessbot.nn.dataset import DATASET_DIRNAME, Split, load_split  # noqa: E402
 from chessbot.nn.features import NUM_FEATURES  # noqa: E402
 from chessbot.nn.infer import OUT_SCALE, NetworkEvaluator, load_weights  # noqa: E402
-from chessbot.nn.model import DEFAULT_K  # noqa: E402
+
+DEFAULT_K = OUT_SCALE  # 400.0 cp, matches chessbot.nn.model.DEFAULT_K without importing PyTorch
 
 RESULTS = Path("results/network-v2")
 V1_WEIGHTS = Path("chessbot/nn/weights/eval_net.npz")
@@ -677,6 +678,8 @@ def cmd_report(args) -> int:
     sanity = parts.pop("sanity", None)
     diagnosis = json.loads((RESULTS / "diagnosis.json").read_text(encoding="utf-8")) if (RESULTS / "diagnosis.json").exists() else None
     candidates = json.loads((RESULTS / "candidates.json").read_text(encoding="utf-8")) if (RESULTS / "candidates.json").exists() else None
+    v2_prov_path = Path("chessbot/nn/weights/PROVENANCE_eval_net_v2.json")
+    v2_prov = json.loads(v2_prov_path.read_text(encoding="utf-8")) if v2_prov_path.exists() else None
 
     summary = {
         "note": "Ratings are relative to version 1 (eval_net.npz) under identical search.",
@@ -687,6 +690,7 @@ def cmd_report(args) -> int:
         "speed": speed,
         "sanity": sanity,
         "comparisons": parts,
+        "v2_provenance": v2_prov,
     }
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -700,29 +704,92 @@ def cmd_report(args) -> int:
         "Ship rule: wider of the arena and paired 95% intervals entirely above 0.",
         "",
     ]
+    if diagnosis and diagnosis.get("models"):
+        m0 = diagnosis["models"][0]
+        s0 = m0["slices"]
+        lines += [
+            "## Diagnosis (v1 on held-out `val`, n={:,})".format(diagnosis["n"]),
+            "",
+            f"- STM offset `pred(us, them) + pred(them, us)`: mean `{m0['stm_offset_mean_cp']:+.2f}` cp, "
+            f"median `{m0['stm_offset_median_cp']:+.2f}` cp.",
+            f"- `pred >= +500` while behind (`mat < 0`): `{m0['pred_ge500_behind_count']:,}` "
+            f"(`down >= 3 pawns`: `{m0['pred_ge500_behind_3plus_count']:,}`).",
+            "- Overconfidence & loss concentrate in compensation positions (`behind_huge_comp`, 2.02% of val: "
+            f"`loss={s0['behind_huge_comp']['loss']:.6f}`, `pred>=500`={s0['behind_huge_comp']['pred_ge500_pct']:.2f}%) vs "
+            f"`behind_no_comp` (`loss={s0['behind_no_comp']['loss']:.6f}`, `pred>=500`={s0['behind_no_comp']['pred_ge500_pct']:.2f}%).",
+            "",
+            "| Slice (`eval_net.npz`) | Share | Loss | MAE cp | Bias cp | `pred>=500` |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        for key in ("overall", "level", "ahead_all", "behind_all", "behind_3to5", "behind_6plus", "behind_no_comp", "behind_huge_comp"):
+            d = s0[key]
+            lines.append(
+                f"| `{key}` | {d['share_pct']:.2f}% | {d['loss']:.6f} | {d['mae_cp']:.1f} | {d['bias_cp']:+.1f} | {d['pred_ge500_pct']:.2f}% |"
+            )
+        lines.append("")
+
+    if candidates:
+        for group_key, title in (("full_candidates", "## Full-data candidate remedies (15.87M train rows)"), ("screening_pilots", "## 15-epoch / 4M screening pilots")):
+            rows = candidates.get(group_key, [])
+            if not rows:
+                continue
+            lines += [
+                title,
+                "",
+                "| Candidate | Seed | Overall loss | `behind_all` loss | `behind_no_comp` loss | `level` loss | `pred>=500` behind | STM offset mean | 64g `n=5000` vs v1 |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+            ]
+            for c in rows:
+                sl = c["val_slices"]
+                pm = c.get("pilot_match")
+                pm_str = (
+                    f"{pm['score_a']*100:.1f}% ({pm['arena_elo']['elo']:+.1f} Elo)"
+                    if pm
+                    else "-"
+                )
+                lines.append(
+                    f"| `{c['name']}` | {c['seed']} | {sl['overall']['loss']:.6f} | {sl['behind_all']['loss']:.6f} | "
+                    f"{sl['behind_no_comp']['loss']:.6f} | {sl['level']['loss']:.6f} | "
+                    f"{c['pred_ge500_behind_count']:,} | {c['stm_offset_mean_cp']:+.2f} cp | {pm_str} |"
+                )
+            lines.append("")
+            for c in rows:
+                lines.append(f"- **`{c['name']}`** (hypothesis: {c['hypothesis']}): `{c['command']}`")
+            lines.append("")
+
     if speed:
         r = speed["ratio_v2_over_v1_cpu"]
         lines += [
-            "## Speed",
+            "## Speed & sanity",
             "",
             f"{speed['positions']} positions, {speed['node_budget_per_position']} nodes/pos, {speed['rounds']} interleaved rounds (CPU time): "
-            f"v1 {speed['median_v1_nps_cpu']} nps vs v2 {speed['median_v2_nps_cpu']} nps (ratio {r['median']}, range {r['min']}..{r['max']}).",
+            f"v1 {speed['median_v1_nps_cpu']} nps vs v2 {speed['median_v2_nps_cpu']} nps (ratio {r['median']}, range {r['min']}..{r['max']}; "
+            f"equal-time budget for N=20,000 is {speed['v2_nodes_for_equal_time']['20000']} nodes).",
+            "",
+        ]
+    if sanity:
+        bc = sanity["both_complete_games"]
+        lines += [
+            f"Sanity: {bc['games']} games completed ({bc['illegal_moves_and_exceptions']} illegal/exceptions), "
+            f"deterministic replay identical: `{sanity['same_match_twice_identical_games']}`, "
+            f"different moves on `{sanity['positions_where_players_choose_different_moves']}` test positions.",
             "",
         ]
     if parts:
         lines += [
-            "## Match results (v2 first)",
+            "## Deciding match (v2 first, equal thinking time)",
             "",
-            "| Match | W/D/L | Score | Arena Elo [95%] | Paired Elo [95%] | Illegal/exc. |",
-            "|---|---|---:|---|---|---:|",
+            "| Match | W/D/L | Score | Arena Elo [95%] | Paired Elo [95%] | Wider 95% | Illegal/exc. |",
+            "|---|---|---:|---|---|---|---:|",
         ]
         for tag, p in parts.items():
-            e, q = p["arena_elo"], p["paired"]
+            e, q, w = p["arena_elo"], p["paired"], p["wider_interval"]
             bad = sum(f["illegal_moves"] + f["exceptions"] for f in p["forfeits"].values())
             lines.append(
                 f"| {tag} | {p['a_wins']}/{p['draws']}/{p['a_losses']} | {p['score_a'] * 100:.1f}% | "
                 f"{e['elo']:+.1f} [{e['low']:+.1f}, {e['high']:+.1f}] | "
-                f"{q['elo']:+.1f} [{q['low']:+.1f}, {q['high']:+.1f}] | {bad} |"
+                f"{q['elo']:+.1f} [{q['low']:+.1f}, {q['high']:+.1f}] | "
+                f"[{w['low']:+.1f}, {w['high']:+.1f}] | {bad} |"
             )
         lines += [
             "",
@@ -742,6 +809,19 @@ def cmd_report(args) -> int:
                     f"{d['losses_ge500_behind_at_peak']} | {d['losses_ge500_behind_within4']} | {d['losses_ge500_behind_6plus_within4']} |"
                 )
         lines.append("")
+
+    if v2_prov:
+        ts = v2_prov["test_summary"]["slices"]
+        lines += [
+            "## Held-out test confirmation & verification (`eval_net_v2.npz`)",
+            "",
+            f"- Weights SHA-256: `{v2_prov['weights_sha256']}` (layer arrays only; input is current position only).",
+            f"- `test` (`n={v2_prov['positions_test']:,}`): `overall loss={ts['overall']['loss']:.6f}` (`mae={ts['overall']['mae_cp']:.2f} cp`), "
+            f"`behind_all loss={ts['behind_all']['loss']:.6f}`, `behind_no_comp loss={ts['behind_no_comp']['loss']:.6f}`, "
+            f"`pred>=500 behind={v2_prov['test_summary']['pred_ge500_behind_count']:,}` (`>=3 pawns`: `{v2_prov['test_summary']['pred_ge500_behind_3plus_count']:,}`), "
+            f"`STM offset mean={v2_prov['test_summary']['stm_offset_mean_cp']:+.2f} cp`.",
+            "",
+        ]
 
     md = "\n".join(lines)
     (RESULTS / "summary.md").write_text(md, encoding="utf-8")
