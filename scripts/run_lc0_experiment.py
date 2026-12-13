@@ -463,7 +463,10 @@ def r2_select(cfg: R2) -> dict:
         rd = cfg.rd(entry["name"])
         s, m, e = jread(rd / "summary.json"), jread(rd / "match_screen.json"), jread(rd / "int_export.json")
         loss_sum = s["final_leela_val"]["search_loss"] + s["final_lichess_val"]["loss"]
-        rows.append({"name": entry["name"], "elo": m["elo_a_minus_b"], "interval": m["confidence_sequence_95"], "score": m["score"],
+        elo = m["elo_a_minus_b"]
+        if elo is None:  # a sweep: every pair lost (or won) has no finite estimate; rank it below (above) every finite one
+            elo = -1e9 if m["wins"] == 0 else 1e9
+        rows.append({"name": entry["name"], "elo": elo, "interval": m["confidence_sequence_95"], "score": m["score"],
                      "val_loss_sum": loss_sum, "eligible": e["export"] == "ok" and e["ok"]})
     eligible = [r for r in rows if r["eligible"]]
     best = max(r["elo"] for r in eligible)
@@ -623,6 +626,13 @@ def step_r2(args) -> int:
     return 0
 
 
+def fmt_elo(m: dict) -> str:
+    """``+12.3 [+1.0, +23.4]``; a sweep has no point estimate and an open end, shown as such."""
+    point = f"{m['elo_a_minus_b']:+.1f}" if m["elo_a_minus_b"] is not None else "sweep"
+    low, high = m["confidence_sequence_95"]
+    return f"{point} [{'-inf' if low is None else format(low, '+.1f')}, {'+inf' if high is None else format(high, '+.1f')}]"
+
+
 def r2_report(cfg: R2, out_dir: str | None) -> None:
     """``report.json`` and ``runs.md``: every run's numbers, from the run folders; the paths are never written."""
     out = Path(out_dir) if out_dir else cfg.work / "report"
@@ -644,7 +654,7 @@ def r2_report(cfg: R2, out_dir: str | None) -> None:
         e = rec.get("export_check_int", {})
         q = e.get("quantisation", {})
         m = rec.get("screening") or rec.get("qat_vs_parent")
-        elo = f"{m['elo_a_minus_b']:+.1f} [{m['confidence_sequence_95'][0]:+.1f}, {m['confidence_sequence_95'][1]:+.1f}]" if m else "-"
+        elo = fmt_elo(m) if m else "-"
         total = s["train_rows"]
         share = s["train_rows_lc0"] / total if total else 0
         rows.append(f"| {name} | {s['data']} | {s['lam']} | {s['train_rows']:,} | {share:.0%} | {s['epochs']} | {s['steps']:,} | {s['hours']:.2f} | "
