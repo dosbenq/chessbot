@@ -1,0 +1,171 @@
+{
+ "seed": 10601,
+ "searches": 8000,
+ "output_lines_compared": 16000,
+ "differing_lines": 0,
+ "searches_starting_in_check": 1925,
+ "searches_ending_in_a_mate_score": 804,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "selective": false,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 98,
+   "searches_ending_in_a_mate_score": 49
+  },
+  {
+   "evaluation": "classic",
+   "selective": false,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 122,
+   "searches_ending_in_a_mate_score": 46
+  },
+  {
+   "evaluation": "classic",
+   "selective": true,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 105,
+   "searches_ending_in_a_mate_score": 47
+  },
+  {
+   "evaluation": "classic",
+   "selective": true,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 135,
+   "searches_ending_in_a_mate_score": 42
+  },
+  {
+   "evaluation": "exact-shipped",
+   "selective": false,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 127,
+   "searches_ending_in_a_mate_score": 45
+  },
+  {
+   "evaluation": "exact-shipped",
+   "selective": false,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 112,
+   "searches_ending_in_a_mate_score": 55
+  },
+  {
+   "evaluation": "exact-shipped",
+   "selective": true,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 118,
+   "searches_ending_in_a_mate_score": 39
+  },
+  {
+   "evaluation": "exact-shipped",
+   "selective": true,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 136,
+   "searches_ending_in_a_mate_score": 51
+  },
+  {
+   "evaluation": "exact-wide",
+   "selective": false,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 126,
+   "searches_ending_in_a_mate_score": 57
+  },
+  {
+   "evaluation": "exact-wide",
+   "selective": false,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 120,
+   "searches_ending_in_a_mate_score": 44
+  },
+  {
+   "evaluation": "exact-wide",
+   "selective": true,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 120,
+   "searches_ending_in_a_mate_score": 55
+  },
+  {
+   "evaluation": "exact-wide",
+   "selective": true,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 117,
+   "searches_ending_in_a_mate_score": 60
+  },
+  {
+   "evaluation": "integer-shipped",
+   "selective": false,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 117,
+   "searches_ending_in_a_mate_score": 47
+  },
+  {
+   "evaluation": "integer-shipped",
+   "selective": false,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 129,
+   "searches_ending_in_a_mate_score": 53
+  },
+  {
+   "evaluation": "integer-shipped",
+   "selective": true,
+   "qs_see": false,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 121,
+   "searches_ending_in_a_mate_score": 57
+  },
+  {
+   "evaluation": "integer-shipped",
+   "selective": true,
+   "qs_see": true,
+   "searches": 500,
+   "output_lines": 1000,
+   "differing_lines": 0,
+   "searches_starting_in_check": 122,
+   "searches_ending_in_a_mate_score": 57
+  }
+ ],
+ "compared": "every output line (info and bestmove) of both binaries"
+}
