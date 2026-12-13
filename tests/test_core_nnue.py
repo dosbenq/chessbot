@@ -380,6 +380,89 @@ def test_other_hidden_sizes_match_numpy(check_binary, tmp_path):
             assert abs(float(row.split()[1]) - evaluator.evaluate_float(board)) < TOLERANCE_CP
 
 
+def _expected_changes(board: chess.Board, move: chess.Move) -> list[str]:
+    """The documented order: victim off, mover off, mover (or promoted piece) on, rook off, rook on."""
+    turn = int(board.turn)
+    piece = board.piece_type_at(move.from_square)
+    out = []
+    if board.is_en_passant(move):
+        victim = move.to_square + (-8 if board.turn else 8)
+        out.append(f"-{chess.PAWN},{1 - turn},{victim}")
+    elif board.is_capture(move):
+        out.append(f"-{board.piece_type_at(move.to_square)},{1 - turn},{move.to_square}")
+    out.append(f"-{piece},{turn},{move.from_square}")
+    out.append(f"+{move.promotion or piece},{turn},{move.to_square}")
+    if board.is_castling(move):
+        kingside = chess.square_file(move.to_square) > chess.square_file(move.from_square)
+        rook_from = move.from_square + 3 if kingside else move.from_square - 4
+        rook_to = move.from_square + 1 if kingside else move.from_square - 1
+        out += [f"-{chess.ROOK},{turn},{rook_from}", f"+{chess.ROOK},{turn},{rook_to}"]
+    return out
+
+
+def test_piece_change_order_is_pinned_for_every_move_kind(check_binary, net_file):
+    fens = [chess.STARTING_FEN, *SPECIAL_STARTS, "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1",
+            "r3k2r/1P4P1/8/8/8/8/1p4p1/R3K2R w KQkq - 0 1", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2"]
+    fens += [b.fen() for b in seeded_positions(300, seed=21)]
+    done = run_tool(check_binary, net_file, "changes", fens)  # one list is reused for every move
+    assert done.returncode == 0, done.stderr
+    rows = iter(done.stdout.splitlines())
+    kinds = set()
+    for fen in fens:
+        board = chess.Board(fen)
+        for move in board.legal_moves:
+            expected = [move.uci(), *_expected_changes(board, move)]
+            assert next(rows).split() == expected, (fen, move.uci())
+            kinds.add("castle" if board.is_castling(move) else "ep" if board.is_en_passant(move)
+                      else "promo-capture" if move.promotion and board.is_capture(move)
+                      else "promo" if move.promotion else "capture" if board.is_capture(move) else "quiet")
+    assert next(rows, None) is None
+    assert kinds == {"castle", "ep", "promo-capture", "promo", "capture", "quiet"}
+
+
+def test_pop_at_depth_zero_is_refused(check_binary, net_file):
+    done = run_tool(check_binary, net_file, "pop0", [])
+    assert done.returncode == 0 and done.stdout.strip() == "refused"
+
+
+def _hand_built(out_weight: np.ndarray, out_bias: float = 0.0, hidden: int = 256, ft_bias: float = 2.0) -> dict:
+    return {"ft_weight": np.zeros((768, hidden), "<f4"), "ft_bias": np.full(hidden, ft_bias, "<f4"),
+            "out_weight": out_weight.astype("<f4"), "out_bias": np.array([out_bias], "<f4")}
+
+
+@pytest.mark.parametrize("weight", [1e5, 3e38])
+def test_unbounded_output_layer_is_refused_by_exporter_and_loader(check_binary, tmp_path, weight):
+    arrays = _hand_built(np.full(512, weight))
+    npz = tmp_path / "big.npz"
+    np.savez(npz, **arrays)
+    with pytest.raises(ValueError, match="output layer too large"):
+        export.read_arrays(npz, "psq768-v1")
+    done = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "export_net_for_core.py"),
+                           str(tmp_path / "x.bin"), "--weights", str(npz)], capture_output=True, text=True)
+    assert done.returncode != 0 and not (tmp_path / "x.bin").exists()
+    hand = tmp_path / "hand.bin"  # a valid file (right checksum) that the exporter would never write
+    hand.write_bytes(export.encode(arrays))
+    done = run_tool(check_binary, hand, "eval", [chess.STARTING_FEN])
+    assert done.returncode == 2 and "output layer too large" in done.stderr, done.stderr
+
+
+def test_output_layer_just_below_the_bound_loads(check_binary, tmp_path):
+    ok = tmp_path / "ok.bin"  # 400 * 512 * w is just below 2^30
+    ok.write_bytes(export.encode(_hand_built(np.full(512, 0.999 * 2**30 / (400 * 512)))))
+    done = run_tool(check_binary, ok, "eval", [chess.STARTING_FEN])
+    assert done.returncode == 0, done.stderr
+    cp = int(done.stdout.split()[0])
+    assert 0 < cp <= 2**30
+
+
+def test_loader_accepts_only_the_hidden_sizes_the_exporter_writes(check_binary, tmp_path):
+    for hidden in (7, 100):
+        path = tmp_path / f"h{hidden}.bin"
+        path.write_bytes(export.encode(_hand_built(np.zeros(2 * hidden), hidden=hidden)))
+        done = run_tool(check_binary, path, "eval", [chess.STARTING_FEN])
+        assert done.returncode == 2 and "hidden size" in done.stderr, hidden
+
+
 def test_evaluation_equals_numpy_on_100000_positions(check_binary, net_file):
     stats = evaluation_parity(check_binary, net_file, POSITIONS)
     assert stats["positions"] == POSITIONS

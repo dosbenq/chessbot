@@ -10,6 +10,8 @@
 //        also tries the first other legal move at every ply and undoes it; checks the
 //        piece changes Board::after reports against the board it returns.
 //        Exit status 1 if anything differs.
+//   nnue_check WEIGHTS.bin changes       one FEN per line: each legal move and its piece changes
+//   nnue_check WEIGHTS.bin pop0          pop() at depth 0 must be refused (prints "refused")
 //   nnue_check WEIGHTS.bin bench R       "FEN [uci moves...]" per line
 //        R interleaved rounds (the order of the two strategies alternates) of
 //        evaluating every position along every line, by a full refresh at each
@@ -24,6 +26,7 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -221,6 +224,32 @@ int main(int argc, char** argv) {
                         c.lines, c.plies, c.undos, c.siblings, c.mismatches, c.castles,
                         c.en_passant, c.promotions, c.captures, c.king_moves);
             return c.mismatches ? 1 : 0;
+        } else if (mode == "changes") {
+            // One FEN per line: every legal move with its piece changes, one list reused
+            // for all of them (a stale list would overflow, which ASan reports).
+            PieceChanges changes;
+            for (std::string text; std::getline(std::cin, text);) {
+                if (text.empty()) continue;
+                const Board board = Board::from_fen(text);
+                for (Move m : board.legal_moves()) {
+                    board.after(m, &changes);
+                    std::printf("%s", m.uci().c_str());
+                    for (const PieceChange& c : changes)
+                        std::printf(" %c%d,%d,%d", c.added ? '+' : '-', c.piece, int(c.colour), c.square);
+                    std::printf("\n");
+                }
+            }
+        } else if (mode == "pop0") {
+            Evaluator ev(net);
+            ev.refresh(Board::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1"));
+            try {
+                ev.pop();
+            } catch (const std::logic_error&) {
+                std::printf("refused\n");
+                return 0;
+            }
+            std::printf("accepted\n");
+            return 1;
         } else if (mode == "bench") {
             const int rounds = argc > 3 ? std::atoi(argv[3]) : 5;
             const std::vector<Line> lines = read_lines();
