@@ -201,34 +201,57 @@ def cmd_build(args) -> int:
     counts = {name: int((sid == i).sum()) for i, name in enumerate(SPLITS)}
     print(f"[build] rows {len(keys)}, duplicates {int((~keep).sum())}, splits {counts}", file=sys.stderr, flush=True)
 
-    # Destinations.  Train rows go to seeded random positions; val and test keep file order.
+    # Writing.  Val and test keep file order and are appended sequentially.  Train rows are shuffled in two
+    # sequential passes (a random bucket file per row, then a seeded permutation inside each bucket), which gives
+    # a uniformly random order without random writes into a memory map (those thrash the page cache).
+    fields = {"x": (np.uint16, (32,)), "y": (np.int16, ()), "white_to_move": (np.uint8, ()), "depth": (np.uint8, ())}
+    maps = {
+        name: {f: np.lib.format.open_memmap(out / f"{name}_{f}.npy", "w+", dt, (counts[name],) + sh) for f, (dt, sh) in fields.items()}
+        for name in SPLITS
+    }
+    n_buckets = max(1, counts["train"] // 3_000_000 + 1)
+    tmp = out / "tmp_train"
+    tmp.mkdir(exist_ok=True)
+    handles = {(k, f): open(tmp / f"{f}_{k}.bin", "wb") for k in range(n_buckets) for f in fields}
+    bucket_counts = np.zeros(n_buckets, np.int64)
     rng = np.random.default_rng(args.seed)
-    dest = np.full(len(keys), -1, np.int64)
-    for i, name in enumerate(SPLITS):
-        mask = sid == i
-        n = counts[name]
-        dest[mask] = rng.permutation(n) if name == "train" else np.arange(n)
-    maps = {}
-    for name in SPLITS:
-        n = counts[name]
-        maps[name] = {
-            "x": np.lib.format.open_memmap(out / f"{name}_x.npy", "w+", np.uint16, (n, 32)),
-            "y": np.lib.format.open_memmap(out / f"{name}_y.npy", "w+", np.int16, (n,)),
-            "white_to_move": np.lib.format.open_memmap(out / f"{name}_white_to_move.npy", "w+", np.uint8, (n,)),
-            "depth": np.lib.format.open_memmap(out / f"{name}_depth.npy", "w+", np.uint8, (n,)),
-        }
+    cursor = {"val": 0, "test": 0}
     pos = 0
     for p, size in zip(shard_paths, sizes):
         with np.load(p) as z:
             data = {"x": z["x"], "y": z["y"], "white_to_move": z["white"], "depth": z["depth"]}
         s = sid[pos : pos + size]
-        d = dest[pos : pos + size]
-        for i, name in enumerate(SPLITS):
-            m = s == i
-            if m.any():
-                for k, arr in data.items():
-                    maps[name][k][d[m]] = arr[m]
         pos += size
+        for i, name in ((1, "val"), (2, "test")):
+            m = s == i
+            c = int(m.sum())
+            if c:
+                for f, arr in data.items():
+                    maps[name][f][cursor[name] : cursor[name] + c] = arr[m]
+                cursor[name] += c
+        m = s == 0
+        if m.any():
+            which = rng.integers(0, n_buckets, int(m.sum()))
+            for k in range(n_buckets):
+                sel = which == k
+                if sel.any():
+                    bucket_counts[k] += int(sel.sum())
+                    for f, arr in data.items():
+                        handles[(k, f)].write(np.ascontiguousarray(arr[m][sel]).tobytes())
+    for h in handles.values():
+        h.close()
+    offset = 0
+    for k in range(n_buckets):
+        n = int(bucket_counts[k])
+        perm = np.random.default_rng([args.seed, k]).permutation(n)
+        for f, (dt, sh) in fields.items():
+            arr = np.fromfile(tmp / f"{f}_{k}.bin", dtype=dt).reshape((n,) + sh)
+            maps["train"][f][offset : offset + n] = arr[perm]
+            (tmp / f"{f}_{k}.bin").unlink()
+        offset += n
+        print(f"[build] shuffled train bucket {k + 1}/{n_buckets}", file=sys.stderr, flush=True)
+    tmp.rmdir()
+    assert offset == counts["train"] and cursor == {"val": counts["val"], "test": counts["test"]}
     for name in SPLITS:
         for arr in maps[name].values():
             arr.flush()
