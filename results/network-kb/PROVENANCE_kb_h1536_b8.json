@@ -1,4 +1,16 @@
 {
+  "weights_in_repository": false,
+  "weights_note": "The weights were not merged (product decision on #72 after the confirmation verdict 'no gain'). They are kept in a private location outside the repository; this file is their provenance.",
+  "weights_file": "eval_kb_h1536_b8.npz",
+  "weights_sha256": "d7fbb4160188321133726bc03c71a99120474f2767dfdb600b558d1df2d2bc01",
+  "weights_bytes": 39348730,
+  "weights_arrays": "ft_weight (6144, 1536), ft_bias, l2_weight (8, 16, 3072), l2_bias, l3_weight (8, 32, 16), l3_bias, out_weight (8, 32), out_bias; float32",
+  "how_to_regenerate": "Build the dataset with scripts/build_kb_data.py (report: results/network-kb/dataset-report.json), then run the training command below. The export is the epoch with the lowest validation loss (epoch 11 of 16). Training on the Apple GPU is not bit-reproducible (atomic adds); expect the same quality, not the same bytes.",
+  "dataset_build_commands": [
+    "uv run --group train python scripts/build_kb_data.py build --source <data-dir>/raw --out <data-dir>/kb_dataset --workers 6"
+  ],
+  "training_log_summary": "results/network-kb/long-run.json",
+  "confirmation": "results/network-kb/confirmation.jsonl (verdict: no gain)",
   "data_source": "Lichess evaluation database (CC0), https://database.lichess.org/#evals; labels are the deepest stored evaluation, side to move's view, prepared by scripts/build_dataset.py or scripts/build_kb_data.py",
   "train_set": "kb_dataset",
   "val_set": "dataset",
