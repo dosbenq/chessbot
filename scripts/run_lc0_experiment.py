@@ -205,9 +205,13 @@ def step_inform(args) -> int:
     c = grid["confirmation"]
     rd = run_dir(data, args.candidate)
     out = {}
-    others = {"classic": None, **{n: Path(p) for n, p in (x.split("=", 1) for x in args.other)}}
-    for label, net in others.items():
-        record, command = play(work, spec(work, work / f"{args.candidate}.bin"), spec(work, net), nodes=c["nodes"], seed=c["informational_seed"],
+    # label -> (candidate file, reference file or None for the classic evaluation)
+    others = {"classic": (work / f"{args.candidate}.bin", None),
+              **{n: (work / f"{args.candidate}.bin", Path(p)) for n, p in (x.split("=", 1) for x in args.other)}}
+    if args.int_format:  # both networks exported with --format int (files NAME_int.bin and eval_net_int.bin in WORK)
+        others["integer-format"] = (work / f"{args.candidate}_int.bin", work / "eval_net_int.bin")
+    for label, (cand, net) in others.items():
+        record, command = play(work, spec(work, cand), spec(work, net), nodes=c["nodes"], seed=c["informational_seed"],
                                elo0=c["elo0"], elo1=c["elo1"], alpha=None, beta=None, max_pairs=c["informational_max_pairs"])
         out[label] = match_summary(record, command)
         print(label, out[label]["wins"], out[label]["draws"], out[label]["losses"], out[label]["elo_a_minus_b"], flush=True)
@@ -262,6 +266,7 @@ def main() -> int:
             p.add_argument("--candidate", required=True)
         if name == "inform":
             p.add_argument("--other", nargs="*", default=[], help="LABEL=net.bin of further references (besides the classic evaluation)")
+            p.add_argument("--int-format", action="store_true", help="also the candidate against eval_net, both in the integer format")
         p.set_defaults(fn=fn)
     args = parser.parse_args()
     return args.fn(args)
