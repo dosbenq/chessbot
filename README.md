@@ -140,12 +140,15 @@ and 27,648. The closer limit of 24,576 returned exactly 24,576 in all five check
 |---|---|---:|---:|
 | Stash 14, 24,576 nodes | Classic | 48 / 16 / 36 | 56.00% (46.31–65.69%) |
 | Stash 14, 24,576 nodes | Integer | 62 / 12 / 26 | 68.00% (60.13–75.87%) |
+| Stockfish 19, setting 1900 | Classic | 60 / 11 / 129 | 32.75% (26.30–39.20%) |
+| Stockfish 19, setting 1900 | Integer | 102 / 4 / 94 | 52.00% (45.55–58.45%) |
 
 No games ended in forfeits. For each opening, subtract the classic score across its two games
 from the integer score across its two games. Averaging these differences and using a two-sided
 Student t interval gives the following estimates.
 
 - Stash 14, 24,576 nodes — +12.00 percentage points (95% interval -0.28 to +24.28).
+- Stockfish 19, setting 1900 — +19.25 percentage points (95% interval +10.68 to +27.82).
 
 As a sensitivity check, the original 25,600-node Stash request gave classic 40/23/37
 (51.5%) and integer 64/7/29 (67.5%). The paired difference was +16.0 percentage
@@ -153,8 +156,17 @@ points (95% interval +2.33 to +29.67). One interrupted integer run was discarded
 before rerunning all 100 games. These are the same openings as the primary comparison,
 so the two results cannot be counted as independent evidence.
 
-Each interval treats one opening pair as one observation. A single opponent setting cannot
-locate a 50% crossing. The Stash and Stockfish settings are separate reference points and
+The outer Stockfish levels add 100 games per configuration. Classic at setting 1600
+scored 52/8/40 (56%, paired 95% interval 45.59–66.41%). Integer at 2100 scored
+42/4/54 (44%, 33.40–54.60%). Neither match had forfeits. The observed 50% crossings
+are near [1677 for classic](results/calibration/selective-classic-n20000-summary.json)
+and [1950 for integer](results/calibration/selective-int-n14494-summary.json). Treat
+these as exploratory. Across 2,000 paired bootstrap draws, classic's lower endpoint
+fell outside the tested range (upper endpoint 1750), and neither endpoint was bounded
+for integer. The comparison at the shared 1900 setting gives better evidence of a gain
+than subtracting the two crossings.
+
+Each interval treats one opening pair as one observation. The Stash and Stockfish settings are separate reference points and
 share a calibration anchor. These results do not give a human rating.
 
 To repeat the primary comparison, use the binaries listed in [issue #6](https://github.com/dosbenq/chessbot/issues/6#issuecomment-7665358184)
@@ -178,6 +190,12 @@ for mode in classic int; do
   uv run python scripts/run_calibration.py --a "$subject" --seed 0 --games 200 --workers 5 \
     --stockfish-elo 1900 --stockfish-nodes 100000 --out "$mode-sf1900.json"
 done
+uv run python scripts/run_calibration.py --a 'uci:core/chessbot-core@nodes=20000@Selective=true' \
+  --seed 0 --games 100 --workers 4 --stockfish-elo 1600 --stockfish-nodes 100000 --out classic-sf1600.json
+uv run python scripts/run_calibration.py --a 'uci:core/chessbot-core@nodes=14494@Selective=true@EvalFile=int-eval.bin' \
+  --seed 0 --games 100 --workers 4 --stockfish-elo 2100 --stockfish-nodes 100000 --out int-sf2100.json
+uv run python scripts/run_calibration.py summarize classic-sf1600.json classic-sf1900.json
+uv run python scripts/run_calibration.py summarize int-sf1900.json int-sf2100.json
 ```
 
 The calibration command checks that the compiled engine accepts the requested network before
