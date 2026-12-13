@@ -283,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
         validate_level(public_b, level)
         if not scale.strip():
             raise ValueError("opponent scale cannot be blank")
+        # A long match can outlive a checkout update. Identify the starting revision.
+        revision = _git_commit()
         a_info, b_info = _identity(args.a), _identity(b)
         a_player, b_player = [partial(_calibration_player, spec, info.get("eval_sha256"))
                               if info["uci_id"]["name"] == "chessbot-core" else spec
@@ -293,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         report = calibration_report(
             match, a_spec=args.a, b_spec=b, opponent_scale=scale,
             opponent_level=level, opponent_version=version,
-            metadata={"git_commit": _git_commit(), "seed": args.seed, "workers": args.workers,
+            metadata={"git_commit": revision, "seed": args.seed, "workers": args.workers,
                       "subject": a_info, "opponent": b_info,
                       "stockfish_weakening_randomized":
                           any(k.casefold() == "uci_limitstrength" and v == "true"
