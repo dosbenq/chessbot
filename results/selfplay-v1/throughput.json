@@ -1,0 +1,91 @@
+{
+  "note": "Measured on a 10-logical-CPU Apple M5 shared with other long jobs (1-minute load average 13-65 during the runs), so every figure is a floor, not the machine's capacity. 'runs' are short samples (5-15 s); 'dataset_run' is the real 180-shard run, the figure to quote. kept = rows kept by the default filters.",
+  "runs": [
+    {
+      "nodes": 5000,
+      "processes": 1,
+      "games_each": 30,
+      "wall_s": 5.43,
+      "cpu_s": 4.57,
+      "load_average_1min_before": 63.11,
+      "load_average_1min_after": 65.11,
+      "logical_cpus": 10,
+      "searched_positions": 3187,
+      "kept_positions": 2160,
+      "kept_per_hour_per_process_wall": 1432697,
+      "kept_per_cpu_hour": 1701702,
+      "nodes_per_second_cpu": 3487220
+    },
+    {
+      "nodes": 5000,
+      "processes": 3,
+      "games_each": 30,
+      "wall_s": 10.97,
+      "cpu_s": 19.91,
+      "load_average_1min_before": 65.11,
+      "load_average_1min_after": 61.49,
+      "logical_cpus": 10,
+      "searched_positions": 9672,
+      "kept_positions": 6665,
+      "kept_per_hour_per_process_wall": 728955,
+      "kept_per_cpu_hour": 1204871,
+      "nodes_per_second_cpu": 2428421
+    },
+    {
+      "nodes": 20000,
+      "processes": 1,
+      "games_each": 10,
+      "wall_s": 7.68,
+      "cpu_s": 7.06,
+      "load_average_1min_before": 61.49,
+      "load_average_1min_after": 58.97,
+      "logical_cpus": 10,
+      "searched_positions": 1216,
+      "kept_positions": 812,
+      "kept_per_hour_per_process_wall": 380638,
+      "kept_per_cpu_hour": 413879,
+      "nodes_per_second_cpu": 3443331
+    },
+    {
+      "nodes": 20000,
+      "processes": 3,
+      "games_each": 10,
+      "wall_s": 14.84,
+      "cpu_s": 27.72,
+      "load_average_1min_before": 58.97,
+      "load_average_1min_after": 54.83,
+      "logical_cpus": 10,
+      "searched_positions": 3292,
+      "kept_positions": 2220,
+      "kept_per_hour_per_process_wall": 179501,
+      "kept_per_cpu_hour": 288294,
+      "nodes_per_second_cpu": 2375031
+    }
+  ],
+  "projection_positions_per_day": [
+    {
+      "basis": "dataset_run at 3 processes, scaled linearly to 6 (one process per core, 10 logical CPUs, shared machine)",
+      "nodes": 5000,
+      "kept_per_day_at_6_processes": 127657324
+    },
+    {
+      "basis": "the 20,000-node 3-process sample, scaled linearly to 6",
+      "nodes": 20000,
+      "kept_per_day_at_6_processes": 25848144
+    }
+  ],
+  "dataset_run": {
+    "nodes": 5000,
+    "processes": 3,
+    "games": 45000,
+    "wall_s": 4454.99,
+    "tool_cpu_s": 9896.1,
+    "kept": 3291158,
+    "searched_positions": 4653046,
+    "load_average_1min_at_start": 32.92,
+    "load_average_1min_at_end": 13.27,
+    "kept_per_hour_per_process_wall": 886509,
+    "kept_per_cpu_hour": 1197256,
+    "nodes_per_second_cpu": 2350949
+  }
+}
