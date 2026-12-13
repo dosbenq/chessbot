@@ -263,11 +263,18 @@ private:
     Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move) {
         int best_score = -inf;
         Move best_move = no_move;
+#ifdef CORE_QUIET_MATE
+        const bool evading_check = board.in_check();
+#endif
         for (const OrderedMove& ordered : order_moves(board, moves, pv_move, 0)) {
             const Move move = ordered.move;
             const Board child = make(board, move);
             const StatePop pop(state_.get());
-            const int score = -negamax(child, depth - 1, -inf, -best_score, 1);
+            const int score = -negamax(child, depth - 1, -inf, -best_score, 1
+#ifdef CORE_QUIET_MATE
+                                       , true, evading_check
+#endif
+                                       );
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
@@ -299,7 +306,11 @@ private:
         return (board.occupied[board.turn] & ~(board.pieces[PAWN] | board.pieces[KING])) != 0;
     }
 
-    int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true) {
+    int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true
+#ifdef CORE_QUIET_MATE
+                , bool after_evasion = false
+#endif
+                ) {
         visit_node();
         check_state(board, ply);
 
@@ -320,7 +331,11 @@ private:
             return 0;
         }
         if (depth <= 0) {
-            return quiesce(board, alpha, beta, ply, 0, true);
+            return quiesce(board, alpha, beta, ply, 0, true
+#ifdef CORE_QUIET_MATE
+                           , after_evasion
+#endif
+                           );
         }
         if (board.halfmove < 4) {
             key = board.key();
@@ -352,7 +367,11 @@ private:
         }
 
         // Checkmate and stalemate are scored above, before any pass is tried.
+#ifdef CORE_QUIET_MATE
+        const bool in_check = board.in_check();
+#else
         const bool in_check = selective_ && board.in_check();
+#endif
         if (selective_ && allow_null && depth >= null_min_depth && !in_check
             && -mate_bound < beta && beta < mate_bound && has_pieces(board)
             && static_eval(board) >= beta) {
@@ -400,12 +419,24 @@ private:
             int score;
             if (reduction) {
                 // Reduced probe with a null window; look again in full if it beats alpha.
-                score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
+                score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1
+#ifdef CORE_QUIET_MATE
+                                 , true, in_check
+#endif
+                                 );
                 if (score > alpha) {
-                    score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                    score = -negamax(child, depth - 1, -beta, -alpha, ply + 1
+#ifdef CORE_QUIET_MATE
+                                     , true, in_check
+#endif
+                                     );
                 }
             } else {
-                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1
+#ifdef CORE_QUIET_MATE
+                                 , true, in_check
+#endif
+                                 );
             }
             if (score > best_score) {
                 best_score = score;
@@ -446,7 +477,80 @@ private:
         return best_score;
     }
 
-    int quiesce(const Board& board, int alpha, int beta, int ply, int checks, bool horizon) {
+#ifdef CORE_QUIET_MATE
+    static bool potential_quiet_check(const Board& board, Move move, int king,
+                                      Bits discovery_sources) {
+        if (discovery_sources & bit(move.from)) return true;
+        const int piece = board.piece_at(move.from);
+        const int file = move.to % 8, rank = move.to / 8;
+        const int df = std::abs(file - king % 8), dr = std::abs(rank - king / 8);
+        if (piece == PAWN) {
+            return df == 1 && king / 8 - rank == (board.turn ? 1 : -1);
+        }
+        if (piece == KNIGHT) return (df == 1 && dr == 2) || (df == 2 && dr == 1);
+        if (piece == BISHOP) return df == dr;
+        if (piece == ROOK) return !df || !dr;
+        if (piece == QUEEN) return df == dr || !df || !dr;
+        // Castling can give check with the rook even when the king does not.
+        return piece == KING && std::abs(move.to - move.from) == 2;
+    }
+
+    static Bits discovered_check_sources(const Board& board, int king) {
+        Bits sources = 0;
+        for (int df = -1; df <= 1; ++df) {
+            for (int dr = -1; dr <= 1; ++dr) {
+                if (!df && !dr) continue;
+                int file = king % 8 + df, rank = king / 8 + dr;
+                int blocker = -1;
+                while (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
+                    const int square = rank * 8 + file;
+                    if (board.all() & bit(square)) {
+                        if (blocker < 0) {
+                            if (!(board.occupied[board.turn] & bit(square))) break;
+                            blocker = square;
+                        } else {
+                            const int piece = board.piece_at(square);
+                            const bool diagonal = df && dr;
+                            if ((board.occupied[board.turn] & bit(square))
+                                && (piece == QUEEN || piece == (diagonal ? BISHOP : ROOK))) {
+                                sources |= bit(blocker);
+                            }
+                            break;
+                        }
+                    }
+                    file += df;
+                    rank += dr;
+                }
+            }
+        }
+        return sources;
+    }
+
+    // Only legal non-captures are considered. Count every inspected child, even
+    // one that does not give check: determining that costs a board visit.
+    int quiet_mate(const Board& board, int ply) {
+        const Bits kings = board.pieces[KING] & board.occupied[!board.turn];
+        if (!kings) return -inf;
+        const int king = __builtin_ctzll(kings);
+        const Bits discovery_sources = discovered_check_sources(board, king);
+        for (Move move : board.legal_moves()) {
+            if (move.promotion || board.is_capture(move)) continue;
+            if (!potential_quiet_check(board, move, king, discovery_sources)) continue;
+            visit_node();
+            const Board child = board.after(move);
+            if (child.in_check() && !child.has_legal_move()) {
+                return mate - ply - 1;
+            }
+        }
+        return -inf;
+    }
+#endif
+
+    int quiesce(const Board& board, int alpha, int beta, int ply, int checks, bool horizon
+#ifdef CORE_QUIET_MATE
+                , bool after_evasion
+#endif
+                ) {
         check_state(board, ply);
         const bool in_check = board.in_check();
         std::vector<Move> moves;
@@ -465,6 +569,14 @@ private:
             if (!in_check && (horizon || checks > 0) && !board.has_legal_move()) {
                 return 0;
             }
+#ifdef CORE_QUIET_MATE
+            // A quiet node at the fifty-move limit is already drawn. At 99,
+            // however, a mating move takes priority over the ensuing limit.
+            if (after_evasion && !in_check && ply < max_ply && board.halfmove < 100) {
+                const int found = quiet_mate(board, ply);
+                if (found != -inf) return found;
+            }
+#endif
             best_score = static_eval(board);
             if (ply >= max_ply || best_score >= beta) {
                 return best_score;
@@ -479,7 +591,11 @@ private:
             visit_node();
             const Board child = make(board, move);
             const StatePop pop(state_.get());
-            const int score = -quiesce(child, -beta, -alpha, ply + 1, checks, false);
+            const int score = -quiesce(child, -beta, -alpha, ply + 1, checks, false
+#ifdef CORE_QUIET_MATE
+                                       , in_check
+#endif
+                                       );
             if (score > best_score) {
                 best_score = score;
                 if (score > alpha) {
