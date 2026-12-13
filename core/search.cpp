@@ -14,6 +14,11 @@ namespace core {
 #ifdef CORE_CHECK_EVAL_STATE
 std::uint64_t eval_state_checks = 0;
 #endif
+#ifdef CORE_ORDER_STATS
+OrderStats order_stats;
+bool order_trace_on = false;
+std::vector<std::string> order_trace;
+#endif
 
 namespace {
 
@@ -82,6 +87,33 @@ constexpr int second_killer_score = 800'000;
 constexpr int history_cap = 700'000;
 constexpr int history_limit = 1'000'000;
 
+// Move ordering options (issue #109 stage 3). The order of the scores, best first: hash move
+// 10,000,000; captures (and promotions) from 1,000,000; first killer 900,000; second killer
+// 800,000; counter move 750,000; a move out of a threat 710,000 to 710,090; quiet moves by history
+// (capped at 700,000); with SeeOrder, a capture that loses material, below every quiet move.
+//
+// CounterMove sits right after the killers: the counter move is a quiet move the position has
+// already refuted once, like a killer, but keyed by the opponent's last move instead of the ply.
+constexpr int counter_move_score = 750'000;
+// ThreatOrder: ahead of history and behind the killers and the counter move, which have a cut-off
+// to their name; 10 per unit of the moved piece's value (knight 30 ... queen 90) puts the piece with
+// the most to lose first.
+constexpr int threat_base_score = 710'000;
+// SeeOrder: a capture with a negative static exchange value keeps its MVV-LVA order but starts at
+// -1,000,000, below any quiet move's score (history and continuation history stay above -100,000).
+constexpr int losing_capture_base = -1'000'000;
+// The bounded history update (HistoryMalus, and the continuation history tables): a score h moves
+// by bonus - h * |bonus| / hist_max, so it never leaves [-hist_max, hist_max] and a score near its
+// limit gains little from another bonus (old information fades). The bonus of a cut-off at depth d
+// is 16 d^2, at most 1,600 (depth 10), a tenth of hist_max: about ten cut-offs of the same move
+// at depth 10, or forty at depth 5, take a score to two thirds of its limit. The malus of a quiet
+// move that failed to cut is the same size and the opposite sign.
+constexpr int hist_max = 16'384;
+constexpr int hist_bonus_per_depth_sq = 16;
+constexpr int hist_bonus_cap = 1'600;
+// A node tries at most this many quiet moves into its malus list; later ones are not penalised.
+constexpr int tried_max = 64;
+
 // A zero-initialized move has identical from and to squares.
 constexpr Move no_move{};
 
@@ -119,6 +151,20 @@ struct OrderedMove {
 
 struct AbortSearch {};
 
+// The move that led to a node: the piece that moved (1..6) and its target square. Piece 0 is
+// "none": the root, and the node after a null move.
+struct PrevMove {
+    int piece = 0;
+    int to = 0;
+};
+
+// What move ordering needs to know about a node besides the board.
+struct OrderContext {
+    PrevMove prev1, prev2; // one and two plies back (own previous move for prev2)
+    Move counter;          // the counter move for prev1, or no_move
+    Bits threatened = 0;   // squares of our pieces that are attacked by a cheaper piece or hang
+};
+
 // Pops the evaluator state when a move made on it goes out of scope, however it
 // does (return, break or an abort of the search). Null for a stateless evaluator.
 class StatePop {
@@ -154,11 +200,23 @@ public:
           futility_(options.futility),
           lmp_(options.lmp),
           check_ext_(options.check_ext),
+          history_malus_(options.history_malus),
+          counter_move_(options.counter_move),
+          cont_plies_(options.cont_history < 0 ? 0 : options.cont_history > 2 ? 2 : options.cont_history),
+          see_order_(options.see_order),
+          threat_order_(options.threat_order),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
         if (keys_.empty()) {
             keys_.push_back(board.key());
+        }
+        need_prev_ = counter_move_ || cont_plies_ > 0;
+        if (cont_plies_ > 0) {
+            cont_[0].assign(2 * cont_size, 0);
+            if (cont_plies_ > 1) {
+                cont_[1].assign(2 * cont_size, 0);
+            }
         }
     }
 
@@ -193,6 +251,10 @@ private:
     bool selective_;
     bool qs_see_, qs_delta_, qs_delta_checks_;
     bool rfp_, futility_, lmp_, check_ext_;
+    bool history_malus_, counter_move_;
+    int cont_plies_;
+    bool see_order_, threat_order_;
+    bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
     // The depth of the iteration being searched (CheckExt's cap on extended lines).
     int iter_depth_ = 0;
     const Evaluator& eval_;
@@ -208,6 +270,11 @@ private:
     std::unordered_map<Key, Entry, KeyHash> table_;
     std::array<std::array<Move, 2>, max_ply + 2> killers_{};
     std::array<std::array<int, 64 * 64>, 2> history_{};
+    // Stage 3 tables, per search. prev_[p] is the move that led to the node at ply p.
+    static constexpr std::size_t cont_size = 384 * 384; // (piece, target) x (piece, target)
+    std::array<PrevMove, max_ply + 4> prev_{};
+    std::array<std::vector<std::int16_t>, 2> cont_; // [0]: one ply back, [1]: two plies back
+    std::array<std::array<std::array<Move, 64>, 7>, 2> counters_{}; // [side][prev piece][prev to]
 
     // The node budget is read here and nowhere else.
     bool budget_spent() const {
@@ -257,7 +324,119 @@ private:
         return move.from * 64 + move.to;
     }
 
-    int move_score(const Board& board, Move move, Move tt_move, int ply) const {
+    // The cheapest piece type (by static exchange value) among `pieces`, a non-empty set.
+    static int cheapest_value(const Board& board, Bits pieces) {
+        int piece = PAWN;
+        while (!(pieces & board.pieces[piece])) ++piece;
+        return see_value[piece];
+    }
+
+    // ThreatOrder: the squares of our knights, bishops, rooks and queens that the other side attacks
+    // with a cheaper piece, or attacks while nothing of ours defends them. Pawns cannot step back and
+    // the king's threats are checks (every move is then an evasion), so neither is included.
+    static Bits threatened_pieces(const Board& board) {
+        using namespace see_detail;
+        const bool us = board.turn;
+        const Bits all = board.all();
+        Bits found = 0;
+        Bits pieces = board.occupied[us] & ~(board.pieces[PAWN] | board.pieces[KING]);
+        while (pieces) {
+            const int square = __builtin_ctzll(pieces);
+            pieces &= pieces - 1;
+            const Bits attackers = attackers_to(board, square, all);
+            const Bits enemy = attackers & board.occupied[!us];
+            if (enemy && (cheapest_value(board, enemy) < see_value[board.piece_at(square)]
+                          || !(attackers & board.occupied[us]))) {
+                found |= bit(square);
+            }
+        }
+        return found;
+    }
+
+    // Is the square a quiet move of `piece` lands on free of the danger that made it a threat
+    // escape: not attacked by a cheaper piece, and not attacked while undefended? Attacks are
+    // counted with the piece off its old square and on the new one.
+    static bool destination_safe(const Board& board, Move move, int piece) {
+        using namespace see_detail;
+        const bool us = board.turn;
+        const Bits occupied = (board.all() & ~bit(move.from)) | bit(move.to);
+        const Bits attackers = attackers_to(board, move.to, occupied);
+        const Bits enemy = attackers & board.occupied[!us];
+        if (!enemy) {
+            return true;
+        }
+        return cheapest_value(board, enemy) >= see_value[piece] && (attackers & board.occupied[us]) != 0;
+    }
+
+    static int cont_index(bool turn, const PrevMove& prev, int piece, int to) {
+        return static_cast<int>(turn ? cont_size : 0)
+               + ((((prev.piece - 1) * 64 + prev.to) * 6 + (piece - 1)) * 64 + to);
+    }
+
+    // One bounded update (see hist_max): `delta` is a bonus or, negative, a malus.
+    template <typename T>
+    static void bounded_update(T& score, int delta) {
+        const int value = score;
+        score = static_cast<T>(value + delta - value * std::abs(delta) / hist_max);
+    }
+
+    void update_cont(const Board& board, int piece, int to, int ply, int delta) {
+        const PrevMove& one = prev_[ply];
+        if (one.piece) {
+            bounded_update(cont_[0][cont_index(board.turn, one, piece, to)], delta);
+        }
+        if (cont_plies_ > 1 && ply >= 1 && prev_[ply - 1].piece) {
+            bounded_update(cont_[1][cont_index(board.turn, prev_[ply - 1], piece, to)], delta);
+        }
+    }
+
+#ifdef CORE_ORDER_STATS
+    std::vector<Move> line_; // the moves from the root to the node being searched (a pass is no_move)
+    void line_push(Move move) { line_.push_back(move); }
+    void line_pop() { line_.pop_back(); }
+    void trace_enter(int ply, int depth, const std::vector<OrderedMove>& list) const {
+        if (!order_trace_on) return;
+        std::string text = "E " + std::to_string(ply) + ' ' + std::to_string(depth) + ' '
+            + std::to_string(prev_[ply].piece) + ' ' + std::to_string(prev_[ply].to) + " [";
+        for (Move move : line_) text += (move == no_move ? std::string("0000") : move.uci()) + ' ';
+        text += "] ";
+        for (const OrderedMove& ordered : list) {
+            text += ordered.move.uci() + ':' + std::to_string(ordered.score) + ' ';
+        }
+        order_trace.push_back(text);
+    }
+    void trace_exit(int ply, bool cut, Move move) const {
+        if (!order_trace_on) return;
+        order_trace.push_back("X " + std::to_string(ply) + ' ' + (cut ? move.uci() : std::string("-")));
+    }
+#else
+    static void line_push(Move) {}
+    static void line_pop() {}
+    static void trace_enter(int, int, const std::vector<OrderedMove>&) {}
+    static void trace_exit(int, bool, Move) {}
+#endif
+
+    OrderContext order_context(const Board& board, int ply) const {
+        OrderContext context;
+        if (ply < 0) {
+            return context;
+        }
+        if (need_prev_) {
+            context.prev1 = prev_[ply];
+            if (ply >= 1) {
+                context.prev2 = prev_[ply - 1];
+            }
+            if (counter_move_ && context.prev1.piece) {
+                context.counter = counters_[board.turn][context.prev1.piece][context.prev1.to];
+            }
+        }
+        if (threat_order_) {
+            context.threatened = threatened_pieces(board);
+        }
+        return context;
+    }
+
+    int move_score(const Board& board, Move move, Move tt_move, int ply, const OrderContext& context) const {
         if (move == tt_move) {
             return tt_move_score;
         }
@@ -266,8 +445,12 @@ private:
             const int target = board.piece_at(move.to);
             const int victim = target == EMPTY ? PAWN : target;
             const int attacker = board.piece_at(move.from);
-            return capture_base + 100 * order_value[victim] - order_value[attacker]
+            const int by_value = 100 * order_value[victim] - order_value[attacker]
                 + 100 * order_value[move.promotion];
+            if (see_order_ && ply >= 0 && see(board, move) < 0) {
+                return losing_capture_base + by_value;
+            }
+            return capture_base + by_value;
         }
         if (move.promotion) {
             return capture_base + 100 * order_value[move.promotion];
@@ -279,16 +462,36 @@ private:
             if (move == killers_[ply][1]) {
                 return second_killer_score;
             }
+            if (counter_move_ && move == context.counter) {
+                return counter_move_score;
+            }
+            if (context.threatened & bit(move.from)) {
+                const int piece = board.piece_at(move.from);
+                if (destination_safe(board, move, piece)) {
+                    return threat_base_score + 10 * order_value[piece];
+                }
+            }
         }
-        return std::min(history_[board.turn][history_index(move)], history_cap);
+        int score = history_[board.turn][history_index(move)];
+        if (cont_plies_ > 0 && ply >= 0) {
+            const int piece = board.piece_at(move.from);
+            if (context.prev1.piece) {
+                score += cont_[0][cont_index(board.turn, context.prev1, piece, move.to)];
+            }
+            if (cont_plies_ > 1 && context.prev2.piece) {
+                score += cont_[1][cont_index(board.turn, context.prev2, piece, move.to)];
+            }
+        }
+        return std::min(score, history_cap);
     }
 
     std::vector<OrderedMove> order_moves(const Board& board, const std::vector<Move>& moves,
                                          Move tt_move, int ply) const {
+        const OrderContext context = order_context(board, ply);
         std::vector<OrderedMove> ordered;
         ordered.reserve(moves.size());
         for (Move move : moves) {
-            ordered.push_back({move, move_score(board, move, tt_move, ply), ordered.size()});
+            ordered.push_back({move, move_score(board, move, tt_move, ply, context), ordered.size()});
         }
         std::sort(ordered.begin(), ordered.end(), [](const OrderedMove& a, const OrderedMove& b) {
             // The generator supplies the reference's tie-break order. Freeze
@@ -298,13 +501,35 @@ private:
         return ordered;
     }
 
-    void reward_quiet(bool color, Move move, int depth, int ply) {
+    // A quiet move caused a cut-off at `ply`. `tried` are the quiet moves (from * 64 + to) searched
+    // before it at this node, kept only when HistoryMalus asks for them.
+    void reward_quiet(const Board& board, Move move, int depth, int ply, const std::uint16_t* tried,
+                      int tried_count) {
+        const bool color = board.turn;
         auto& killers = killers_[ply];
         if (killers[0] != move) {
             killers[1] = killers[0];
             killers[0] = move;
         }
+        const int piece = board.piece_at(move.from);
+        if (counter_move_ && prev_[ply].piece) {
+            counters_[color][prev_[ply].piece][prev_[ply].to] = move;
+        }
         auto& history = history_[color];
+        if (history_malus_) {
+            const int bonus = std::min(hist_bonus_per_depth_sq * depth * depth, hist_bonus_cap);
+            bounded_update(history[history_index(move)], bonus);
+            for (int k = 0; k < tried_count; ++k) {
+                bounded_update(history[tried[k]], -bonus);
+            }
+            if (cont_plies_ > 0) {
+                update_cont(board, piece, move.to, ply, bonus);
+                for (int k = 0; k < tried_count; ++k) {
+                    update_cont(board, board.piece_at(tried[k] / 64), tried[k] % 64, ply, -bonus);
+                }
+            }
+            return;
+        }
         int& score = history[history_index(move)];
         score += depth * depth;
         if (score > history_limit) {
@@ -312,24 +537,36 @@ private:
                 value >>= 1;
             }
         }
+        if (cont_plies_ > 0) {
+            update_cont(board, piece, move.to, ply,
+                        std::min(hist_bonus_per_depth_sq * depth * depth, hist_bonus_cap));
+        }
     }
 
     Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move) {
         int best_score = -inf;
         Move best_move = no_move;
         bool first = true;
-        for (const OrderedMove& ordered : order_moves(board, moves, pv_move, 0)) {
+        const auto ordered_list = order_moves(board, moves, pv_move, 0);
+        trace_enter(0, depth, ordered_list);
+        for (const OrderedMove& ordered : ordered_list) {
             const Move move = ordered.move;
+            if (need_prev_) {
+                prev_[1] = {board.piece_at(move.from), move.to};
+            }
             const Board child = make(board, move);
             const StatePop pop(state_.get());
             // The first root move is the principal line (the previous iteration's best move).
+            line_push(move);
             const int score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+            line_pop();
             first = false;
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
             }
         }
+        trace_exit(0, false, no_move);
         return {best_move, best_score, depth, nodes_};
     }
 
@@ -502,8 +739,13 @@ private:
                 state_->push(passed, PieceChanges{});
             }
             const StatePop pop(state_.get());
+            if (need_prev_) {
+                prev_[ply + 1] = PrevMove{};
+            }
+            line_push(no_move);
             const int score = -negamax(passed, depth - 1 - null_reduction, -beta, -beta + 1,
                                        ply + 1, false);
+            line_pop();
             rep_floor_ = saved_floor;
             keys_.pop_back();
             if (score >= beta) {
@@ -525,7 +767,12 @@ private:
         const bool late = lmp_ && prunable && depth <= lmp_max_depth;
         const int quiet_limit = lmp_base + depth * depth;
         int quiet_seen = 0;
-        for (const OrderedMove& ordered : order_moves(board, moves, tt_move, ply)) {
+        std::array<std::uint16_t, tried_max> tried; // HistoryMalus: quiet moves searched, no cut-off yet
+        int tried_count = 0;
+        const auto ordered_list = order_moves(board, moves, tt_move, ply);
+        trace_enter(ply, depth, ordered_list);
+        for ([[maybe_unused]] std::size_t position = 0; position < ordered_list.size(); ++position) {
+            const OrderedMove& ordered = ordered_list[position];
             const Move move = ordered.move;
             const bool quiet = !board.is_capture(move);
             if ((futile || late) && quiet && !move.promotion) {
@@ -541,6 +788,9 @@ private:
                     continue;
                 }
             }
+            if (need_prev_) {
+                prev_[ply + 1] = {board.piece_at(move.from), move.to};
+            }
             const Board child = make(board, move);
             const StatePop pop(state_.get()); // covers the reduced probe and the re-search
             int reduction = 0;
@@ -551,6 +801,7 @@ private:
             const bool child_pv = pv && index == 0;
             ++index;
             int score;
+            line_push(move);
             if (reduction) {
                 // Reduced probe with a null window; look again in full if it beats alpha.
                 score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
@@ -560,6 +811,7 @@ private:
             } else {
                 score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, true, child_pv);
             }
+            line_pop();
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
@@ -567,14 +819,23 @@ private:
                     alpha = score;
                     if (alpha >= beta) {
                         if (quiet && !move.promotion) {
-                            reward_quiet(board.turn, move, depth, ply);
+                            reward_quiet(board, move, depth, ply, tried.data(), tried_count);
                         }
+#ifdef CORE_ORDER_STATS
+                        ++order_stats.cutoff_nodes;
+                        order_stats.first_move_cuts += position == 0;
+                        order_stats.cut_index_sum += position;
+#endif
                         break;
                     }
                 }
             }
+            if (history_malus_ && quiet && !move.promotion && tried_count < tried_max) {
+                tried[tried_count++] = static_cast<std::uint16_t>(history_index(move));
+            }
         }
         keys_.pop_back();
+        trace_exit(ply, alpha >= beta, best_move);
 
         const auto old = table_.find(key);
         if (old == table_.end() || depth >= old->second.depth) {

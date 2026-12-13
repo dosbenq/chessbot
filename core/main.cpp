@@ -123,6 +123,8 @@ struct Engine {
     std::int64_t qs_see = 0, qs_delta = 0;
     // Shallow pruning and the check extension (issue #109, stage 2): check options (0 or 1).
     std::int64_t rfp = 0, futility = 0, lmp = 0, check_ext = 0, qs_delta_checks = 0;
+    // Move ordering (issue #109, stage 3): check options (0 or 1).
+    std::int64_t history_malus = 0, counter_move = 0, cont_history = 0, see_order = 0, threat_order = 0;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -145,6 +147,11 @@ struct Engine {
             {Option::Check, "Futility", &futility, 0, 0, 1},
             {Option::Check, "Lmp", &lmp, 0, 0, 1},
             {Option::Check, "CheckExt", &check_ext, 0, 0, 1},
+            {Option::Check, "HistoryMalus", &history_malus, 0, 0, 1},
+            {Option::Check, "CounterMove", &counter_move, 0, 0, 1},
+            {Option::Check, "ContHistory", &cont_history, 0, 0, 1},
+            {Option::Check, "SeeOrder", &see_order, 0, 0, 1},
+            {Option::Check, "ThreatOrder", &threat_order, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -160,6 +167,11 @@ struct Engine {
         options.futility = futility != 0;
         options.lmp = lmp != 0;
         options.check_ext = check_ext != 0;
+        options.history_malus = history_malus != 0;
+        options.counter_move = counter_move != 0;
+        options.cont_history = cont_history != 0 ? 1 : 0;
+        options.see_order = see_order != 0;
+        options.threat_order = threat_order != 0;
         options.evaluator = network.get();
         return options;
     }
