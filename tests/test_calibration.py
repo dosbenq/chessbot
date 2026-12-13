@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from chessbot.arena.calibration import calibration_report, measure_speed, public_spec, summarize_scale
+from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale
 from chessbot.arena.match import GameResult, MatchResult
+from scripts.run_calibration import measure_speed
 from test_arena_uci_options import Fake
 
 
