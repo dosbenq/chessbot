@@ -389,31 +389,49 @@ Key Board::key() const {
     return key;
 }
 
-Board Board::after(Move move) const {
+void Board::put(int piece, bool colour, int square, PieceChanges* log) {
+    pieces[piece] |= bit(square);
+    occupied[colour] |= bit(square);
+    if (log) log->add({piece, square, colour, true});
+}
+
+void Board::remove(int piece, bool colour, int square, PieceChanges* log) {
+    pieces[piece] &= ~bit(square);
+    occupied[colour] &= ~bit(square);
+    if (log) log->add({piece, square, colour, false});
+}
+
+void Board::move_piece(int piece, bool colour, int from, int to, PieceChanges* log) {
+    remove(piece, colour, from, log);
+    put(piece, colour, to, log);
+}
+
+Board Board::after(Move move) const { return after(move, nullptr); }
+
+Board Board::after(Move move, PieceChanges* changes) const {
+    if (changes) changes->count = 0;
     Board next = *this;
-    const Bits from = bit(move.from), to = bit(move.to);
+    const Bits to = bit(move.to);
     const int moving = piece_at(move.from);
     const int stride = move.to - move.from;
     const bool passant = moving == PAWN && move.to == ep && !(to & all()) && move.to % 8 != move.from % 8;
     const int taken = passant ? move.to + (turn ? -8 : 8) : move.to;
     const bool capture = occupied[!turn] & bit(taken);
-    if (capture) {
-        next.pieces[piece_at(taken)] &= ~bit(taken);
-        next.occupied[!turn] &= ~bit(taken);
+    if (capture) next.remove(piece_at(taken), !turn, taken, changes);
+    if (move.promotion) {
+        next.remove(moving, turn, move.from, changes);
+        next.put(move.promotion, turn, move.to, changes);
+    } else {
+        next.move_piece(moving, turn, move.from, move.to, changes);
     }
-    next.pieces[moving] &= ~from;
-    next.pieces[move.promotion ? move.promotion : moving] |= to;
-    next.occupied[turn] ^= from | to;
 
-    next.rights &= ~(from | to);
+    next.rights &= ~(bit(move.from) | to);
     if (moving == KING) {
         next.rights &= ~rank(turn ? 0 : 7);
         if (std::abs(stride) == 2) {
             const int rook_from = stride > 0 ? move.from + 3 : move.from - 4;
             const int rook_to = move.from + stride / 2;
-            const Bits rook_move = bit(rook_from) | bit(rook_to);
-            next.pieces[ROOK] ^= rook_move;
-            next.occupied[turn] ^= rook_move;
+            next.move_piece(ROOK, turn, rook_from, rook_to, changes);
         }
     }
     next.ep = moving == PAWN && std::abs(stride) == 16 ? move.from + stride / 2 : -1;
