@@ -59,6 +59,8 @@ def test_missing_network_weights_report_the_spec(monkeypatch):
     fake = types.ModuleType("chessbot.nn.infer")
 
     class BrokenEvaluator:
+        weights_path = "broken.npz"
+
         @property
         def parameter_count(self):
             raise FileNotFoundError("missing weights")

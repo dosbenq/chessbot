@@ -591,6 +591,21 @@ def test_serve_defaults_offer_labelled_neural_presets(monkeypatch, tmp_path):
     }]
 
 
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_serve_reports_bad_network_weights(monkeypatch, tmp_path, capsys, corrupt):
+    from chessbot.nn import infer
+    from scripts import serve
+
+    weights = tmp_path / "broken.npz"
+    if corrupt:
+        weights.write_bytes(b"not an npz file")
+    monkeypatch.setattr(infer, "DEFAULT_WEIGHTS", weights)
+    monkeypatch.setattr(serve, "run", lambda *args, **kwargs: pytest.fail("server should not start"))
+    assert serve.main(["--player", "engine:nodes=100,eval=nn", "--games-dir", str(tmp_path)]) == 2
+    error = capsys.readouterr().err
+    assert "engine:nodes=100,eval=nn" in error and "broken.npz" in error
+
+
 def test_builtin_opponents_always_return_legal_moves():
     for preset in resolve_presets(["builtin"], think_delay=0):
         for seed in range(3):

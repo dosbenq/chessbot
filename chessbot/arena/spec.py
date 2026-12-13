@@ -23,6 +23,8 @@ directory, because results are published.
 
 from __future__ import annotations
 
+from zipfile import BadZipFile
+
 import chess.engine
 
 from chessbot.player import Player
@@ -87,11 +89,13 @@ def build_player(spec: str) -> Player:
         if evaluation == "nn":
             try:
                 from chessbot.nn.infer import NetworkEvaluator
-
-                evaluator = NetworkEvaluator()
-                evaluator.parameter_count  # validate the bundled weights before starting a match or browser
-            except (ImportError, OSError, ValueError) as exc:
+            except ImportError as exc:
                 raise SpecError(f"cannot build {spec!r}: neural evaluation is unavailable ({exc})") from exc
+            evaluator = NetworkEvaluator()
+            try:
+                evaluator.parameter_count  # validate the bundled weights before starting a match or browser
+            except (ImportError, OSError, ValueError, BadZipFile) as exc:
+                raise SpecError(f"cannot build {spec!r}: neural weights {evaluator.weights_path} are unavailable ({exc})") from exc
             return EnginePlayer(depth=params.get("depth"), nodes=params.get("nodes"), name=spec,
                                 evaluate=evaluator)
         return EnginePlayer(depth=params.get("depth"), nodes=params.get("nodes"), name=spec)
