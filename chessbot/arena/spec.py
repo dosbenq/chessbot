@@ -8,6 +8,8 @@ Grammar::
     greedy                       one-ply material-greedy mover
     engine:depth=3               our engine, fixed search depth
     engine:nodes=20000           our engine, fixed node budget
+    engine:nodes=20000,eval=nn   our engine with the trained evaluation network
+    engine:depth=4,eval=hce      our engine with hand-written evaluation (the default)
     uci:<command>@depth=8        external UCI engine; command may contain spaces
     uci:<command>@nodes=50000@Threads=1@UCI_Elo=1500
                                  every @key=value after the command is either a
@@ -58,7 +60,21 @@ def build_player(spec: str) -> Player:
             raise SpecError(f"greedy takes no parameters: {spec!r}")
         return GreedyPlayer(name=spec)
     if kind == "engine":
-        params = _parse_params(rest, {"depth", "nodes"}, spec)
+        evaluation = "hce"
+        seen_evaluation = False
+        numeric_parts = []
+        for part in rest.split(","):
+            key, sep, value = part.strip().partition("=")
+            if key == "eval" and sep:
+                if seen_evaluation:
+                    raise SpecError(f"duplicate eval parameter in spec {spec!r}")
+                seen_evaluation = True
+                if value not in {"hce", "nn"}:
+                    raise SpecError(f"unknown eval {value!r} in spec {spec!r} (choose hce or nn)")
+                evaluation = value
+            else:
+                numeric_parts.append(part)
+        params = _parse_params(",".join(numeric_parts), {"depth", "nodes"}, spec)
         if not params:
             raise SpecError(f"engine spec needs depth= or nodes=: {spec!r}")
         try:
@@ -68,6 +84,16 @@ def build_player(spec: str) -> Player:
             raise SpecError(
                 f"cannot build {spec!r}: chessbot.engine.EnginePlayer is not available ({exc})"
             ) from exc
+        if evaluation == "nn":
+            try:
+                from chessbot.nn.infer import NetworkEvaluator
+
+                evaluator = NetworkEvaluator()
+                evaluator.parameter_count  # validate the bundled weights before starting a match or browser
+            except (ImportError, OSError, ValueError) as exc:
+                raise SpecError(f"cannot build {spec!r}: neural evaluation is unavailable ({exc})") from exc
+            return EnginePlayer(depth=params.get("depth"), nodes=params.get("nodes"), name=spec,
+                                evaluate=evaluator)
         return EnginePlayer(depth=params.get("depth"), nodes=params.get("nodes"), name=spec)
     if kind == "uci":
         command, *extras = rest.split("@")
