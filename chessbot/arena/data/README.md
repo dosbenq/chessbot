@@ -97,7 +97,9 @@ uv run python scripts/run_test.py --a engine --b greedy --nodes 5000 --fixed-pai
 set one side (the other falls back to `--nodes`; without `--nodes` give both). A
 spec whose own `@nodes=`, `@depth=` or `:nodes=` does not match its player's
 budget is refused. A row that used these flags records `nodes_a` and `nodes_b`;
-`nodes` is kept only when the two are equal.
+`nodes` is kept only when the two are equal. Using `--nodes-a` and `--nodes-b` always writes
+the extended row and the extra `Nodes A .., B ..` output line, even with equal values;
+the games and digest are the same as with `--nodes`.
 
 **Fixed length.** `--fixed-pairs N` plays N opening pairs and never stops early.
 It rejects `--elo0`, `--elo1`, `--alpha`, `--beta` and `--max-pairs`: there is no
@@ -108,7 +110,12 @@ the same code the screening test uses. That interval is a confidence sequence, s
 it is valid at any stopping time and therefore at N, and it is wider than a
 fixed-sample interval would be. The test object's bets are tuned to fixed
 internal hypotheses (0 and 20 Elo, not recorded as hypotheses); this affects the
-width, not the validity. Rows have `mode` `"fixed"`, `verdict` `"fixed"` and
+width, not the validity. Exactly: `SequentialTest(0.0, 20.0, sys.float_info.min,
+sys.float_info.min, N, pool_size)`, each pair's score fed to `update()`, then
+`.interval()` at its default 95%. That object cannot be fed after it stops, which a
+sweep (all pairs won or all lost) does after 1,020 pairs, so `--fixed-pairs` above
+that is refused before any game is played (file #121 tracks a proper entry point in
+`sequential.py`). Rows have `mode` `"fixed"`, `verdict` `"fixed"` and
 null `elo0`, `elo1`, `alpha`, `beta`.
 
 **Fresh openings.** `--exclude-log FILE` (repeatable) removes from the seeded

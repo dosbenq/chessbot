@@ -71,6 +71,23 @@ def with_budget(spec: str, nodes: int) -> str:
 FIXED_ELO0, FIXED_ELO1, NEVER = 0.0, 20.0, sys.float_info.min
 
 
+def fixed_pairs_limit(pairs: int, pool_size: int) -> int:
+    """The largest fixed length ``SequentialTest`` can report without stopping on its own.
+
+    Its bookkeeping cannot be fed after it stops, and the stop thresholds above are only
+    finite. A sweep (all pairs won, or all lost) is the fastest way to reach them, so feed
+    both and return the pair at which either would stop, or ``pairs`` if neither does.
+    """
+    limit = pairs
+    for score in (1.0, 0.0):
+        test = SequentialTest(FIXED_ELO0, FIXED_ELO1, NEVER, NEVER, pairs, pool_size)
+        for k in range(1, pairs + 1):
+            if test.update(score) != "continue" and k < pairs:
+                limit = min(limit, k)
+                break
+    return limit
+
+
 def opening_ids_from_log(path: Path, ids: dict) -> set[int]:
     """Ids (indices into the 5,120-opening set) of the openings the runs in ``path`` played.
 
@@ -154,6 +171,11 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
             raise ValueError(f"{max_pairs} pairs requested but only {len(remaining)} openings are "
                              f"left after excluding {len(population) - len(remaining)}")
         openings, pool_size = remaining[:max_pairs], len(remaining)
+    if fixed:  # refuse before any game, not after playing them all
+        limit = fixed_pairs_limit(max_pairs, pool_size)
+        if limit < max_pairs:
+            raise ValueError(f"--fixed-pairs {max_pairs} is more than the interval code can report "
+                             f"(its bookkeeping would stop after a sweep of {limit} pairs): use at most {limit}")
     # The unplayed openings are a uniform random sample of the pool that is left.
     test = (SequentialTest(FIXED_ELO0, FIXED_ELO1, NEVER, NEVER, max_pairs, pool_size) if fixed
             else SequentialTest(elo0, elo1, alpha, beta, max_pairs, pool_size))
@@ -193,7 +215,8 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
             if fixed:
                 if test.pairs < max_pairs and verdict != "continue":
                     raise RuntimeError("the interval's bookkeeping stopped before the fixed length "
-                                       "(a lopsided match of thousands of pairs); please report it")
+                                       "on a long, one-sided match that the up-front check does not cover; "
+                                       "use fewer pairs")
             elif verdict != "continue":
                 break
 

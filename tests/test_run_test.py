@@ -279,3 +279,26 @@ def test_the_committed_experiment_log_is_usable_for_exclusion():
     log = ROOT / "chessbot" / "arena" / "data" / "experiments.jsonl"
     used = run_test.opening_ids_from_log(log, IDS)
     assert used and max(used) < len(IDS)
+
+
+def test_fixed_length_beyond_what_the_interval_code_can_report_is_refused_before_any_game(monkeypatch):
+    played = []
+    fake_games(monkeypatch, [1.0])
+    inner = run_test._run_task
+    monkeypatch.setattr(run_test, "_run_task", lambda task: played.append(task) or inner(task))
+    limit = run_test.fixed_pairs_limit(5000, 5120)
+    assert 900 < limit < 1100  # a sweep of about a thousand pairs reaches the internal stop
+    with pytest.raises(ValueError, match=f"use at most {limit}"):
+        run_test.screen("greedy", "random", nodes=10, fixed_pairs=limit + 1, seed=2, workers=1, max_plies=30)
+    assert not played
+    # The limit itself runs to the end, even for a sweep, and so does any shorter length.
+    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=limit, seed=2, workers=1, max_plies=30)
+    assert report["pairs"] == limit and report["verdict"] == "fixed"
+
+
+def test_the_limit_is_the_pair_where_a_sweep_stops_the_arena_test():
+    for score in (1.0, 0.0):
+        test = SequentialTest(0.0, 20.0, run_test.NEVER, run_test.NEVER, 5000, 5120)
+        stopped = next(k for k in range(1, 5001) if test.update(score) != "continue")
+        assert stopped >= run_test.fixed_pairs_limit(5000, 5120)
+    assert run_test.fixed_pairs_limit(200, 5120) == 200
