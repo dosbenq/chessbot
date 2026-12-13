@@ -51,6 +51,34 @@ Techniques, and why each one is here
   do not know about the path that led to a position, so they must not be
   allowed to hide a repetition.
 
+Selective search (optional, off by default)
+-------------------------------------------
+``Searcher(selective=True)`` adds two classic techniques. Both trade the
+guarantee "depth N looks at every line N plies deep" for the chance to look
+deeper where it matters, so both are heuristics that can be wrong:
+
+* **Null-move pruning.** If we are already doing well enough (static score >=
+  beta), hand the opponent a free move ("pass") and search the result shallower
+  by ``_NULL_REDUCTION`` extra plies. If even that still scores >= beta, a real
+  move would too, so the node is cut off. *Buys:* whole subtrees skipped.
+  *Risks:* zugzwang (positions where passing would be best, so every real move
+  is worse), which is why it is never tried in check or when the side to move
+  has only pawns and a king, and never twice in a row.
+* **Late-move reductions (LMR).** Moves are ordered best-first, so quiet moves
+  late in the list are usually bad. They are searched one or two plies shallower
+  and only searched again at full depth if they unexpectedly beat alpha. *Buys:*
+  depth for the first moves. *Risks:* a good quiet move hidden late in the list
+  is seen later, or not at all if the reduced search misjudges it.
+
+Neither touches quiescence. A reduced or null-move child is stored in the
+transposition table under the (shallower) depth it was really searched to, so it
+cannot answer a request for a deeper search. A node cut off by the null move
+stores nothing. A parent whose children were partly reduced is stored under its
+own nominal depth: in selective mode a table score means "the selective search
+to this nominal depth said so", which is what the mode promises. With
+``selective=False`` none of this code runs and every search is move-for-move
+what it was before.
+
 Fair-play notes
 ---------------
 The search limit is a depth or a node count, never the clock, and nothing
@@ -91,6 +119,18 @@ UPPER = 2  # score is an upper bound (search failed low: score <= alpha)
 # Table size cap. When full it is simply emptied, which keeps memory bounded
 # and the behaviour deterministic.
 TT_MAX_ENTRIES = 500_000
+
+# Selective search tuning. The null move is searched ``_NULL_REDUCTION`` plies
+# shallower than a real move would be (on top of the one ply the pass uses) and
+# only where there are at least ``_NULL_MIN_DEPTH`` plies left. LMR starts at
+# the ``_LMR_FIRST``-th move (0-based) of a node with ``_LMR_MIN_DEPTH`` plies
+# left, reducing by one ply, or two for the very late moves of deeper nodes.
+_NULL_REDUCTION = 2
+_NULL_MIN_DEPTH = 3
+_LMR_MIN_DEPTH = 3
+_LMR_FIRST = 3
+_LMR_DEEP_FIRST = 6
+_LMR_DEEP_MIN_DEPTH = 4
 
 # Most plies the quiescence search will spend answering checks in a row. This
 # only exists to make endless check/evasion cycles impossible.
@@ -178,10 +218,20 @@ class Searcher:
     information from one move to the next.
     """
 
-    def __init__(self, evaluate: Callable[[chess.Board], int] | None = None):
+    def __init__(
+        self,
+        evaluate: Callable[[chess.Board], int] | None = None,
+        selective: bool = False,
+    ):
         self.evaluate = evaluate if evaluate is not None else default_evaluate
+        self.selective = selective
+        # The two techniques are separate switches so the experiment script can
+        # ablate them; ``selective`` turns both on. They are internals, not API.
+        self._use_null_move = selective
+        self._use_lmr = selective
         self.stop_requested = False
         self._reset()
+        self._clear_counters()
 
     # ------------------------------------------------------------------ setup
     def _reset(self) -> None:
@@ -195,6 +245,17 @@ class Searcher:
         self.node_limit = 0
         self.can_abort = False
         self.board = chess.Board()
+        # Repetitions are only looked for at or after this index of ``keys``:
+        # positions before a null move are not part of the line being searched.
+        self._rep_floor = 0
+
+    def _clear_counters(self) -> None:
+        """Zero the statistics of the selective techniques. They are read by
+        tests and the experiment and never influence a search."""
+        self.null_tries = 0
+        self.null_cutoffs = 0
+        self.lmr_reductions = 0
+        self.lmr_researches = 0
 
     def request_stop(self) -> None:
         """Ask a running search to finish (used by the UCI ``stop`` command).
@@ -226,6 +287,7 @@ class Searcher:
 
         history_keys = self._game_history_keys(board)
         self._reset()
+        self._clear_counters()
         # Work on a stackless copy so the caller's board is never touched,
         # even if an abort unwinds the recursion half way through.
         self.board = board.copy(stack=False)
@@ -297,7 +359,9 @@ class Searcher:
         return best_move, best_score
 
     # ------------------------------------------------------------- main search
-    def _search(self, depth: int, alpha: int, beta: int, ply: int) -> int:
+    def _search(
+        self, depth: int, alpha: int, beta: int, ply: int, allow_null: bool = True
+    ) -> int:
         if self.can_abort and self.nodes >= self.node_limit:
             raise _Abort
         self.nodes += 1
@@ -314,7 +378,7 @@ class Searcher:
         if clock >= 4:
             key = position_key(board)
             n = len(keys)
-            if key in keys[max(0, n - clock) : n - 3]:
+            if key in keys[max(0, n - clock, self._rep_floor) : n - 3]:
                 return 0
             if clock >= 100:
                 return -(MATE - ply) if board.is_checkmate() else 0
@@ -346,19 +410,77 @@ class Searcher:
                 elif e_score <= alpha:
                     return e_score
 
+        # Checkmate and stalemate are scored before any pass is tried: a side
+        # with no legal move must not be judged by what its static score says
+        # about a position in which it could pass.
         moves = list(board.legal_moves)
         if not moves:
             return -(MATE - ply) if board.is_check() else 0  # mated / stalemate
+
+        # --- Null-move pruning (selective mode only).
+        in_check = board.is_check() if (self._use_null_move or self._use_lmr) else False
+        if (
+            self._use_null_move
+            and allow_null
+            and depth >= _NULL_MIN_DEPTH
+            and not in_check
+            and -MATE_BOUND < beta < MATE_BOUND
+            and self._has_pieces(board)
+            and self.evaluate(board) >= beta
+        ):
+            self.null_tries += 1
+            keys.append(key)
+            saved_floor = self._rep_floor
+            self._rep_floor = len(keys)  # a pass is not part of any repetition
+            # (A pass also advances the fifty-move counter by one ply, like any
+            # quiet move. That is intended: the reduced search is a hypothetical
+            # line, and the counter only matters within 1 ply of the 100 limit.)
+            board.push(chess.Move.null())
+            score = -self._search(
+                depth - 1 - _NULL_REDUCTION, -beta, -beta + 1, ply + 1, False
+            )
+            board.pop()
+            self._rep_floor = saved_floor
+            keys.pop()
+            if score >= beta:
+                self.null_cutoffs += 1
+                # A mate found after a pass is not a mate we can claim at this
+                # distance, so report only that beta is beaten. Nothing is
+                # stored: this is a bound from a reduced search, and the table
+                # must not hold it as if it were a full-depth result.
+                return beta if score > MATE_BOUND else score
 
         keys.append(key)
         original_alpha = alpha
         best_score = -INF
         best_move = None
         color = board.turn
-        for move in self._order_moves(board, moves, tt_move, ply):
+        use_lmr = self._use_lmr and depth >= _LMR_MIN_DEPTH and not in_check
+        killers = self.killers[ply]
+        for index, move in enumerate(self._order_moves(board, moves, tt_move, ply)):
             quiet = not board.is_capture(move)
+            reduction = 0
+            if (
+                use_lmr
+                and index >= _LMR_FIRST
+                and quiet
+                and not move.promotion
+                and move != killers[0]
+                and move != killers[1]
+                and not board.gives_check(move)
+            ):
+                reduction = 2 if (depth >= _LMR_DEEP_MIN_DEPTH and index >= _LMR_DEEP_FIRST) else 1
             board.push(move)
-            score = -self._search(depth - 1, -beta, -alpha, ply + 1)
+            if reduction:
+                # Reduced probe with a null window: "does this beat alpha?"
+                self.lmr_reductions += 1
+                score = -self._search(depth - 1 - reduction, -alpha - 1, -alpha, ply + 1)
+                if score > alpha:
+                    # Unexpectedly good: look again at full depth, full window.
+                    self.lmr_researches += 1
+                    score = -self._search(depth - 1, -beta, -alpha, ply + 1)
+            else:
+                score = -self._search(depth - 1, -beta, -alpha, ply + 1)
             board.pop()
             if score > best_score:
                 best_score = score
@@ -391,6 +513,15 @@ class Searcher:
                 tt.clear()
             tt[key] = (depth, kind, stored, best_move)
         return best_score
+
+    @staticmethod
+    def _has_pieces(board: chess.Board) -> bool:
+        """Does the side to move have any knight, bishop, rook or queen?
+
+        The zugzwang guard of null-move pruning: with only pawns and a king,
+        passing may be the best move, so a pass proves nothing.
+        """
+        return bool(board.occupied_co[board.turn] & ~(board.pawns | board.kings))
 
     # ------------------------------------------------------------- quiescence
     def _qsearch(self, alpha: int, beta: int, ply: int, checks: int) -> int:

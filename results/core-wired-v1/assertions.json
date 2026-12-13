@@ -1,0 +1,37 @@
+{
+  "searches": 800,
+  "exit_status": 0,
+  "stderr": "",
+  "nodes_searched": 1348096,
+  "states_compared_with_a_full_refresh": 2103278,
+  "answers_equal_to_the_build_without_the_check": true,
+  "by_mode": {
+    "selective": 427,
+    "full-width": 373
+  },
+  "networks": [
+    "hidden128",
+    "saturated",
+    "shipped",
+    "wide"
+  ],
+  "seed": 9301,
+  "sanitizers": {
+    "address_undefined": {
+      "built": true,
+      "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all",
+      "searches": 150,
+      "exit_status": 0,
+      "stderr": "",
+      "clean": true
+    },
+    "address_undefined_with_state_check": {
+      "built": true,
+      "flags": "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DCORE_CHECK_EVAL_STATE",
+      "searches": 150,
+      "exit_status": 0,
+      "stderr": "",
+      "clean": true
+    }
+  }
+}

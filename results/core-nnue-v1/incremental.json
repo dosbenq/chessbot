@@ -1,0 +1,13 @@
+{
+  "lines": 3000,
+  "plies": 146052,
+  "undos": 146052,
+  "siblings": 145424,
+  "mismatches": 0,
+  "castles": 1614,
+  "en_passant": 483,
+  "promotions": 1649,
+  "captures": 17829,
+  "king_moves": 79487,
+  "seed": 7502
+}
