@@ -13,9 +13,10 @@ import random
 import re
 import statistics
 from collections.abc import Sequence
-from pathlib import Path
 
 from .match import MatchResult
+from .references import UciPlayer
+from .spec import build_player
 
 
 def _elo(score: float) -> float | None:
@@ -44,25 +45,32 @@ def public_spec(spec: str) -> str:
     """Avoid writing a machine-specific executable path into a public result."""
     if not spec.startswith("uci:"):
         raise ValueError("calibration requires two uci: player specs")
-    command, *parts = spec[4:].split("@")
-    if not command.strip():
-        raise ValueError("uci: spec needs a command")
-    # UCI commands with arguments are still accepted by the arena. In reports
-    # only the executable's basename is retained; arguments are omitted.
-    command = Path(command.split()[0]).name
-    safe = [f"uci:{command}"]
-    for part in parts:
-        key, sep, value = part.partition("=")
-        if not sep:
-            raise ValueError(f"bad UCI setting {part!r}")
-        if value.startswith("/") or value.startswith("~/") or (key.casefold() in {"evalfile", "syzygypath", "bookfile"} and "/" in value):
-            value = Path(value).name
-        safe.append(f"{key}={value}")
-    return "@".join(safe)
+    keys = [setting.partition("=")[0].casefold() for setting in spec.split("@")[1:]]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate UCI option or limit")
+    player = build_player(spec)
+    if not isinstance(player, UciPlayer) or player.limit.nodes is None or player.limit.depth is not None:
+        raise ValueError("calibration requires an explicit node limit for each player")
+    # The arena already sanitizes executable, options and quoted paths.
+    return player.name
+
+
+def validate_level(spec: str, level: int | None) -> None:
+    """Reject a mislabelled Stockfish setting before starting a long match."""
+    if level is None:
+        return
+    if type(level) is not int or level < 0:
+        raise ValueError("opponent_level must be a non-negative integer")
+    options = dict(setting.casefold().split("=", 1) for setting in spec.split("@")[1:])
+    if "uci_elo" in options:
+        if options["uci_elo"] != str(level):
+            raise ValueError("opponent_level disagrees with UCI_Elo in opponent_spec")
+        if options.get("uci_limitstrength") != "true":
+            raise ValueError("UCI_Elo calibration requires UCI_LimitStrength=true")
 
 
 def _profile(spec: str) -> str:
-    return re.sub(r"@UCI_Elo=[^@]+", "", spec)
+    return re.sub(r"@UCI_Elo=[^@]+", "", spec, flags=re.IGNORECASE)
 
 
 def calibration_report(
@@ -79,11 +87,7 @@ def calibration_report(
     a_spec, b_spec = public_spec(a_spec), public_spec(b_spec)
     if not opponent_scale.strip():
         raise ValueError("opponent_scale is required")
-    if opponent_level is not None and (type(opponent_level) is not int or opponent_level < 0):
-        raise ValueError("opponent_level must be a non-negative integer")
-    elo_options = re.findall(r"@UCI_Elo=([^@]+)", b_spec)
-    if opponent_level is not None and elo_options and (len(elo_options) != 1 or elo_options[0] != str(opponent_level)):
-        raise ValueError("opponent_level disagrees with UCI_Elo in opponent_spec")
+    validate_level(b_spec, opponent_level)
     if len(match.games) < 2 or len(match.games) % 2:
         raise ValueError("a match needs complete colour-reversed opening pairs")
     if any(g.offender is not None for g in match.games):
@@ -127,13 +131,13 @@ def calibration_report(
 
 def _crossing(points: Sequence[tuple[int, float]]) -> float | None:
     """Linear interpolation only for one descending 50% crossing."""
-    crossings = []
+    crossings = set()
     for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        if y0 >= 0.5 >= y1 and y0 != y1:
-            crossings.append(x0 + (x1 - x0) * (0.5 - y0) / (y1 - y0))
-        elif y0 < 0.5 < y1:
-            return None  # inverted labels or a non-monotone response
-    return crossings[0] if len(crossings) == 1 else None
+        if y0 == y1 == 0.5 or y0 < y1 and y0 <= 0.5 <= y1:
+            return None  # plateau or inverted crossing
+        if y0 >= 0.5 >= y1:
+            crossings.add(x0 + (x1 - x0) * (0.5 - y0) / (y1 - y0))
+    return crossings.pop() if len(crossings) == 1 else None
 
 
 def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -> dict:
@@ -164,14 +168,17 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
     crossing = _crossing(points)
     beaten = [level for level, score in points if score > 0.5]
     lost = [level for level, score in points if score < 0.5]
-    # Opening index identifies the arena's common selected opening at seed 0;
-    # include the moves to guard against aligning different seeds by accident.
-    ids = [[(p["opening_index"], tuple(p["opening"])) for p in r["opening_scores"]] for r in ordered]
+    # A line remains the same opening even if another seed changed its index.
+    ids = [[tuple(p["opening"]) for p in r["opening_scores"]] for r in ordered]
+    for report, keys in zip(ordered, ids, strict=True):
+        if len(keys) != len(set(keys)) or not keys or len(keys) * 2 != report["games"]:
+            raise ValueError("each level must have distinct and complete opening pairs")
+    pool = sorted({key for keys in ids for key in keys})
     rng = random.Random(0)
     samples: list[float] = []
-    open_low = open_high = 0
+    open_low = open_high = ambiguous = 0
     for _ in range(bootstrap_samples):
-        weights = {key: rng.expovariate(1) for keys in ids for key in keys}
+        weights = {key: rng.expovariate(1) for key in pool}
         draw = []
         for report, keys in zip(ordered, ids, strict=True):
             pairs = report["opening_scores"]
@@ -185,17 +192,18 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
             elif all(score < 0.5 for _, score in draw):
                 open_low += 1
             else:
-                # Non-monotone samples with no adjacent crossing are still
-                # excluded from the numeric quantile, but disclosed below.
-                open_low += 1
-                open_high += 1
+                ambiguous += 1
         else:
             samples.append(value)
     samples.sort()
-    low_rank = int(0.025 * bootstrap_samples)
-    high_rank = min(bootstrap_samples - 1, int(0.975 * bootstrap_samples))
-    low = None if low_rank < open_low or low_rank - open_low >= len(samples) else round(samples[low_rank - open_low], 1)
-    high = None if high_rank >= bootstrap_samples - open_high or high_rank - open_low < 0 else round(samples[high_rank - open_low], 1)
+    # Keep out-of-range draws in the ranks. For ambiguous draws take the
+    # conservative endpoint separately in each tail.
+    def quantile(rank: int) -> float | None:
+        return round(samples[rank], 1) if 0 <= rank < len(samples) else None
+
+    tail = int(0.025 * bootstrap_samples)
+    low = quantile(tail - open_low - ambiguous)
+    high = quantile(bootstrap_samples - 1 - tail - open_low)
     return {
         "schema": 1, "opponent_scale": first["opponent_scale"],
         "opponent_version": first["opponent_version"],
@@ -208,6 +216,6 @@ def summarize_scale(reports: Sequence[dict], *, bootstrap_samples: int = 2000) -
         "crossing_50_95": {"estimate": None if crossing is None else round(crossing, 1),
                            "low": low, "high": high,
                            "method": "opening-aligned weighted bootstrap, linear interpolation",
-                           "samples": bootstrap_samples,
+                           "samples": bootstrap_samples, "ambiguous": ambiguous,
                            "unbracketed_low": open_low, "unbracketed_high": open_high},
     }

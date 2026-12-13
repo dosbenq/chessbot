@@ -123,3 +123,29 @@ def test_cli_missing_engine_exits_cleanly(tmp_path):
                          capture_output=True, text=True)
     assert run.returncode == 2
     assert "cannot start external engine" in run.stderr
+
+
+def test_exact_midpoint_only_counts_once_and_plateau_is_ambiguous():
+    low, middle, high = _report(1400, [0.75, 1]), _report(1600, [0.25, 0.75]), _report(1900, [0.25, 0])
+    assert summarize_scale([low, middle, high], bootstrap_samples=80)["crossing_50_95"]["estimate"] == 1600
+    plateau = _report(1700, [0.5, 0.5])
+    assert summarize_scale([low, middle, plateau, high], bootstrap_samples=80)["crossing_50_95"]["estimate"] is None
+
+
+def test_unbracketed_rating_has_no_spurious_finite_estimate_or_interval():
+    data = [_report(1500, [1, 0.75]), _report(1800, [0.75, 0.75])]
+    crossing = summarize_scale(data, bootstrap_samples=50)["crossing_50_95"]
+    assert crossing["estimate"] is crossing["high"] is crossing["low"] is None
+    assert crossing["unbracketed_high"] == 50
+
+
+def test_options_and_limits_fail_before_launch():
+    from chessbot.arena.calibration import validate_level
+
+    with pytest.raises(ValueError, match="duplicate"):
+        public_spec("uci:stub@nodes=1@Threads=1@threads=2")
+    with pytest.raises(ValueError, match="node limit"):
+        public_spec("uci:stub@depth=2@nodes=3")
+    with pytest.raises(ValueError, match="UCI_LimitStrength"):
+        validate_level("uci:stub@nodes=1@UCI_Elo=1600", 1600)
+    assert public_spec('uci:"dir with spaces/engine"@nodes=1@EvalFile=dir/file') == "uci:engine@nodes=1@EvalFile=file"

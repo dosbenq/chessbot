@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale  # noqa: E402
+from chessbot.arena.calibration import calibration_report, public_spec, summarize_scale, validate_level  # noqa: E402
 from chessbot.arena.match import play_match  # noqa: E402
 from chessbot.arena.references import EngineStartError, UciPlayer  # noqa: E402
 from chessbot.arena.spec import SpecError, build_player  # noqa: E402
@@ -33,12 +33,12 @@ def _identity(spec: str) -> dict:
         raise ValueError("both players must use uci: specs")
     if player.limit.nodes is None or player.limit.depth is not None:
         raise ValueError("calibration requires an explicit node limit for each player")
-    safe_player = build_player(public_spec(spec))
+    safe_options = dict(s.split("=", 1) for s in player.name.split("@")[1:] if not s.startswith("nodes="))
     try:
         engine = player.start_engine()
         return {"uci_id": {key: Path(value).name if "/" in value else value
                            for key, value in engine.id.items()},
-                "limit": {"nodes": player.limit.nodes}, "options": dict(safe_player.options)}
+                "limit": {"nodes": player.limit.nodes}, "options": safe_options}
     finally:
         player.close()
 
@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     parser = argparse.ArgumentParser(description="Measure one fixed-node UCI-vs-UCI calibration level")
-    parser.add_argument("--a", required=True, help="subject uci: spec with @nodes=N or @depth=N")
+    parser.add_argument("--a", required=True, help="subject uci: spec with @nodes=N")
     opponent = parser.add_mutually_exclusive_group(required=True)
     opponent.add_argument("--b", help="opponent uci: spec with explicit limit and options")
     opponent.add_argument("--stockfish-elo", type=int, help="Stockfish UCI_Elo convenience level")
@@ -106,18 +106,23 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--level requires --scale")
         scale = scale or "unlabelled opponent scale"
     try:
-        public_a, public_b = public_spec(args.a), public_spec(b)
+        public_spec(args.a)
+        public_b = public_spec(b)
+        validate_level(public_b, level)
+        if not scale.strip():
+            raise ValueError("opponent scale cannot be blank")
         a_info, b_info = _identity(args.a), _identity(b)
         match = play_match(args.a, b, games=args.games, workers=args.workers,
                            max_plies=args.max_plies, seed=args.seed)
         version = b_info["uci_id"].get("name")
         report = calibration_report(
-            match, a_spec=public_a, b_spec=public_b, opponent_scale=scale,
+            match, a_spec=args.a, b_spec=b, opponent_scale=scale,
             opponent_level=level, opponent_version=version,
-            metadata={"git_commit": _git_commit(), "seed": args.seed,
+            metadata={"git_commit": _git_commit(), "seed": args.seed, "workers": args.workers,
                       "subject": a_info, "opponent": b_info,
                       "stockfish_weakening_randomized":
-                          b_info["options"].get("UCI_LimitStrength", "").lower() == "true"},
+                          any(k.casefold() == "uci_limitstrength" and v == "true"
+                              for k, v in b_info["options"].items())},
         )
         _write(report, args.out)
     except (SpecError, EngineStartError, OSError, ValueError) as exc:
