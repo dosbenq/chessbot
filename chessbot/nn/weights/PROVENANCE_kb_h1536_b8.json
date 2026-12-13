@@ -1,0 +1,49 @@
+{
+  "data_source": "Lichess evaluation database (CC0), https://database.lichess.org/#evals; labels are the deepest stored evaluation, side to move's view, prepared by scripts/build_dataset.py or scripts/build_kb_data.py",
+  "train_set": "kb_dataset",
+  "val_set": "dataset",
+  "train_rows": 52670301,
+  "val_rows": 880086,
+  "architecture": "king buckets x768 (8 buckets, mirrored) -> 1536 per view (shared) -> clipped squared -> concat 2x1536 -> 16 -> 32 -> 1, 8 output heads by piece count; output x400 cp",
+  "hidden": 1536,
+  "buckets": 8,
+  "parameters": 9836680,
+  "loss": "MSE of sigmoid(cp/400.0) (expected result), K=400.0",
+  "training_command": "uv run --group train python scripts/train_kb.py --data-dir <data-dir> --train-set kb_dataset --val-set dataset --name long2-b8-h1536 --hidden 1536 --buckets 8 --epochs 16 --batch-size 16384 --lr 0.002 --k 400.0 --seed 0 --mode bag --export chessbot/nn/weights/eval_kb_h1536_b8.npz",
+  "seed": 0,
+  "epochs": 16,
+  "batch_size": 16384,
+  "device": "mps",
+  "train_seconds": 13817.5,
+  "positions_per_second": 60975,
+  "final_val": {
+    "loss": 0.0081209704560522,
+    "mae_cp": 150.14053001638476,
+    "rmse_cp": 322.7008029973002,
+    "n": 880086
+  },
+  "result": {
+    "exported_epoch": 11,
+    "last_epoch": 16,
+    "final_val": {
+      "loss": 0.0081209704560522,
+      "mae_cp": 150.14053001638476,
+      "rmse_cp": 322.7008029973002,
+      "n": 880086
+    },
+    "train_seconds": 13817.5,
+    "positions_per_second": 60975,
+    "parity": {
+      "positions": 4096,
+      "max_abs_diff_cp": 0.0020486116409301758
+    },
+    "test": {
+      "loss": 0.008172894867281665,
+      "mae_cp": 150.28964163152025,
+      "rmse_cp": 322.70790096114024,
+      "n": 880602
+    }
+  },
+  "trained_at_commit": "d79ade36c30449dba1f68a0977342d3dd26d1032",
+  "trained_utc": "2026-12-13"
+}
