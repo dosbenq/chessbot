@@ -93,6 +93,12 @@ def cmd_speed_infer(args) -> int:
         ev = KBEvaluator.from_arrays(tame(random_weights(args.buckets, w, seed=1)))
         players[f"kb{args.buckets}-{w}"] = EnginePlayer(nodes=args.nodes, evaluate=ev)
         evals[f"kb{args.buckets}-{w}"] = ev
+    if args.trained:  # the real network instead of random weights: the search tree is then the real one
+        players = {"v1-256": players["v1-256"]}
+        evals = {"v1-256": evals["v1-256"]}
+        ev = KBEvaluator(args.trained)
+        players["kb8-1536-trained"] = EnginePlayer(nodes=args.nodes, evaluate=ev)
+        evals["kb8-1536-trained"] = ev
     keys = list(players)
     for p in players.values():
         p.choose_move(boards[0])  # warm-up
@@ -135,7 +141,7 @@ def cmd_speed_infer(args) -> int:
         m = rng.choice(moves)
         walk.append((b.copy(), m))
         b.push(m)
-    for w in args.widths:
+    for w in ([] if args.trained else args.widths):
         a = random_weights(args.buckets, w, seed=1)
         acc = IncrementalAccumulators(a["ft_weight"], a["ft_bias"], args.buckets, np.float32)
         t_inc = t_ref = 0.0
@@ -170,7 +176,7 @@ def cmd_speed_infer(args) -> int:
         "idle_machine": False,
         **machine(),
     }
-    save(f"speed-infer-b{args.buckets}.json", out)
+    save(f"speed-infer-b{args.buckets}{'-trained' if args.trained else ''}.json", out)
     print(json.dumps({k: out[k] for k in ("median_nps", "ratio_over_v1", "microseconds_per_evaluation", "incremental_vs_refresh")}, indent=1))
     return 0
 
@@ -501,6 +507,7 @@ def main() -> int:
     p.add_argument("--positions", type=int, default=40)
     p.add_argument("--nodes", type=int, default=1000)
     p.add_argument("--rounds", type=int, default=5)
+    p.add_argument("--trained", default=None, help="measure this trained kb weights file (instead of random weights) against version 1")
     p.set_defaults(fn=cmd_speed_infer)
     p = sub.add_parser("speed-train")
     p.add_argument("--data-dir", required=True)
