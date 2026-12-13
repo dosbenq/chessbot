@@ -94,6 +94,12 @@ std::int64_t signed_number(std::istream& args) {
     return value;
 }
 
+// --------------------------------------------------------------- the network
+
+// The adapter between the search's evaluator seam and the networks is core/network_evaluator.hpp
+// (shared with core/tools/selfplay.cpp); `load_network_evaluator` below is all this file uses of it.
+// This heading stays because tests/test_core_wired.py slices main.cpp between it and the next one.
+
 // ---------------------------------------------------------------- options
 
 // One row per option. Adding an option is one line in `Engine::options()`.
