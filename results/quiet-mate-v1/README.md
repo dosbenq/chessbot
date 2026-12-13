@@ -7,7 +7,13 @@ probe into a second ply. Search code is at `4a7654b` and the base is `2f42415`.
 
 ## Decision
 
-Keep the existing search. The [time-adjusted comparison](time-adjusted.json)
+Keep the existing search. The [equal-node sequential screen](screen.json)
+stopped with `no gain` after 78 colour-reversed pairs (52 wins, 24 draws,
+80 losses, no forfeits). The observed difference was **−63.0 relative Elo**
+with a 95% confidence sequence of [−282.2, +8.3]. The upper bound excludes
+the target gain of 10 Elo while still including zero.
+
+The [time-adjusted comparison](time-adjusted.json)
 scored 71 wins, 37 draws and 92 losses for the probe over 100 fresh opening
 pairs (44.75%, paired 95% interval 38.80–50.70%, zero forfeits). This gives
 **−36.6 relative Elo [−79.2, +4.9]**. The interval includes zero, so there is

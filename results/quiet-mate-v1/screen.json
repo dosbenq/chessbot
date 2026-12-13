@@ -1,0 +1,31 @@
+{
+  "a": "uci:quiet88@nodes=20000@Selective=true",
+  "alpha": 0.025,
+  "b": "uci:classic88@nodes=20000@Selective=true",
+  "beta": 0.025,
+  "commit": "4a7654b7310e7c29b5856a086fc521edab0f5b4d",
+  "confidence_sequence_95": [
+    -282.22299808461327,
+    8.313134800248267
+  ],
+  "draws": 24,
+  "elo0": 0.0,
+  "elo1": 10.0,
+  "elo_a_minus_b": -63.04314134466724,
+  "forfeits": {
+    "a": {},
+    "b": {}
+  },
+  "games_sha256": "b88733456e424131693aa88882c5e6bc66a2faf4214c5ba30b655e699bea217a",
+  "losses": 80,
+  "max_pairs": 256,
+  "max_plies": 300,
+  "nodes": 20000,
+  "pairs": 78,
+  "population": 5120,
+  "score": 0.41025641025641024,
+  "seed": 880013,
+  "verdict": "no gain",
+  "wins": 52,
+  "workers": 2
+}
