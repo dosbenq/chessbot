@@ -290,6 +290,39 @@ def paired_interval(scores: list[float]) -> dict:
     }
 
 
+
+
+def _fmt_bound(value: float | None, spec: str, inf: str) -> str:
+    return inf if value is None else format(value, spec)
+
+
+def _fmt_interval(low: float | None, high: float | None, spec: str) -> str:
+    """``[lo, hi]``; an unmeasured end (``None``) is open: ``(-inf, hi]`` or ``[lo, +inf)``."""
+    left, right = ("(" if low is None else "["), (")" if high is None else "]")
+    return f"{left}{_fmt_bound(low, spec, '-inf')}, {_fmt_bound(high, spec, '+inf')}{right}"
+
+
+def _fmt_point(est: dict, spec: str) -> str:
+    """Point estimate of an Elo dict; an unmeasured one reads ``> low``, ``< high`` or ``undetermined``."""
+    if est["elo"] is not None:
+        return format(est["elo"], spec)
+    if est["high"] is None and est["low"] is not None:
+        return f"> {est['low']:{spec}}"
+    if est["low"] is None and est["high"] is not None:
+        return f"< {est['high']:{spec}}"
+    return "undetermined"
+
+
+def _fmt_est(est: dict, spec: str) -> str:
+    """``point [lo, hi]`` with open ends handled."""
+    return f"{_fmt_point(est, spec)} {_fmt_interval(est['low'], est['high'], spec)}"
+
+
+def _widest(a: float | None, b: float | None, pick) -> float | None:
+    """``min`` / ``max`` of two interval ends where ``None`` (open) is the widest."""
+    return None if a is None or b is None else pick(a, b)
+
+
 def _git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
@@ -441,8 +474,8 @@ def describe(match, a: str, b: str) -> dict:
     arena = match.elo().to_dict()
     scores = per_opening_scores(games, a)
     paired = paired_interval(scores)
-    widest_low = min(arena["low"], paired["low"])
-    widest_high = max(arena["high"], paired["high"])
+    widest_low = _widest(arena["low"], paired["low"], min)
+    widest_high = _widest(arena["high"], paired["high"], max)
     plies = [len(g.moves) for g in games]
     lost = [g for g in games if g.score_for(a) == 0.0]
     won = [g for g in games if g.score_for(a) == 1.0]
@@ -635,8 +668,8 @@ def cmd_match(args) -> int:
     e, p = info["arena_elo"], info["paired"]
     print(
         f"{info['a']} vs {info['b']}: +{info['a_wins']} ={info['draws']} -{info['a_losses']} of {info['games']}, "
-        f"score {info['score_a'] * 100:.1f}%, arena {e['elo']:+.1f} [{e['low']:+.1f}, {e['high']:+.1f}], "
-        f"paired {p['elo']:+.1f} [{p['low']:+.1f}, {p['high']:+.1f}]"
+        f"score {info['score_a'] * 100:.1f}%, arena {_fmt_est(e, '+.1f')}, "
+        f"paired {_fmt_est(p, '+.1f')}"
     )
     print("overconfidence v2:", json.dumps(overconf_v2))
     print("overconfidence v1:", json.dumps(overconf_v1))
@@ -663,9 +696,9 @@ def verdict(parts: dict) -> str:
     if decide is None:
         return "incomplete: deciding 256-game equal-time match was not run"
     low, high = decide["wider_interval"]["low"], decide["wider_interval"]["high"]
-    if high < 0:
+    if high is not None and high < 0:
         return "does not ship: weaker than v1"
-    if low <= 0:
+    if low is None or low <= 0:
         return "does not ship: 95% wider interval includes zero"
     return "ships"
 
@@ -743,7 +776,7 @@ def cmd_report(args) -> int:
                 sl = c["val_slices"]
                 pm = c.get("pilot_match")
                 pm_str = (
-                    f"{pm['score_a']*100:.1f}% ({pm['arena_elo']['elo']:+.1f} Elo)"
+                    f"{pm['score_a']*100:.1f}% ({_fmt_point(pm['arena_elo'], '+.1f')} Elo)"
                     if pm
                     else "-"
                 )
@@ -787,9 +820,9 @@ def cmd_report(args) -> int:
             bad = sum(f["illegal_moves"] + f["exceptions"] for f in p["forfeits"].values())
             lines.append(
                 f"| {tag} | {p['a_wins']}/{p['draws']}/{p['a_losses']} | {p['score_a'] * 100:.1f}% | "
-                f"{e['elo']:+.1f} [{e['low']:+.1f}, {e['high']:+.1f}] | "
-                f"{q['elo']:+.1f} [{q['low']:+.1f}, {q['high']:+.1f}] | "
-                f"[{w['low']:+.1f}, {w['high']:+.1f}] | {bad} |"
+                f"{_fmt_est(e, '+.1f')} | "
+                f"{_fmt_est(q, '+.1f')} | "
+                f"{_fmt_interval(w['low'], w['high'], '+.1f')} | {bad} |"
             )
         lines += [
             "",
