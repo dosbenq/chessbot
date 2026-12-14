@@ -3,7 +3,7 @@
 Binds to 127.0.0.1. API (JSON unless stated):
 
     GET  /api/config                         opponents, colours, pre-move geometry
-    POST /api/games          {color, preset, replaces}   start a game
+    POST /api/games          {color, preset, replaces, analysis}   start a game
     GET  /api/games/<id>                     the game's state
     GET  /api/games/<id>/events              server-sent events: the state now,
                                              then again on every change
@@ -11,6 +11,8 @@ Binds to 127.0.0.1. API (JSON unless stated):
     POST /api/games/<id>/premove  {uci | null, ply}
     POST /api/games/<id>/takeback {}
     POST /api/games/<id>/resign   {}
+    POST /api/games/<id>/analysis {on, ply | null}   evaluation bar on or off,
+                                             and the earlier position on screen
 
 Errors are ``{"error": {"code", "message"}, "state": <state or null>}`` so the
 page can always return to the true position.
@@ -40,7 +42,7 @@ HOST = "127.0.0.1"
 MAX_BODY = 8192
 HEARTBEAT = 15.0  # seconds between keep-alive comments on an idle event stream
 STREAM_LIFETIME = 600.0  # an event stream is closed after this long; the page reconnects at once
-GAME_PATH = re.compile(r"^/api/games/([A-Za-z0-9-]{1,64})(?:/(events|move|premove|takeback|resign))?$")
+GAME_PATH = re.compile(r"^/api/games/([A-Za-z0-9-]{1,64})(?:/(events|move|premove|takeback|resign|analysis))?$")
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("image/svg+xml", ".svg")
@@ -236,7 +238,7 @@ class Web2Handler(BaseHTTPRequestHandler):
             data = self._read_json()
             if path == "/api/games":
                 state = service.new_game(self._str(data, "color", "random"), self._str(data, "preset", None),
-                                         self._str(data, "replaces", None))
+                                         self._str(data, "replaces", None), self._bool(data, "analysis"))
                 self._send_json(state)
                 return
             match = GAME_PATH.match(path)
@@ -248,6 +250,8 @@ class Web2Handler(BaseHTTPRequestHandler):
                 state = service.move(game_id, self._str(data, "uci"), self._int(data, "ply"))
             elif action == "premove":
                 state = service.premove(game_id, self._str(data, "uci", None), self._int(data, "ply"))
+            elif action == "analysis":
+                state = service.set_analysis(game_id, self._bool(data, "on"), self._int(data, "ply"))
             elif action == "takeback":
                 state = service.takeback(game_id)
             else:
@@ -279,6 +283,13 @@ class Web2Handler(BaseHTTPRequestHandler):
             raise GameError("bad_request", f"missing field {key!r}")
         if value is not None and not isinstance(value, str):
             raise GameError("bad_request", f"field {key!r} must be a string")
+        return value
+
+    @staticmethod
+    def _bool(data: dict, key: str) -> bool:
+        value = data.get(key, False)
+        if not isinstance(value, bool):
+            raise GameError("bad_request", f"field {key!r} must be true or false")
         return value
 
     @staticmethod
@@ -314,3 +325,4 @@ def run(service: GameService, port: int = 8766, open_browser: bool = False) -> N
     finally:
         server.stopping.set()
         server.server_close()
+        service.close()  # stops the analysis worker and its engine process

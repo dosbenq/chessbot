@@ -784,3 +784,194 @@ def test_launcher_gives_builtin_opponents_no_think_delay_by_default():
     # The flag still adds a delay for anyone who wants one.
     delayed = serve2.build_presets(serve2.parse_args(["--player", "builtin:random", "--think-delay", "0.3"]))
     assert isinstance(delayed[0].player, Delayed) and delayed[0].player.seconds == 0.3
+
+
+# ------------------------------------------------------------ the evaluation bar
+
+from chessbot.web2.analysis import Evaluation, PythonAnalyzer, bottom_share, label, share  # noqa: E402
+
+
+class FakeAnalyzer:
+    """Scores a position by its move count; can be made to wait so a test can move on meanwhile."""
+
+    description = "fake analyzer"
+
+    def __init__(self, gated=False):
+        self.calls: list[str] = []
+        self.gated = gated
+        self.entered = threading.Semaphore(0)
+        self.go = threading.Semaphore(0)
+        self.closed = False
+
+    def evaluate(self, board):
+        self.calls.append(board.fen())
+        if self.gated:
+            self.entered.release()
+            assert self.go.acquire(timeout=10)
+        return Evaluation(10 * len(board.move_stack), None, 1, 0.1, self.description)
+
+    def close(self):
+        self.closed = True
+
+
+def analysis_service(analyzer, *players, **kw):
+    presets = [Preset(f"p{i}", f"Opponent {i}", f"p{i}", p) for i, p in enumerate(players)]
+    return GameService(presets, rng=random.Random(1), analyzer=analyzer, **kw)
+
+
+def test_share_and_label_from_scores_mates_and_orientation():
+    assert share(0, None) == 0.5 and label(0, None) == "0.0"
+    assert share(400, None) == pytest.approx(10 / 11, abs=1e-4) and label(130, None) == "+1.3"
+    assert share(-400, None) == pytest.approx(1 / 11, abs=1e-4) and label(-40, None) == "-0.4"
+    assert share(5000, None) == 0.97 and share(-5000, None) == 0.03  # only a mate fills the bar
+    assert share(None, 5) == 1.0 and label(None, 5) == "M5"
+    assert share(None, -3) == 0.0 and label(None, -3) == "-M3"
+    assert share(None, None, winner="white") == 1.0 and label(None, None, winner="black") == "0-1"
+    white_ahead = share(200, None)
+    assert bottom_share(white_ahead, "white") == white_ahead  # white at the bottom: white's part from the bottom
+    assert bottom_share(white_ahead, "black") == pytest.approx(1 - white_ahead)  # flipped: black's part from the bottom
+
+
+def test_python_analyzer_scores_from_whites_point_of_view():
+    analyzer = PythonAnalyzer(300)
+    black_up = chess.Board("4k3/8/8/8/8/8/8/q3K3 w - - 0 1")
+    white_up = chess.Board("4k3/8/8/8/8/8/8/Q3K3 b - - 0 1")
+    assert analyzer.evaluate(black_up).public()["share"] < 0.5
+    assert analyzer.evaluate(white_up).public()["share"] > 0.5
+    mated = chess.Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+    mated.push_san("Ra8#")
+    assert analyzer.evaluate(mated).public()["label"] == "1-0"
+
+
+def test_no_analysis_runs_while_the_bar_is_off():
+    analyzer = FakeAnalyzer()
+    service = analysis_service(analyzer, Scripted(["e7e5", "g8f6"]))
+    gid = service.new_game("white", "p0", analysis=False)["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    assert service.wait_eval_idle()
+    assert analyzer.calls == [] and service.state(gid)["game"]["eval"] is None
+    # Switched on: the position on screen is evaluated and pushed; switched off: nothing more.
+    service.set_analysis(gid, True)
+    assert service.wait_eval_idle()
+    assert service.state(gid)["game"]["eval"]["cp"] == 40
+    calls = len(analyzer.calls)
+    service.set_analysis(gid, False)
+    service.takeback(gid)
+    assert service.wait_eval_idle()
+    assert len(analyzer.calls) == calls and service.state(gid)["game"]["eval"] is None
+    service.close()
+
+
+def test_an_evaluation_for_a_position_no_longer_on_screen_is_not_delivered():
+    analyzer = FakeAnalyzer(gated=True)
+    service = analysis_service(analyzer, Scripted(["e7e5"]))
+    gid = service.new_game("white", "p0", analysis=True)["game"]["id"]
+    assert analyzer.entered.acquire(timeout=5)  # evaluating the starting position
+    service.move(gid, "e2e4", ply=0)  # the position moves on meanwhile
+    assert service.wait_idle(gid)
+    version = service.state(gid)["version"]
+    published = []
+    bump = service._bump
+    service._bump = lambda game: (published.append(game.board.fen()), bump(game))
+    analyzer.go.release()  # the stale result comes back
+    assert wait_until(lambda: service.eval_dropped >= 1)
+    assert published == [] and service.state(gid)["version"] == version
+    assert service.state(gid)["game"]["eval"] is None  # the start position's value is not shown for 1. e4 e5
+    # The position on screen is evaluated next and delivered.
+    assert analyzer.entered.acquire(timeout=5)
+    analyzer.go.release()
+    assert service.wait_eval_idle()
+    assert service.state(gid)["game"]["eval"]["cp"] == 20
+    service.close()
+
+
+def test_an_earlier_position_on_screen_is_evaluated_on_request():
+    analyzer = FakeAnalyzer()
+    service = analysis_service(analyzer, Scripted(["e7e5"]))
+    gid = service.new_game("white", "p0", analysis=True)["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid) and service.wait_eval_idle()
+    state = service.set_analysis(gid, True, view_ply=1)
+    assert service.wait_eval_idle()
+    view = service.state(gid)["game"]["eval_view"]
+    assert view["ply"] == 1 and view["eval"]["cp"] == 10
+    with pytest.raises(GameError):
+        service.set_analysis(gid, True, view_ply=9)
+    assert state["game"]["analysis"] is True
+    service.close()
+
+
+class CountingEngine:
+    """Our deterministic Python engine, recording the node count of every search."""
+
+    def __init__(self):
+        from chessbot.engine import EnginePlayer
+
+        self.inner = EnginePlayer(nodes=400)
+        self.name = "counting"
+        self.record: list[tuple[str, int]] = []
+
+    def new_game(self):
+        self.inner.new_game()
+
+    def choose_move(self, board):
+        move = self.inner.choose_move(board)
+        self.record.append((move.uci(), self.inner.last_nodes))
+        return move
+
+
+def test_the_bar_does_not_change_the_opponents_moves_or_node_counts():
+    def play(analyzer):
+        engine = CountingEngine()
+        service = analysis_service(analyzer, engine)
+        gid = service.new_game("white", "p0", analysis=analyzer is not None)["game"]["id"]
+        for _ in range(4):
+            board = service._games[gid].board
+            move = next(m for m in ("e2e4", "d2d4", "g1f3", "b1c3", "f1c4") if chess.Move.from_uci(m) in board.legal_moves)
+            service.move(gid, move, ply=len(board.move_stack))
+            assert service.wait_idle(gid, 30)
+            service.wait_eval_idle(30)
+        moves = ucis(service.state(gid))
+        service.close()
+        return moves, engine.record
+
+    off = play(None)
+    on = play(PythonAnalyzer(300))
+    assert on == off and len(off[1]) == 4
+
+
+def test_no_analysis_is_left_for_finished_or_evicted_games():
+    analyzer = FakeAnalyzer(gated=True)
+    service = analysis_service(analyzer, Scripted(), max_games=2)
+    first = service.new_game("white", "p0", analysis=True)["game"]["id"]
+    assert analyzer.entered.acquire(timeout=5)  # the worker is busy with the first game
+    second = service.new_game("white", "p0", analysis=True)["game"]["id"]
+    service.resign(second)  # finished
+    third = service.new_game("white", "p0", analysis=True)["game"]["id"]  # evicts the finished game (cap of 2)
+    assert second not in service._games
+    assert all(key[0] in service._games for key in service._eval_wanted)  # nothing queued for it
+    for _ in range(4):
+        analyzer.go.release()
+    assert service.wait_eval_idle()
+    assert third in service._games and not service._eval_wanted
+    workers = [t for t in threading.enumerate() if t.name == "web2-analysis"]
+    assert len(workers) == 1  # one worker for the whole service, never one per game
+    service.close()
+    workers[0].join(5)
+    assert not workers[0].is_alive() and analyzer.closed
+
+
+def test_http_analysis_switch(server):
+    srv, service, _ = server
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "preset": "p1", "analysis": True})
+    assert status == 200 and json.loads(body)["game"]["analysis"] is False  # this server has no analyzer
+    gid = json.loads(body)["game"]["id"]
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/analysis", {"on": "yes"})
+    assert status == 400
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/analysis", {"on": True, "ply": None})
+    assert status == 200 and json.loads(body)["game"]["eval"] is None
+    status, body, _ = call(srv, "GET", "/api/config")
+    assert json.loads(body)["analysis"] is None

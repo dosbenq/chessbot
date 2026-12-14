@@ -16,6 +16,7 @@
   <link rel="modulepreload" href="/js/ui.js">
   <link rel="modulepreload" href="/js/fen.js">
   <link rel="modulepreload" href="/js/perf.js">
+  <link rel="modulepreload" href="/js/evalbar.js">
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -39,6 +40,10 @@
         <span class="who"><span class="name">Opponent</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>
         <span class="captures"></span>
       </div>
+      <div class="board-row">
+      <div class="evalbar pending" id="evalbar" role="img" aria-label="Evaluation" hidden>
+        <div class="fill"></div><span class="label">&hellip;</span>
+      </div>
       <div class="board-wrap">
         <div id="board" class="board" tabindex="0" role="application" aria-roledescription="chess board"
              aria-label="Chess board" aria-describedby="board-help">
@@ -61,10 +66,13 @@
           </div>
         </div>
       </div>
+      </div>
       <div class="player" id="player-bottom">
         <span class="avatar you" aria-hidden="true"></span>
         <span class="who"><span class="name">You</span></span>
         <span class="captures"></span>
+        <button type="button" id="eval-toggle" class="pill" aria-pressed="true" hidden
+                title="Show or hide the evaluation bar (E)">Eval</button>
       </div>
     </section>
 
@@ -146,11 +154,12 @@
         <label class="field inline"><span>Pre-moves promote to</span>
           <select id="set-premove-promo"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
         </label>
+        <label class="check"><input type="checkbox" id="set-evalbar"> Show the evaluation bar (our engine's opinion; the opponent never sees it)</label>
         <label class="check"><input type="checkbox" id="set-perf"> Show speed measurements</label>
       </section>
       <section class="keys"><h3>Keys</h3>
         <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> step through moves, <kbd>Home</kbd> <kbd>End</kbd> first and latest,
-        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>Esc</kbd> cancel a pre-move. On the focused board, arrows move a cursor and
+        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>E</kbd> evaluation bar, <kbd>Esc</kbd> cancel a pre-move. On the focused board, arrows move a cursor and
         <kbd>Enter</kbd> picks up or puts down a piece. Right-click cancels a pre-move; otherwise right-drag draws arrows.</p>
       </section>
     </form>

@@ -16,6 +16,7 @@ export const DEFAULTS = {
   autoQueen: false,
   premovePromotion: 'q',
   showPerf: false,
+  evalBar: true, // the evaluation bar (the server analyses only while it is on)
   color: 'white',
   preset: null,
 };

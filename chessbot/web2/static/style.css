@@ -91,15 +91,48 @@ button, input, select { font: inherit; color: inherit; }
 /* ------------------------------------------------------------- layout */
 
 .layout {
-  --board: min(calc(100dvh - 190px), calc(100vw - 420px), 880px);
+  --board: min(calc(100dvh - 190px), calc(100vw - 420px - var(--barw)), 880px);
   display: grid;
-  grid-template-columns: var(--board) minmax(280px, 360px);
+  grid-template-columns: calc(var(--board) + var(--barw)) minmax(280px, 360px);
   justify-content: center;
   align-items: start;
   gap: clamp(14px, 2.4vw, 30px);
   padding: 0 clamp(10px, 3vw, 28px) 28px;
 }
-.board-area { width: var(--board); display: flex; flex-direction: column; gap: 8px; }
+.board-area { width: calc(var(--board) + var(--barw)); display: flex; flex-direction: column; gap: 8px; }
+body { --barw: 0px; }
+body.with-evalbar { --barw: 26px; } /* the bar (18 px) and its gap */
+.board-row { display: flex; gap: 8px; align-items: stretch; }
+
+/* ------------------------------------------------------------- evaluation bar */
+
+.evalbar {
+  position: relative; flex: none; width: 18px; height: var(--board);
+  border-radius: 5px; overflow: hidden; background: #2b2a30;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3);
+}
+/* White's share, scaled (not resized) so the change runs on the compositor. */
+.evalbar .fill {
+  position: absolute; inset: 0; background: #f3efe6;
+  transform-origin: 50% 100%; transform: scaleY(var(--white, .5));
+  transition: transform 240ms cubic-bezier(.22, .9, .32, 1), opacity 160ms linear;
+}
+.evalbar.flipped .fill { transform-origin: 50% 0%; }
+.evalbar.pending .fill { opacity: .55; }
+.evalbar .label {
+  position: absolute; left: 0; right: 0; text-align: center;
+  font: 700 9.5px/1 var(--font); letter-spacing: -.02em; pointer-events: none;
+  bottom: 4px; color: #26231f;
+}
+.evalbar:not(.white-ahead) .label { bottom: auto; top: 4px; color: #ece8df; }
+.evalbar.flipped.white-ahead .label { bottom: auto; top: 4px; color: #26231f; }
+.evalbar.flipped:not(.white-ahead) .label { top: auto; bottom: 4px; color: #ece8df; }
+.evalbar.pending .label { color: #9a958c; }
+.pill {
+  margin-left: 8px; flex: none; font: 600 12px/1 var(--font); padding: 5px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); cursor: pointer;
+}
+.pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 @media (max-width: 860px) {
@@ -111,6 +144,17 @@ button, input, select { font: inherit; color: inherit; }
     gap: 12px;
   }
   .layout .board-area { --board: min(calc(100vw - 16px), 640px); }
+  body.with-evalbar { --barw: 0px; }
+  /* On a phone the bar lies along the top of the board, white's part from the left
+     (from the right when the board is flipped). */
+  .board-row { flex-direction: column; gap: 6px; }
+  .evalbar { width: var(--board); height: 14px; border-radius: 4px; }
+  .evalbar .fill { transform-origin: 0 50%; transform: scaleX(var(--white, .5)); }
+  .evalbar.flipped .fill { transform-origin: 100% 50%; }
+  .evalbar .label, .evalbar:not(.white-ahead) .label, .evalbar.flipped.white-ahead .label,
+  .evalbar.flipped:not(.white-ahead) .label { top: 0; bottom: 0; line-height: 14px; width: auto; }
+  .evalbar.white-ahead .label, .evalbar.flipped:not(.white-ahead) .label { left: 6px; right: auto; }
+  .evalbar:not(.white-ahead) .label, .evalbar.flipped.white-ahead .label { left: auto; right: 6px; }
   .side { width: min(100%, 640px); }
   .moves-card { order: -1; }
   .status-card { order: -2; }

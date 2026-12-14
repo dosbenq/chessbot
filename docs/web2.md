@@ -17,6 +17,8 @@ is the default, so it can run beside the first interface on 8765.
 |---|---|
 | `--player SPEC` | An opponent: `builtin`, `builtin:<random\|greedy\|lookahead>`, or any arena spec such as `engine:nodes=5000`. You can repeat it, and the first is the default. A spec that cannot be built stops the server; it is never replaced by another opponent. |
 | `--think-delay S` | Every opponent takes at least S seconds a move. The default is 0: every opponent, the built-ins included, answers as soon as it has a move. (The first interface gives its built-ins 0.5 s; this one does not.) A delay is handy for trying pre-moves. |
+| `--eval-nodes N` | Node budget per position for the evaluation bar: 100,000 by default with the compiled core, 4,000 with the Python engine. |
+| `--no-eval` | Offer no evaluation bar. |
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
@@ -73,6 +75,16 @@ with its classic evaluation and default options.
   200 ms. Settings offers Instant, Fast (the default), Normal (1.7 times longer) and
   Slow (2.8 times). A browser that had stored the old default, Normal, moves to Fast.
   Instant is the default when the system asks for reduced motion.
+* **Evaluation bar.** A bar beside the board shows who is winning, according to our
+  engine. It stands upright on the left of the board on a wide screen and lies as a
+  thin strip above it on a phone. White's part grows from the side white plays from,
+  so it turns over with the board. The number is in pawns from white's side (+1.3),
+  M5 or -M5 for a forced mate, and 1-0 or 0-1 once it is mate. It shows "…" while a
+  value is being computed. Switch it on or off in Settings, with the "Eval" button
+  under the board, or with the E key. It is on by default and the browser remembers
+  the choice. The page tells the server, and **while it is off the server analyses
+  nothing for that game.** When you step back through the move list, the bar shows
+  the value of the position on screen.
 * **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
   Audio: no sound files. They cover move, capture, castle, check, promotion, win,
   loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
@@ -117,6 +129,35 @@ needs no new dependency.
   Commands are queued so a pre-move never overtakes the move before it. Nagle's
   algorithm is off on the server's sockets, so small answers are not held back.
 
+### The evaluation bar's engine
+
+* **Which engine.** The number comes from this repository's own engine only, run by
+  the server as a separate analysis player. It is never the opponent's player object
+  and never an outside engine:
+  * when the compiled core has been built, it runs in its own process with its
+    default options (classic evaluation, which is how the "Compiled core" opponents
+    run), at **100,000 nodes per position** (`--eval-nodes`);
+  * otherwise the Python engine runs with its hand-written evaluation at **4,000
+    nodes per position**.
+
+  The page's tooltip and the server's start-up line name the engine and budget in
+  use. Limits are node counts, never time.
+* **Off the move path.** One worker thread per server evaluates the queued positions.
+  It holds no lock the game uses while the engine runs, and takes the game lock only
+  briefly to store the result. Results are cached per position (FEN) and pushed on the
+  game's event stream. A result for a position that is no longer on screen (after a
+  move, a take back, a new game or navigating the move list) is not delivered. With
+  the compiled core the analysis runs in a separate process, so it cannot slow the
+  opponent. With the Python fallback it shares the interpreter, so a Python opponent
+  may take a little longer in wall-clock time; its moves and node counts are the same
+  (a test checks this). The speed panel shows how long the last evaluation took.
+* **From score to bar.** White's share is `1 / (1 + 10^(-cp / 400))`: the Elo
+  expected-score curve applied to the centipawn score, so +4.0 gives a 10:1 bar. It
+  is clamped to between 3% and 97%, so only a forced mate fills the bar (100% when
+  white mates, 0% when black does). See `chessbot/web2/analysis.py`.
+* **Fair play.** The bar is the engine's opinion, shown to the human at the human's
+  request. It does not alter any move, and the opponent never sees it.
+
 ### Robustness
 
 | Situation | What happens |
@@ -144,7 +185,11 @@ needs no new dependency.
   * concurrent games;
   * the event stream (pushed moves, the full state on every reconnect), HTTP errors,
     Host and Origin checks, static files, and that the page loads nothing from
-    another site.
+    another site;
+  * the evaluation bar: score-to-share conversion (mates, both orientations), no
+    analysis while it is off, a stale result not delivered, earlier positions on
+    request, the opponent's moves and node counts identical with the bar on and off,
+    and nothing left queued for finished or evicted games.
 * In a real browser (Chromium, the desktop app's browser pane), at desktop width and at
   375 x 812 (phone):
   * whole games against the random built-in, played by mouse drag, click,
@@ -163,7 +208,13 @@ needs no new dependency.
     second or two;
   * the compiled core (50,000 nodes) and `engine:nodes=5000,eval=hce` as opponents.
     Stopping the server also ends the core's process;
-  * every board theme and piece set, light and dark.
+  * every board theme and piece set, light and dark;
+  * the evaluation bar with the compiled core at 100,000 nodes (about 35 ms a
+    position):
+    * the value after 1. e4 Nc6 2. Qh5 Nf6 (-0.5) and for an earlier position (+0.3);
+    * the flipped board;
+    * the phone layout;
+    * switching it off (the server stops analysing) and on again.
 
   The console showed no script errors. The only errors were the failed requests
   expected while the server was restarted.

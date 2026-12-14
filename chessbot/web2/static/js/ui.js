@@ -237,7 +237,7 @@ export function setupSettings(classicAvailable) {
   volume.addEventListener('input', () => set('volume', Number(volume.value)));
   volume.addEventListener('change', () => { unlock(); play('move'); });
 
-  const checks = { 'set-muted': 'muted', 'set-coords': 'coords', 'set-hints': 'hints', 'set-autoqueen': 'autoQueen', 'set-perf': 'showPerf' };
+  const checks = { 'set-muted': 'muted', 'set-coords': 'coords', 'set-hints': 'hints', 'set-autoqueen': 'autoQueen', 'set-perf': 'showPerf', 'set-evalbar': 'evalBar' };
   for (const [id, key] of Object.entries(checks)) {
     const box = $(id);
     box.checked = settings[key];
@@ -282,5 +282,6 @@ export function drawPerf() {
     + reply
     + row('Opponent thinking (server)', s.thinking)
     + row('Reply received to screen', s.drawing)
-    + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`;
+    + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`
+    + `<tr><th>Last evaluation (bar)</th><td>${s.evaluation ? `${last(s.evaluation)} <small>on the server, in its own thread: not on the move path</small>` : '\u2013'}</td></tr>`;
 }

@@ -16,6 +16,7 @@ import * as sound from './sound.js';
 import { settings, set, onChange, ANIMATION_SPEED } from './settings.js';
 import * as perf from './perf.js';
 import * as ui from './ui.js';
+import { EvalBar } from './evalbar.js';
 import { START_FEN, castling, colorOf, kingSquare, placement, sqIndex, sqName, turnOf } from './fen.js';
 
 const GAME_KEY = 'chessbot.web2.game';
@@ -50,6 +51,8 @@ const S = {
 const boardEl = $('board');
 boardEl.appendChild(createDrawingsSvg());
 const board = new BoardView(boardEl);
+const evalbar = new EvalBar($('evalbar'));
+const barOn = () => !!(settings.evalBar && S.config && S.config.analysis);
 
 // ------------------------------------------------------------------ derived state
 
@@ -206,11 +209,47 @@ function renderPanels() {
   $('nav-first').disabled = $('nav-prev').disabled = at === 0;
   $('nav-next').disabled = $('nav-last').disabled = at >= total;
   $('typed-move').disabled = !live;
+  drawEval();
 
   if (game && over() && !S.bannerClosed && S.viewPly === null) ui.showBanner(game.status, human());
   else ui.showBanner(null);
   $('start').textContent = startArmed ? 'Abandon this game and start?' : live ? 'New game' : 'Play';
   $('start').classList.toggle('danger', startArmed);
+}
+
+/** The bar shows the value for the position on screen: live, or the one being reviewed. */
+let lastEvalKey = '';
+function drawEval() {
+  if (!barOn()) {
+    syncAnalysis(); // off: the server stops analysing this game
+    return;
+  }
+  let value = null;
+  if (S.game && S.viewPly === null && !S.pending) value = S.game.eval;
+  else if (S.game && S.viewPly !== null && S.game.eval_view && S.game.eval_view.ply === S.viewPly) value = S.game.eval_view.eval;
+  if (!S.game) value = { share: 0.5, label: '0.0', ms: null };
+  evalbar.show(value, board.orientation, S.config.analysis);
+  const key = value && S.game ? `${S.game.id}|${S.viewPly}|${value.label}|${value.ms}` : '';
+  if (key && key !== lastEvalKey && value.ms != null) perf.evaluationTook(value.ms);
+  lastEvalKey = key || lastEvalKey;
+  syncAnalysis();
+}
+
+/** Tell the server whether to analyse, and which position is on screen (sent only when it changes). */
+let analysisSent = '';
+function syncAnalysis() {
+  if (!S.game || S.gone || !S.config || !S.config.analysis) return;
+  const on = barOn();
+  const ply = on && S.viewPly !== null && S.viewPly <= S.game.history.length ? S.viewPly : null;
+  const key = `${S.game.id}|${on}|${ply}`;
+  if (key === analysisSent) return;
+  analysisSent = key;
+  const serverPly = S.game.eval_view ? S.game.eval_view.ply : null;
+  if (S.game.analysis === on && (!on || serverPly === ply)) return; // the server already has it
+  const id = S.game.id;
+  net.command(`/api/games/${encodeURIComponent(id)}/analysis`, { on, ply }).then((res) => {
+    if (res.ok) receive(res.data);
+  });
 }
 
 function announce(text) {
@@ -553,7 +592,7 @@ async function startGame(color, preset) {
   clearTimeout(startTimer);
   sound.unlock();
   const replaces = S.game && !over() ? S.game.id : null;
-  const res = await net.command('/api/games', { color, preset, replaces });
+  const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn() });
   if (!res.ok) {
     S.note = res.data?.error?.message || 'Could not start a game.';
     renderPanels();
@@ -575,6 +614,7 @@ function loadGame(state) {
     endHeard: game.status.over,
     bannerClosed: false,
   });
+  analysisSent = '';
   try {
     localStorage.setItem(GAME_KEY, game.id);
   } catch {
@@ -612,6 +652,13 @@ function applySettings() {
   for (const cls of [...document.body.classList]) if (cls.startsWith('pieces-') || cls.startsWith('theme-')) document.body.classList.remove(cls);
   document.body.classList.add(`pieces-${settings.pieces}`, `theme-${settings.theme}`);
   boardEl.classList.toggle('no-coords', !settings.coords);
+  const analysisAvailable = !!(S.config && S.config.analysis);
+  document.body.classList.toggle('with-evalbar', barOn());
+  $('evalbar').hidden = !barOn();
+  $('eval-toggle').hidden = !analysisAvailable;
+  $('eval-toggle').setAttribute('aria-pressed', String(settings.evalBar));
+  $('set-evalbar').closest('label').hidden = !analysisAvailable;
+  if (analysisAvailable) $('eval-toggle').title = `Evaluation bar: ${S.config.analysis}. Press E to show or hide it.`;
   board.setSpeed(ANIMATION_SPEED[settings.animation] ?? 1);
   const muteBtn = $('mute');
   muteBtn.setAttribute('aria-pressed', String(settings.muted));
@@ -621,10 +668,11 @@ function applySettings() {
 }
 
 let syncSettings = () => {};
-onChange(() => {
+onChange((key) => {
   applySettings();
   syncSettings();
   renderMarks();
+  if (key === 'evalBar') renderPanels(); // shows or hides the bar and tells the server
 });
 
 // ------------------------------------------------------------------ wiring
@@ -687,6 +735,8 @@ document.addEventListener('keydown', (e) => {
     f: flip,
     F: flip,
     m: () => set('muted', !settings.muted),
+    e: () => set('evalBar', !settings.evalBar),
+    E: () => set('evalBar', !settings.evalBar),
     M: () => set('muted', !settings.muted),
   };
   const fn = keys[e.key];
@@ -701,6 +751,7 @@ $('nav-prev').addEventListener('click', () => view((S.viewPly ?? S.game.history.
 $('nav-next').addEventListener('click', () => view((S.viewPly ?? Infinity) + 1));
 $('nav-last').addEventListener('click', () => view(null));
 $('flip').addEventListener('click', flip);
+$('eval-toggle').addEventListener('click', () => set('evalBar', !settings.evalBar));
 $('takeback').addEventListener('click', takeback);
 $('resign').addEventListener('click', resign);
 $('mute').addEventListener('click', () => { sound.unlock(); set('muted', !settings.muted); });

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import random
+from collections import OrderedDict
 import sys
 import threading
 import time
@@ -193,6 +194,8 @@ class Game:
     watchers: int = 0
     legal_cache: tuple[str, list[dict]] | None = None
     json_cache: tuple[int, bytes] | None = None
+    analysis: bool = False  # the page shows the evaluation bar for this game
+    view_ply: int | None = None  # the earlier position the page is showing, if any
 
     def push(self, move: chess.Move) -> None:
         self.sans.append(self.board.san(move))
@@ -224,6 +227,7 @@ class GameService:
         answer_timeout: float = DEFAULT_ANSWER_TIMEOUT,
         rng: random.Random | None = None,
         max_games: int = MAX_GAMES,
+        analyzer=None,
     ) -> None:
         if not presets:
             raise ValueError("GameService needs at least one preset")
@@ -243,6 +247,17 @@ class GameService:
         # One lock per opponent, owned here: calls into a player never overlap.
         self._player_locks = {p.id: threading.Lock() for p in presets}
         self.server_id = f"{random.getrandbits(48):012x}"  # lets the page notice a restart
+        # Evaluation bar. ``analyzer`` is the server's own analysis player (never an
+        # opponent's player object). One worker thread evaluates positions with it,
+        # outside every lock the game path uses; ``_eval_cond`` guards only the queue.
+        self.analyzer = analyzer
+        self._eval_cache: OrderedDict[str, object] = OrderedDict()  # FEN -> Evaluation
+        self._eval_cond = threading.Condition(threading.Lock())
+        self._eval_wanted: OrderedDict[tuple[str, str], tuple[str, chess.Board]] = OrderedDict()
+        self._eval_busy = False
+        self._eval_thread: threading.Thread | None = None
+        self._closed = False
+        self.eval_dropped = 0  # results for positions that were no longer on screen (for tests)
 
     # ------------------------------------------------------------------ queries
 
@@ -254,6 +269,7 @@ class GameService:
             "colors": ["white", "black", "random"],
             "answer_timeout": self.answer_timeout,
             "premove_geometry": _geometry(),
+            "analysis": self.analyzer.description if self.analyzer is not None else None,
         }
 
     def state(self, game_id: str) -> dict:
@@ -291,6 +307,23 @@ class GameService:
                 game.watchers = max(0, game.watchers + delta)
                 game.touched = time.monotonic()
 
+    def wait_eval_idle(self, timeout: float = 10.0) -> bool:
+        """Test helper: wait until no evaluation is queued or running."""
+        with self._eval_cond:
+            return self._eval_cond.wait_for(lambda: not self._eval_wanted and not self._eval_busy, timeout=timeout)
+
+    def close(self) -> None:
+        """Stop the analysis worker and the analysis engine (when the server stops)."""
+        with self._eval_cond:
+            self._closed = True
+            self._eval_wanted.clear()
+            self._eval_cond.notify_all()
+        thread = self._eval_thread
+        if thread is not None:
+            thread.join(timeout=30)
+        if self.analyzer is not None:
+            self.analyzer.close()
+
     def wait_idle(self, game_id: str, timeout: float = 10.0) -> bool:
         """Test helper: wait until the opponent is not thinking."""
         with self._cond:
@@ -298,7 +331,8 @@ class GameService:
 
     # ----------------------------------------------------------------- commands
 
-    def new_game(self, color: str = "random", preset_id: str | None = None, replaces: str | None = None) -> dict:
+    def new_game(self, color: str = "random", preset_id: str | None = None, replaces: str | None = None,
+                 analysis: bool = False) -> dict:
         preset = self._preset(preset_id or self.default_preset)
         if color not in ("white", "black", "random"):
             raise GameError("bad_request", f"color must be white, black or random, not {color!r}")
@@ -314,6 +348,7 @@ class GameService:
                 id=f"g{self._counter}-{self._rng.getrandbits(40):010x}",
                 preset=preset,
                 human=chess.WHITE if color == "white" else chess.BLACK,
+                analysis=bool(analysis) and self.analyzer is not None,
             )
             self._games[game.id] = game
             self._after_change(game)
@@ -391,6 +426,24 @@ class GameService:
                 if game.board.turn == game.human:  # the popped ply was ours
                     break
             self._after_change(game)
+            return self._snapshot(game)
+
+    def set_analysis(self, game_id: str, on: bool, view_ply: int | None = None) -> dict:
+        """Turn the evaluation bar on or off for a game, and say which position is on screen.
+
+        ``view_ply`` is the earlier position the page shows (None: the live one).
+        With the bar off nothing is evaluated for this game, and anything still
+        queued for it is dropped.
+        """
+        with self._lock:
+            game = self._get(game_id)
+            if view_ply is not None and not (0 <= view_ply <= len(game.board.move_stack)):
+                raise GameError("bad_request", "ply is outside the game.")
+            game.analysis = bool(on) and self.analyzer is not None
+            game.view_ply = view_ply if game.analysis else None
+            if not game.analysis:
+                self._forget_eval(game.id)
+            self._bump(game)
             return self._snapshot(game)
 
     def resign(self, game_id: str) -> dict:
@@ -481,6 +534,82 @@ class GameService:
         game.version = self._version
         game.touched = time.monotonic()
         self._cond.notify_all()
+        self._want_eval(game)
+
+    # ----------------------------------------------------------- evaluation bar
+
+    @staticmethod
+    def _view_board(game: Game) -> chess.Board | None:
+        if game.view_ply is None or game.view_ply > len(game.board.move_stack):
+            return None
+        board = game.board.copy()
+        while len(board.move_stack) > game.view_ply:
+            board.pop()
+        return board
+
+    def _want_eval(self, game: Game) -> None:
+        """Queue the positions on screen that have no evaluation yet (called under the game lock)."""
+        if self.analyzer is None or not game.analysis or self._games.get(game.id) is not game:
+            return
+        wanted = [("live", game.board)]
+        view = self._view_board(game)
+        if view is not None:
+            wanted.append(("view", view))
+        with self._eval_cond:
+            if self._closed:
+                return
+            for kind, board in wanted:
+                fen = board.fen()
+                if fen in self._eval_cache:
+                    continue
+                key = (game.id, kind)
+                self._eval_wanted.pop(key, None)  # a newer position replaces an older request
+                self._eval_wanted[key] = (fen, board.copy())
+            if self._eval_wanted and self._eval_thread is None:
+                self._eval_thread = threading.Thread(target=self._eval_worker, daemon=True, name="web2-analysis")
+                self._eval_thread.start()
+            self._eval_cond.notify_all()
+
+    def _forget_eval(self, game_id: str) -> None:
+        with self._eval_cond:
+            for key in [k for k in self._eval_wanted if k[0] == game_id]:
+                del self._eval_wanted[key]
+            self._eval_cond.notify_all()
+
+    def _eval_worker(self) -> None:
+        """Evaluate queued positions one at a time, holding no game lock while the engine runs."""
+        while True:
+            with self._eval_cond:
+                self._eval_cond.wait_for(lambda: self._eval_wanted or self._closed)
+                if self._closed:
+                    return
+                (game_id, _kind), (fen, board) = self._eval_wanted.popitem(last=False)
+                self._eval_busy = True
+            result = None
+            try:
+                result = self.analyzer.evaluate(board)
+            except Exception:  # an analysis failure must never touch the game
+                traceback.print_exc(file=sys.stderr)
+            with self._lock:
+                if result is not None:
+                    self._eval_cache[fen] = result
+                    while len(self._eval_cache) > 5000:
+                        self._eval_cache.popitem(last=False)
+                game = self._games.get(game_id)
+                view = self._view_board(game) if game is not None else None
+                on_screen = game is not None and game.analysis and (
+                    game.board.fen() == fen or (view is not None and view.fen() == fen))
+                if on_screen and result is not None:
+                    self._bump(game)  # pushed on the event stream with the new value
+                else:
+                    self.eval_dropped += 1  # the position is gone: nothing is delivered
+            with self._eval_cond:
+                self._eval_busy = False
+                self._eval_cond.notify_all()
+
+    def _eval_public(self, board: chess.Board) -> dict | None:
+        result = self._eval_cache.get(board.fen())
+        return result.public() if result is not None else None
 
     @staticmethod
     def _notify(game: Game, kind: str, move: chess.Move) -> None:
@@ -514,14 +643,17 @@ class GameService:
                 game.touched = now - idle  # keep counting toward forgetting
             elif game.watchers == 0 and game.over and idle > FORGET_SECONDS:
                 del self._games[game.id]
+                self._forget_eval(game.id)
         if len(self._games) >= self.max_games:
             finished = sorted((g for g in self._games.values() if g.over and g.watchers == 0), key=lambda g: g.touched)
             for game in finished[: len(self._games) - self.max_games + 1]:
                 del self._games[game.id]
+                self._forget_eval(game.id)
         if len(self._games) >= self.max_games:
             oldest = min(self._games.values(), key=lambda g: g.touched)
             oldest.epoch += 1
             del self._games[oldest.id]
+            self._forget_eval(oldest.id)
         self._cond.notify_all()
 
     # ------------------------------------------------------------- the opponent
@@ -670,6 +802,12 @@ class GameService:
                 ],
                 "status": self._status(game),
                 "can_takeback": (not over or game.stopped_by_opponent) and game.human_moves >= 1,
+                "analysis": game.analysis,
+                "eval": self._eval_public(board) if game.analysis else None,
+                "eval_view": (
+                    {"ply": game.view_ply, "eval": self._eval_public(self._view_board(game))}
+                    if game.analysis and self._view_board(game) is not None else None
+                ),
             },
         }
 

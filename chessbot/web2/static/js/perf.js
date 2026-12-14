@@ -9,12 +9,14 @@
 //   delivery  : from the server building that state to the page receiving it.
 //   drawing   : from the page receiving the answer to the next frame.
 //   dropped   : frames missed while the last animation ran.
+//   evaluation: the server's time for the evaluation bar's last value (its own
+//               thread and engine, so it never sits on the move path).
 // A frame is counted when its requestAnimationFrame callback runs, just before
 // the browser paints what was changed for it; performance.now() is read inside
 // the callback (its argument is the frame's start, which can be earlier).
 
 const LIMIT = 200;
-const samples = { move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [] };
+const samples = { move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [], evaluation: [] };
 const listeners = new Set();
 
 function record(kind, value) {
@@ -31,6 +33,11 @@ export function moveDrawn(how, start) {
     record('move', ms);
     if (samples[how]) record(how, ms);
   });
+}
+
+/** How long the server's engine took for the evaluation bar's last value. */
+export function evaluationTook(ms) {
+  record('evaluation', ms);
 }
 
 /** The opponent's reply, received at ``receivedAt`` (performance.now()). */

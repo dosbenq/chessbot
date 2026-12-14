@@ -25,6 +25,7 @@ import chess.engine  # noqa: E402
 
 from chessbot.arena.references import UciPlayer  # noqa: E402
 from chessbot.web.game import Preset, PresetError, resolve_presets  # noqa: E402
+from chessbot.web2.analysis import CoreAnalyzer, PythonAnalyzer  # noqa: E402
 from chessbot.web2.server import run  # noqa: E402
 from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
 
@@ -35,6 +36,8 @@ DEFAULT_PLAYERS = [
     ("engine:nodes=5000,eval=nn", "Engine · neural · 5,000 nodes"),
 ]
 CORE_BINARY = ROOT / "core" / "chessbot-core"
+CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
+PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
 CORE_PLAYERS = [  # (id shown to the page, node budget, label)
     ("core:nodes=50000", 50_000, "Compiled core · 50,000 nodes"),
     ("core:nodes=400000", 400_000, "Compiled core · 400,000 nodes"),
@@ -66,11 +69,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "the built-ins included, answers as soon as it has a move)")
     parser.add_argument("--answer-timeout", type=float, default=DEFAULT_ANSWER_TIMEOUT, metavar="SECONDS",
                         help=f"stop the game if the opponent has not answered after this long (default {DEFAULT_ANSWER_TIMEOUT:g})")
+    parser.add_argument("--eval-nodes", type=int, default=None, metavar="N",
+                        help="node budget per position for the evaluation bar (default: 100,000 with the compiled "
+                             f"core, {PYTHON_EVAL_NODES:,} with the Python engine when the core is not built)")
+    parser.add_argument("--no-eval", action="store_true", help="offer no evaluation bar")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     parser.add_argument("--verbose", action="store_true", help="log every HTTP request")
     args = parser.parse_args(argv)
     if args.answer_timeout <= 0:
         parser.error("--answer-timeout must be positive")
+    if args.eval_nodes is not None and args.eval_nodes < 1:
+        parser.error("--eval-nodes must be at least 1")
     if args.think_delay < 0:
         parser.error("--think-delay cannot be negative")
     return args
@@ -89,6 +98,18 @@ def build_presets(args: argparse.Namespace) -> list:
     return presets
 
 
+def build_analyzer(args: argparse.Namespace):
+    """The evaluation bar's own engine: the compiled core if built, else the Python engine.
+
+    It is a separate analysis player, never an opponent's player object.
+    """
+    if args.no_eval:
+        return None
+    if CORE_BINARY.is_file():
+        return CoreAnalyzer(str(CORE_BINARY), args.eval_nodes or CORE_EVAL_NODES)
+    return PythonAnalyzer(args.eval_nodes or PYTHON_EVAL_NODES)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -96,7 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     except PresetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    service = GameService(presets, answer_timeout=args.answer_timeout)
+    analyzer = build_analyzer(args)
+    if analyzer is not None:
+        print(f"evaluation bar: {analyzer.description}", flush=True)
+    service = GameService(presets, answer_timeout=args.answer_timeout, analyzer=analyzer)
     run(service, port=args.port, open_browser=args.open)
     return 0
 
