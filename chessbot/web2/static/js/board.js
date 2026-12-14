@@ -14,12 +14,32 @@ import { pieceClass } from './pieces.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// A CSS transition is at progress 0 on the frame that starts it, so the first
+// frame after a move would show the piece where it was. Starting every glide
+// one frame in (a negative delay, with the duration lengthened by the same
+// amount) makes that first frame already show movement, and the piece still
+// lands ``ms`` after the frame that applied the move.
+const PRE_ROLL_MS = 16;
+function glide(el, ms) {
+  el.style.transitionDuration = `${ms + PRE_ROLL_MS}ms`;
+  el.style.transitionDelay = `-${PRE_ROLL_MS}ms`;
+}
+
+// Glide times in ms, [one square, seven squares] (see BoardView.glideMs).
+const NORMAL = { player: [80, 100], opponent: [110, 130], view: [110, 110], step: [95, 95] };
+const GLIDES = {
+  fast: { player: [40, 40], opponent: [60, 75], view: [60, 60], step: [50, 50] },
+  normal: NORMAL,
+  slow: Object.fromEntries(Object.entries(NORMAL).map(([k, [a, b]]) => [k, [Math.round(a * 1.7), Math.round(b * 1.7)]])),
+};
+
 export class BoardView {
   constructor(root) {
     this.root = root;
     this.orientation = 'white';
     this.pieces = new Map(); // square index -> element
     this.speed = 1;
+    this.level = 'fast';
     this.size = 0;
     this.marksLayer = root.querySelector('.marks');
     this.piecesLayer = root.querySelector('.pieces');
@@ -75,9 +95,10 @@ export class BoardView {
     this.marksKey = '';
   }
 
-  /** Animation speed: 0 = instant, 1 = Fast (the default), larger is slower. */
-  setSpeed(factor) {
-    this.speed = factor;
+  /** Animation speed: instant, fast (the default), normal or slow. */
+  setSpeed(level) {
+    this.level = level in GLIDES || level === 'instant' ? level : 'fast';
+    this.speed = this.level === 'instant' ? 0 : 1; // 0: nothing glides
   }
 
   // ------------------------------------------------------------ pieces
@@ -92,19 +113,21 @@ export class BoardView {
 
   /**
    * How long a piece takes to glide ``dist`` squares (king-move distance) for
-   * a move of this ``kind``, at the "Fast" speed; ``this.speed`` scales it.
-   *   player  : click or typed move, 80 to 100 ms (a dropped piece never glides);
-   *   opponent: the engine's move, 110 to 130 ms;
-   *   view    : stepping through the move list, take back, 110 ms;
-   *   step    : each half of a reply that arrives with your pre-move, 95 ms,
-   *             so the two moves are seen in order within about 200 ms.
+   * a move of this ``kind`` at the current speed level:
+   *
+   *               Fast (default)   Normal        Slow
+   *   player      40 ms            80-100 ms     136-170 ms   click or typed move
+   *   opponent    60-75 ms         110-130 ms    187-221 ms   the engine's move
+   *   view        60 ms            110 ms        187 ms       move list, take back
+   *   step        50 ms            95 ms         162 ms       each half of a reply
+   *                                                           that comes with your pre-move
+   *
+   * A piece you drop never glides (see setPosition). Instant is 0 for everything.
    */
   glideMs(kind, dist) {
-    const step = Math.min(Math.max(dist, 1), 7) - 1; // 0..6
-    const base = kind === 'player' ? 80 : 110;
-    const fixed = { view: 110, step: 95 }[kind];
-    const ms = fixed ?? base + (step * 20) / 6;
-    return Math.round(ms * this.speed);
+    const span = GLIDES[this.level]?.[kind] || GLIDES.fast.view;
+    const t = (Math.min(Math.max(dist, 1), 7) - 1) / 6; // 0 for one square, 1 for seven
+    return Math.round(span[0] + (span[1] - span[0]) * t);
   }
 
   /**
@@ -151,7 +174,7 @@ export class BoardView {
       }
       const ms = this.glideMs(kind, dist);
       longest = Math.max(longest, ms);
-      el.style.transitionDuration = `${ms}ms`;
+      glide(el, ms);
       el.classList.add('moving'); // will-change only while it moves
       el.style.transform = this.place(to);
       clearTimeout(el.movingTimer);
@@ -189,14 +212,14 @@ export class BoardView {
     // new pieces (a promotion) fade in over the same time.
     const fade = longest || this.glideMs(kind, 1);
     for (const el of created) {
-      el.style.transitionDuration = `${fade}ms`;
+      glide(el, fade);
       el.style.opacity = '0';
       requestAnimationFrame(() => { el.style.opacity = ''; });
     }
     for (const el of spare.values()) {
       if (el === this.dragEl) this.endDrag();
       if (slide) {
-        el.style.transitionDuration = `${fade}ms`;
+        glide(el, fade);
         el.classList.add('vanish');
         setTimeout(() => el.remove(), fade + 40);
       } else {

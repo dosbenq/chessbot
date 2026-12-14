@@ -75,22 +75,35 @@ server prints why. No other network is ever used.
 
   Light, dark or automatic. The layout fits a phone and a wide screen. Coordinates and
   move hints can be switched off.
-* **Animation.** Quick by default, and only the compositor does the work (transform and
-  opacity; a piece is given its own layer only while it moves). At the default speed,
-  Fast:
-  * a piece you **drop** after dragging does not glide at all: it is already under the
-    pointer, so it snaps to its square in the same frame. With castling the rook glides
-    briefly; with en passant the taken pawn fades;
-  * a **click** or **typed** move glides in 80 to 100 ms;
-  * the **opponent's** move glides in 110 to 130 ms, starting at once, with a fast start
-    and a soft landing.
+* **Animation.** Quick by default. Only the compositor does the work: transform and
+  opacity, with a piece given its own layer only while it moves. Glide times in ms:
 
-  Longer trips take a little longer within those ranges. Captured pieces fade during
-  the glide, not after it. A reply that arrives together with your pre-move is shown
-  as two glides of 95 ms one after the other, so both are seen, in order, in about
-  200 ms. Settings offers Instant, Fast (the default), Normal (1.7 times longer) and
-  Slow (2.8 times). A browser that had stored the old default, Normal, moves to Fast.
-  Instant is the default when the system asks for reduced motion.
+  | | Fast (default) | Normal | Slow |
+  |---|---|---|---|
+  | your click or typed move | 40 | 80 to 100 | 136 to 170 |
+  | the opponent's move (one square to a long move) | 60 to 75 | 110 to 130 | 187 to 221 |
+  | stepping through the move list, take back | 60 | 110 | 187 |
+  | each of the two steps when a reply arrives with your pre-move | 50 | 95 | 162 |
+
+  * A piece you **drop** after dragging never glides: it is already under the pointer,
+    so it snaps to its square in the same frame.
+  * With castling the rook glides; with en passant the taken pawn fades; a promotion
+    fades the new piece in. Captured pieces fade during the glide, not after it.
+  * The curve is a plain ease-out, with no delay. A CSS transition is still at its
+    start on the frame that begins it, so every glide starts one frame (16 ms) in, and
+    the piece still lands at the time in the table. Measured at about 75 frames a
+    second: a click move e2-e4 had covered 42% of the way by the first frame (12 ms)
+    and landed by about 45 ms. The opponent's pawn move glided for 63 ms.
+  * Move sounds play as the piece lands: at once for a dropped piece, at the end of
+    the glide otherwise.
+  * A reply that arrives together with your pre-move is shown as two steps, one after
+    the other, so both are seen in order.
+  * Instant turns all of it off, and is the default when the system asks for reduced
+    motion.
+  * Settings are stored with a version number. A browser on an older version (from
+    the first two builds) moves to the new Fast unless it had chosen Instant, and
+    the migrated settings are written back at once.
+
 * **Evaluation bar.** A bar beside the board shows who is winning, according to our
   engine. It stands upright on the left of the board on a wide screen and lies as a
   thin strip above it on a phone. White's part grows from the side white plays from,

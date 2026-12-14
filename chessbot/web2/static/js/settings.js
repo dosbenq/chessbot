@@ -21,28 +21,35 @@ export const DEFAULTS = {
   preset: null,
 };
 
-// How long glides take, relative to "Fast" (80 to 130 ms; see BoardView.glideMs).
-export const ANIMATION_SPEED = { instant: 0, fast: 1, normal: 1.7, slow: 2.8 };
-const VERSION = 2; // 2: "fast" became the default and "off" became "instant"
+// Speed levels; the glide times for each are in BoardView.glideMs.
+export const ANIMATION_LEVELS = ['instant', 'fast', 'normal', 'slow'];
+// 2: "fast" became the default and "off" became "instant".
+// 3: every level got quicker; everyone on an older version moves to the new
+//    "fast" unless they had chosen Instant.
+const VERSION = 3;
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
-    if (saved.v !== VERSION) {
-      // Version 1 stored its default speed, "normal", which is now too slow for
-      // the default; anyone who had it gets the new default.
-      if (saved.animation === 'normal') saved.animation = DEFAULTS.animation;
-      if (saved.animation === 'off') saved.animation = 'instant';
+    const migrate = Object.keys(saved).length > 0 && saved.v !== VERSION;
+    if (migrate) {
+      const instant = saved.animation === 'instant' || saved.animation === 'off';
+      saved.animation = instant ? 'instant' : 'fast';
     }
     const out = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS)) {
       if (key in saved && (DEFAULTS[key] === null || typeof saved[key] === typeof DEFAULTS[key])) out[key] = saved[key];
     }
-    if (!(out.animation in ANIMATION_SPEED)) out.animation = DEFAULTS.animation;
+    if (!ANIMATION_LEVELS.includes(out.animation)) out.animation = DEFAULTS.animation;
+    if (migrate) store(out); // written back at once, so the migration happens only once
     return out;
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+function store(values) {
+  localStorage.setItem(KEY, JSON.stringify({ ...values, v: VERSION }));
 }
 
 export const settings = load();
@@ -52,7 +59,7 @@ export function set(key, value) {
   if (settings[key] === value) return;
   settings[key] = value;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...settings, v: VERSION }));
+    store(settings);
   } catch {
     /* private mode or full storage: keep it for this page only */
   }

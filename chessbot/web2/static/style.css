@@ -216,11 +216,13 @@ body.with-evalbar { --barw: 26px; } /* the bar (18 px) and its gap */
   position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%;
   background-size: 100% 100%; background-repeat: no-repeat;
   /* Only transform and opacity change, so the compositor does the work. The
-     duration is set per move by board.js (80 to 130 ms at the default speed);
-     the curve starts fast and lands softly. */
+     duration is set per move by board.js (40 to 75 ms at the default speed);
+     at these lengths a plain ease-out reads best. No delay: the glide starts in
+     the frame that applies the move. */
   transition-property: transform, opacity;
-  transition-duration: 110ms;
-  transition-timing-function: cubic-bezier(.22, .9, .32, 1);
+  transition-duration: 60ms;
+  transition-delay: 0s;
+  transition-timing-function: ease-out;
   pointer-events: none;
 }
 .pc::before {

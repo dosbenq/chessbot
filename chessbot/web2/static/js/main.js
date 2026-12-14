@@ -13,7 +13,7 @@ import { attachInput } from './input.js';
 import * as net from './net.js';
 import { install } from './pieces.js';
 import * as sound from './sound.js';
-import { settings, set, onChange, ANIMATION_SPEED } from './settings.js';
+import { settings, set, onChange } from './settings.js';
 import * as perf from './perf.js';
 import * as ui from './ui.js';
 import { EvalBar } from './evalbar.js';
@@ -91,6 +91,13 @@ function pickable(sq) {
   if (S.viewPly !== null || sq < 0 || !(myTurn() || premoveTime())) return false;
   const p = placement(liveFen()).get(sq);
   return !!p && colorOf(p) === human();
+}
+
+/** King-move distance of a move, in squares. */
+function moveDistance(uci) {
+  const a = sqIndex(uci.slice(0, 2));
+  const b = sqIndex(uci.slice(2, 4));
+  return Math.max(Math.abs((a & 7) - (b & 7)), Math.abs((a >> 3) - (b >> 3)));
 }
 
 function moveHints(uci, san) {
@@ -322,7 +329,12 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   // other: each glides for STEP_MS, so both are seen, in order, within ~200 ms.
   const stepped = fresh.length === 2 && S.viewPly === null && !S.pending;
   if (fresh.length && fresh.length <= 3) {
-    fresh.forEach((m, i) => sound.play(sound.forSan(m.san), stepped ? (i * board.glideMs('step', 1)) / 1000 : i * 0.12));
+    // Each sound plays as its piece lands (the glide times are in BoardView.glideMs).
+    let at = 0;
+    fresh.forEach((m) => {
+      at += stepped ? board.glideMs('step', 1) : board.glideMs('opponent', moveDistance(m.uci));
+      sound.play(sound.forSan(m.san), board.speed ? at / 1000 : 0);
+    });
   }
   S.heardPly = Math.max(S.heardPly, h.length);
   const hints = [];
@@ -448,7 +460,9 @@ function commit(entry, dragged, t0, how = null) {
   // A dropped piece is already under the pointer: it snaps, it does not glide.
   render({ snap: dragged ? new Set([to]) : null, hints: moveHints(entry.uci, entry.san), kind: 'player' });
   if (t0 != null) perf.moveDrawn(how || (dragged ? 'drag' : 'click'), t0);
-  sound.play(sound.forSan(entry.san));
+  // The sound marks the landing: at once for a dropped piece, at the end of the glide otherwise.
+  const landing = dragged || !board.speed ? 0 : board.glideMs('player', moveDistance(entry.uci));
+  sound.play(sound.forSan(entry.san), landing / 1000);
   S.heardPly = ply + 1;
   announce(`You played ${entry.san}.`);
   const id = S.game.id;
@@ -659,7 +673,7 @@ function applySettings() {
   $('eval-toggle').setAttribute('aria-pressed', String(settings.evalBar));
   $('set-evalbar').closest('label').hidden = !analysisAvailable;
   if (analysisAvailable) $('eval-toggle').title = `Evaluation bar: ${S.config.analysis}. Press E to show or hide it.`;
-  board.setSpeed(ANIMATION_SPEED[settings.animation] ?? 1);
+  board.setSpeed(settings.animation);
   const muteBtn = $('mute');
   muteBtn.setAttribute('aria-pressed', String(settings.muted));
   muteBtn.classList.toggle('muted', settings.muted);
