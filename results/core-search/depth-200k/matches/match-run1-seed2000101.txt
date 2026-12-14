@@ -1,0 +1,6 @@
+uci:chessbot-core@nodes=186800@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true@SeeOrder=true vs uci:chessbot-core@nodes=200000@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true after 300 opening pairs (fixed length, no early stop)
+Nodes A 186800, B 200000
+W/D/L 213/185/202
+Relative Elo (A minus B) +6.4  95% confidence sequence [-23.6, +36.3] (by opening pairs, valid at this length)
+Forfeits {"a": {}, "b": {}}
+Game digest e063d113151e480ddc1ca61929805d33bc92a6d31b99f657050a713a62794cd9

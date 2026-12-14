@@ -1,0 +1,63 @@
+{
+ "positions": 240,
+ "baseline": "selective,see,rfp,futility,checkext",
+ "network": true,
+ "sets": {
+  "baseline": {
+   "options": "selective,see,rfp,futility,checkext",
+   "median_nodes_to_depth": {
+    "6": 22311.5,
+    "7": 49269.0,
+    "8": 107971.5,
+    "9": 241515.5,
+    "10": 523928.0
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.483333333333333,
+    "200000": 8.325
+   }
+  },
+  "cm_see": {
+   "options": "selective,see,rfp,futility,checkext,counter,seeorder",
+   "median_nodes_to_depth": {
+    "6": 20793.0,
+    "7": 47353.5,
+    "8": 104558.5,
+    "9": 228867.0,
+    "10": 474079.5
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.554166666666666,
+    "200000": 8.379166666666666
+   }
+  },
+  "pvs": {
+   "options": "selective,see,rfp,futility,checkext,pvs",
+   "median_nodes_to_depth": {
+    "6": 20729.5,
+    "7": 45251.0,
+    "8": 103730.0,
+    "9": 220923.5,
+    "10": 459679.0
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.566666666666666,
+    "200000": 8.425
+   }
+  },
+  "cm_see_pvs": {
+   "options": "selective,see,rfp,futility,checkext,counter,seeorder,pvs",
+   "median_nodes_to_depth": {
+    "6": 18886.0,
+    "7": 42961.0,
+    "8": 96207.5,
+    "9": 228746.0,
+    "10": 471047.0
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.6375,
+    "200000": 8.379166666666666
+   }
+  }
+ }
+}
