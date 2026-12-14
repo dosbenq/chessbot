@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "note": "Opponent-scale estimate under these node limits; not a FIDE or Lichess rating.",
+  "subject_spec": "uci:chessbot-core@nodes=20000",
+  "opponent_spec": "uci:stockfish@nodes=100000@UCI_LimitStrength=true@UCI_Elo=1900@Threads=1@Hash=16",
+  "opponent_profile": "uci:stockfish@nodes=100000@UCI_LimitStrength=true@Threads=1@Hash=16",
+  "opponent_scale": "Stockfish UCI_Elo",
+  "opponent_level": 1900,
+  "opponent_version": "Stockfish 19",
+  "subject_name": "uci:chessbot-core@nodes=20000",
+  "opponent_name": "uci:stockfish@nodes=100000@UCI_LimitStrength=true@UCI_Elo=1900@Threads=1@Hash=16",
+  "games": 100,
+  "opening_pairs": 50,
+  "max_plies": 300,
+  "record": {
+    "wins": 22,
+    "draws": 11,
+    "losses": 67
+  },
+  "score_95": {
+    "estimate": 0.275,
+    "low": 0.1961,
+    "high": 0.3539,
+    "method": "opening-pair t interval, Hoeffding for zero variance"
+  },
+  "elo_offset_95": {
+    "estimate": -168.4,
+    "low": -245.1,
+    "high": -104.5
+  },
+  "opening_scores": [
+    {"opening_index": 0, "opening": ["e2e4", "b8c6", "g1f3", "d7d6", "d2d4", "g8f6", "b1c3", "c8g4"], "score": 0.0},
+    {"opening_index": 1, "opening": ["e2e4", "g7g6", "d2d4", "f8g7", "b1c3", "c7c6", "g1f3", "d7d5"], "score": 0.0},
+    {"opening_index": 2, "opening": ["e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5d6", "d2d4", "g8f6"], "score": 0.0},
+    {"opening_index": 3, "opening": ["d2d4", "d7d6", "g1f3", "g8f6", "c2c4", "b8d7", "b1c3", "e7e5"], "score": 1.0},
+    {"opening_index": 4, "opening": ["e2e4", "c7c5", "g1f3", "d7d6", "f1b5", "c8d7", "b5d7", "d8d7"], "score": 0.5},
+    {"opening_index": 5, "opening": ["e2e4", "e7e5", "f2f4", "e5f4", "g1f3", "g7g5", "h2h4", "g5g4"], "score": 0.0},
+    {"opening_index": 6, "opening": ["d2d4", "d7d5", "c2c4", "d5c4", "e2e4", "e7e5", "g1f3", "e5d4"], "score": 0.5},
+    {"opening_index": 7, "opening": ["e2e4", "c7c5", "g1f3", "e7e6", "d2d4", "c5d4", "f3d4", "a7a6", "f1d3", "g8f6"], "score": 0.0},
+    {"opening_index": 8, "opening": ["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "e4e5", "f6d7", "f2f4", "c7c5"], "score": 0.0},
+    {"opening_index": 9, "opening": ["b2b3", "e7e5", "c1b2", "b8c6", "e2e3", "d7d5", "f1b5", "f8d6"], "score": 0.25},
+    {"opening_index": 10, "opening": ["e2e4", "e7e5", "g1f3", "d7d6", "d2d4", "g8f6", "b1c3", "f8e7"], "score": 0.0},
+    {"opening_index": 11, "opening": ["e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5a5", "d2d4", "g8f6"], "score": 0.25},
+    {"opening_index": 12, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "f3g5", "d7d5"], "score": 0.5},
+    {"opening_index": 13, "opening": ["e2e4", "b7b6", "d2d4", "c8b7", "f1d3", "g8f6", "d1e2", "e7e6"], "score": 0.0},
+    {"opening_index": 14, "opening": ["c2c4", "g8f6", "b1c3", "e7e6", "e2e4", "d7d5", "e4e5", "d5d4"], "score": 0.5},
+    {"opening_index": 15, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8e7"], "score": 0.5},
+    {"opening_index": 16, "opening": ["e2e4", "e7e5", "f1c4", "g8f6", "d2d3", "c7c6", "g1f3", "d7d5"], "score": 0.5},
+    {"opening_index": 17, "opening": ["f2f4", "d7d5", "g1f3", "g8f6", "e2e3", "g7g6", "f1e2", "f8g7"], "score": 0.25},
+    {"opening_index": 18, "opening": ["e2e4", "e7e6", "g1f3", "d7d5", "e4e5", "c7c5", "b2b4", "c5b4"], "score": 0.25},
+    {"opening_index": 19, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6", "e1g1", "c8g4"], "score": 0.0},
+    {"opening_index": 20, "opening": ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "g8f6"], "score": 0.5},
+    {"opening_index": 21, "opening": ["e2e4", "c7c5", "g1f3", "e7e6", "d2d4", "c5d4", "f3d4", "b8c6", "b1c3", "d8c7"], "score": 0.5},
+    {"opening_index": 22, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "d2d4", "e5d4", "f3d4", "g8f6"], "score": 0.0},
+    {"opening_index": 23, "opening": ["c2c4", "e7e5", "g2g3", "g8f6", "f1g2", "d7d5", "c4d5", "f6d5"], "score": 0.0},
+    {"opening_index": 24, "opening": ["e2e4", "c7c5", "c2c3", "g8f6", "e4e5", "f6d5", "d2d4", "c5d4"], "score": 0.0},
+    {"opening_index": 25, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6"], "score": 0.25},
+    {"opening_index": 26, "opening": ["d2d4", "g8f6", "g1f3", "d7d5", "c1f4", "c7c5", "e2e3", "b8c6"], "score": 0.0},
+    {"opening_index": 27, "opening": ["d2d4", "g8f6", "c1g5", "f6e4", "g5f4", "c7c5", "f2f3", "d8a5"], "score": 0.0},
+    {"opening_index": 28, "opening": ["e2e4", "g8f6", "e4e5", "f6d5", "d2d4", "d7d6", "g1f3", "c8g4"], "score": 0.25},
+    {"opening_index": 29, "opening": ["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4"], "score": 0.5},
+    {"opening_index": 30, "opening": ["d2d4", "g8f6", "b1c3", "d7d5", "c1f4", "e7e6", "e2e3", "c7c5"], "score": 0.5},
+    {"opening_index": 31, "opening": ["c2c4", "c7c6", "e2e4", "d7d5", "e4d5", "c6d5", "b1c3", "g8f6"], "score": 0.0},
+    {"opening_index": 32, "opening": ["g1f3", "g8f6", "g2g3", "g7g6", "f1g2", "f8g7", "e1g1", "e8g8"], "score": 0.25},
+    {"opening_index": 33, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d4", "e5d4"], "score": 0.5},
+    {"opening_index": 34, "opening": ["c2c4", "g8f6", "g2g3", "c7c6", "f1g2", "d7d5", "g1f3", "c8f5"], "score": 0.0},
+    {"opening_index": 35, "opening": ["e2e4", "e7e5", "f2f4", "d7d5", "e4d5", "e5f4", "g1f3", "g8f6"], "score": 0.5},
+    {"opening_index": 36, "opening": ["d2d4", "d7d5", "b1c3", "g8f6", "c1g5", "b8d7", "e2e3", "e7e6"], "score": 0.0},
+    {"opening_index": 37, "opening": ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "b8c6"], "score": 0.5},
+    {"opening_index": 38, "opening": ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8"], "score": 0.75},
+    {"opening_index": 39, "opening": ["g1f3", "d7d5", "c2c4", "c7c6", "e2e3", "g8f6", "b1c3", "e7e6"], "score": 0.0},
+    {"opening_index": 40, "opening": ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c1g5", "f8e7"], "score": 0.25},
+    {"opening_index": 41, "opening": ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5"], "score": 0.5},
+    {"opening_index": 42, "opening": ["e2e4", "g8f6", "e4e5", "f6d5", "c2c4", "d5b6", "d2d4", "d7d6"], "score": 0.5},
+    {"opening_index": 43, "opening": ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c4d5", "e6d5", "c1g5", "f8e7"], "score": 0.5},
+    {"opening_index": 44, "opening": ["e2e4", "e7e5", "b1c3", "b8c6", "f1c4", "g8f6", "d2d3", "f8b4"], "score": 0.5},
+    {"opening_index": 45, "opening": ["c2c4", "e7e6", "g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "f8e7"], "score": 0.0},
+    {"opening_index": 46, "opening": ["e2e4", "c7c5", "g1f3", "b8c6", "d2d4", "c5d4", "f3d4", "g7g6", "b1c3", "f8g7"], "score": 0.0},
+    {"opening_index": 47, "opening": ["e2e4", "e7e5", "g1f3", "b8c6", "d2d4", "e5d4", "f3d4", "f8c5", "c1e3", "d8f6"], "score": 0.0},
+    {"opening_index": 48, "opening": ["b1c3", "d7d5", "e2e4", "d5d4", "c3e2", "e7e5", "d2d3", "b8c6"], "score": 1.0},
+    {"opening_index": 49, "opening": ["g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6"], "score": 0.5}
+  ],
+  "metadata": {
+    "git_commit": "da6ffdfa1a234baab4caa959d32c12d68a869f96",
+    "seed": 0,
+    "workers": 6,
+    "subject": {
+      "uci_id": {
+        "name": "chessbot-core",
+        "author": "chessbot"
+      },
+      "limit": {
+        "nodes": 20000
+      },
+      "options": {}
+    },
+    "opponent": {
+      "uci_id": {
+        "name": "Stockfish 19",
+        "author": "the Stockfish developers (see AUTHORS file)"
+      },
+      "limit": {
+        "nodes": 100000
+      },
+      "options": {
+        "UCI_LimitStrength": "true",
+        "UCI_Elo": "1900",
+        "Threads": "1",
+        "Hash": "16"
+      }
+    },
+    "stockfish_weakening_randomized": true
+  },
+  "rating_on_opponent_scale_95": {
+    "estimate": 1731.6,
+    "low": 1654.9,
+    "high": 1795.5
+  }
+}
