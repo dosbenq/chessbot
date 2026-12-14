@@ -13,11 +13,14 @@ set them separately (an equal-time match between engines of different speed);
 a spec that carries its own conflicting @nodes= is still refused. Both budgets
 are recorded in the log row of such a run.
 
---fixed-pairs N plays exactly N opening pairs with no early stop and reports
-W/D/L, the Elo estimate and its 95% interval over opening pairs (the arena's
-SequentialTest.interval, evaluated at N pairs). --exclude-log FILE (repeatable)
-skips the openings that the runs recorded in FILE played, so a confirmation uses
-fresh openings. Without these flags nothing differs from earlier versions.
+--fixed-pairs N plays exactly N opening pairs with no early stop (N up to the
+number of openings left) and reports W/D/L, the Elo estimate and two 95% intervals
+over opening pairs: the fixed-sample interval (arena.elo.paired_elo_difference,
+the headline for a length declared in advance) and the anytime-valid one
+(arena.sequential.fixed_pair_interval, about 1.5 times wider). --exclude-log FILE
+(repeatable) skips the openings that the runs recorded in FILE played, so a
+confirmation uses fresh openings. Without these flags nothing differs from
+earlier versions.
 
 --seed is required. It fixes the order in which openings are played, and the
 error guarantees assume that order is random and independent of the players.
@@ -30,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import multiprocessing
 import subprocess
 import sys
@@ -41,10 +45,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from chessbot.arena.elo import paired_elo_difference
 from chessbot.arena.match import DEFAULT_MAX_PLIES, GameTask, _run_task
 from chessbot.arena.openings_large import get_openings, select_openings
 from chessbot.arena.references import EngineStartError
-from chessbot.arena.sequential import SequentialTest
+from chessbot.arena.sequential import SequentialTest, fixed_pair_interval
 from chessbot.arena.spec import build_player
 
 LOG = ROOT / "chessbot" / "arena" / "data" / "experiments.jsonl"
@@ -68,27 +73,37 @@ def with_budget(spec: str, nodes: int) -> str:
     return spec
 
 
-# A fixed-length run never stops early. The test object is then used only for its
-# estimate and interval, so it gets thresholds it cannot cross and bets tuned to
-# these fixed hypotheses (the interval is valid for any bets fixed in advance).
-FIXED_ELO0, FIXED_ELO1, NEVER = 0.0, 20.0, sys.float_info.min
+# The Elo settings that tune the bets of the anytime-valid interval of a fixed-length run.
+# They are not hypotheses (nothing is tested) and are not recorded as such; the interval is
+# valid for any settings fixed in advance, and these are fixed_pair_interval's defaults.
+FIXED_ELO0, FIXED_ELO1 = 0.0, 20.0
 
 
-def fixed_pairs_limit(pairs: int, pool_size: int) -> int:
-    """The largest fixed length ``SequentialTest`` can report without stopping on its own.
+def _score_to_elo(score: float) -> float | None:
+    """Elo of a mean score, None at 0 or 1 (the same arithmetic the sequential test reports)."""
+    if 0.0 < score < 1.0:
+        return 400.0 * (math.log10(score) - math.log10(1.0 - score))
+    return None
 
-    Its bookkeeping cannot be fed after it stops, and the stop thresholds above are only
-    finite. A sweep (all pairs won, or all lost) is the fastest way to reach them, so feed
-    both and return the pair at which either would stop, or ``pairs`` if neither does.
+
+def fixed_length_intervals(pair_scores: list[float], pool_size: int, wins: int, draws: int,
+                           losses: int) -> dict:
+    """Both 95% intervals for a run of fixed length, from the pair scores in sampling order.
+
+    ``fixed_sample_pair_interval_95`` is ``paired_elo_difference`` (chessbot/arena/elo.py): each
+    opening pair is one observation, valid because the length was declared before play.
+    ``anytime_valid_interval_95`` is ``fixed_pair_interval`` (chessbot/arena/sequential.py): valid
+    however early a test stops, so wider. A sweep leaves the unmeasured end open (None).
     """
-    limit = pairs
-    for score in (1.0, 0.0):
-        test = SequentialTest(FIXED_ELO0, FIXED_ELO1, NEVER, NEVER, pairs, pool_size)
-        for k in range(1, pairs + 1):
-            if test.update(score) != "continue" and k < pairs:
-                limit = min(limit, k)
-                break
-    return limit
+    mean = sum(pair_scores) / len(pair_scores)
+    fixed = paired_elo_difference(pair_scores, wins, draws, losses)
+    return {
+        "score": mean,
+        "elo_a_minus_b": _score_to_elo(mean),
+        "fixed_sample_pair_interval_95": [fixed.low, fixed.high],
+        "anytime_valid_interval_95": list(fixed_pair_interval(
+            pair_scores, pool_size, 0.95, elo0=FIXED_ELO0, elo1=FIXED_ELO1)),
+    }
 
 
 def opening_ids_from_log(path: Path, ids: dict) -> set[int]:
@@ -160,6 +175,8 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
         max_pairs = fixed_pairs
     if min(workers, budget_a, budget_b, max_plies, max_pairs) < 1:
         raise ValueError("workers, nodes, max-plies and max-pairs must be positive")
+    if fixed and max_pairs > len(get_openings()):  # refuse before any game
+        raise ValueError(f"--fixed-pairs {max_pairs} is more than the {len(get_openings())} openings there are")
     a, b = with_budget(a, budget_a), with_budget(b, budget_b)
     # The arena's UCI names omit local paths. A and B may name the same player.
     names = [build_player(spec).name for spec in (a, b)]
@@ -174,14 +191,9 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
             raise ValueError(f"{max_pairs} pairs requested but only {len(remaining)} openings are "
                              f"left after excluding {len(population) - len(remaining)}")
         openings, pool_size = remaining[:max_pairs], len(remaining)
-    if fixed:  # refuse before any game, not after playing them all
-        limit = fixed_pairs_limit(max_pairs, pool_size)
-        if limit < max_pairs:
-            raise ValueError(f"--fixed-pairs {max_pairs} is more than the interval code can report "
-                             f"(its bookkeeping would stop after a sweep of {limit} pairs): use at most {limit}")
     # The unplayed openings are a uniform random sample of the pool that is left.
-    test = (SequentialTest(FIXED_ELO0, FIXED_ELO1, NEVER, NEVER, max_pairs, pool_size) if fixed
-            else SequentialTest(elo0, elo1, alpha, beta, max_pairs, pool_size))
+    test = None if fixed else SequentialTest(elo0, elo1, alpha, beta, max_pairs, pool_size)
+    pair_scores: list[float] = []
     wins = draws = losses = 0
     forfeits = {"a": Counter(), "b": Counter()}
     trace = hashlib.sha256()
@@ -214,22 +226,24 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
                     losses += 1
                 record = [game.opening_index, game.moves, game.result, game.termination]
                 trace.update(json.dumps(record, separators=(",", ":")).encode())
-            verdict = test.update(points / 2)
             if fixed:
-                if test.pairs < max_pairs and verdict != "continue":
-                    raise RuntimeError("the interval's bookkeeping stopped before the fixed length "
-                                       "on a long, one-sided match that the up-front check does not cover; "
-                                       "use fewer pairs")
-            elif verdict != "continue":
+                pair_scores.append(points / 2)
+            elif test.update(points / 2) != "continue":
                 break
 
-    low, high = test.interval()
+    if fixed:
+        both = fixed_length_intervals(pair_scores, pool_size, wins, draws, losses)
+        pairs, verdict, score, elo = len(pair_scores), "fixed", both["score"], both["elo_a_minus_b"]
+        interval = both["anytime_valid_interval_95"]  # what confidence_sequence_95 always held
+    else:
+        low, high = test.interval()
+        pairs, verdict, score, elo, interval = test.pairs, test.verdict, test.mean_score, test.elo_estimate, [low, high]
     report = {
         "a": names[0], "b": names[1], "nodes": budget_a, "seed": seed, "max_plies": max_plies,
         "elo0": elo0, "elo1": elo1, "alpha": alpha, "beta": beta, "max_pairs": max_pairs,
-        "population": pool_size, "pairs": test.pairs, "wins": wins, "draws": draws,
-        "losses": losses, "verdict": verdict, "score": test.mean_score,
-        "elo_a_minus_b": test.elo_estimate, "confidence_sequence_95": [low, high],
+        "population": pool_size, "pairs": pairs, "wins": wins, "draws": draws,
+        "losses": losses, "verdict": verdict, "score": score,
+        "elo_a_minus_b": elo, "confidence_sequence_95": interval,
         "forfeits": forfeits, "games_sha256": trace.hexdigest(),
     }
     if not extended:
@@ -237,12 +251,13 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
     # Extended rows also name both budgets, the mode and the exact openings played, so a
     # later --exclude-log can skip them. "nodes" stays only when the budgets are equal.
     report.update(nodes_a=budget_a, nodes_b=budget_b, mode="fixed" if fixed else "sequential",
-                  opening_ids=[ids[o] for o in openings[:test.pairs]])
+                  opening_ids=[ids[o] for o in openings[:pairs]])
     if budget_a != budget_b:
         del report["nodes"]
     if fixed:
-        report.update(verdict="fixed", fixed_pairs=fixed_pairs, elo0=None, elo1=None,
-                      alpha=None, beta=None)
+        report.update(fixed_pairs=fixed_pairs, elo0=None, elo1=None, alpha=None, beta=None,
+                      fixed_sample_pair_interval_95=both["fixed_sample_pair_interval_95"],
+                      anytime_valid_interval_95=both["anytime_valid_interval_95"])
     if exclude is not None:
         report["excluded_openings"] = len(exclude)
     return report
@@ -265,16 +280,29 @@ def describe(report: dict) -> str:
         interval = "census sweep " + ("(+inf)" if report["score"] else "(-inf)")
     else:
         interval = f"{left}, {right}"
-    if "mode" in report:  # a run that used --nodes-a/--nodes-b, --fixed-pairs or --exclude-log
-        fixed = report["mode"] == "fixed"
+    if report.get("mode") == "fixed":
+        def bounds(pair) -> str:  # open ends are None
+            lo, hi = pair
+            return (f"[{lo:+.1f}" if lo is not None else "(-inf") + ", " + (f"{hi:+.1f}]" if hi is not None else "+inf)")
+        anytime = interval if interval.startswith("census") else bounds(report["anytime_valid_interval_95"])
         return (
-            f"{report['a']} vs {report['b']} after {report['pairs']} opening pairs"
-            f"{' (fixed length, no early stop)' if fixed else ''}\n"
+            f"{report['a']} vs {report['b']} after {report['pairs']} opening pairs (fixed length, no early stop)\n"
             f"Nodes A {report['nodes_a']}, B {report['nodes_b']}\n"
-            f"W/D/L {report['wins']}/{report['draws']}/{report['losses']}"
-            f"{'' if fixed else '  Verdict ' + report['verdict']}\n"
-            f"Relative Elo (A minus B) {point}  95% confidence sequence {interval}"
-            f"{' (by opening pairs, valid at this length)' if fixed else ''}\n"
+            f"W/D/L {report['wins']}/{report['draws']}/{report['losses']}\n"
+            f"Relative Elo (A minus B) {point}\n"
+            f"95% fixed-sample interval over opening pairs {bounds(report['fixed_sample_pair_interval_95'])}"
+            f"  (headline for a length fixed in advance; elo.paired_elo_difference)\n"
+            f"95% anytime-valid confidence sequence {anytime}"
+            f"  (valid at any stopping time, so wider; sequential.fixed_pair_interval)\n"
+            f"Forfeits {json.dumps(report['forfeits'], sort_keys=True)}\n"
+            f"Game digest {report['games_sha256']}"
+        )
+    if "mode" in report:  # a run that used --nodes-a/--nodes-b or --exclude-log
+        return (
+            f"{report['a']} vs {report['b']} after {report['pairs']} opening pairs\n"
+            f"Nodes A {report['nodes_a']}, B {report['nodes_b']}\n"
+            f"W/D/L {report['wins']}/{report['draws']}/{report['losses']}  Verdict {report['verdict']}\n"
+            f"Relative Elo (A minus B) {point}  95% confidence sequence {interval}\n"
             f"Forfeits {json.dumps(report['forfeits'], sort_keys=True)}\n"
             f"Game digest {report['games_sha256']}"
         )
