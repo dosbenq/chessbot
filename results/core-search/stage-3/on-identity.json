@@ -1,0 +1,91 @@
+{
+ "searches": 9800,
+ "differing_output_lines": 0,
+ "searches_starting_in_check": 2422,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "options": "baseline",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "baseline",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "stage2all",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "stage2all",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "baseline",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "baseline",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "stage2all",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "stage2all",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "baseline",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "baseline",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "stage2all",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "stage2all",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  }
+ ]
+}

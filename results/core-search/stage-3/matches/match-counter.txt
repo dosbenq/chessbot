@@ -1,0 +1,6 @@
+uci:core-final@nodes=20290@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true vs uci:core-final@nodes=20000@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true after 1445 opening pairs
+Nodes A 20290, B 20000
+W/D/L 1182/596/1112  Verdict gain
+Relative Elo (A minus B) +8.4  95% confidence sequence [+0.1, +17.1]
+Forfeits {"a": {}, "b": {}}
+Game digest 02a9eadab6edab56a4d468c8dde04767be4628e23ccbfe345e9c3ca02ac48d9f
