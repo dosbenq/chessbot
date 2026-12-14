@@ -75,13 +75,16 @@ def test_default_run_writes_the_same_row_and_output_as_before(tmp_path):
     assert done.stdout == GOLDEN_STDOUT
     (row,) = rows(log)
     assert len(row.pop("commit")) == 40
-    assert row == GOLDEN_ROW  # same keys, same values: no new field on the default path
+    # Same keys and values as before, plus the one field #149 adds: A's score on each pair.
+    scores = row.pop("pair_scores")
+    assert len(scores) == 5 and sum(scores) / 5 == row["score"]
+    assert row == GOLDEN_ROW
 
 
 def test_default_screen_report_has_exactly_the_old_fields():
     report = run_test.screen("engine", "engine", nodes=64, elo0=0, elo1=20, alpha=0.05, beta=0.05,
                              max_pairs=2, seed=6, workers=1, max_plies=40)
-    assert set(report) == set(GOLDEN_ROW) - {"commit", "workers"}
+    assert set(report) == (set(GOLDEN_ROW) - {"commit", "workers"}) | {"pair_scores"}
     assert report["nodes"] == 64 and "mode" not in report and "opening_ids" not in report
     assert "Nodes A" not in run_test.describe(report)
 
@@ -393,3 +396,33 @@ def test_the_whole_pool_is_the_limit_and_more_is_refused_before_any_game(monkeyp
 
 def test_the_runner_no_longer_has_a_sweep_cap():
     assert not hasattr(run_test, "fixed_pairs_limit") and not hasattr(run_test, "NEVER")
+
+
+# ---------------------------------------------------------------- per-pair scores in the record
+
+def test_the_record_holds_pair_scores_aligned_with_openings_and_the_interval_is_recomputable(tmp_path, monkeypatch):
+    scores = [1.0, 0.5, 0.0, 1.0, 0.5, 0.5, 0.0]
+    fake_games(monkeypatch, scores)
+    log = tmp_path / "log.jsonl"
+    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=40, seed=5, workers=1, max_plies=30)
+    run_test.append_record(report, log, 1, "0" * 40)
+    seq = run_test.screen("greedy", "random", nodes=10, elo0=0, elo1=20, alpha=0.4, beta=0.4,
+                          max_pairs=40, seed=5, workers=1, max_plies=30, nodes_a=10)
+    run_test.append_record(seq, log, 1, "0" * 40)
+    fixed_row, seq_row = rows(log)
+    for row in (fixed_row, seq_row):
+        assert len(row["pair_scores"]) == row["pairs"] == len(row["opening_ids"])
+        assert row["pair_scores"] == [scores[i % len(scores)] for i in row["opening_ids"]]
+    # Recomputed from the written record, the fixed-sample interval is the one that was printed.
+    again = paired_elo_difference(fixed_row["pair_scores"], fixed_row["wins"], fixed_row["draws"], fixed_row["losses"])
+    assert [again.low, again.high] == fixed_row["fixed_sample_pair_interval_95"]
+    low, high = fixed_row["fixed_sample_pair_interval_95"]
+    assert f"95% fixed-sample interval over opening pairs [{low:+.1f}, {high:+.1f}]" in run_test.describe(fixed_row)
+    assert list(fixed_pair_interval(fixed_row["pair_scores"], fixed_row["population"])) == fixed_row["anytime_valid_interval_95"]
+
+
+def test_logs_with_and_without_pair_scores_both_serve_as_exclusion_logs(tmp_path):
+    old = write_log(tmp_path / "old.jsonl", old_row(3, 4))
+    new = write_log(tmp_path / "new.jsonl", {"opening_ids": [9, 8], "pair_scores": [0.5, 1.0]})
+    assert run_test.opening_ids_from_log(old, IDS) == {IDS[o] for o in select_openings(4, 3)}
+    assert run_test.opening_ids_from_log(new, IDS) == {8, 9}

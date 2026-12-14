@@ -193,7 +193,7 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
         openings, pool_size = remaining[:max_pairs], len(remaining)
     # The unplayed openings are a uniform random sample of the pool that is left.
     test = None if fixed else SequentialTest(elo0, elo1, alpha, beta, max_pairs, pool_size)
-    pair_scores: list[float] = []
+    pair_scores: list[float] = []  # A's mean score on each pair played, in play order
     wins = draws = losses = 0
     forfeits = {"a": Counter(), "b": Counter()}
     trace = hashlib.sha256()
@@ -226,9 +226,8 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
                     losses += 1
                 record = [game.opening_index, game.moves, game.result, game.termination]
                 trace.update(json.dumps(record, separators=(",", ":")).encode())
-            if fixed:
-                pair_scores.append(points / 2)
-            elif test.update(points / 2) != "continue":
+            pair_scores.append(points / 2)
+            if not fixed and test.update(points / 2) != "continue":
                 break
 
     if fixed:
@@ -245,6 +244,10 @@ def screen(a: str, b: str, *, nodes: int | None = None, elo0: float = FIXED_ELO0
         "losses": losses, "verdict": verdict, "score": score,
         "elo_a_minus_b": elo, "confidence_sequence_95": interval,
         "forfeits": forfeits, "games_sha256": trace.hexdigest(),
+        # One value per opening pair played, aligned with the openings in play order (the
+        # first ``pairs`` of select_openings(...), or ``opening_ids`` when present), so a
+        # pair-based interval can be recomputed from the record. Old rows lack this key.
+        "pair_scores": pair_scores,
     }
     if not extended:
         return report

@@ -124,7 +124,11 @@ observation):
 A sweep (every pair won, or every pair lost) leaves the unmeasured end open: the interval
 has one number and `null` (`+inf` or `-inf` in the text), and the estimate is `null`.
 Sequential screens report only the anytime-valid interval (`confidence_sequence_95`) and
-never the fixed-sample one, because their length is not fixed in advance. Rows have `mode`
+never the fixed-sample one, because their length is not fixed in advance. Every row also
+has `pair_scores`: A's mean score on each opening pair played (the two colour-reversed games
+averaged), in play order and aligned with `opening_ids` (for a row without that key, with the
+first `pairs` openings of the seeded order), so either interval can be recomputed from the
+log. Rows written before this key existed simply lack it. Rows have `mode`
 `"fixed"`, `verdict` `"fixed"` and null `elo0`, `elo1`, `alpha`, `beta`.
 
 **Fresh openings.** `--exclude-log FILE` (repeatable) removes from the seeded
