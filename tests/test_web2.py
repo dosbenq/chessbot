@@ -1595,3 +1595,302 @@ def test_launcher_builds_the_ladder():
             close = getattr(p.player, "close", None)
             if close:
                 close()
+
+
+# ------------------------------------------------------------ the review in plain language (#173)
+
+import re  # noqa: E402
+
+from chessbot.web2.explain import Voice, explain_move, summarise  # noqa: E402
+
+
+def ev_cp(cp):
+    return Evaluation(cp, None, 1, 0.0, "test")
+
+
+def ev_mate(n):
+    return Evaluation(None, n, 1, 0.0, "test")
+
+
+# Each case: a position, the move played, its label, the engine's scores before and after
+# (white's point of view), the engine's preferred line and its answer to the move played,
+# and the facts a person checked by hand on the board. Facts are asserted, not wording.
+# (kind, side, {field: value}) means: a fact of that kind, on that side, with at least those fields.
+EXPLAIN_CASES = [
+    ("fools_mate", "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2", "g2g4", "blunder",
+     ev_cp(-50), ev_mate(-1), ["e2e4"], ["d8h4"],
+     [("allows_mate", "played", {"in": 1, "line_mates": True})]),
+    ("back_rank", "4r1k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "d1d7", "blunder",
+     ev_cp(0), ev_mate(-1), ["h2h3"], ["e8e1"],
+     [("allows_mate", "played", {"in": 1, "back_rank": True})]),
+    ("knight_into_pawn", "rnbqkbnr/ppp2ppp/8/3pp3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 3", "f3d4", "blunder",
+     ev_cp(0), ev_cp(-300), ["e2e3"], ["e5d4"],
+     [("loses_material", "played", {"square": "d4", "piece": "knight", "loss": 3, "how": "moved_piece"})]),
+    ("ignored_threat", "rnbqkbnr/p1pp1ppp/8/1p2p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq b6 0 3", "a2a3", "blunder",
+     ev_cp(0), ev_cp(-300), ["c4b3"], ["b5c4"],
+     [("loses_material", "played", {"square": "c4", "piece": "bishop", "how": "ignored_threat"}),
+      ("saves_piece", "better", {"square": "c4", "piece": "bishop", "to": "b3"})]),
+    ("defender_moved", "4r1k1/8/8/4B3/8/5N2/8/6K1 w - - 0 1", "f3h4", "blunder",
+     ev_cp(100), ev_cp(-200), ["g1f2"], ["e8e5"],
+     [("loses_material", "played", {"square": "e5", "piece": "bishop", "how": "defender_moved", "loss": 3})]),
+    ("fork_allowed", "6k1/8/8/4n3/8/8/5P1P/2Q3K1 w - - 0 1", "c1d2", "blunder",
+     ev_cp(800), ev_cp(-100), ["c1c4"], ["e5f3", "g1g2", "f3d2"],
+     [("loses_material", "played", {"square": "d2", "piece": "queen", "loss": 9}),
+      ("fork", "played", {"square": "f3", "piece": "knight", "check": True})]),
+    ("pin_allowed", "4kb2/8/8/8/8/2N5/PP1P4/4K3 w - - 0 1", "d2d3", "inaccuracy",
+     ev_cp(300), ev_cp(250), ["a2a3"], ["f8b4"],
+     [("pin", "played", {"pinned": "c3", "behind": "e1", "absolute": True})]),
+    ("skewer_allowed", "7k/8/8/6Q1/8/b4K2/8/8 w - - 0 1", "f3e3", "blunder",
+     ev_cp(600), ev_cp(-300), ["f3f4"], ["a3c1", "e3e4", "c1g5"],
+     [("skewer", "played", {"front": "e3", "behind": "g5"}),
+      ("loses_material", "played", {"square": "g5", "piece": "queen"})]),
+    ("promotion_allowed", "1R6/8/7k/8/8/8/1p6/7K w - - 0 1", "b8a8", "blunder",
+     ev_cp(450), ev_cp(-400), ["b8b2"], ["b2b1q"],
+     [("allows_promotion", "played", {"square": "b2"})]),
+    ("gives_up_castling", "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "e1e2", "inaccuracy",
+     ev_cp(30), ev_cp(-20), ["e1g1"], ["f6e4"],
+     [("gives_up_castling", "played", {}), ("castles", "better", {"file": "e"})]),
+    ("knight_rim", chess.STARTING_FEN, "g1h3", "inaccuracy",
+     ev_cp(30), ev_cp(-20), ["g1f3"], ["e7e5"],
+     [("knight_rim", "played", {"square": "h3", "reach": 4, "better_square": "f3", "better_reach": 8}),
+      ("develops", "better", {"piece": "knight", "to": "f3"})]),
+    ("early_queen", "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "d1h5", "inaccuracy",
+     ev_cp(30), ev_cp(-30), ["g1f3"], ["g7g6"],
+     [("early_queen", "played", {"square": "h5", "chased_by": "...g6"})]),
+    ("same_piece_twice", "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "f3g5", "inaccuracy",
+     ev_cp(40), ev_cp(-20), ["f1c4"], ["d7d5"],
+     [("same_piece_twice", "played", {"piece": "knight", "square": "g5"}),
+      ("develops", "better", {"piece": "bishop", "to": "c4"})]),
+    ("knight_fork_missed", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "e1e2", "blunder",
+     ev_cp(300), ev_cp(-200), ["d5c7", "e8d7", "c7a8"], ["a8a5"],
+     [("fork", "better", {"square": "c7", "check": True}),
+      ("wins_material", "better", {"gain": 5})]),
+    ("pin_missed", "4k3/3n4/8/8/8/8/8/4KB2 w - - 0 1", "e1d1", "inaccuracy",
+     ev_cp(100), ev_cp(50), ["f1b5"], ["e8e7"],
+     [("pin", "better", {"pinned": "d7", "behind": "e8", "absolute": True})]),
+    ("skewer_missed", "8/q2k4/8/8/8/8/8/4K2R w - - 0 1", "e1d2", "blunder",
+     ev_cp(400), ev_cp(-400), ["h1h7", "d7c6", "h7a7"], ["a7g1"],
+     [("skewer", "better", {"front": "d7", "behind": "a7"}), ("wins_material", "better", {"gain": 9})]),
+    ("discovered_missed", "4q1k1/8/8/8/4N3/8/8/4RK2 w - - 0 1", "f1g2", "blunder",
+     ev_cp(300), ev_cp(-100), ["e4c5", "e8e1", "f1e1"], ["e8e4"],
+     [("discovered", "better", {"target": "e8", "square": "e1", "moved": "c5"}),
+      ("wins_material", "better", {"gain": 4})]),
+    ("mate_in_one_missed", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "g1f1", "blunder",
+     ev_mate(1), ev_cp(500), ["a1a8"], ["g8f8"],
+     [("mates", "better", {"in": 1})]),
+    ("mate_in_two_missed", "6k1/8/8/8/8/8/R7/1R4K1 w - - 0 1", "g1g2", "inaccuracy",
+     ev_mate(2), ev_mate(3), ["a2a7", "g8f8", "b1b8"], ["g8f8"],
+     [("forces_mate", "better", {"in": 2, "line_mates": True})]),
+    ("free_pawn_missed", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "b1c3", "inaccuracy",
+     ev_cp(100), ev_cp(20), ["f3e5", "d7d6", "e5f3"], ["b8c6"],
+     [("wins_material", "better", {"gain": 1, "takes": "e5", "taken": "pawn"})]),
+    ("trade_instead_of_losing", "rnbqkb1r/pppp1pp1/5n1p/4p1B1/4P3/8/PPPP1PPP/RN1QKBNR w KQkq - 0 4", "a2a3", "blunder",
+     ev_cp(0), ev_cp(-300), ["g5f6", "d8f6"], ["h6g5"],
+     [("loses_material", "played", {"square": "g5", "piece": "bishop", "how": "ignored_threat"}),
+      ("trades_instead", "better", {"piece": "bishop", "for": "knight", "square": "f6"})]),
+    ("trade_when_ahead", "3q1rk1/5ppp/8/8/8/8/5PPP/RR1Q2K1 w - - 0 1", "h2h3", "inaccuracy",
+     ev_cp(600), ev_cp(550), ["d1d8", "f8d8"], ["d8d1"],
+     [("trade_when_ahead", "better", {"lead": 5, "piece": "queen", "square": "d8"})]),
+    ("castle_off_open_file", "r1bqk2r/pppp1ppp/2n2n2/2b5/2B5/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5", "h2h3", "inaccuracy",
+     ev_cp(50), ev_cp(0), ["e1g1"], ["d8e7"],
+     [("castles", "better", {"file": "e", "open": True})]),
+    ("passed_pawn_push", "8/8/8/3P4/8/8/k7/4K3 w - - 0 1", "e1d2", "inaccuracy",
+     ev_cp(600), ev_cp(500), ["d5d6"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d6", "promotes": False, "seventh": False})]),
+    ("passed_pawn_seventh", "8/8/3P4/8/8/8/k7/4K3 w - - 0 1", "e1d2", "inaccuracy",
+     ev_cp(700), ev_cp(600), ["d6d7"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d7", "seventh": True})]),
+    ("promotes", "8/3P4/8/8/8/8/k7/4K3 w - - 0 1", "e1d2", "mistake",
+     ev_cp(900), ev_cp(800), ["d7d8q"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d8", "promotes": True})]),
+    ("develops", chess.STARTING_FEN, "a2a3", "inaccuracy",
+     ev_cp(30), ev_cp(-10), ["g1f3"], ["e7e5"],
+     [("develops", "better", {"piece": "knight", "to": "f3"})]),
+    ("centre", chess.STARTING_FEN, "h2h4", "inaccuracy",
+     ev_cp(30), ev_cp(-10), ["e2e4"], ["d7d5"],
+     [("centre", "better", {"square": "e4"})]),
+    ("check_only", "6k1/8/8/8/8/8/8/R5K1 w - - 0 1", "g1g2", "inaccuracy",
+     ev_cp(500), ev_cp(450), ["a1a8"], ["g8f7"],
+     [("check", "better", {"square": "a8"})]),
+    ("relative_pin_missed", "3qk3/8/8/3n4/8/8/8/R3K3 w - - 0 1", "e1e2", "inaccuracy",
+     ev_cp(-300), ev_cp(-350), ["a1d1"], ["d5c3"],
+     [("pin", "better", {"pinned": "d5", "behind": "d8", "absolute": False})]),
+    ("black_knight_hangs", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/3P1N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", "f6d5", "blunder",
+     ev_cp(0), ev_cp(300), ["b8c6"], ["e4d5"],
+     [("loses_material", "played", {"square": "d5", "piece": "knight", "how": "moved_piece", "by": "exd5"})]),
+    ("capture_loses_piece", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/3P4/PPP2PPP/RNBQKBNR b KQkq - 0 3", "f6e4", "blunder",
+     ev_cp(0), ev_cp(200), ["b8c6"], ["d3e4"],
+     [("loses_material", "played", {"square": "e4", "piece": "knight", "how": "moved_piece", "took": "pawn"})]),
+    ("scholars_mate", "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3", "g8f6", "blunder",
+     ev_cp(50), ev_mate(1), ["g7g6"], ["h5f7"],
+     [("allows_mate", "played", {"in": 1, "line_mates": True})]),
+    ("defender_of_rook_moved", "6k1/5ppp/8/8/8/8/1q3PPP/R3R1K1 w - - 0 1", "e1e3", "blunder",
+     ev_cp(100), ev_cp(-400), ["a1b1"], ["b2a1"],
+     [("loses_material", "played", {"square": "a1", "piece": "rook", "how": "defender_moved", "loss": 5})]),
+    ("rook_already_attacked", "r5k1/5ppp/8/8/8/8/1q3PPP/R3R1K1 w - - 0 1", "g1f1", "blunder",
+     ev_cp(-400), ev_cp(-900), ["a1b1"], ["b2a1", "e1a1", "a8a1"],
+     [("loses_material", "played", {"square": "a1", "piece": "rook", "how": "ignored_threat"})]),
+    ("praise_fork", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7", "best",
+     ev_cp(300), ev_cp(300), [], ["e8d7", "c7a8"],
+     [("fork", "better", {"square": "c7"})]),
+    ("praise_mate", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", "best",
+     ev_mate(1), Evaluation(None, None, 0, 0.0, "t", winner="white"), [], [],
+     [("mates", "better", {"in": 1})]),
+]
+
+
+def _explain_case(case, human=True):
+    _, fen, played, label, before, after, best, reply, _ = case
+    board = chess.Board(fen)
+    return explain_move(board, chess.Move.from_uci(played), label, before, after, best, reply,
+                        Voice(human, "Atlas"), seed="test")
+
+
+def test_the_hand_checked_set_covers_every_motif():
+    assert len(EXPLAIN_CASES) >= 30
+    kinds = {kind for case in EXPLAIN_CASES for kind, _, _ in case[-1]}
+    for motif in ("allows_mate", "loses_material", "fork", "pin", "skewer", "discovered", "allows_promotion",
+                  "gives_up_castling", "mates", "forces_mate", "wins_material", "saves_piece", "trades_instead",
+                  "trade_when_ahead", "castles", "passed_pawn", "develops", "centre", "check", "knight_rim",
+                  "early_queen", "same_piece_twice"):
+        assert motif in kinds, motif
+    for case in EXPLAIN_CASES:  # every case is a legal position and legal lines
+        board = chess.Board(case[1])
+        assert board.is_valid(), case[0]
+        assert chess.Move.from_uci(case[2]) in board.legal_moves, case[0]
+
+
+@pytest.mark.parametrize("case", EXPLAIN_CASES, ids=[c[0] for c in EXPLAIN_CASES])
+def test_explanations_state_the_hand_checked_facts(case):
+    result = _explain_case(case)
+    assert result is not None, case[0]
+    facts = [f.public() for f in result.facts]
+    for kind, side, fields in case[-1]:
+        matching = [f for f in facts if f["kind"] == kind and f["side"] == side]
+        assert matching, f"{case[0]}: no {kind} ({side}) in {facts}"
+        assert any(all(f.get(k) == v for k, v in fields.items()) for f in matching), f"{case[0]}: {matching} lacks {fields}"
+    assert result.played  # there is always something to read
+    if case[3] != "best":
+        assert result.swing and "→" in result.swing
+
+
+PIECE_PHRASE = re.compile(r"\b(king|queen|rook|bishop|knight|pawn) on ([a-h][1-8])\b")
+SQUARE = re.compile(r"\b([a-h][1-8])\b")
+
+
+def assert_names_only_what_is_there(result):
+    """Every "<piece> on <square>" in the text is on that square in one of the positions the
+    explanation is about (before or after the move, or along one of the engine's lines), and
+    every square named is a square some fact refers to or a square of a move in those lines."""
+    text = " ".join(t for t in (result.played, result.better or "") if t)
+    boards = list(result.boards.values())
+    for name, square in PIECE_PHRASE.findall(text):
+        sq = chess.parse_square(square)
+        assert any(b.piece_type_at(sq) == chess.PIECE_NAMES.index(name) for b in boards), (name, square, text)
+    known = set()
+    for f in result.facts:
+        for value in f.public().values():
+            for item in (value if isinstance(value, list) else [value]):
+                if isinstance(item, str):
+                    known.update(SQUARE.findall(item))
+    for b in boards:
+        for m in b.legal_moves:
+            known.update((chess.square_name(m.from_square), chess.square_name(m.to_square)))
+    for square in SQUARE.findall(text):
+        assert square in known, (square, text)
+
+
+@pytest.mark.parametrize("case", EXPLAIN_CASES, ids=[c[0] for c in EXPLAIN_CASES])
+def test_explanations_never_name_a_piece_or_square_that_is_not_there(case):
+    for human in (True, False):
+        result = _explain_case(case, human)
+        if result is not None:
+            assert_names_only_what_is_there(result)
+
+
+def test_explanation_wording_is_stable_and_speaks_to_the_right_side():
+    case = next(c for c in EXPLAIN_CASES if c[0] == "knight_into_pawn")
+    first, again = _explain_case(case), _explain_case(case)
+    assert first.played == again.played and first.better == again.better  # the same every time it is drawn
+    mine, theirs = _explain_case(case, True), _explain_case(case, False)
+    assert "your knight on d4" in mine.played.lower() and "Atlas's knight on d4" in theirs.played
+    # No engine jargon and no centipawns in the main text.
+    for c in EXPLAIN_CASES:
+        r = _explain_case(c)
+        text = (r.played + " " + (r.better or "")).lower()
+        assert not re.search(r"centipawn|\bcp\b|[+-]\d+\.\d|\bnodes?\b|\bply\b|\bpv\b", text), (c[0], text)
+
+
+def test_moves_that_are_fine_get_no_explanation_or_only_concrete_praise():
+    board = chess.Board()
+    assert explain_move(board, chess.Move.from_uci("e2e4"), "good", ev_cp(30), ev_cp(30), ["d2d4"], ["e7e5"],
+                        Voice(True)) is None
+    assert explain_move(board, chess.Move.from_uci("e2e4"), "best", ev_cp(30), ev_cp(30), [], ["e7e5"],
+                        Voice(True)) is None  # nothing concrete to praise
+    praise = _explain_case(next(c for c in EXPLAIN_CASES if c[0] == "praise_fork"))
+    assert "fork" in praise.played
+
+
+def test_material_is_claimed_only_when_the_engine_agrees():
+    # The same knight blunder, but the engine's score after it does not show the piece lost:
+    # nothing about losing a knight is said.
+    case = next(c for c in EXPLAIN_CASES if c[0] == "knight_into_pawn")
+    board = chess.Board(case[1])
+    result = explain_move(board, chess.Move.from_uci("f3d4"), "inaccuracy", ev_cp(0), ev_cp(-60), ["e2e3"], ["e5d4"],
+                          Voice(True))
+    assert not any(f.kind == "loses_material" for f in result.facts)
+    assert "knight" not in result.played
+
+
+def test_game_summary_names_turning_points_and_things_to_work_on():
+    moves = []
+    for i, case in enumerate(EXPLAIN_CASES[:8]):
+        result = _explain_case(case)
+        moves.append({"ply": 2 * i + 1, "color": "white", "san": case[2], "label": case[3], "loss": 0.3 if case[3] == "blunder" else 0.06,
+                      "explain": result.public()})
+    summary = summarise(moves, "white", "Atlas")
+    assert summary["turning_points"] and len(summary["turning_points"]) <= 3
+    assert all("(you, blunder)" in t["text"] for t in summary["turning_points"])
+    assert 1 <= len(summary["work_on"]) <= 2
+    assert "flagged" in summary["overview"]
+    clean = summarise([], "white", "Atlas")
+    assert clean["turning_points"] == [] and "no move" in clean["overview"]
+
+
+def test_full_reviewed_games_have_an_explanation_for_every_flagged_move():
+    """A few whole games against the greedy built-in, reviewed by the Python engine: every move
+    the review flags has an explanation, none names anything that is not on the board, the
+    game summary is there, and nothing of it is sent while the game is in progress."""
+    from chessbot.web.game import BuiltinGreedy
+
+    for seed in (1, 2, 3):
+        rng = random.Random(seed)
+        service = analysis_service(None, BuiltinGreedy(seed=seed), reviewer=PythonAnalyzer(400))
+        gid = service.new_game("white", "p0")["game"]["id"]
+        for _ in range(14):
+            game = service._games[gid]
+            if game.over:
+                break
+            moves = list(game.board.legal_moves)
+            captures = [m for m in moves if game.board.is_capture(m)]
+            move = rng.choice(captures if captures and rng.random() < 0.5 else moves)
+            service.move(gid, move.uci(), ply=len(game.board.move_stack))
+            assert service.wait_idle(gid, 30)
+            assert service.state(gid)["game"]["review"] is None  # nothing during the game
+        if not service._games[gid].over:
+            service.resign(gid)
+        service.start_review(gid)
+        service._games[gid].review.thread.join(240)
+        review = service.state(gid)["game"]["review"]
+        assert review["state"] == "done" and review["summary_text"] is not None
+        flagged = [m for m in review["moves"] if m.get("label") in ("inaccuracy", "mistake", "blunder")]
+        assert flagged, "these games should contain mistakes"
+        boards = service._games[gid].review.boards
+        for m in flagged:
+            assert m.get("explain") and m["explain"]["played"], m
+            board = boards[m["ply"] - 1]
+            again = explain_move(board, chess.Move.from_uci(m["uci"]), m["label"], service._games[gid].review.evals[m["ply"] - 1],
+                                 service._games[gid].review.evals[m["ply"]], (), (), Voice(True))
+            assert again is not None
+            assert_names_only_what_is_there(again)
+        service.close()

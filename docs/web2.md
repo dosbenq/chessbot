@@ -275,8 +275,12 @@ SIGTERM.
     * for each side, the count of each label and the average loss.
   * **The line.** Neither engine reports a principal variation, so the line is the
     engine's preferred move followed by the engine's own next three moves, each
-    asked at a tenth of the review budget. This is done for the player's moves
-    only.
+    asked at a tenth of the review budget. In a second pass, after every position
+    has its evaluation (so the evaluations stay exactly what the engine gave), the
+    same is done for every flagged move of either side: the engine's preferred line,
+    and its line after the move that was played (its best answer and the three moves
+    it expects next). For each of your moves the engine chose, its line after the move
+    is spelled out too, for praise.
   * **The labels** are measured in winning chances on the same curve as the bar.
     The loss of a move is the mover's share of the bar before the move minus after
     it (never below 0):
@@ -297,9 +301,64 @@ SIGTERM.
   * **Only after the game.** The engine's opinion of the moves is sent only for a
     game that is over. During a game nothing beyond the evaluation bar's number is
     revealed: no preferred move and no arrow.
+* **The review in plain language (#173).** Every move the review flags (inaccuracy,
+  mistake, blunder), yours or the bot's, gets a short explanation, written on the
+  server by `chessbot/web2/explain.py` once the engine has finished:
+  * **What you played and what went wrong**, for example "This ignores the threat to
+    your queen on h5; ...gxh5 wins the queen." or "This takes the pawn, but your queen
+    on d4 is then lost to Bxd4: the queen for a pawn."
+  * **What the engine suggests and what it achieves**, for example "Qd1 was stronger:
+    it gets the queen away from the attack." or "The engine prefers Nc7+: the knight
+    checks the king and hits the rook on a8 (a fork), winning a rook."
+  * **The lines in notation**, smaller, underneath: the engine's line, its expected
+    answer to the move played, and the evaluation before and after (the number only
+    here, never in the main text).
+  * **Praise** for one of your moves only when there is something concrete: it mates,
+    it is a fork, pin, skewer or discovered attack, or it wins at least a piece. A
+    recapture is never praised. (The engine cannot report a second-best move, so "the
+    only move" is never claimed.)
+  * **A summary of the game**: how many of your moves were flagged, up to three
+    turning points (the biggest mistakes of either side, each one click away), and one
+    or two things to work on, chosen from what went wrong in your moves (pieces left
+    en prise, mates allowed, back rank, forks, pins, missed wins, missed mates, king
+    safety, development).
+
+  **How a statement is checked.** Each sentence is built from a fact that a function
+  has verified on the board it is about, with python-chess; the wording is assembled
+  from the facts, with a few phrasings for each kind picked by the game and the move
+  (so a review does not read like a form, and is the same every time it is drawn):
+  * *Material* is counted along the engine's own line, with an exchange the line
+    stops in the middle of played out on that square. A loss is claimed only if the
+    line loses it compared with the engine's preferred line (material lost either way
+    was not lost by this move), and only if the engine's score shows at least half of
+    it. A win likewise. "The queen" or "a rook" is said only if that piece is taken in
+    the line; a mixed exchange is described as such ("two rooks for the queen").
+  * *Why it was lost*: the piece is the one that just moved, or the piece that moved
+    was its only guard, or it was already attacked (static exchange evaluation with
+    the other side to move) and the move did nothing about it, or it is undefended.
+  * *Tactics*, read from the position after the move: a **fork** (one piece attacking
+    two or more that it could win, or the king and one), a **pin** (a line piece
+    attacking a piece with the king or a more valuable piece behind it, and the pinned
+    piece cannot simply take it), a **skewer** (the more valuable piece, or the king,
+    in front), a **discovered attack** (another line piece now attacking something it
+    did not), **check**, **mate** (the engine's mate score, and the line ending in
+    checkmate when it does), a **back-rank mate**, **promotion**.
+  * *Quieter reasons*, only when no tactic was found: castling (and whether the
+    king's file was open or half-open), a passed pawn past the middle of the board,
+    development of a knight or bishop in the first twelve moves, a pawn to the
+    centre, trading when ahead, a knight put on the edge (with the squares it reaches
+    there and on the engine's square), an early queen (and the move that chases it),
+    the same piece moved twice while a knight or bishop is still at home.
+  * Where nothing is verified, the text says only what the engine thinks ("The engine
+    counts this as a mistake: you go from about equal to clearly worse.") and gives
+    its main answer. In a game that was already decided the winning-chances scale
+    hardly moves, so a quiet move there is not called good, and a flagged one says so.
+
+  Nothing of this exists while a game is in progress: the review, and with it every
+  explanation, is built only for a finished game.
 * **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
   Audio: no sound files. They cover move, capture, castle, check, promotion, win,
-  loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
+  loss, draw, a cancelled pre-move, a refused move, game start and low time on your clock. There is a mute
   switch (also the M key) and a volume control.
 * **Keyboard.** With the board focused, the arrow keys move a cursor and Enter or
   Space picks up and puts down a piece. You can also type moves in standard notation
@@ -412,6 +471,15 @@ needs no new dependency.
     budget shrinks as its clock runs down, is capped by the level, and the bot never
     runs out of time through its own slowness; a real timer ends a game with no request;
     the time controls offered over HTTP and a bad one refused;
+  * the review in plain language: 37 hand-made positions, each checked by hand on a
+    board, covering every motif above; for each the facts are asserted (kinds,
+    squares, pieces, amounts), not the wording; a property test that no explanation
+    names a piece on a square where it is not (in any position it talks about) or a
+    square no fact or move refers to, for both voices; the wording is stable and has
+    no engine jargon or numbers; material is not claimed when the engine's score does
+    not show it; good moves get no text and praise needs a concrete reason; the game
+    summary; and three whole games, reviewed by the Python engine, in which every
+    flagged move has an explanation and nothing appears during the game;
   * the game review: refused while the game is in progress; its values equal
     independent calls to the same engine at the same budget; the labels follow the
     thresholds; a replaced game's review is cancelled and its thread ends; and a

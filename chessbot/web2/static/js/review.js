@@ -18,13 +18,41 @@ export function drawReview(review, ply, onPick) {
   card.hidden = !review;
   if (!review) return;
   const progress = review.state === 'running'
-    ? `analysing ${review.done} of ${review.total} positions…`
+    ? (review.phase === 'explaining' ? 'writing the explanations…' : `analysing ${review.done} of ${review.total} positions…`)
     : review.state === 'done' ? `${review.engine}`
       : review.state === 'failed' ? `the engine failed: ${review.error}` : 'stopped';
   $('review-progress').textContent = progress;
   drawGraph(review, ply, onPick);
   drawMove(review, ply);
+  drawStory(review, onPick);
   drawSummary(review);
+}
+
+/** The whole game in plain language: an overview, the turning points (click to go there), what to work on. */
+let storyKey = '';
+function drawStory(review, onPick) {
+  const box = $('review-story');
+  const story = review.summary_text;
+  box.hidden = !story;
+  if (!story) return;
+  const key = JSON.stringify(story);
+  if (key === storyKey) return;
+  storyKey = key;
+  let html = `<p>${esc(story.overview)}</p>`;
+  if (story.turning_points.length) {
+    html += '<p class="story-head">Turning points</p><ul class="turning">'
+      + story.turning_points.map((t) => `<li><button type="button" class="linkish" data-ply="${t.ply}">${esc(t.text)}</button></li>`).join('')
+      + '</ul>';
+  }
+  if (story.work_on.length) {
+    html += '<p class="story-head">Things to work on</p><ul>' + story.work_on.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>';
+  }
+  const body = $('review-story-body');
+  body.innerHTML = html;
+  body.onclick = (e) => {
+    const ply = e.target.closest('[data-ply]')?.dataset.ply;
+    if (ply) onPickRef(Number(ply));
+  };
 }
 
 function drawGraph(review, ply, onPick) {
@@ -91,9 +119,30 @@ function drawMove(review, ply) {
     html += ' <span class="lbl">analysing…</span>';
   }
   html += '</p>';
-  if (before && after) html += `<p>Evaluation ${esc(before.label)} → ${esc(after.label)} (white's view).</p>`;
-  if (m.best && m.line && m.line.length) {
-    html += `<p>The engine preferred <b>${esc(m.line[0])}</b>: <span class="pv">${m.line.map(esc).join(' ')}</span></p>`;
+  const ex = m.explain;
+  if (ex) {
+    html += `<p class="ex-played">${esc(ex.played)}</p>`;
+    if (ex.better) html += `<p class="ex-better">${esc(ex.better)}</p>`;
+    const small = [];
+    if (ex.line) small.push(`Engine's line: <span class="pv">${esc(ex.line)}</span>`);
+    if (ex.reply_line) small.push(`Expected answer to ${esc(m.san)}: <span class="pv">${esc(ex.reply_line)}</span>`);
+    if (before && after) small.push(`Evaluation ${esc(before.label)} → ${esc(after.label)} (white's view)${ex.swing ? `; for the mover: ${esc(ex.swing)}` : ''}`);
+    html += `<div class="ex-detail">${small.map((x) => `<p>${x}</p>`).join('')}</div>`;
+  } else {
+    // In a game that is already decided the scale barely moves, so a label says little: say so.
+    const share = before ? (m.color === 'white' ? before.share : 1 - before.share) : 0.5;
+    const decided = share < 0.12 ? 'lost' : share > 0.88 ? 'won' : '';
+    if (m.label === 'best') html += '<p class="ex-played">The engine\'s own choice.</p>';
+    else if (m.label === 'good' && !decided) html += '<p class="ex-played">Close to the engine\'s own choice: it sees little difference.</p>';
+    else if (decided && m.label !== 'good') {
+      html += `<p class="ex-played">The game was already ${decided} for ${m.color} here, so the engine's scale hardly moves.</p>`;
+    }
+    const small = [];
+    if (m.best && m.line && m.line.length && m.label !== 'best' && m.label !== 'good') {
+      small.push(`The engine preferred <b>${esc(m.line[0])}</b>: <span class="pv">${m.line.map(esc).join(' ')}</span>`);
+    }
+    if (before && after) small.push(`Evaluation ${esc(before.label)} → ${esc(after.label)} (white's view)`);
+    html += `<div class="ex-detail">${small.map((x) => `<p>${x}</p>`).join('')}</div>`;
   }
   box.innerHTML = html;
 }

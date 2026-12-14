@@ -41,6 +41,7 @@ from chessbot.web.game import Preset
 import dataclasses
 
 from chessbot.web2.analysis import LABELS, classify, move_loss, spell_line
+from chessbot.web2.explain import FLAGGED, Voice, explain_move, summarise
 from chessbot.web2.clock import MAX_BASE_MS, MAX_INC_MS, MIN_BASE_MS, PRESET_CONTROLS, GameClock, TimeControl, node_budget
 
 PROMOTION_LETTERS = {"q": chess.QUEEN, "r": chess.ROOK, "b": chess.BISHOP, "n": chess.KNIGHT}
@@ -241,6 +242,9 @@ class Review:
     cancel: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
     cache: tuple | None = None
+    phase: str = "positions"  # positions, then explaining (the second pass), then done
+    explanations: dict = field(default_factory=dict)  # move index -> explanation (public dict)
+    summary_text: dict | None = None  # the whole game in plain language
 
 
 class GameService:
@@ -588,8 +592,71 @@ class GameService:
                 review.evals[i] = result
                 review.done = i + 1
                 if review.done == len(review.boards):
-                    review.state = "done"
+                    review.phase = "explaining"
                 self._bump(game)  # progress pushed on the event stream
+        self._explain_worker(game, review)
+
+    def _explain_worker(self, game: Game, review: "Review") -> None:
+        """The second pass: for each flagged move (and each of the human's best moves), the
+        engine's line after the move and, for the bot's moves, its preferred line; then the
+        plain-language explanations (chessbot/web2/explain.py). The evaluations themselves
+        are not touched. The engine is asked at a tenth of the review budget per move, one
+        review at a time, with no game lock held."""
+        nodes = max(1, getattr(self.reviewer, "nodes", 10_000) // 10)
+        moves = list(game.board.move_stack)
+        human = game.human
+        work = []
+        for i, move in enumerate(moves):
+            before, after = review.evals[i], review.evals[i + 1]
+            if before is None or after is None:
+                continue
+            board = review.boards[i]
+            label = classify(move_loss(before, after, board.turn == chess.WHITE), played_best=before.best == move.uci())
+            if label in FLAGGED or (label == "best" and board.turn == human):
+                work.append((i, move, label))
+        lines: dict[int, tuple] = {}
+        for i, move, label in work:
+            if review.cancel.is_set():
+                return
+            before, after = review.evals[i], review.evals[i + 1]
+            board, after_board = review.boards[i], review.boards[i + 1]
+            with self._review_engine:
+                if review.cancel.is_set():
+                    return
+                try:
+                    best_line = tuple(before.pv) if len(before.pv) > 1 else ()
+                    if label in FLAGGED and before.best and before.best != move.uci() and not best_line:
+                        best_line = spell_line(self.reviewer, board, before.best, 3, nodes)
+                    reply_line = ()
+                    if after.best and not after_board.is_game_over():
+                        reply_line = spell_line(self.reviewer, after_board, after.best, 3, nodes)
+                except Exception:  # without a line the explanation says less; the review goes on
+                    traceback.print_exc(file=sys.stderr)
+                    best_line, reply_line = (), ()
+            lines[i] = (best_line, reply_line)
+        explanations: dict[int, dict] = {}
+        for i, move, label in work:
+            best_line, reply_line = lines.get(i, ((), ()))
+            board = review.boards[i]
+            try:
+                result = explain_move(board, move, label, review.evals[i], review.evals[i + 1], best_line, reply_line,
+                                      Voice(board.turn == human, game.preset.label), seed=game.id)
+            except Exception:  # an explanation that cannot be built is left out, never guessed
+                traceback.print_exc(file=sys.stderr)
+                result = None
+            if result is not None:
+                explanations[i] = result.public()
+        with self._lock:
+            if review.cancel.is_set() or self._games.get(game.id) is not game or game.review is not review:
+                return
+            review.explanations = explanations
+            review.phase = "done"
+            review.state = "done"
+            review.cache = None
+            public = self._review_public(game)
+            review.summary_text = summarise(public["moves"], color_name(human), game.preset.label) if public else None
+            review.cache = None
+            self._bump(game)
 
     def _review_public(self, game: Game) -> dict | None:
         review = game.review
@@ -598,7 +665,7 @@ class GameService:
         if len(review.boards) != len(game.board.move_stack) + 1 or review.boards[-1].fen() != game.board.fen():
             self._drop_review(game)  # it describes other moves than the game's: discard, never index
             return None
-        if review.cache is not None and review.cache[0] == (review.done, review.state):
+        if review.cache is not None and review.cache[0] == (review.done, review.state, review.summary_text is not None):
             return review.cache[1]
         evals = review.evals
         moves = []
@@ -628,6 +695,8 @@ class GameService:
                     line.append(pv_board.san(pv_move))
                     pv_board.push(pv_move)
                 entry.update(best=before.best, line=line)
+            if i in review.explanations:
+                entry["explain"] = review.explanations[i]
             moves.append(entry)
             board.push(move)
         summary = {
@@ -643,8 +712,10 @@ class GameService:
             "positions": [e.public() if e is not None else None for e in evals],
             "moves": moves,
             "summary": summary,
+            "phase": review.phase,
+            "summary_text": review.summary_text,
         }
-        review.cache = ((review.done, review.state), public)
+        review.cache = ((review.done, review.state, review.summary_text is not None), public)
         return public
 
     def resign(self, game_id: str) -> dict:
