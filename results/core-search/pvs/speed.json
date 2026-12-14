@@ -1,0 +1,812 @@
+{
+ "nodes_per_search": 20000,
+ "rounds": 48,
+ "positions": 60,
+ "baseline": "selective,see,rfp,futility,checkext",
+ "sets": {
+  "base": "",
+  "pvs": "Pvs",
+  "ordbase": "CounterMove,SeeOrder",
+  "ordpvs": "CounterMove,SeeOrder,Pvs"
+ },
+ "summary": {
+  "base": {
+   "median_nodes_per_second": 697152.3417437421,
+   "median_ratio_to_base": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "pvs": {
+   "median_nodes_per_second": 706632.4929862577,
+   "median_ratio_to_base": 1.0152528860740797,
+   "min_ratio": 0.6185507412530165,
+   "max_ratio": 1.5282532566260516
+  },
+  "ordbase": {
+   "median_nodes_per_second": 701901.090428954,
+   "median_ratio_to_base": 0.9787314976393076,
+   "min_ratio": 0.5685056041946298,
+   "max_ratio": 1.7835663681573446
+  },
+  "ordpvs": {
+   "median_nodes_per_second": 711440.0611977228,
+   "median_ratio_to_base": 0.9618841867637009,
+   "min_ratio": 0.6685534372128138,
+   "max_ratio": 1.7027028050485498
+  }
+ },
+ "load_average_1min_range": [
+  21.1376953125,
+  30.53564453125
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "base": 424469.124020164,
+    "pvs": 448481.9305165549,
+    "ordbase": 757068.8539235734,
+    "ordpvs": 722744.7681256341
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 29.70556640625,
+   "load_after": 28.5078125
+  },
+  {
+   "nps": {
+    "pvs": 626264.1348636358,
+    "ordbase": 524330.090418794,
+    "ordpvs": 517467.1764185146,
+    "base": 568197.0856477281
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 28.5078125,
+   "load_after": 29.2109375
+  },
+  {
+   "nps": {
+    "ordbase": 484409.6292973343,
+    "ordpvs": 527225.214446663,
+    "base": 631772.899169219,
+    "pvs": 474881.37235704035
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 29.2109375,
+   "load_after": 29.99462890625
+  },
+  {
+   "nps": {
+    "ordpvs": 460886.5287452649,
+    "base": 689378.743854331,
+    "pvs": 538529.4946593461,
+    "ordbase": 688304.2267719021
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 29.99462890625,
+   "load_after": 29.15234375
+  },
+  {
+   "nps": {
+    "base": 437919.6711539661,
+    "pvs": 528900.1897857336,
+    "ordbase": 472342.38527226384,
+    "ordpvs": 456431.1939831585
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 29.15234375,
+   "load_after": 28.9140625
+  },
+  {
+   "nps": {
+    "pvs": 423798.75449817453,
+    "ordbase": 483608.290204122,
+    "ordpvs": 590963.4302632924,
+    "base": 519138.416239308
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 28.9140625,
+   "load_after": 28.29296875
+  },
+  {
+   "nps": {
+    "ordbase": 540512.124854226,
+    "ordpvs": 712324.630559982,
+    "base": 698700.0929852455,
+    "pvs": 634106.1383203894
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 28.29296875,
+   "load_after": 28.8623046875
+  },
+  {
+   "nps": {
+    "ordpvs": 696067.0063350062,
+    "base": 662090.5936521707,
+    "pvs": 640331.1935632649,
+    "ordbase": 536107.181750486
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 28.8623046875,
+   "load_after": 30.234375
+  },
+  {
+   "nps": {
+    "base": 716253.1543958234,
+    "pvs": 878083.1813257096,
+    "ordbase": 639869.1680115783,
+    "ordpvs": 588848.0399915328
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 30.234375,
+   "load_after": 30.53564453125
+  },
+  {
+   "nps": {
+    "pvs": 720271.3800642575,
+    "ordbase": 688901.158628882,
+    "ordpvs": 636164.5494690865,
+    "base": 471303.67754256376
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 30.53564453125,
+   "load_after": 29.84423828125
+  },
+  {
+   "nps": {
+    "ordbase": 487820.37030416966,
+    "ordpvs": 475028.60400897195,
+    "base": 511299.7330801422,
+    "pvs": 545794.4472213952
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 29.84423828125,
+   "load_after": 29.0732421875
+  },
+  {
+   "nps": {
+    "ordpvs": 475479.2464421024,
+    "base": 515060.32829439803,
+    "pvs": 602858.7307066912,
+    "ordbase": 595232.6204971679
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 29.0732421875,
+   "load_after": 28.39208984375
+  },
+  {
+   "nps": {
+    "base": 562854.9174231207,
+    "pvs": 648635.8655982062,
+    "ordbase": 654510.4530354241,
+    "ordpvs": 473834.80110502045
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 28.39208984375,
+   "load_after": 28.6005859375
+  },
+  {
+   "nps": {
+    "pvs": 648755.1232408482,
+    "ordbase": 584239.3405135549,
+    "ordpvs": 477289.29125166946,
+    "base": 540185.7902364626
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 28.6005859375,
+   "load_after": 28.62646484375
+  },
+  {
+   "nps": {
+    "ordbase": 581939.2135487847,
+    "ordpvs": 575762.4980244739,
+    "base": 593838.2725105095,
+    "pvs": 638505.42926366
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 28.62646484375,
+   "load_after": 29.599609375
+  },
+  {
+   "nps": {
+    "ordpvs": 629903.4455087668,
+    "base": 577051.7229003254,
+    "pvs": 658924.5624289016,
+    "ordbase": 588759.4174859254
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 29.599609375,
+   "load_after": 29.79150390625
+  },
+  {
+   "nps": {
+    "base": 506060.2381901384,
+    "pvs": 449264.74999183405,
+    "ordbase": 494674.1544152315,
+    "ordpvs": 433740.8121690002
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 29.79150390625,
+   "load_after": 30.20751953125
+  },
+  {
+   "nps": {
+    "pvs": 566696.8104605307,
+    "ordbase": 583743.6868862767,
+    "ordpvs": 615895.506165313,
+    "base": 625590.1697644853
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 30.20751953125,
+   "load_after": 28.7783203125
+  },
+  {
+   "nps": {
+    "ordbase": 656969.1631087556,
+    "ordpvs": 619867.5427795461,
+    "base": 538150.889989609,
+    "pvs": 652364.8804432234
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 28.7783203125,
+   "load_after": 28.09130859375
+  },
+  {
+   "nps": {
+    "ordpvs": 585742.5620762318,
+    "base": 598715.7795843596,
+    "pvs": 652122.8773343099,
+    "ordbase": 639014.199882941
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 28.09130859375,
+   "load_after": 27.5234375
+  },
+  {
+   "nps": {
+    "base": 695604.5905022388,
+    "pvs": 621135.8419259422,
+    "ordbase": 687794.4379062847,
+    "ordpvs": 873625.1214368506
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 27.5234375,
+   "load_after": 28.4423828125
+  },
+  {
+   "nps": {
+    "pvs": 855142.9676231069,
+    "ordbase": 681249.6189288755,
+    "ordpvs": 731238.6258008956,
+    "base": 884888.1293039559
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 28.4423828125,
+   "load_after": 27.59228515625
+  },
+  {
+   "nps": {
+    "ordbase": 725443.1083457273,
+    "ordpvs": 633895.2926193398,
+    "base": 641777.1237842824,
+    "pvs": 810047.309103409
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 27.59228515625,
+   "load_after": 26.98388671875
+  },
+  {
+   "nps": {
+    "ordpvs": 636079.1233361925,
+    "base": 674623.2702979224,
+    "pvs": 666187.9980093727,
+    "ordbase": 783319.5792878085
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 26.98388671875,
+   "load_after": 27.62548828125
+  },
+  {
+   "nps": {
+    "base": 894167.2625612236,
+    "pvs": 926990.0393654624,
+    "ordbase": 508339.0998534266,
+    "ordpvs": 710555.4918354636
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 27.62548828125,
+   "load_after": 27.189453125
+  },
+  {
+   "nps": {
+    "pvs": 830079.0917363511,
+    "ordbase": 858270.180042595,
+    "ordpvs": 686986.1423091257,
+    "base": 863926.9462800046
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 27.189453125,
+   "load_after": 27.4140625
+  },
+  {
+   "nps": {
+    "ordbase": 793747.1683808994,
+    "ordpvs": 856301.8979639795,
+    "base": 1005982.8742185769,
+    "pvs": 622251.4525357408
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 27.4140625,
+   "load_after": 26.8203125
+  },
+  {
+   "nps": {
+    "ordpvs": 758728.3999825504,
+    "base": 946396.3724824577,
+    "pvs": 876840.6384820378,
+    "ordbase": 608229.4461543459
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 26.8203125,
+   "load_after": 26.35400390625
+  },
+  {
+   "nps": {
+    "base": 628877.5734836301,
+    "pvs": 692993.6059082578,
+    "ordbase": 734423.0403302213,
+    "ordpvs": 604637.4939582306
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 26.35400390625,
+   "load_after": 26.2861328125
+  },
+  {
+   "nps": {
+    "pvs": 681667.0016718247,
+    "ordbase": 714901.0222290258,
+    "ordpvs": 674784.9227263363,
+    "base": 649878.2943703178
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 26.2861328125,
+   "load_after": 25.94287109375
+  },
+  {
+   "nps": {
+    "ordbase": 646074.2031524725,
+    "ordpvs": 924840.2554364929,
+    "base": 645686.9087474246,
+    "pvs": 608612.243688524
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 25.94287109375,
+   "load_after": 25.330078125
+  },
+  {
+   "nps": {
+    "ordpvs": 729214.2051662455,
+    "base": 1055081.0952804834,
+    "pvs": 935466.2436831453,
+    "ordbase": 831971.7500042961
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 25.330078125,
+   "load_after": 24.66259765625
+  },
+  {
+   "nps": {
+    "base": 863376.3310103678,
+    "pvs": 896099.4193579975,
+    "ordbase": 1013023.2587123241,
+    "ordpvs": 1246035.291782868
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 24.66259765625,
+   "load_after": 25.009765625
+  },
+  {
+   "nps": {
+    "pvs": 1062571.3987237774,
+    "ordbase": 901892.5084825526,
+    "ordpvs": 1094557.36714877,
+    "base": 1011233.0798207766
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 25.009765625,
+   "load_after": 24.7685546875
+  },
+  {
+   "nps": {
+    "ordbase": 1189259.3528846407,
+    "ordpvs": 1202394.9190407153,
+    "base": 1310666.4488546567,
+    "pvs": 1368428.5853596583
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 24.7685546875,
+   "load_after": 24.7685546875
+  },
+  {
+   "nps": {
+    "ordpvs": 1294834.6051551586,
+    "base": 1049257.885272748,
+    "pvs": 1167279.1238282006,
+    "ordbase": 1197366.8912612926
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 24.7685546875,
+   "load_after": 24.06591796875
+  },
+  {
+   "nps": {
+    "base": 1261158.7375106087,
+    "pvs": 1226357.698239676,
+    "ordbase": 1151462.6368690878,
+    "ordpvs": 905122.8821567545
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 24.06591796875,
+   "load_after": 23.419921875
+  },
+  {
+   "nps": {
+    "pvs": 1307629.0397139655,
+    "ordbase": 1252657.6559974018,
+    "ordpvs": 1405336.0508998467,
+    "base": 1070338.4038649776
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 23.419921875,
+   "load_after": 22.90576171875
+  },
+  {
+   "nps": {
+    "ordbase": 1207949.5158269445,
+    "ordpvs": 1069193.805890815,
+    "base": 1017619.5527587322,
+    "pvs": 1074362.965157701
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 22.90576171875,
+   "load_after": 22.5126953125
+  },
+  {
+   "nps": {
+    "ordpvs": 1103473.8973351636,
+    "base": 1277560.9930580514,
+    "pvs": 1371364.769206061,
+    "ordbase": 1081255.8520586435
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 22.5126953125,
+   "load_after": 22.63134765625
+  },
+  {
+   "nps": {
+    "base": 1212391.0914950771,
+    "pvs": 1133234.5867616609,
+    "ordbase": 1003843.605653314,
+    "ordpvs": 1113267.8950029092
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 22.63134765625,
+   "load_after": 22.63134765625
+  },
+  {
+   "nps": {
+    "pvs": 1109176.3852757204,
+    "ordbase": 1174663.8230353624,
+    "ordpvs": 1263241.8336433368,
+    "base": 1116098.287892536
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 22.63134765625,
+   "load_after": 22.34033203125
+  },
+  {
+   "nps": {
+    "ordbase": 1075690.2333730194,
+    "ordpvs": 1091782.3102494143,
+    "base": 1273561.5524976463,
+    "pvs": 1141809.7605044786
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 22.34033203125,
+   "load_after": 22.07275390625
+  },
+  {
+   "nps": {
+    "ordpvs": 1152880.800036257,
+    "base": 1183797.317979399,
+    "pvs": 1119301.5739889736,
+    "ordbase": 890985.5930038457
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 22.07275390625,
+   "load_after": 22.30712890625
+  },
+  {
+   "nps": {
+    "base": 1287803.1136437932,
+    "pvs": 1217120.7820917803,
+    "ordbase": 991387.5608659179,
+    "ordpvs": 1186367.0117284132
+   },
+   "order": [
+    "base",
+    "pvs",
+    "ordbase",
+    "ordpvs"
+   ],
+   "load_before": 22.30712890625,
+   "load_after": 21.9619140625
+  },
+  {
+   "nps": {
+    "pvs": 1128788.1429025028,
+    "ordbase": 891805.8094695183,
+    "ordpvs": 1132810.463135945,
+    "base": 1177174.1997454038
+   },
+   "order": [
+    "pvs",
+    "ordbase",
+    "ordpvs",
+    "base"
+   ],
+   "load_before": 21.9619140625,
+   "load_after": 21.32421875
+  },
+  {
+   "nps": {
+    "ordbase": 1080924.6629663191,
+    "ordpvs": 1128314.99789257,
+    "base": 1254911.5858433691,
+    "pvs": 1046891.1646436749
+   },
+   "order": [
+    "ordbase",
+    "ordpvs",
+    "base",
+    "pvs"
+   ],
+   "load_before": 21.32421875,
+   "load_after": 21.1376953125
+  },
+  {
+   "nps": {
+    "ordpvs": 1121372.4476498452,
+    "base": 1116731.6057901487,
+    "pvs": 1050280.347391107,
+    "ordbase": 1103196.2727316136
+   },
+   "order": [
+    "ordpvs",
+    "base",
+    "pvs",
+    "ordbase"
+   ],
+   "load_before": 21.1376953125,
+   "load_after": 21.1376953125
+  }
+ ]
+}
