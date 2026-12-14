@@ -104,12 +104,12 @@ def kill_leftover_fake_engines():
     """A leaked engine owns a non-daemon thread that would keep pytest itself from
     exiting, so whatever a test leaves behind is killed here."""
     yield
-    for fake in _FAKES:
-        for pid in fake.pids():
-            if fake.is_mine(pid):
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.kill(pid, signal.SIGKILL)
-    _FAKES.clear()
+    try:
+        for fake in _FAKES:
+            for pid in fake.pids():
+                fake.kill_if_owned(pid)
+    finally:
+        _FAKES.clear()
 
 
 class Fake:
@@ -132,8 +132,22 @@ class Fake:
 
     def is_mine(self, pid: int) -> bool:
         """True if ``pid`` is still running this fake (guards against reused pids)."""
+        if not _alive(pid):
+            return False
         probe = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
-        return str(self.script) in probe.stdout
+        command = probe.stdout.strip()
+        if probe.returncode or not command:
+            # The process can exit between the liveness and ownership checks.
+            if not _alive(pid):
+                return False
+            probe.check_returncode()
+            raise RuntimeError(f"ps returned no command for live PID {pid}")
+        return str(self.script) in command
+
+    def kill_if_owned(self, pid: int) -> None:
+        if self.is_mine(pid):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
 
     def pids(self) -> list[int]:
         if not self.pidfile.exists():
@@ -159,6 +173,59 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+@pytest.mark.parametrize(
+    ("liveness", "inspection", "error", "expected"),
+    [
+        pytest.param([ProcessLookupError], None, None, [0], id="gone"),
+        pytest.param([None], "owned", None, [0, "ps", signal.SIGKILL], id="owned"),
+        pytest.param([None], "reused", None, [0, "ps"], id="reused"),
+        pytest.param([PermissionError], PermissionError, PermissionError, [0, "ps"], id="liveness-denied"),
+        pytest.param([None], PermissionError, PermissionError, [0, "ps"], id="ps-denied"),
+        pytest.param([None, None], "failed", subprocess.CalledProcessError, [0, "ps", 0], id="ps-failed"),
+        pytest.param([None, None], "empty", RuntimeError, [0, "ps", 0], id="ps-empty"),
+        pytest.param([None, ProcessLookupError], "failed", None, [0, "ps", 0], id="exits-during-ps"),
+    ],
+)
+def test_fake_teardown_checks_liveness_then_ownership(tmp_path, monkeypatch, liveness, inspection, error, expected):
+    fake = Fake(tmp_path)
+    pid = 12345
+    calls = []
+    liveness_results = iter(liveness)
+
+    def fake_kill(process, sig):
+        assert process == pid
+        calls.append(sig)
+        if sig == 0:
+            failure = next(liveness_results)
+            if failure is not None:
+                raise failure
+
+    def fake_ps(args, **kwargs):
+        assert args == ["ps", "-o", "command=", "-p", str(pid)]
+        assert kwargs == {"capture_output": True, "text": True}
+        calls.append("ps")
+        if inspection is PermissionError:
+            raise PermissionError("ownership inspection denied")
+        code, command = {
+            "owned": (0, fake.command),
+            "reused": (0, "unrelated-process"),
+            "failed": (1, ""),
+            "empty": (0, " \n"),
+        }[inspection]
+        return subprocess.CompletedProcess(args, code, stdout=command)
+
+    monkeypatch.setattr(os, "kill", fake_kill)
+    monkeypatch.setattr(subprocess, "run", fake_ps)
+
+    if error is not None:
+        with pytest.raises(error):
+            fake.kill_if_owned(pid)
+    else:
+        fake.kill_if_owned(pid)
+
+    assert calls == expected
 
 
 def run_guarded(args, timeout: float, env_extra: dict | None = None):
