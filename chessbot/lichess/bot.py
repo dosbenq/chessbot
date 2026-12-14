@@ -25,6 +25,7 @@ IGNORE = "ignore"  # not a decision to answer: our own challenge, or one already
 ACCEPT = "accept"
 DEFAULT_SPEEDS = ("bullet", "blitz", "rapid")
 BACKOFF_START_S, BACKOFF_MAX_S = 1.0, 60.0
+RESERVATION_S = 30.0  # an accepted challenge that never becomes a game frees its slot after this
 
 
 @dataclass
@@ -104,7 +105,7 @@ class Bot:
         self.my_id = ""
         self._lock = threading.RLock()
         self._games: dict[str, _Game] = {}
-        self._reserved: set[str] = set()  # accepted, game not started yet: they count as busy
+        self._reserved: dict[str, float] = {}  # accepted, game not started yet: they count as busy (for a while)
         self._event_stream: Stream | None = None
         self._stopping = False  # first Ctrl+C: no new games, finish the current ones
         self._forced = False  # second Ctrl+C: resign and leave
@@ -119,6 +120,10 @@ class Bot:
                 log.info("stopping: no new games; finishing the current game")
             self._stopping = True
             self._check_idle()
+            if self._reserved:  # an accepted challenge may never become a game: look again once it expires
+                timer = threading.Timer(RESERVATION_S + 1, self._check_idle)
+                timer.daemon = True
+                timer.start()
 
     def force_stop(self) -> None:
         """Hard: resign every running game and return from ``run`` as soon as possible."""
@@ -133,8 +138,15 @@ class Bot:
                 game.engine.stop()
         self._close_event_stream()
 
+    def _purge_reservations(self) -> None:
+        with self._lock:
+            now = self._clock()
+            for cid in [c for c, t in self._reserved.items() if now - t > RESERVATION_S]:
+                del self._reserved[cid]
+
     def _check_idle(self) -> None:
         with self._lock:
+            self._purge_reservations()
             if self._stopping and not self._games and not self._reserved:
                 self._close_event_stream()
 
@@ -199,6 +211,7 @@ class Bot:
 
     def _finished(self) -> bool:
         with self._lock:
+            self._purge_reservations()
             return self._forced or (self._stopping and not self._games and not self._reserved)
 
     def _pause(self, seconds: float) -> None:
@@ -229,10 +242,11 @@ class Bot:
         if not cid:
             return
         with self._lock:
+            self._purge_reservations()
             busy = len(self._games) + len(self._reserved)
             verdict = self.policy.decide(challenge, self.my_id, busy, self._stopping)
             if verdict == ACCEPT:
-                self._reserved.add(cid)  # reserved before the request, so a second challenge sees it
+                self._reserved[cid] = self._clock()  # reserved before the request, so a second challenge sees it
         if verdict == IGNORE:
             return
         try:
@@ -246,11 +260,11 @@ class Bot:
             log.warning("challenge %s: %s", cid, exc)
             if verdict == ACCEPT:
                 with self._lock:
-                    self._reserved.discard(cid)
+                    self._reserved.pop(cid, None)
 
     def _start_game(self, game_id: str) -> None:
         with self._lock:
-            self._reserved.discard(game_id)
+            self._reserved.pop(game_id, None)
             if game_id in self._games:
                 return  # the event stream replayed a game we already play
             game = _Game(game_id)

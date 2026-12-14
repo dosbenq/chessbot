@@ -129,16 +129,18 @@ def check_base_url(url: str) -> tuple[str, str, int]:
 class Stream:
     """An open newline-delimited JSON response. ``close`` may be called from another thread."""
 
-    def __init__(self, conn: http.client.HTTPConnection, response: http.client.HTTPResponse, client: "Client") -> None:
-        self._conn, self._response, self._client = conn, response, client
+    def __init__(self, conn: http.client.HTTPConnection, response: http.client.HTTPResponse, sock) -> None:
+        # ``sock`` is taken before the response is read: http.client forgets it on a response
+        # that is read until the connection closes, and shutdown() on it is what wakes a
+        # reader blocked in another thread.
+        self._conn, self._response, self._sock = conn, response, sock
         self.closed = False
 
     def close(self) -> None:
         self.closed = True
-        sock = getattr(self._conn, "sock", None)
-        if sock is not None:
+        if self._sock is not None:
             try:
-                sock.shutdown(2)
+                self._sock.shutdown(2)
             except OSError:
                 pass
         try:
@@ -276,6 +278,7 @@ class Client:
         conn = self._connect(self.stream_timeout)
         try:
             conn.request("GET", path, headers=self._headers({"Accept": "application/x-ndjson"}))
+            sock = conn.sock
             resp = conn.getresponse()
         except (OSError, http.client.HTTPException) as exc:
             conn.close()
@@ -288,7 +291,7 @@ class Client:
             text = self.redact(resp.read(300).decode("utf-8", "replace"))
             conn.close()
             raise HttpError(resp.status, text[:200])
-        return Stream(conn, resp, self)
+        return Stream(conn, resp, sock)
 
     # -- the endpoints --------------------------------------------------------------------
     def account(self) -> dict:
