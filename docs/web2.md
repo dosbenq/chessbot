@@ -36,7 +36,7 @@ nine named bots from beginner to maximum, all of them this repository's own engi
 | 5 | Quill | Club player | compiled core, shipped network | 3,000 |
 | 6 | Harbor | Strong club player | compiled core, shipped network | 15,000 |
 | 7 | Atlas | Expert (the default) | compiled core, shipped network | 60,000 |
-| 8 | Vega | Strong | compiled core, shipped network | 250,000 |
+| 8 | Vega | Master | compiled core, shipped network | 250,000 |
 | 9 | Titan | Maximum | compiled core, shipped network | 2,000,000; on a clock as many as its time allows, up to 30,000,000 |
 
 * **Names and words, no ratings.** The page lists "Level 7 · Atlas · Expert" with a
@@ -74,10 +74,10 @@ nine named bots from beginner to maximum, all of them this repository's own engi
   | Quill (5) vs Harbor (6) | 24 | 0.5 / 24 (2%) | -669 [-996, -176] |
   | Harbor (6) vs Atlas (7) | 24 | 2.5 / 24 (10%) | -374 [-623, -125] |
   | Atlas (7) vs Vega (8) | 24 | 5 / 24 (21%) | -232 [-388, -75] |
-  | Vega (8) vs Titan (9) | 12 | still running at this push | |
+  | Vega (8) vs Titan (9) | 12 | 0 / 12 (0%) | below -28 (open bound) |
 
-  Every finished interval lies wholly below zero: each of those levels is measurably
-  stronger than the one beneath it in these matches.
+  Every interval lies wholly below zero: each level is measurably stronger than the one
+  beneath it in these matches. The scratch script that ran them is in pull request 174.
 
 **The compiled core plays with the shipped network.** At start-up the launcher
 exports `chessbot/nn/weights/eval_net.npz` to the core's integer format. It uses the
@@ -184,7 +184,9 @@ SIGTERM.
     it; the state carries it as `think_nodes`.
   * **Without a clock** the bot plays at its level's own budget, exactly as before.
   * An opponent given with `--player` that cannot take a budget (any arena spec) plays
-    at its fixed limit even in a timed game, and can lose on time.
+    at its fixed limit even in a timed game, and can lose on time. So does a ladder bot
+    when `--think-delay` is given (the delay wraps it and hides its budget): the delay is
+    a testing aid, not for timed games.
 * **Results.** The banner and the status card show every ending in words:
   checkmate, stalemate, insufficient material, repetition, the fifty- and
   seventy-five-move rules, resignation, running out of time (a loss, or a draw when
@@ -351,8 +353,11 @@ SIGTERM.
     the same piece moved twice while a knight or bishop is still at home.
   * Where nothing is verified, the text says only what the engine thinks ("The engine
     counts this as a mistake: you go from about equal to clearly worse.") and gives
-    its main answer. In a game that was already decided the winning-chances scale
-    hardly moves, so a quiet move there is not called good, and a flagged one says so.
+    its main answer. In a game that was already decided (the mover's share of the bar
+    under 12% or over 88%) the winning-chances scale hardly moves: a move labelled
+    "good" there is shown as "game already decided", with a sentence saying the scale
+    does not tell whether it was good, and a flagged move without an explanation says
+    the game was already decided.
 
   Nothing of this exists while a game is in progress: the review, and with it every
   explanation, is built only for a finished game.

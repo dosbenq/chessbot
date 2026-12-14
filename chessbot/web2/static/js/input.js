@@ -65,14 +65,21 @@ export function attachInput(board, ctl) {
       const lifted = board.startDrag(sq, rect, e.clientX, e.clientY, lift);
       press = {
         sq, x: e.clientX, y: e.clientY, rect, lifted, moved: false, wasSelected: selected === sq, id: e.pointerId,
-        targets: ctl.targets(sq), // read once: the position cannot change under a held piece
+        // Read once, and again only if a new state arrives while the piece is held (a
+        // reply landing during a pre-move drag), so a move event does no extra work.
+        targets: ctl.targets(sq),
+        stamp: ctl.stamp(),
         stopWatch: lifted ? watchDrag() : null,
       };
       if (lifted) {
         ctl.dragging(sq);
         liftDrawn(e.timeStamp);
       }
-      root.setPointerCapture(e.pointerId);
+      try {
+        root.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer the browser no longer tracks (it was released already): nothing to capture */
+      }
       e.preventDefault();
     } else if (selected >= 0) {
       ctl.select(-1);
@@ -94,6 +101,10 @@ export function attachInput(board, ctl) {
     if (!press.moved && Math.hypot(pt.clientX - press.x, pt.clientY - press.y) >= DRAG_START_PX) press.moved = true;
     if (!press.lifted) return;
     board.dragTo(pt.clientX, pt.clientY);
+    if (press.stamp !== ctl.stamp()) {
+      press.targets = ctl.targets(press.sq);
+      press.stamp = ctl.stamp();
+    }
     const over = board.dragSquare(pt.clientX, pt.clientY);
     board.showHover(press.moved && over >= 0 && over !== press.sq && press.targets.has(over) ? over : -1);
   };
@@ -113,7 +124,7 @@ export function attachInput(board, ctl) {
       return;
     }
     const sq = cancelled || !p.lifted ? -1 : board.dragSquare(e.clientX, e.clientY);
-    if (sq >= 0 && sq !== p.sq && p.targets.has(sq)) {
+    if (sq >= 0 && sq !== p.sq && ctl.targets(p.sq).has(sq)) {
       ctl.attempt(p.sq, sq, true, e.timeStamp);
     } else {
       board.cancelDrag(p.sq);

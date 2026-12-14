@@ -803,6 +803,7 @@ onChange((key) => {
 
 attachInput(board, {
   userGesture: () => sound.unlock(),
+  stamp: () => S.version * 2 + (S.pending ? 1 : 0),
   reviewing: () => S.viewPly !== null,
   toLive: () => view(null),
   promotionOpen: () => !!S.closePromo,

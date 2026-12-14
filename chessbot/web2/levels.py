@@ -53,7 +53,7 @@ CORE_LADDER = [
           "engine", 15_000),
     Level(7, "Atlas", "Expert", "Deep enough to find most tactics and to convert an advantage cleanly.",
           "engine", 60_000),
-    Level(8, "Vega", "Strong", "Thinks several moves ahead on every move; mistakes against it are rarely forgiven.",
+    Level(8, "Vega", "Master", "Thinks several moves ahead on every move; mistakes against it are rarely forgiven.",
           "engine", 250_000),
     Level(9, "Titan", "Maximum", "Our engine at full stretch: without a clock it searches two million positions a "
           "move; on a clock it uses all the time it can safely spend.", "engine", 2_000_000, 30_000_000),

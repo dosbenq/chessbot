@@ -22,9 +22,20 @@ reported to it.
 from __future__ import annotations
 
 import time
+import weakref
 
 import chess
 import chess.engine
+
+
+def _quit(engine) -> None:
+    try:
+        engine.quit()
+    except Exception:
+        try:
+            engine.close()
+        except Exception:
+            pass
 
 
 class CoreBot:
@@ -43,6 +54,7 @@ class CoreBot:
         self.last_nodes: int | None = None
         self._engine: chess.engine.SimpleEngine | None = None
         self._game = object()
+        self._finalizer = None
 
     def __deepcopy__(self, memo):  # configuration only; never a live process
         return CoreBot(self.argv[0], self.options, self.nodes, self.name, self.speed, self.max_nodes)
@@ -58,6 +70,8 @@ class CoreBot:
                 engine.close()
                 raise
             self._engine = engine
+            # A bot dropped without close() must not leave its engine process running.
+            self._finalizer = weakref.finalize(self, _quit, engine)
         return self._engine
 
     def new_game(self) -> None:
@@ -88,13 +102,9 @@ class CoreBot:
 
     def close(self) -> None:
         if self._engine is not None:
-            try:
-                self._engine.quit()
-            except Exception:
-                try:
-                    self._engine.close()
-                except Exception:
-                    pass
+            if getattr(self, "_finalizer", None) is not None:
+                self._finalizer.detach()
+            _quit(self._engine)
             self._engine = None
 
 

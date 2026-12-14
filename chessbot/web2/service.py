@@ -245,6 +245,7 @@ class Review:
     phase: str = "positions"  # positions, then explaining (the second pass), then done
     explanations: dict = field(default_factory=dict)  # move index -> explanation (public dict)
     summary_text: dict | None = None  # the whole game in plain language
+    lines: dict = field(default_factory=dict)  # move index -> (engine's preferred line, its line after the move)
 
 
 class GameService:
@@ -368,7 +369,7 @@ class GameService:
             return self._eval_cond.wait_for(lambda: not self._eval_wanted and not self._eval_busy, timeout=timeout)
 
     def close(self) -> None:
-        """Stop the analysis worker and the analysis engine (when the server stops)."""
+        """Stop the analysis worker, the analysis engines and the opponents' engines (when the server stops)."""
         with self._eval_cond:
             self._closed = True
             self._eval_wanted.clear()
@@ -386,6 +387,14 @@ class GameService:
         for engine in (self.analyzer, self.reviewer):
             if engine is not None:
                 engine.close()
+        for preset in self.presets.values():  # the opponents' engine processes (the ladder's bots)
+            player = getattr(preset.player, "inner", preset.player)
+            close = getattr(player, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)
 
     def wait_idle(self, game_id: str, timeout: float = 10.0) -> bool:
         """Test helper: wait until the opponent is not thinking."""
@@ -633,7 +642,7 @@ class GameService:
                 except Exception:  # without a line the explanation says less; the review goes on
                     traceback.print_exc(file=sys.stderr)
                     best_line, reply_line = (), ()
-            lines[i] = (best_line, reply_line)
+            lines[i] = (tuple(best_line), tuple(reply_line))
         explanations: dict[int, dict] = {}
         for i, move, label in work:
             best_line, reply_line = lines.get(i, ((), ()))
@@ -650,6 +659,7 @@ class GameService:
             if review.cancel.is_set() or self._games.get(game.id) is not game or game.review is not review:
                 return
             review.explanations = explanations
+            review.lines = lines  # kept so the explanations can be checked against the same lines
             review.phase = "done"
             review.state = "done"
             review.cache = None

@@ -351,6 +351,47 @@ def settled(board: chess.Board, color: chess.Color, square: int | None = None) -
     return balance(board, color) + (best if board.turn == color else -best)
 
 
+def capture_forced(line: "Line", index: int, square: int) -> bool:
+    """Is the capture on ``square`` at ``index`` of the line forced on its victim? Yes if it is
+    the first move of the line; otherwise only if after every legal reply of the victim in
+    between (one move, index 2) the same piece is still there and still lost by exchange."""
+    if index == 0:
+        return True
+    if index != 2:
+        return False
+    board = line.boards[1]
+    piece = board.piece_at(square)
+    for reply in board.legal_moves:
+        board.push(reply)
+        try:
+            if board.piece_at(square) != piece:
+                return False
+            if not any(m.to_square == square and exchange_gain(board, m) > 0 for m in board.legal_moves):
+                return False
+        finally:
+            board.pop()
+    return True
+
+
+def consequential(fact: "Fact", line: "Line", taker: chess.Color) -> bool:
+    """A fork, skewer or discovered attack is named only if the line then takes one of the
+    pieces it names (``taker`` is the side making the tactic)."""
+    d = fact.data
+    if fact.kind == "fork":
+        targets = d["targets"]
+    elif fact.kind == "skewer":
+        targets = [d["behind"], d["front"]]
+    elif fact.kind == "discovered":
+        if d["check"]:
+            return True  # a discovered check wins its tempo; the caller still needs the win confirmed
+        targets = [d["target"]]
+    else:
+        return True
+    squares = {chess.parse_square(t) for t in targets}
+    return any(b.turn == taker and b.is_capture(m) and m.to_square in squares
+               for b, m in zip(line.boards, line.moves))
+
+
 def first_capture_of(line: Line, victim: chess.Color) -> tuple[int, chess.Move, int] | None:
     """The first move in the line that takes one of ``victim``'s pieces: (index, move, square)."""
     for i, (board, move) in enumerate(zip(line.boards, line.moves)):
@@ -602,6 +643,8 @@ def explain_move(board: chess.Board, move: chess.Move, label: str, before, after
         facts = _better_facts(board, own, before, praise=True)
         if not facts:
             return None
+        for i, b in enumerate(own.boards):
+            boards[f"better{i}"] = b
         text = _praise_text(facts, voice, board, move, seed, played_san)
         return Explanation("", label, text, None, None, reply.numbered() if reply.moves else None, None, facts, boards)
     return None
@@ -662,7 +705,8 @@ def _played_facts(board, move, after_board, reply: Line, before, after, better: 
             # lost either way was not lost by this move.
             loss = min(loss, better.settled_balance(mover) - reply.settled_balance(mover))
         capture = first_capture_of(reply, mover)
-        if loss >= 1 and capture is not None and engine_agrees(after, mover, board, -loss):
+        if loss >= 1 and capture is not None and capture_forced(reply, capture[0], capture[2]) \
+                and engine_agrees(after, mover, board, -loss):
             index, cap_move, square = capture
             cap_board = reply.boards[index]
             victim = cap_board.piece_at(square)
@@ -691,7 +735,9 @@ def _played_facts(board, move, after_board, reply: Line, before, after, better: 
             facts.append(Fact("loses_material", "played", data, refs))
         # The punishing move's own tactic, if it has one.
         for fact in motif_after(after_board, reply.moves[0], "played", "reply1"):
-            if fact.kind in ("fork", "pin", "skewer", "discovered"):
+            if fact.kind == "discovered" and fact.data["check"] and not any(f.kind == "loses_material" for f in facts):
+                continue
+            if fact.kind in ("fork", "pin", "skewer", "discovered") and consequential(fact, reply, not mover):
                 fact.data["by"] = san_of(after_board, reply.moves[0])
                 facts.append(fact)
                 break
@@ -764,9 +810,12 @@ def _better_facts(board: chess.Board, line: Line, before, praise: bool = False) 
             facts.append(Fact("wins_material", "better", data, [_ref(board, square, "before")]))
         else:
             facts.append(Fact("wins_material", "better", data))
+    confirmed = any(f.kind == "wins_material" for f in facts)
     for fact in motifs:
         if fact.kind == "check" and facts:
             continue
+        if fact.kind in ("fork", "skewer", "discovered") and not (confirmed and consequential(fact, line, mover)):
+            continue  # named only when the line takes a piece it names and the win shows in the score
         facts.append(fact)
     # A piece that was under attack and is now safe.
     turned = with_turn(board, not mover)

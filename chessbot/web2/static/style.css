@@ -455,7 +455,13 @@ kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-w
 .custom-time { flex-direction: row; gap: 10px; }
 .custom-time label { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .custom-time input { padding: 7px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); width: 100%; }
-@media (max-width: 860px) { .clock { font-size: 17px; min-width: 66px; padding: 3px 8px; } }
+@media (max-width: 860px) {
+  .clock { font-size: 17px; min-width: 62px; padding: 3px 7px; margin-left: 6px; }
+  .style-pill .pill-text { display: none; } /* the icon alone on a phone; its label stays for screen readers */
+  .style-pill svg { width: 17px; height: 17px; }
+  .player .who { flex-shrink: 0; }
+  .player .lvl { font-size: 11px; padding: 1px 5px; }
+}
 
 /* ------------------------------------------------------------- the bot ladder */
 

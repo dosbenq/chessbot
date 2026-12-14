@@ -1671,18 +1671,18 @@ EXPLAIN_CASES = [
     ("skewer_missed", "8/q2k4/8/8/8/8/8/4K2R w - - 0 1", "e1d2", "blunder",
      ev_cp(400), ev_cp(-400), ["h1h7", "d7c6", "h7a7"], ["a7g1"],
      [("skewer", "better", {"front": "d7", "behind": "a7"}), ("wins_material", "better", {"gain": 9})]),
-    ("discovered_missed", "4q1k1/8/8/8/4N3/8/8/4RK2 w - - 0 1", "f1g2", "blunder",
-     ev_cp(300), ev_cp(-100), ["e4c5", "e8e1", "f1e1"], ["e8e4"],
-     [("discovered", "better", {"target": "e8", "square": "e1", "moved": "c5"}),
-      ("wins_material", "better", {"gain": 4})]),
+    ("discovered_check_missed", "4k3/8/8/4N3/2q5/8/8/4R1K1 w - - 0 1", "g1h1", "blunder",
+     ev_cp(900), ev_cp(-100), ["e5c4", "e8d7", "c4e5"], ["c4c1"],
+     [("discovered", "better", {"target": "e8", "square": "e1", "moved": "c4", "check": True}),
+      ("wins_material", "better", {"gain": 9})]),
     ("mate_in_one_missed", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "g1f1", "blunder",
      ev_mate(1), ev_cp(500), ["a1a8"], ["g8f8"],
      [("mates", "better", {"in": 1})]),
     ("mate_in_two_missed", "6k1/8/8/8/8/8/R7/1R4K1 w - - 0 1", "g1g2", "inaccuracy",
      ev_mate(2), ev_mate(3), ["a2a7", "g8f8", "b1b8"], ["g8f8"],
      [("forces_mate", "better", {"in": 2, "line_mates": True})]),
-    ("free_pawn_missed", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "b1c3", "inaccuracy",
-     ev_cp(100), ev_cp(20), ["f3e5", "d7d6", "e5f3"], ["b8c6"],
+    ("free_pawn_missed", "rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2", "a2a3", "inaccuracy",
+     ev_cp(100), ev_cp(20), ["d4e5", "b8c6", "g1f3"], ["e5d4"],
      [("wins_material", "better", {"gain": 1, "takes": "e5", "taken": "pawn"})]),
     ("trade_instead_of_losing", "rnbqkb1r/pppp1pp1/5n1p/4p1B1/4P3/8/PPPP1PPP/RN1QKBNR w KQkq - 0 4", "a2a3", "blunder",
      ev_cp(0), ev_cp(-300), ["g5f6", "d8f6"], ["h6g5"],
@@ -1775,29 +1775,45 @@ def test_explanations_state_the_hand_checked_facts(case):
 
 
 PIECE_PHRASE = re.compile(r"\b(king|queen|rook|bishop|knight|pawn) on ([a-h][1-8])\b")
-SQUARE = re.compile(r"\b([a-h][1-8])\b")
+SQUARE = re.compile(r"(?<![A-Za-z0-9])([a-h][1-8])(?![0-9])")
 
 
 def assert_names_only_what_is_there(result):
-    """Every "<piece> on <square>" in the text is on that square in one of the positions the
-    explanation is about (before or after the move, or along one of the engine's lines), and
-    every square named is a square some fact refers to or a square of a move in those lines."""
-    text = " ".join(t for t in (result.played, result.better or "") if t)
-    boards = list(result.boards.values())
-    for name, square in PIECE_PHRASE.findall(text):
-        sq = chess.parse_square(square)
-        assert any(b.piece_type_at(sq) == chess.PIECE_NAMES.index(name) for b in boards), (name, square, text)
-    known = set()
+    """The text names nothing that is not there:
+
+    * every piece a fact refers to is on its square, in its colour, in the position the
+      fact is about;
+    * every "<piece> on <square>" in the text is one of those references;
+    * every other square in the text is a square a fact names, or part of a move in
+      notation that is legal in one of the positions the explanation is about.
+    """
+    boards = result.boards
+    refs = set()
+    fact_squares = set()
     for f in result.facts:
-        for value in f.public().values():
+        for color, piece_type, square, key in f.refs:
+            assert key in boards, (f.kind, key)
+            assert boards[key].piece_at(square) == chess.Piece(piece_type, color), (f.kind, chess.square_name(square), key)
+            refs.add((chess.piece_name(piece_type), chess.square_name(square)))
+            fact_squares.add(chess.square_name(square))
+        for value in f.data.values():
             for item in (value if isinstance(value, list) else [value]):
                 if isinstance(item, str):
-                    known.update(SQUARE.findall(item))
-    for b in boards:
+                    fact_squares.update(SQUARE.findall(item))
+    text = " ".join(t for t in (result.played, result.better or "") if t)
+    for name, square in PIECE_PHRASE.findall(text):
+        assert (name, square) in refs, (name, square, text)
+    sans = set()
+    for b in boards.values():
         for m in b.legal_moves:
-            known.update((chess.square_name(m.from_square), chess.square_name(m.to_square)))
-    for square in SQUARE.findall(text):
-        assert square in known, (square, text)
+            san = b.san(m)
+            sans.update({san, san.rstrip("+#")})
+    words = re.findall(r"[A-Za-z0-9=+#\-]+", text.replace("...", " "))
+    for word in words:
+        if word in sans or word.rstrip("+#") in sans:
+            continue
+        for square in SQUARE.findall(word):
+            assert square in fact_squares, (square, word, text)
 
 
 @pytest.mark.parametrize("case", EXPLAIN_CASES, ids=[c[0] for c in EXPLAIN_CASES])
@@ -1885,12 +1901,43 @@ def test_full_reviewed_games_have_an_explanation_for_every_flagged_move():
         assert review["state"] == "done" and review["summary_text"] is not None
         flagged = [m for m in review["moves"] if m.get("label") in ("inaccuracy", "mistake", "blunder")]
         assert flagged, "these games should contain mistakes"
-        boards = service._games[gid].review.boards
+        internal = service._games[gid].review
+        human = service._games[gid].human
+        for m in [m for m in review["moves"] if m.get("explain")]:
+            assert m.get("explain")["played"], m
         for m in flagged:
             assert m.get("explain") and m["explain"]["played"], m
-            board = boards[m["ply"] - 1]
-            again = explain_move(board, chess.Move.from_uci(m["uci"]), m["label"], service._games[gid].review.evals[m["ply"] - 1],
-                                 service._games[gid].review.evals[m["ply"]], (), (), Voice(True))
-            assert again is not None
+        for m in [m for m in review["moves"] if m.get("explain")]:
+            i = m["ply"] - 1
+            board = internal.boards[i]
+            best_line, reply_line = internal.lines[i]
+            # The text served is exactly what the checked function gives for the same lines and voice.
+            again = explain_move(board, chess.Move.from_uci(m["uci"]), m["label"], internal.evals[i], internal.evals[i + 1],
+                                 best_line, reply_line, Voice(board.turn == human, "Opponent 0"), seed=gid)
+            assert again is not None and again.public() == m["explain"]
             assert_names_only_what_is_there(again)
         service.close()
+
+
+def test_launcher_builds_the_ladder_without_the_compiled_core(tmp_path):
+    """Without a built core the engine levels are the Python engine with the network; one
+    level plays an untimed and a timed move, and the service closes every bot."""
+    from chessbot.web2.bots import PythonBot
+
+    serve2 = load_launcher()
+    serve2.CORE_BINARY = tmp_path / "no-such-core"
+    presets, shown = serve2.build_opponents(serve2.parse_args([]))
+    by_id = {p.id: p for p in presets}
+    assert sorted(by_id) == sorted(lv.id for lv in PYTHON_LADDER)
+    bot = by_id["level:3"].player
+    assert isinstance(bot, PythonBot) and bot.nodes == 30 and bot.speed.nps > 0
+    assert "Python engine" in shown["level:9"]["details"] and "25,000" in shown["level:9"]["details"]
+    service = GameService(presets, rng=random.Random(1), bots=shown)
+    for control in (None, TimeControl(60_000)):
+        gid = service.new_game("white", "level:3", time_control=control)["game"]["id"]
+        service.move(gid, "e2e4", ply=0)
+        assert service.wait_idle(gid, 60)
+        state = service.state(gid)["game"]
+        assert len(state["history"]) == 2 and state["opponent"] == "Bramble"
+        assert (state["think_nodes"] is None) == (control is None)
+    service.close()

@@ -112,7 +112,12 @@ function drawMove(review, ply) {
   const before = review.positions[ply - 1];
   const after = review.positions[ply];
   let html = `<p class="mv-title"><b>${number} ${esc(m.san)}</b>`;
-  if (m.label) {
+  // In a game already decided the winning-chances scale hardly moves, so "good" says nothing there.
+  const moverShare = before ? (m.color === 'white' ? before.share : 1 - before.share) : 0.5;
+  const decided = moverShare < 0.12 ? 'lost' : moverShare > 0.88 ? 'won' : '';
+  if (m.label && decided && m.label === 'good') {
+    html += ' <span class="lbl">game already decided</span>';
+  } else if (m.label) {
     const lost = m.loss >= 0.005 ? ` (−${Math.round(m.loss * 100)}% winning chances)` : '';
     html += ` <span class="lbl lbl-${m.label}">${WORDS[m.label]}</span>${lost}`;
   } else {
@@ -129,13 +134,12 @@ function drawMove(review, ply) {
     if (before && after) small.push(`Evaluation ${esc(before.label)} → ${esc(after.label)} (white's view)${ex.swing ? `; for the mover: ${esc(ex.swing)}` : ''}`);
     html += `<div class="ex-detail">${small.map((x) => `<p>${x}</p>`).join('')}</div>`;
   } else {
-    // In a game that is already decided the scale barely moves, so a label says little: say so.
-    const share = before ? (m.color === 'white' ? before.share : 1 - before.share) : 0.5;
-    const decided = share < 0.12 ? 'lost' : share > 0.88 ? 'won' : '';
     if (m.label === 'best') html += '<p class="ex-played">The engine\'s own choice.</p>';
     else if (m.label === 'good' && !decided) html += '<p class="ex-played">Close to the engine\'s own choice: it sees little difference.</p>';
     else if (decided && m.label !== 'good') {
       html += `<p class="ex-played">The game was already ${decided} for ${m.color} here, so the engine's scale hardly moves.</p>`;
+    } else if (m.label === 'good' && decided) {
+      html += `<p class="ex-played">The game was already ${decided} for ${m.color} here, so the engine's scale hardly moves; it does not say whether this move was good.</p>`;
     }
     const small = [];
     if (m.best && m.line && m.line.length && m.label !== 'best' && m.label !== 'good') {
