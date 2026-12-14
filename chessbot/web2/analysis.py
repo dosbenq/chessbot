@@ -4,7 +4,8 @@ The number comes from this repository's own engine only, run by the server as
 a separate analysis player that is never the opponent's player object:
 
 * ``CoreAnalyzer``: the compiled core (``core/chessbot-core``) in a process of
-  its own, with its default (classic) evaluation and a fixed node budget;
+  its own, with the options it is given (the launcher passes the shipped
+  network and the baseline options) and a fixed node budget;
 * ``PythonAnalyzer``: the Python engine (``chessbot.engine``), hand-written
   evaluation, a fixed node budget; used when the core has not been built.
 
@@ -103,12 +104,14 @@ def game_over_evaluation(board: chess.Board, engine: str) -> Evaluation | None:
 class CoreAnalyzer:
     """The compiled core in its own process, default options, ``nodes`` per position."""
 
-    def __init__(self, binary: str, nodes: int) -> None:
+    def __init__(self, binary: str, nodes: int, options: dict | None = None, evaluation: str = "classic") -> None:
         if nodes < 1:
             raise ValueError("nodes must be at least 1")
         self.binary = str(binary)
         self.nodes = nodes
-        self.description = f"compiled core (classic evaluation), {nodes:,} nodes per position"
+        self.options = dict(options or {})
+        what = "shipped network" if evaluation == "neural" else "classic evaluation"
+        self.description = f"compiled core ({what}), {nodes:,} nodes per position"
         self._engine: chess.engine.SimpleEngine | None = None
 
     def evaluate(self, board: chess.Board) -> Evaluation:
@@ -118,6 +121,8 @@ class CoreAnalyzer:
         started = time.monotonic()
         if self._engine is None:
             self._engine = chess.engine.SimpleEngine.popen_uci([self.binary], timeout=30)
+            if self.options:
+                self._engine.configure(self.options)
         try:
             info = self._engine.analyse(board, chess.engine.Limit(nodes=self.nodes))
         except (chess.engine.EngineError, chess.engine.EngineTerminatedError):

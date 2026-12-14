@@ -774,10 +774,10 @@ def test_launcher_gives_builtin_opponents_no_think_delay_by_default():
     serve2 = load_launcher()
     assert serve2.parse_args([]).think_delay == 0
     presets = serve2.build_presets(serve2.parse_args(["--player", "builtin"]))
-    assert [p.id for p in presets] == ["builtin:random", "builtin:greedy", "builtin:lookahead"]
+    assert [p.id for p in presets] == ["builtin:greedy", "builtin:lookahead"]  # no random mover
     assert not any(isinstance(p.player, Delayed) for p in presets)
     service = GameService(presets, rng=random.Random(1))
-    gid = service.new_game("white", "builtin:random")["game"]["id"]
+    gid = service.new_game("white", "builtin:greedy")["game"]["id"]
     started = time.monotonic()
     service.move(gid, "e2e4", ply=0)
     assert service.wait_idle(gid, 5) and time.monotonic() - started < 0.4  # was at least 0.5 s
@@ -975,3 +975,26 @@ def test_http_analysis_switch(server):
     assert status == 200 and json.loads(body)["game"]["eval"] is None
     status, body, _ = call(srv, "GET", "/api/config")
     assert json.loads(body)["analysis"] is None
+
+
+def test_launcher_leaves_out_the_random_mover_unless_named():
+    serve2 = load_launcher()
+    named = serve2.build_presets(serve2.parse_args(["--player", "builtin:random", "--player", "builtin:greedy"]))
+    assert [p.id for p in named] == ["builtin:random", "builtin:greedy"]
+    assert serve2.DEFAULT_PLAYERS[0][0] == "engine:nodes=5000,eval=nn"  # strongest Python opponent first
+
+
+def test_shipped_network_is_exported_outside_the_repository_and_removed():
+    from pathlib import Path
+
+    serve2 = load_launcher()
+    setup = serve2.CoreSetup().prepare()
+    try:
+        assert setup.kind == "neural" and set(serve2.CORE_BASELINE_OPTIONS) < set(setup.options)
+        path = Path(setup.options["EvalFile"])
+        assert path.read_bytes()[:4] == b"CBNI"  # the core's integer format
+        assert serve2.ROOT not in path.resolve().parents  # never written into the repository
+        assert setup.label(50_000) == "Compiled core · neural · 50,000 nodes"
+    finally:
+        setup.cleanup()
+    assert not path.exists()

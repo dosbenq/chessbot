@@ -29,19 +29,92 @@ from chessbot.web2.analysis import CoreAnalyzer, PythonAnalyzer  # noqa: E402
 from chessbot.web2.server import run  # noqa: E402
 from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
 
+# Python-engine opponents, strongest first (without the compiled core, the first is the default).
 DEFAULT_PLAYERS = [
-    ("builtin", None),
-    ("engine:nodes=5000,eval=hce", "Engine · hand-written · 5,000 nodes"),
-    ("engine:nodes=2500,eval=nn", "Engine · neural · 2,500 nodes"),
     ("engine:nodes=5000,eval=nn", "Engine · neural · 5,000 nodes"),
+    ("engine:nodes=2500,eval=nn", "Engine · neural · 2,500 nodes"),
+    ("engine:nodes=5000,eval=hce", "Engine · hand-written · 5,000 nodes"),
+    ("builtin", None),
 ]
+#: Not offered by this interface (owner's decision), unless named exactly with --player.
+LEFT_OUT = {"builtin:random"}
 CORE_BINARY = ROOT / "core" / "chessbot-core"
+SHIPPED_NETWORK = ROOT / "chessbot" / "nn" / "weights" / "eval_net.npz"
+#: The core's recorded baseline options, used with the shipped network.
+CORE_BASELINE_OPTIONS = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True}
 CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
 PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
-CORE_PLAYERS = [  # (id shown to the page, node budget, label)
-    ("core:nodes=50000", 50_000, "Compiled core · 50,000 nodes"),
-    ("core:nodes=400000", 400_000, "Compiled core · 400,000 nodes"),
+CORE_PLAYERS = [  # (id shown to the page, node budget); the first is the default opponent
+    ("core:nodes=50000", 50_000),
+    ("core:nodes=400000", 400_000),
 ]
+
+
+class CoreSetup:
+    """How the compiled core runs here: the shipped network (exported once, at start-up, to a
+    temporary folder removed on exit) with the baseline options, or the classic evaluation if
+    the export failed. ``kind`` is the word used in labels."""
+
+    def __init__(self) -> None:
+        self.options: dict = {}
+        self.kind = "classic"
+        self.note = ""
+        self._folder: str | None = None
+
+    def prepare(self) -> "CoreSetup":
+        try:
+            self.options = {"EvalFile": str(export_shipped_network(self._make_folder())), **CORE_BASELINE_OPTIONS}
+            self.kind = "neural"
+        except Exception as exc:  # never fatal: the classic evaluation still works
+            self.cleanup()
+            self.options, self.kind = {}, "classic"
+            self.note = f"the shipped network could not be exported ({type(exc).__name__}: {exc}); using the classic evaluation"
+            print(f"warning: {self.note}", file=sys.stderr)
+        return self
+
+    def _make_folder(self) -> Path:
+        import atexit
+        import tempfile
+
+        self._folder = tempfile.mkdtemp(prefix="chessbot-web2-net-")
+        atexit.register(self.cleanup)
+        return Path(self._folder)
+
+    def cleanup(self) -> None:
+        import shutil
+
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
+    def label(self, nodes: int) -> str:
+        if self.kind == "neural":
+            return f"Compiled core · neural · {nodes:,} nodes"
+        return f"Compiled core · classic (network unavailable) · {nodes:,} nodes"
+
+
+def export_shipped_network(folder: Path) -> Path:
+    """Write the shipped network (and only it) in the core's integer format into ``folder``,
+    with the repository's own exporter."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("export_net_for_core", ROOT / "scripts" / "export_net_for_core.py")
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+    data = exporter.encode_int(exporter.quantise_int(exporter.read_arrays(SHIPPED_NETWORK, "psq768-v1")), "psq768-v1")
+    target = folder / "eval_net.int.bin"
+    target.write_bytes(data)
+    return target
+
+
+_CORE: CoreSetup | None = None
+
+
+def core_setup() -> CoreSetup:
+    global _CORE
+    if _CORE is None:
+        _CORE = CoreSetup().prepare()
+    return _CORE
 
 
 def core_presets() -> list:
@@ -52,17 +125,19 @@ def core_presets() -> list:
     """
     if not CORE_BINARY.is_file():
         return []
+    setup = core_setup()
     return [
-        Preset(preset_id, label, preset_id,
-               UciPlayer([str(CORE_BINARY)], {}, chess.engine.Limit(nodes=nodes), name=preset_id))
-        for preset_id, nodes, label in CORE_PLAYERS
+        Preset(preset_id, setup.label(nodes), preset_id,
+               UciPlayer([str(CORE_BINARY)], dict(setup.options), chess.engine.Limit(nodes=nodes), name=preset_id))
+        for preset_id, nodes in CORE_PLAYERS
     ]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--player", action="append", metavar="SPEC",
-                        help="opponent: builtin, builtin:<random|greedy|lookahead>, or an arena spec; repeatable")
+                        help="opponent: builtin (greedy and lookahead), builtin:<greedy|lookahead|random>, "
+                             "or an arena spec; repeatable")
     parser.add_argument("--port", type=int, default=8766, help="port on 127.0.0.1 (default 8766; 0 picks a free one)")
     parser.add_argument("--think-delay", type=float, default=0.0, metavar="SECONDS",
                         help="make every opponent take at least this long per move (default 0: every opponent, "
@@ -88,13 +163,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def build_presets(args: argparse.Namespace) -> list:
     """The opponents for these arguments. Raises ``PresetError`` if one cannot be built."""
     specs = args.player if args.player is not None else [spec for spec, _ in DEFAULT_PLAYERS]
-    presets = resolve_presets(specs, think_delay=args.think_delay)
+    named = {spec.strip() for spec in specs}
+    presets = [p for p in resolve_presets(specs, think_delay=args.think_delay)
+               if p.id not in LEFT_OUT or p.id in named]
     if args.player is None:
         labels = dict(DEFAULT_PLAYERS)
         for preset in presets:
             if labels.get(preset.id) is not None:
                 preset.label = labels[preset.id]
-        presets += core_presets()
+        presets = core_presets() + presets  # the compiled core, when built, is the default opponent
+    if not presets:
+        raise PresetError("no opponent left to offer")
     return presets
 
 
@@ -106,7 +185,9 @@ def build_analyzer(args: argparse.Namespace):
     if args.no_eval:
         return None
     if CORE_BINARY.is_file():
-        return CoreAnalyzer(str(CORE_BINARY), args.eval_nodes or CORE_EVAL_NODES)
+        setup = core_setup()
+        return CoreAnalyzer(str(CORE_BINARY), args.eval_nodes or CORE_EVAL_NODES, options=setup.options,
+                            evaluation=setup.kind)
     return PythonAnalyzer(args.eval_nodes or PYTHON_EVAL_NODES)
 
 

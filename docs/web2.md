@@ -15,16 +15,32 @@ is the default, so it can run beside the first interface on 8765.
 
 | Option | Meaning |
 |---|---|
-| `--player SPEC` | An opponent: `builtin`, `builtin:<random\|greedy\|lookahead>`, or any arena spec such as `engine:nodes=5000`. You can repeat it, and the first is the default. A spec that cannot be built stops the server; it is never replaced by another opponent. |
+| `--player SPEC` | An opponent: `builtin` (the greedy and lookahead built-ins), `builtin:<greedy\|lookahead\|random>`, or any arena spec such as `engine:nodes=5000`. The random mover is offered only if named exactly. You can repeat it, and the first is the default. A spec that cannot be built stops the server; it is never replaced by another opponent. |
 | `--think-delay S` | Every opponent takes at least S seconds a move. The default is 0: every opponent, the built-ins included, answers as soon as it has a move. (The first interface gives its built-ins 0.5 s; this one does not.) A delay is handy for trying pre-moves. |
 | `--eval-nodes N` | Node budget per position for the evaluation bar: 100,000 by default with the compiled core, 4,000 with the Python engine. |
 | `--no-eval` | Offer no evaluation bar. |
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
-Without `--player` you get the same opponents as the first interface. If the compiled
-core has been built (`sh core/build.sh`), you also get it at 50,000 and 400,000 nodes,
-with its classic evaluation and default options.
+Without `--player` the opponents are, in this order:
+1. the compiled core at 50,000 and 400,000 nodes, if it has been built
+   (`sh core/build.sh`). Its 50,000-node preset is then the default;
+2. the Python engine: neural at 5,000 and 2,500 nodes, then hand-written at 5,000
+   nodes. Without the core, the neural 5,000-node preset is the default;
+3. the greedy and lookahead built-ins.
+
+The random mover is not offered. A browser that still has it stored as its choice
+gets the default opponent.
+
+**The compiled core plays with the shipped network.** At start-up the launcher
+exports `chessbot/nn/weights/eval_net.npz` to the core's integer format. It uses the
+repository's own exporter, `scripts/export_net_for_core.py`, calling its functions
+in-process, and writes into a temporary folder that is removed when the server exits;
+nothing is written into the repository. It passes that file as `EvalFile`, together
+with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
+CheckExt=true`. The presets then read "Compiled core · neural · 50,000 nodes". If the
+export fails, the core runs with its classic evaluation, the labels say so, and the
+server prints why. No other network is ever used.
 
 ## What it does
 
@@ -134,9 +150,10 @@ needs no new dependency.
 * **Which engine.** The number comes from this repository's own engine only, run by
   the server as a separate analysis player. It is never the opponent's player object
   and never an outside engine:
-  * when the compiled core has been built, it runs in its own process with its
-    default options (classic evaluation, which is how the "Compiled core" opponents
-    run), at **100,000 nodes per position** (`--eval-nodes`);
+  * when the compiled core has been built, it runs in its own process exactly as the
+    "Compiled core" opponents do (the shipped network and the baseline options above,
+    or the classic evaluation if the export failed), at **100,000 nodes per
+    position** (`--eval-nodes`);
   * otherwise the Python engine runs with its hand-written evaluation at **4,000
     nodes per position**.
 
