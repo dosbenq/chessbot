@@ -1,7 +1,7 @@
 # The second play interface
 
 A richer page for playing the bot, next to the first interface (`scripts/serve.py`),
-which is unchanged. Issue #155.
+which is unchanged. Issue #155; the second round of owner feedback is issue #173.
 
 ## Running it
 
@@ -51,6 +51,18 @@ server prints why. No other network is ever used.
   with the right button. Move list with click-to-view, arrow-key and Home/End
   navigation. Board flip, side choice, opponent choice, take back, resign (press
   twice), new game and rematch.
+* **Picking up a piece (#173).** The piece lifts in the pointer-down handler itself,
+  centred under the pointer, so the very next frame shows it in the hand; it never
+  waits for the pointer to move and then jumps. It follows the pointer by a transform
+  written directly in the move handler (the last coalesced sample, and raw pointer
+  updates where the browser has them), with no frame of delay and no layout read: the
+  board's rectangle is read once, at pointer-down. Nothing else changes while it is
+  held: no transition, no `filter`, no `scale`; a faint copy stays on the square it
+  came from. Moving less than 4 px before letting go is a click: the piece drops
+  straight back and the click selects it (a second click on it deselects it, and
+  click-click still moves). Under a finger the piece is drawn 0.6 of a square higher
+  so it stays visible; the square it lands on is the one under the piece, which is
+  also the one highlighted while you drag. Pre-moves are dragged the same way.
 * **Pre-moves.** While the opponent thinks you can drag or click a move for later; it
   is shown in its own colour. The server plays it the instant the opponent's move
   arrives, if it is legal then. If it is not, it is dropped with a sound, a flash and
@@ -196,7 +208,7 @@ needs no new dependency.
   then publishes. The page receives both moves together. A test proves the order and
   that no state with only the opponent's move is ever published.
 * **Drawing is cheap.** There is one element per piece, moved only with CSS
-  transforms; only the dragged piece has a shadow. A new position is applied as a difference: pieces that stayed are not
+  transforms. A new position is applied as a difference: pieces that stayed are not
   touched, and a moved piece keeps its element and slides. Highlights are a handful of
   small elements. The board's size is read once per resize, never during a move.
   Commands are queued so a pre-move never overtakes the move before it. Nagle's
@@ -322,6 +334,24 @@ needs no new dependency.
 
   Building the legal-move list costs the server about 8 ms per position on the same
   loaded machine, and it is built once per position.
+
+* Picking up a piece (#173), measured with a script in the page (desktop app's
+  browser pane, about 75 frames a second, 13.3 ms a frame): pointer-down on a piece
+  grabbed off-centre, then one pointer move per frame for two seconds. "Lifted" is the
+  first frame in which the piece is in the hand; "off by" is the distance from the
+  piece's centre to the pointer in that frame. The old build is pull request 157's
+  branch, run beside it on another port at the same time. The machine was heavily
+  loaded (load average about 17, engine matches running), and the pane was not on
+  screen, so the browser sometimes ran it at 15 frames a second or paused it for a
+  second; runs hit by that are left out.
+
+  | | old: lifted after | old: off by | new: lifted after | new: off by | new: dropped frames in a 2 s drag |
+  |---|---|---|---|---|---|
+  | desktop (739 px board, mouse) | 40 ms (3 frames: it waited for 4 px of movement) | 53 to 63 px, then one frame behind the pointer | 13.4 ms (the next frame) | 0 px, and 0 px in every later frame | 0 or 1 in 149 frames |
+  | phone (375 x 812, 359 px board, touch) | 67 ms (5 frames) | 30 px | 13.4 ms | the intended 0.6 of a square above the finger | 0 or 1 in 149 frames |
+
+  The page records both on its own as well: Settings, "Show speed measurements",
+  rows "Pick-up to screen" and "Dropped frames while dragging".
 
 ## Limits
 

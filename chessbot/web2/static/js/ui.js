@@ -284,5 +284,7 @@ export function drawPerf() {
     + row('Opponent thinking (server)', s.thinking)
     + row('Reply received to screen', s.drawing)
     + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`
+    + row('Pick-up to screen', s.lift)
+    + `<tr><th>Dropped frames while dragging</th><td>${s.dragDropped ? `${s.dragDropped.last} <small>in the last drag (${s.dragFrames.last} frames); ${s.dragDropped.max} at most in ${s.dragDropped.n}</small>` : '–'}</td></tr>`
     + `<tr><th>Last evaluation (bar)</th><td>${s.evaluation ? `${last(s.evaluation)} <small>on the server, in its own thread: not on the move path</small>` : '\u2013'}</td></tr>`;
 }

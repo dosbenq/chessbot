@@ -237,8 +237,11 @@ body.with-evalbar { --barw: 26px; } /* the bar (18 px) and its gap */
   color: #24232a; -webkit-text-stroke: calc(var(--sq, 60px) * .012) #0d0d10;
 }
 .pc.moving { will-change: transform; z-index: 2; } /* a layer of its own only while it glides */
-/* The dragged piece follows the pointer with no transition; its lift and shadow are not animated. */
-.pc.dragging { transition: none; will-change: transform; z-index: 10; scale: 1.1; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .3)); cursor: grabbing; }
+/* The held piece follows the pointer by its transform only: no transition, no filter, no
+   scale, so every frame is a compositor move of one layer. A faint copy marks where it came from. */
+.pc.dragging { transition: none !important; will-change: transform; z-index: 10; }
+.pc.ghost { opacity: .32; transition: none; }
+.board.holding { cursor: grabbing; }
 .pc.vanish { opacity: 0; transition-property: opacity; transition-timing-function: linear; }
 
 /* marks */
