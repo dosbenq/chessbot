@@ -981,7 +981,6 @@ def test_launcher_leaves_out_the_random_mover_unless_named():
     serve2 = load_launcher()
     named = serve2.build_presets(serve2.parse_args(["--player", "builtin:random", "--player", "builtin:greedy"]))
     assert [p.id for p in named] == ["builtin:random", "builtin:greedy"]
-    assert serve2.DEFAULT_PLAYERS[0][0] == "engine:nodes=5000,eval=nn"  # strongest Python opponent first
 
 
 def test_shipped_network_is_exported_outside_the_repository_and_removed():
@@ -1212,3 +1211,733 @@ def test_the_temporary_network_folder_is_removed_on_sigterm(tmp_path):
             proc.kill()
     assert proc.returncode == 0
     assert not list(tmp_path.glob("chessbot-web2-net-*"))
+
+
+# ------------------------------------------------------------ clocks (#173)
+
+from chessbot.web2.clock import (  # noqa: E402
+    RESERVE_MS,
+    EngineSpeed,
+    GameClock,
+    TimeControl,
+    move_time_ms,
+    node_budget,
+    parse_time_control,
+)
+
+
+class FakeTime:
+    """A clock the test moves by hand: ``now`` in monotonic seconds, ``wall`` in epoch seconds."""
+
+    def __init__(self):
+        self.t = 1000.0
+
+    def now(self):
+        return self.t
+
+    def wall(self):
+        return 1_700_000_000.0 + self.t
+
+    def advance(self, seconds):
+        self.t += seconds
+
+
+class BudgetBot:
+    """Plays like Scripted, takes a node budget per move and records it (no real search)."""
+
+    def __init__(self, moves=(), cap=1_000_000, nps=1_000_000.0):
+        self.name = "budget"
+        self.moves = list(moves)
+        self.nodes = cap
+        self.speed = EngineSpeed(nps, overhead_ms=5.0)
+        self.budgets: list[int] = []
+        self.gate = None
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        return self.choose_move_nodes(board, self.nodes)
+
+    def choose_move_nodes(self, board, nodes):
+        self.budgets.append(nodes)
+        if self.gate is not None:
+            assert self.gate.wait(10)
+            self.gate.clear()
+        while self.moves:
+            move = chess.Move.from_uci(self.moves.pop(0))
+            if move in board.legal_moves:
+                return move
+        return next(iter(board.legal_moves))
+
+
+def clock_service(player, clock):
+    presets = [Preset("p0", "Bot", "p0", player)]
+    return GameService(presets, rng=random.Random(1), now=clock.now, wall=clock.wall, timers=False)
+
+
+def times(service, gid):
+    c = service.state(gid)["game"]["clock"]
+    return c["white_ms"], c["black_ms"], c["running"]
+
+
+def test_time_controls_are_parsed_and_checked():
+    assert parse_time_control(None) is None
+    assert parse_time_control({"base_ms": 180_000, "inc_ms": 2_000}) == TimeControl(180_000, 2_000)
+    assert TimeControl(180_000, 2_000).label == "3 min + 2 s" and TimeControl(60_000).label == "1 min"
+    for bad in ({"base_ms": 1000}, {"base_ms": "60"}, {"base_ms": 60_000, "inc_ms": -1}, {"base_ms": 60_000, "inc_ms": 120_000}, 5):
+        with pytest.raises(ValueError):
+            parse_time_control(bad)
+
+
+def test_clock_runs_only_for_the_side_to_move_and_adds_the_increment():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5", "b8c6"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000, 2_000))["game"]["id"]
+    assert times(service, gid) == (60_000, 60_000, None)  # nothing runs before white's first move
+    clock.advance(7)
+    service.move(gid, "e2e4", ply=0)  # white's first move is not timed
+    assert times(service, gid) == (60_000, 60_000, "black")
+    clock.advance(5)  # the bot thinks for five seconds
+    assert times(service, gid) == (60_000, 55_000, "black")
+    bot.gate.set()
+    assert service.wait_idle(gid)
+    assert times(service, gid) == (60_000, 57_000, "white")  # 60 - 5 + 2
+    clock.advance(3)
+    assert times(service, gid) == (57_000, 57_000, "white")
+    service.move(gid, "g1f3", ply=2)
+    assert times(service, gid)[0] == 59_000 and times(service, gid)[2] == "black"  # 60 - 3 + 2
+    bot.gate.set()
+    assert service.wait_idle(gid)
+
+
+def test_human_flag_fall_loses_and_a_late_move_is_refused():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(60.5)
+    with pytest.raises(GameError) as err:
+        service.move(gid, "g1f3", ply=2)
+    assert err.value.code == "game_over"
+    status = service.state(gid)["game"]["status"]
+    assert status["reason"] == "timeout" and status["winner"] == "bot" and status["result"] == "0-1"
+    assert "You ran out of time" in status["text"]
+    assert times(service, gid) == (0, 60_000, None)
+
+
+def test_flag_found_by_the_clock_check_without_any_request():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    version = service._games[gid].version
+    clock.advance(61)
+    service.check_clocks()
+    game = service._games[gid]
+    assert game.over and game.ended == "time" and game.version > version  # pushed on the event stream
+
+
+def test_flag_fall_against_a_side_that_cannot_mate_is_a_draw():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    with service._lock:  # set a position: white (the human) has a rook, black a bare king
+        game = service._games[gid]
+        game.board = chess.Board("8/8/4k3/8/8/8/4K3/4R3 w - - 0 60")
+        game.clock.start(chess.WHITE, clock.now())
+    clock.advance(61)
+    service.check_clocks()
+    status = service.state(gid)["game"]["status"]
+    assert status["result"] == "1/2-1/2" and status["reason"] == "timeout_vs_insufficient"
+    assert "too little material" in status["text"]
+    # The other way round: the bare king's side runs out against the rook: a win.
+    gid = service.new_game("black", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    with service._lock:
+        game = service._games[gid]
+        game.board = chess.Board("8/8/4k3/8/8/8/4K3/4R3 b - - 0 60")
+        game.thinking = False
+        game.epoch += 1
+        game.clock.start(chess.BLACK, clock.now())
+    clock.advance(61)
+    service.check_clocks()
+    status = service.state(gid)["game"]["status"]
+    assert status["result"] == "1-0" and status["winner"] == "bot"
+
+
+def test_bot_flag_fall_ends_the_game_and_its_late_answer_is_ignored():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    clock.advance(70)
+    service.check_clocks()
+    bot.gate.set()
+    assert wait_until(lambda: not service._games[gid].thinking)
+    state = service.state(gid)["game"]
+    assert state["status"]["reason"] == "timeout" and state["status"]["winner"] == "human"
+    assert ucis({"game": state}) == ["e2e4"]
+
+
+def test_premove_costs_no_time_and_gets_the_increment():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(180_000, 2_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    clock.advance(1)
+    service.premove(gid, "g1f3", ply=1)
+    clock.advance(3)
+    bot.gate.set()
+    assert wait_until(lambda: len(service._games[gid].board.move_stack) >= 3)
+    white, black, running = times(service, gid)
+    assert white == 182_000  # the pre-move took no time, and the increment was added
+    assert black == 180_000 - 4_000 + 2_000 and running == "black"
+    bot.gate.set()
+    assert service.wait_idle(gid)
+
+
+def test_takeback_gives_no_time_back_and_the_side_to_move_runs():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5", "b8c6"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(10)
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    clock.advance(4)
+    before = times(service, gid)
+    service.takeback(gid)
+    after = times(service, gid)
+    assert after == before and after[2] == "white"
+    clock.advance(2)
+    assert times(service, gid)[0] == before[0] - 2_000
+    service.takeback(gid)  # back to the start: white's first move is untimed again
+    assert times(service, gid)[2] is None
+
+
+def test_reconnect_gets_times_as_of_the_moment_the_state_was_made():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(2)
+    _, body = service.state_json(gid)
+    first = json.loads(body)["game"]["clock"]
+    clock.advance(5)  # nothing happened in between: a reconnect gets the same body ...
+    _, again = service.state_json(gid)
+    second = json.loads(again)["game"]["clock"]
+    assert second == first
+    # ... and counting down from its own stamp gives the true time now.
+    now_wall_ms = clock.wall() * 1000
+    assert first["white_ms"] - (now_wall_ms - first["as_of"]) == pytest.approx(60_000 - 7_000, abs=1)
+
+
+def test_bot_budget_shrinks_as_its_clock_runs_down_and_is_capped_by_the_level():
+    speed = EngineSpeed(1_000_000, overhead_ms=5)
+    budgets = [node_budget(left, 0, speed, cap=10**9) for left in (300_000, 60_000, 20_000, 5_000, 1_000, 200)]
+    assert budgets == sorted(budgets, reverse=True) and budgets[0] > budgets[-1]
+    assert node_budget(300_000, 0, speed, cap=50_000) == 50_000
+    assert node_budget(200, 0, speed, cap=50_000) == 64  # almost no time left: the smallest budget
+    assert node_budget(10_000, 5_000, speed, cap=10**9) > node_budget(10_000, 0, speed, cap=10**9)
+    # A slower move seen in play lowers the speed used at once; a faster one only a little.
+    speed.observe(200_000, 405)
+    assert speed.nps == pytest.approx(500_000)
+    speed.observe(1_000_000, 505)
+    assert speed.nps < 1_000_000
+
+
+def test_service_gives_the_bot_a_smaller_budget_with_less_time():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5", "b8c6", "g8f6"], cap=10**9)
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(120_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    with service._lock:
+        service._games[gid].clock.left_ms[chess.BLACK] = 10_000.0
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    assert bot.budgets[1] < bot.budgets[0]
+    assert service.state(gid)["game"]["think_nodes"] == bot.budgets[1]
+    # Without a clock the bot plays at its level's own budget.
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    assert bot.budgets[-1] == bot.nodes and service.state(gid)["game"]["clock"] is None
+
+
+@pytest.mark.parametrize("control", [TimeControl(60_000), TimeControl(15_000), TimeControl(180_000, 2_000)])
+def test_the_bot_never_runs_out_of_time_through_its_own_slowness(control):
+    """Play out the time manager over a 150-move game against an engine that is 40% slower
+    than measured and pays its fixed cost twice over: the bot keeps time in hand."""
+    speed = EngineSpeed(1_500_000, overhead_ms=8)
+    clock = GameClock(control)
+    t = 0.0
+    clock.start(chess.BLACK, t)
+    for _ in range(150):
+        nodes = node_budget(clock.left(chess.BLACK, t), control.inc_ms, speed, cap=10**9)
+        spent = 2 * speed.overhead_ms + nodes / (0.6 * speed.measured_nps) * 1000
+        t += spent / 1000
+        assert clock.moved(chess.BLACK, t), "the bot lost on time"
+        clock.start(chess.BLACK, t)  # (the human's time does not matter here)
+    assert clock.left(chess.BLACK, t) > 0
+    assert move_time_ms(RESERVE_MS, 0) == 0  # the reserve is never planned for
+
+
+def test_http_time_control(server):
+    srv, service, _ = server
+    status, body, _ = call(srv, "GET", "/api/config")
+    config = json.loads(body)
+    assert [c["id"] for c in config["time_controls"]] == ["60+0", "180+0", "180+2", "300+0", "600+0", "600+5", "900+10"]
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "preset": "p1", "time": {"base_ms": 300_000, "inc_ms": 3_000}})
+    clock = json.loads(body)["game"]["clock"]
+    assert status == 200 and clock["base_ms"] == 300_000 and clock["inc_ms"] == 3_000 and clock["running"] is None
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "time": {"base_ms": 5}})
+    assert status == 400 and "between" in json.loads(body)["error"]["message"]
+
+
+def test_a_real_flag_timer_ends_the_game_on_its_own():
+    service = GameService([Preset("p0", "Bot", "p0", Scripted(["e7e5"]))], rng=random.Random(1))
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    with service._lock:  # leave the human 50 ms and let the timer find it
+        game = service._games[gid]
+        game.clock.left_ms[chess.WHITE] = 50.0
+        game.clock.since = service._now()
+        service._schedule_flag(game, service._now())
+    assert wait_until(lambda: service._games[gid].over, 2)
+    assert service.state(gid)["game"]["status"]["reason"] == "timeout"
+
+
+# ------------------------------------------------------------ named bots with levels (#173)
+
+from chessbot.web2.levels import ALIASES, CORE_LADDER, DEFAULT_LEVEL, PYTHON_LADDER, details  # noqa: E402
+from chessbot.web2.levels import public as level_public  # noqa: E402
+
+
+@pytest.mark.parametrize("ladder", [CORE_LADDER, PYTHON_LADDER])
+def test_the_ladder_has_named_levels_from_beginner_to_maximum(ladder):
+    import re
+
+    assert len(ladder) >= 8
+    assert [lv.number for lv in ladder] == list(range(1, len(ladder) + 1))
+    assert len({lv.name for lv in ladder}) == len(ladder)
+    assert ladder[0].strength == "Beginner" and ladder[-1].strength == "Maximum"
+    assert [lv.kind for lv in ladder[:2]] == ["greedy", "lookahead"]
+    budgets = [lv.nodes for lv in ladder if lv.kind == "engine"]
+    assert budgets == sorted(budgets) and len(set(budgets)) == len(budgets)  # strictly rising
+    assert ladder[-1].timed_nodes > ladder[-1].nodes  # the top level is limited by the clock
+    for lv in ladder:
+        shown = level_public(lv, "Compiled core")
+        # Names, strength words and descriptions carry no ratings and no node counts ...
+        for text in (shown["name"], shown["strength"]):
+            assert not re.search(r"\d", text), text
+        assert not re.search(r"\b(elo|rating|rated)\b", (shown["description"] + shown["details"]).lower())
+        # ... the exact configuration is in the details.
+        if lv.kind == "engine":
+            assert f"{lv.nodes:,}" in shown["details"] and "Compiled core" in shown["details"]
+
+
+def test_old_opponent_ids_map_to_sensible_levels():
+    numbers = {lv.id: lv.number for lv in CORE_LADDER}
+    assert all(target in numbers for target in ALIASES.values())
+    assert numbers[ALIASES["core:nodes=50000"]] == 7 and numbers[ALIASES["core:nodes=400000"]] == 8
+    assert numbers[ALIASES["builtin:random"]] == 1 and numbers[ALIASES["builtin:lookahead"]] == 2
+    assert DEFAULT_LEVEL == numbers[ALIASES["core:nodes=50000"]]  # the old default stays the default strength
+    assert "60,000 nodes per move" in details(CORE_LADDER[6], "Compiled core")
+
+
+def test_service_shows_levels_and_resolves_old_ids():
+    presets = [Preset("level:1", "Sprout", "level:1", Scripted()), Preset("level:7", "Atlas", "level:7", Scripted())]
+    bots = {"level:1": level_public(CORE_LADDER[0], "x"), "level:7": level_public(CORE_LADDER[6], "x")}
+    service = GameService(presets, rng=random.Random(1), bots=bots,
+                          aliases={"core:nodes=50000": "level:7", "gone": "level:42"})
+    config = service.config()
+    assert [(p["id"], p["name"], p["level"]) for p in config["presets"]] == [("level:1", "Sprout", 1), ("level:7", "Atlas", 7)]
+    assert config["aliases"] == {"core:nodes=50000": "level:7"}  # an alias to nothing is dropped
+    state = service.new_game("white", "core:nodes=50000")
+    assert state["game"]["preset"] == "level:7" and state["game"]["opponent"] == "Atlas"
+    assert state["game"]["bot"]["strength"] == "Expert" and state["game"]["bot"]["level"] == 7
+
+
+def test_launcher_builds_the_ladder():
+    serve2 = load_launcher()
+    if not serve2.CORE_BINARY.is_file():
+        pytest.skip("the compiled core is not built")
+    presets, shown = serve2.build_opponents(serve2.parse_args([]))
+    try:
+        assert presets[0].id == f"level:{DEFAULT_LEVEL}"  # the default comes first
+        assert sorted(p.id for p in presets) == sorted(lv.id for lv in CORE_LADDER)
+        by_id = {p.id: p for p in presets}
+        assert type(by_id["level:1"].player).__name__ == "BuiltinGreedy"
+        assert type(by_id["level:2"].player).__name__ == "BuiltinLookahead"
+        for lv in CORE_LADDER[2:]:
+            bot = by_id[lv.id].player
+            assert bot.nodes == lv.nodes and bot.max_nodes == (lv.timed_nodes or lv.nodes)
+            assert bot.speed is not None and bot.speed.nps > 0
+            assert by_id[lv.id].label == lv.name and shown[lv.id]["level"] == lv.number
+        # A level plays at its own budget without a clock: the core is asked for exactly that.
+        move = by_id["level:3"].player.choose_move(chess.Board())
+        assert move in chess.Board().legal_moves and by_id["level:3"].player.last_nodes <= 100 * 2
+    finally:
+        for p in presets:
+            close = getattr(p.player, "close", None)
+            if close:
+                close()
+
+
+# ------------------------------------------------------------ the review in plain language (#173)
+
+import re  # noqa: E402
+
+from chessbot.web2.explain import Voice, explain_move, summarise  # noqa: E402
+
+
+def ev_cp(cp):
+    return Evaluation(cp, None, 1, 0.0, "test")
+
+
+def ev_mate(n):
+    return Evaluation(None, n, 1, 0.0, "test")
+
+
+# Each case: a position, the move played, its label, the engine's scores before and after
+# (white's point of view), the engine's preferred line and its answer to the move played,
+# and the facts a person checked by hand on the board. Facts are asserted, not wording.
+# (kind, side, {field: value}) means: a fact of that kind, on that side, with at least those fields.
+EXPLAIN_CASES = [
+    ("fools_mate", "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2", "g2g4", "blunder",
+     ev_cp(-50), ev_mate(-1), ["e2e4"], ["d8h4"],
+     [("allows_mate", "played", {"in": 1, "line_mates": True})]),
+    ("back_rank", "4r1k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "d1d7", "blunder",
+     ev_cp(0), ev_mate(-1), ["h2h3"], ["e8e1"],
+     [("allows_mate", "played", {"in": 1, "back_rank": True})]),
+    ("knight_into_pawn", "rnbqkbnr/ppp2ppp/8/3pp3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 3", "f3d4", "blunder",
+     ev_cp(0), ev_cp(-300), ["e2e3"], ["e5d4"],
+     [("loses_material", "played", {"square": "d4", "piece": "knight", "loss": 3, "how": "moved_piece"})]),
+    ("ignored_threat", "rnbqkbnr/p1pp1ppp/8/1p2p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq b6 0 3", "a2a3", "blunder",
+     ev_cp(0), ev_cp(-300), ["c4b3"], ["b5c4"],
+     [("loses_material", "played", {"square": "c4", "piece": "bishop", "how": "ignored_threat"}),
+      ("saves_piece", "better", {"square": "c4", "piece": "bishop", "to": "b3"})]),
+    ("defender_moved", "4r1k1/8/8/4B3/8/5N2/8/6K1 w - - 0 1", "f3h4", "blunder",
+     ev_cp(100), ev_cp(-200), ["g1f2"], ["e8e5"],
+     [("loses_material", "played", {"square": "e5", "piece": "bishop", "how": "defender_moved", "loss": 3})]),
+    ("fork_allowed", "6k1/8/8/4n3/8/8/5P1P/2Q3K1 w - - 0 1", "c1d2", "blunder",
+     ev_cp(800), ev_cp(-100), ["c1c4"], ["e5f3", "g1g2", "f3d2"],
+     [("loses_material", "played", {"square": "d2", "piece": "queen", "loss": 9}),
+      ("fork", "played", {"square": "f3", "piece": "knight", "check": True})]),
+    ("pin_allowed", "4kb2/8/8/8/8/2N5/PP1P4/4K3 w - - 0 1", "d2d3", "inaccuracy",
+     ev_cp(300), ev_cp(250), ["a2a3"], ["f8b4"],
+     [("pin", "played", {"pinned": "c3", "behind": "e1", "absolute": True})]),
+    ("skewer_allowed", "7k/8/8/6Q1/8/b4K2/8/8 w - - 0 1", "f3e3", "blunder",
+     ev_cp(600), ev_cp(-300), ["f3f4"], ["a3c1", "e3e4", "c1g5"],
+     [("skewer", "played", {"front": "e3", "behind": "g5"}),
+      ("loses_material", "played", {"square": "g5", "piece": "queen"})]),
+    ("promotion_allowed", "1R6/8/7k/8/8/8/1p6/7K w - - 0 1", "b8a8", "blunder",
+     ev_cp(450), ev_cp(-400), ["b8b2"], ["b2b1q"],
+     [("allows_promotion", "played", {"square": "b2"})]),
+    ("gives_up_castling", "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "e1e2", "inaccuracy",
+     ev_cp(30), ev_cp(-20), ["e1g1"], ["f6e4"],
+     [("gives_up_castling", "played", {}), ("castles", "better", {"file": "e"})]),
+    ("knight_rim", chess.STARTING_FEN, "g1h3", "inaccuracy",
+     ev_cp(30), ev_cp(-20), ["g1f3"], ["e7e5"],
+     [("knight_rim", "played", {"square": "h3", "reach": 4, "better_square": "f3", "better_reach": 8}),
+      ("develops", "better", {"piece": "knight", "to": "f3"})]),
+    ("early_queen", "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "d1h5", "inaccuracy",
+     ev_cp(30), ev_cp(-30), ["g1f3"], ["g7g6"],
+     [("early_queen", "played", {"square": "h5", "chased_by": "...g6"})]),
+    ("same_piece_twice", "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "f3g5", "inaccuracy",
+     ev_cp(40), ev_cp(-20), ["f1c4"], ["d7d5"],
+     [("same_piece_twice", "played", {"piece": "knight", "square": "g5"}),
+      ("develops", "better", {"piece": "bishop", "to": "c4"})]),
+    ("knight_fork_missed", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "e1e2", "blunder",
+     ev_cp(300), ev_cp(-200), ["d5c7", "e8d7", "c7a8"], ["a8a5"],
+     [("fork", "better", {"square": "c7", "check": True}),
+      ("wins_material", "better", {"gain": 5})]),
+    ("pin_missed", "4k3/3n4/8/8/8/8/8/4KB2 w - - 0 1", "e1d1", "inaccuracy",
+     ev_cp(100), ev_cp(50), ["f1b5"], ["e8e7"],
+     [("pin", "better", {"pinned": "d7", "behind": "e8", "absolute": True})]),
+    ("skewer_missed", "8/q2k4/8/8/8/8/8/4K2R w - - 0 1", "e1d2", "blunder",
+     ev_cp(400), ev_cp(-400), ["h1h7", "d7c6", "h7a7"], ["a7g1"],
+     [("skewer", "better", {"front": "d7", "behind": "a7"}), ("wins_material", "better", {"gain": 9})]),
+    ("discovered_check_missed", "4k3/8/8/4N3/2q5/8/8/4R1K1 w - - 0 1", "g1h1", "blunder",
+     ev_cp(900), ev_cp(-100), ["e5c4", "e8d7", "c4e5"], ["c4c1"],
+     [("discovered", "better", {"target": "e8", "square": "e1", "moved": "c4", "check": True}),
+      ("wins_material", "better", {"gain": 9})]),
+    ("mate_in_one_missed", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "g1f1", "blunder",
+     ev_mate(1), ev_cp(500), ["a1a8"], ["g8f8"],
+     [("mates", "better", {"in": 1})]),
+    ("mate_in_two_missed", "6k1/8/8/8/8/8/R7/1R4K1 w - - 0 1", "g1g2", "inaccuracy",
+     ev_mate(2), ev_mate(3), ["a2a7", "g8f8", "b1b8"], ["g8f8"],
+     [("forces_mate", "better", {"in": 2, "line_mates": True})]),
+    ("free_pawn_missed", "rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2", "a2a3", "inaccuracy",
+     ev_cp(100), ev_cp(20), ["d4e5", "b8c6", "g1f3"], ["e5d4"],
+     [("wins_material", "better", {"gain": 1, "takes": "e5", "taken": "pawn"})]),
+    ("trade_instead_of_losing", "rnbqkb1r/pppp1pp1/5n1p/4p1B1/4P3/8/PPPP1PPP/RN1QKBNR w KQkq - 0 4", "a2a3", "blunder",
+     ev_cp(0), ev_cp(-300), ["g5f6", "d8f6"], ["h6g5"],
+     [("loses_material", "played", {"square": "g5", "piece": "bishop", "how": "ignored_threat"}),
+      ("trades_instead", "better", {"piece": "bishop", "for": "knight", "square": "f6"})]),
+    ("trade_when_ahead", "3q1rk1/5ppp/8/8/8/8/5PPP/RR1Q2K1 w - - 0 1", "h2h3", "inaccuracy",
+     ev_cp(600), ev_cp(550), ["d1d8", "f8d8"], ["d8d1"],
+     [("trade_when_ahead", "better", {"lead": 5, "piece": "queen", "square": "d8"})]),
+    ("castle_off_open_file", "r1bqk2r/pppp1ppp/2n2n2/2b5/2B5/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5", "h2h3", "inaccuracy",
+     ev_cp(50), ev_cp(0), ["e1g1"], ["d8e7"],
+     [("castles", "better", {"file": "e", "open": True})]),
+    ("passed_pawn_push", "8/8/8/3P4/8/8/k7/4K3 w - - 0 1", "e1d2", "inaccuracy",
+     ev_cp(600), ev_cp(500), ["d5d6"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d6", "promotes": False, "seventh": False})]),
+    ("passed_pawn_seventh", "8/8/3P4/8/8/8/k7/4K3 w - - 0 1", "e1d2", "inaccuracy",
+     ev_cp(700), ev_cp(600), ["d6d7"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d7", "seventh": True})]),
+    ("promotes", "8/3P4/8/8/8/8/k7/4K3 w - - 0 1", "e1d2", "mistake",
+     ev_cp(900), ev_cp(800), ["d7d8q"], ["a2b3"],
+     [("passed_pawn", "better", {"square": "d8", "promotes": True})]),
+    ("develops", chess.STARTING_FEN, "a2a3", "inaccuracy",
+     ev_cp(30), ev_cp(-10), ["g1f3"], ["e7e5"],
+     [("develops", "better", {"piece": "knight", "to": "f3"})]),
+    ("centre", chess.STARTING_FEN, "h2h4", "inaccuracy",
+     ev_cp(30), ev_cp(-10), ["e2e4"], ["d7d5"],
+     [("centre", "better", {"square": "e4"})]),
+    ("check_only", "6k1/8/8/8/8/8/8/R5K1 w - - 0 1", "g1g2", "inaccuracy",
+     ev_cp(500), ev_cp(450), ["a1a8"], ["g8f7"],
+     [("check", "better", {"square": "a8"})]),
+    ("relative_pin_missed", "3qk3/8/8/3n4/8/8/8/R3K3 w - - 0 1", "e1e2", "inaccuracy",
+     ev_cp(-300), ev_cp(-350), ["a1d1"], ["d5c3"],
+     [("pin", "better", {"pinned": "d5", "behind": "d8", "absolute": False})]),
+    ("black_knight_hangs", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/3P1N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", "f6d5", "blunder",
+     ev_cp(0), ev_cp(300), ["b8c6"], ["e4d5"],
+     [("loses_material", "played", {"square": "d5", "piece": "knight", "how": "moved_piece", "by": "exd5"})]),
+    ("capture_loses_piece", "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/3P4/PPP2PPP/RNBQKBNR b KQkq - 0 3", "f6e4", "blunder",
+     ev_cp(0), ev_cp(200), ["b8c6"], ["d3e4"],
+     [("loses_material", "played", {"square": "e4", "piece": "knight", "how": "moved_piece", "took": "pawn"})]),
+    ("scholars_mate", "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3", "g8f6", "blunder",
+     ev_cp(50), ev_mate(1), ["g7g6"], ["h5f7"],
+     [("allows_mate", "played", {"in": 1, "line_mates": True})]),
+    ("defender_of_rook_moved", "6k1/5ppp/8/8/8/8/1q3PPP/R3R1K1 w - - 0 1", "e1e3", "blunder",
+     ev_cp(100), ev_cp(-400), ["a1b1"], ["b2a1"],
+     [("loses_material", "played", {"square": "a1", "piece": "rook", "how": "defender_moved", "loss": 5})]),
+    ("rook_already_attacked", "r5k1/5ppp/8/8/8/8/1q3PPP/R3R1K1 w - - 0 1", "g1f1", "blunder",
+     ev_cp(-400), ev_cp(-900), ["a1b1"], ["b2a1", "e1a1", "a8a1"],
+     [("loses_material", "played", {"square": "a1", "piece": "rook", "how": "ignored_threat"})]),
+    ("praise_fork", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7", "best",
+     ev_cp(300), ev_cp(300), [], ["e8d7", "c7a8"],
+     [("fork", "better", {"square": "c7"})]),
+    ("praise_mate", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", "best",
+     ev_mate(1), Evaluation(None, None, 0, 0.0, "t", winner="white"), [], [],
+     [("mates", "better", {"in": 1})]),
+]
+
+
+def _explain_case(case, human=True):
+    _, fen, played, label, before, after, best, reply, _ = case
+    board = chess.Board(fen)
+    return explain_move(board, chess.Move.from_uci(played), label, before, after, best, reply,
+                        Voice(human, "Atlas"), seed="test")
+
+
+def test_the_hand_checked_set_covers_every_motif():
+    assert len(EXPLAIN_CASES) >= 30
+    kinds = {kind for case in EXPLAIN_CASES for kind, _, _ in case[-1]}
+    for motif in ("allows_mate", "loses_material", "fork", "pin", "skewer", "discovered", "allows_promotion",
+                  "gives_up_castling", "mates", "forces_mate", "wins_material", "saves_piece", "trades_instead",
+                  "trade_when_ahead", "castles", "passed_pawn", "develops", "centre", "check", "knight_rim",
+                  "early_queen", "same_piece_twice"):
+        assert motif in kinds, motif
+    for case in EXPLAIN_CASES:  # every case is a legal position and legal lines
+        board = chess.Board(case[1])
+        assert board.is_valid(), case[0]
+        assert chess.Move.from_uci(case[2]) in board.legal_moves, case[0]
+
+
+@pytest.mark.parametrize("case", EXPLAIN_CASES, ids=[c[0] for c in EXPLAIN_CASES])
+def test_explanations_state_the_hand_checked_facts(case):
+    result = _explain_case(case)
+    assert result is not None, case[0]
+    facts = [f.public() for f in result.facts]
+    for kind, side, fields in case[-1]:
+        matching = [f for f in facts if f["kind"] == kind and f["side"] == side]
+        assert matching, f"{case[0]}: no {kind} ({side}) in {facts}"
+        assert any(all(f.get(k) == v for k, v in fields.items()) for f in matching), f"{case[0]}: {matching} lacks {fields}"
+    assert result.played  # there is always something to read
+    if case[3] != "best":
+        assert result.swing and "→" in result.swing
+
+
+PIECE_PHRASE = re.compile(r"\b(king|queen|rook|bishop|knight|pawn) on ([a-h][1-8])\b")
+SQUARE = re.compile(r"(?<![A-Za-z0-9])([a-h][1-8])(?![0-9])")
+
+
+def assert_names_only_what_is_there(result):
+    """The text names nothing that is not there:
+
+    * every piece a fact refers to is on its square, in its colour, in the position the
+      fact is about;
+    * every "<piece> on <square>" in the text is one of those references;
+    * every other square in the text is a square a fact names, or part of a move in
+      notation that is legal in one of the positions the explanation is about.
+    """
+    boards = result.boards
+    refs = set()
+    fact_squares = set()
+    for f in result.facts:
+        for color, piece_type, square, key in f.refs:
+            assert key in boards, (f.kind, key)
+            assert boards[key].piece_at(square) == chess.Piece(piece_type, color), (f.kind, chess.square_name(square), key)
+            refs.add((chess.piece_name(piece_type), chess.square_name(square)))
+            fact_squares.add(chess.square_name(square))
+        for value in f.data.values():
+            for item in (value if isinstance(value, list) else [value]):
+                if isinstance(item, str):
+                    fact_squares.update(SQUARE.findall(item))
+    text = " ".join(t for t in (result.played, result.better or "") if t)
+    for name, square in PIECE_PHRASE.findall(text):
+        assert (name, square) in refs, (name, square, text)
+    sans = set()
+    for b in boards.values():
+        for m in b.legal_moves:
+            san = b.san(m)
+            sans.update({san, san.rstrip("+#")})
+    words = re.findall(r"[A-Za-z0-9=+#\-]+", text.replace("...", " "))
+    for word in words:
+        if word in sans or word.rstrip("+#") in sans:
+            continue
+        for square in SQUARE.findall(word):
+            assert square in fact_squares, (square, word, text)
+
+
+@pytest.mark.parametrize("case", EXPLAIN_CASES, ids=[c[0] for c in EXPLAIN_CASES])
+def test_explanations_never_name_a_piece_or_square_that_is_not_there(case):
+    for human in (True, False):
+        result = _explain_case(case, human)
+        if result is not None:
+            assert_names_only_what_is_there(result)
+
+
+def test_explanation_wording_is_stable_and_speaks_to_the_right_side():
+    case = next(c for c in EXPLAIN_CASES if c[0] == "knight_into_pawn")
+    first, again = _explain_case(case), _explain_case(case)
+    assert first.played == again.played and first.better == again.better  # the same every time it is drawn
+    mine, theirs = _explain_case(case, True), _explain_case(case, False)
+    assert "your knight on d4" in mine.played.lower() and "Atlas's knight on d4" in theirs.played
+    # No engine jargon and no centipawns in the main text.
+    for c in EXPLAIN_CASES:
+        r = _explain_case(c)
+        text = (r.played + " " + (r.better or "")).lower()
+        assert not re.search(r"centipawn|\bcp\b|[+-]\d+\.\d|\bnodes?\b|\bply\b|\bpv\b", text), (c[0], text)
+
+
+def test_moves_that_are_fine_get_no_explanation_or_only_concrete_praise():
+    board = chess.Board()
+    assert explain_move(board, chess.Move.from_uci("e2e4"), "good", ev_cp(30), ev_cp(30), ["d2d4"], ["e7e5"],
+                        Voice(True)) is None
+    assert explain_move(board, chess.Move.from_uci("e2e4"), "best", ev_cp(30), ev_cp(30), [], ["e7e5"],
+                        Voice(True)) is None  # nothing concrete to praise
+    praise = _explain_case(next(c for c in EXPLAIN_CASES if c[0] == "praise_fork"))
+    assert "fork" in praise.played
+
+
+def test_material_is_claimed_only_when_the_engine_agrees():
+    # The same knight blunder, but the engine's score after it does not show the piece lost:
+    # nothing about losing a knight is said.
+    case = next(c for c in EXPLAIN_CASES if c[0] == "knight_into_pawn")
+    board = chess.Board(case[1])
+    result = explain_move(board, chess.Move.from_uci("f3d4"), "inaccuracy", ev_cp(0), ev_cp(-60), ["e2e3"], ["e5d4"],
+                          Voice(True))
+    assert not any(f.kind == "loses_material" for f in result.facts)
+    assert "knight" not in result.played
+
+
+def test_game_summary_names_turning_points_and_things_to_work_on():
+    moves = []
+    for i, case in enumerate(EXPLAIN_CASES[:8]):
+        result = _explain_case(case)
+        moves.append({"ply": 2 * i + 1, "color": "white", "san": case[2], "label": case[3], "loss": 0.3 if case[3] == "blunder" else 0.06,
+                      "explain": result.public()})
+    summary = summarise(moves, "white", "Atlas")
+    assert summary["turning_points"] and len(summary["turning_points"]) <= 3
+    assert all("(you, blunder)" in t["text"] for t in summary["turning_points"])
+    assert 1 <= len(summary["work_on"]) <= 2
+    assert "flagged" in summary["overview"]
+    clean = summarise([], "white", "Atlas")
+    assert clean["turning_points"] == [] and "no move" in clean["overview"]
+
+
+def test_full_reviewed_games_have_an_explanation_for_every_flagged_move():
+    """A few whole games against the greedy built-in, reviewed by the Python engine: every move
+    the review flags has an explanation, none names anything that is not on the board, the
+    game summary is there, and nothing of it is sent while the game is in progress."""
+    from chessbot.web.game import BuiltinGreedy
+
+    for seed in (1, 2, 3):
+        rng = random.Random(seed)
+        service = analysis_service(None, BuiltinGreedy(seed=seed), reviewer=PythonAnalyzer(400))
+        gid = service.new_game("white", "p0")["game"]["id"]
+        for _ in range(14):
+            game = service._games[gid]
+            if game.over:
+                break
+            moves = list(game.board.legal_moves)
+            captures = [m for m in moves if game.board.is_capture(m)]
+            move = rng.choice(captures if captures and rng.random() < 0.5 else moves)
+            service.move(gid, move.uci(), ply=len(game.board.move_stack))
+            assert service.wait_idle(gid, 30)
+            assert service.state(gid)["game"]["review"] is None  # nothing during the game
+        if not service._games[gid].over:
+            service.resign(gid)
+        service.start_review(gid)
+        service._games[gid].review.thread.join(240)
+        review = service.state(gid)["game"]["review"]
+        assert review["state"] == "done" and review["summary_text"] is not None
+        flagged = [m for m in review["moves"] if m.get("label") in ("inaccuracy", "mistake", "blunder")]
+        assert flagged, "these games should contain mistakes"
+        internal = service._games[gid].review
+        human = service._games[gid].human
+        for m in [m for m in review["moves"] if m.get("explain")]:
+            assert m.get("explain")["played"], m
+        for m in flagged:
+            assert m.get("explain") and m["explain"]["played"], m
+        for m in [m for m in review["moves"] if m.get("explain")]:
+            i = m["ply"] - 1
+            board = internal.boards[i]
+            best_line, reply_line = internal.lines[i]
+            # The text served is exactly what the checked function gives for the same lines and voice.
+            again = explain_move(board, chess.Move.from_uci(m["uci"]), m["label"], internal.evals[i], internal.evals[i + 1],
+                                 best_line, reply_line, Voice(board.turn == human, "Opponent 0"), seed=gid)
+            assert again is not None and again.public() == m["explain"]
+            assert_names_only_what_is_there(again)
+        service.close()
+
+
+def test_launcher_builds_the_ladder_without_the_compiled_core(tmp_path):
+    """Without a built core the engine levels are the Python engine with the network; one
+    level plays an untimed and a timed move, and the service closes every bot."""
+    from chessbot.web2.bots import PythonBot
+
+    serve2 = load_launcher()
+    serve2.CORE_BINARY = tmp_path / "no-such-core"
+    presets, shown = serve2.build_opponents(serve2.parse_args([]))
+    by_id = {p.id: p for p in presets}
+    assert sorted(by_id) == sorted(lv.id for lv in PYTHON_LADDER)
+    bot = by_id["level:3"].player
+    assert isinstance(bot, PythonBot) and bot.nodes == 30 and bot.speed.nps > 0
+    assert "Python engine" in shown["level:9"]["details"] and "25,000" in shown["level:9"]["details"]
+    service = GameService(presets, rng=random.Random(1), bots=shown)
+    for control in (None, TimeControl(60_000)):
+        gid = service.new_game("white", "level:3", time_control=control)["game"]["id"]
+        service.move(gid, "e2e4", ply=0)
+        assert service.wait_idle(gid, 60)
+        state = service.state(gid)["game"]
+        assert len(state["history"]) == 2 and state["opponent"] == "Bramble"
+        assert (state["think_nodes"] is None) == (control is None)
+    service.close()

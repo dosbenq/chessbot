@@ -1,6 +1,6 @@
-// Piece sets. "Bold" and "Facet" were drawn for this interface, by hand, as
-// plain SVG shapes in a 100 x 100 box; they are not traced or derived from any
-// existing set or font. "Glyph" uses the Unicode chess symbols in the
+// Piece sets. "Bold", "Facet", "Satin" and "Pebble" were drawn for this
+// interface, by hand, as plain SVG shapes in a 100 x 100 box; they are not
+// traced or derived from any existing set or font. "Glyph" uses the Unicode chess symbols in the
 // browser's own font. "Classic" is the artwork that ships with the first
 // interface, served read-only from its own folder.
 //
@@ -88,6 +88,76 @@ function facet(color, type) {
     + '</svg>';
 }
 
+// ------------------------------------------------------------------ Satin
+// Slim, tall pieces with fine outlines, lit from above-left by a soft gradient.
+// Drawn for this interface (#173).
+
+const SATIN_BASE = '<path d="M28 88 Q28 81 35 79 H65 Q72 81 72 88 Z"/>';
+const SATIN_SHAPES = {
+  p: '<path d="M38 79 Q45 69 45.5 58 H54.5 Q55 69 62 79 Z"/><ellipse cx="50" cy="57" rx="11.5" ry="3.2"/><circle cx="50" cy="42" r="11"/>',
+  r: '<path d="M36 79 L38.5 46 H61.5 L64 79 Z"/><path d="M33 47 V25 H40.5 V31.5 H46.5 V25 H53.5 V31.5 H59.5 V25 H67 V47 Z"/>',
+  b: '<path d="M39 79 Q45 70 45.5 61 H54.5 Q55 70 61 79 Z"/><ellipse cx="50" cy="60" rx="12" ry="3.2"/>'
+    + '<path d="M50 21 Q65 33 63 45 Q61.5 55 50 57 Q38.5 55 37 45 Q35 33 50 21 Z"/><circle cx="50" cy="16.5" r="4.2"/>',
+  n: '<path d="M35 79 Q33 65 41 57 Q47 51 46.5 45 Q41 49 35 53 Q29 56 25.5 51.5 Q23 47.5 27 43.5 Q37 34 41 25 L43 14 L49.5 20.5 Q61 19 68.5 31 Q76 45 71 79 Z"/>',
+  q: '<path d="M36 79 L29 37 L41.5 55 L50 29 L58.5 55 L71 37 L64 79 Z"/>'
+    + '<circle cx="29" cy="33" r="4.2"/><circle cx="50" cy="25" r="4.6"/><circle cx="71" cy="33" r="4.2"/>'
+    + '<circle cx="39" cy="28.5" r="3.2"/><circle cx="61" cy="28.5" r="3.2"/>',
+  k: '<path d="M36 79 Q29 60 35 50 Q43 43 50 52 Q57 43 65 50 Q71 60 64 79 Z"/><path d="M44.5 41 H55.5 L54 51 H46 Z"/>'
+    + '<path d="M47.5 13 H52.5 V20 H59 V25 H52.5 V41 H47.5 V25 H41 V20 H47.5 Z"/>',
+};
+const SATIN_DETAILS = {
+  p: '', r: '<path d="M39 56 H61"/>', b: '<path d="M54 31 L46.5 42.5"/>',
+  n: '<circle cx="45" cy="30" r="1.8" fill="currentColor" stroke="none"/><path d="M57.5 22.5 Q67 32 67.5 47"/>',
+  q: '<path d="M37.5 70 H62.5"/>', k: '<path d="M37.5 70 H62.5"/>',
+};
+
+function satin(color, type) {
+  const white = color === 'w';
+  const [top, bottom] = white ? ['#ffffff', '#ddd3c2'] : ['#5a5663', '#18171c'];
+  const line = white ? '#2a2520' : '#08080a';
+  const detail = white ? '#2a2520' : '#efe9dc';
+  const shape = SATIN_BASE + SATIN_SHAPES[type];
+  return SVG_OPEN
+    + `<defs><linearGradient id="g" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>`
+    + `<g fill="url(#g)" stroke="${line}" stroke-width="2.3" stroke-linejoin="round">${shape}</g>`
+    + `<g fill="none" stroke="${detail}" color="${detail}" stroke-width="1.9" stroke-linecap="round" opacity="${white ? 0.55 : 0.7}">${SATIN_DETAILS[type]}</g>`
+    + '</svg>';
+}
+
+// ------------------------------------------------------------------ Pebble
+// Short, round, toy-like pieces made of circles and soft blocks, in two flat
+// tones with a thick rim. Drawn for this interface (#173).
+
+const PEBBLE_BASE = '<rect x="22" y="74" width="56" height="16" rx="8"/>';
+const PEBBLE_SHAPES = {
+  p: '<path d="M36 76 Q36 60 50 56 Q64 60 64 76 Z"/><circle cx="50" cy="44" r="14"/>',
+  r: '<rect x="31" y="46" width="38" height="32" rx="6"/><rect x="27" y="26" width="46" height="24" rx="7"/>'
+    + '<rect x="44" y="20" width="12" height="14" rx="4"/><rect x="27" y="20" width="12" height="14" rx="4"/><rect x="61" y="20" width="12" height="14" rx="4"/>',
+  b: '<path d="M37 77 Q36 64 44 58 H56 Q64 64 63 77 Z"/><ellipse cx="50" cy="40" rx="17" ry="21"/><circle cx="50" cy="15" r="6"/>',
+  n: '<path d="M30 77 Q28 60 40 52 L30 50 Q21 48 22 40 Q24 30 36 24 Q44 14 58 15 Q75 18 76 40 Q77 60 72 77 Z"/>',
+  q: '<path d="M32 77 Q30 56 34 40 H66 Q70 56 68 77 Z"/><circle cx="28" cy="32" r="8"/><circle cx="50" cy="24" r="9"/><circle cx="72" cy="32" r="8"/>'
+    + '<circle cx="39" cy="27" r="6"/><circle cx="61" cy="27" r="6"/>',
+  k: '<path d="M31 77 Q28 52 40 44 H60 Q72 52 69 77 Z"/><rect x="34" y="34" width="32" height="14" rx="7"/>'
+    + '<rect x="45" y="8" width="10" height="28" rx="4"/><rect x="38" y="14" width="24" height="10" rx="4"/>',
+};
+const PEBBLE_DETAILS = {
+  p: '', r: '<path d="M38 60 H62"/>', b: '<path d="M55 30 L45 44"/>',
+  n: '<circle cx="51" cy="31" r="4" fill="currentColor" stroke="none"/><path d="M29 40 H33"/>',
+  q: '<path d="M38 60 H62"/>', k: '<path d="M38 62 H62"/>',
+};
+
+function pebble(color, type) {
+  const white = color === 'w';
+  const body = white ? '#f6efe2' : '#3d3a46';
+  const base = white ? '#d7cab3' : '#26242c';
+  const rim = white ? '#4a3f33' : '#0c0b0f';
+  const detail = white ? '#7a6a55' : '#bdb5a6';
+  return SVG_OPEN
+    + `<g stroke="${rim}" stroke-width="4" stroke-linejoin="round"><g fill="${base}">${PEBBLE_BASE}</g><g fill="${body}">${PEBBLE_SHAPES[type]}</g></g>`
+    + `<g fill="none" stroke="${detail}" color="${detail}" stroke-width="3.4" stroke-linecap="round">${PEBBLE_DETAILS[type]}</g>`
+    + '</svg>';
+}
+
 // ------------------------------------------------------------------ the sets
 
 // U+265A..U+265F are the solid symbols; U+FE0E asks for the text (not emoji) form.
@@ -96,6 +166,8 @@ export const GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '�
 export const SETS = {
   bold: { label: 'Bold', draw: bold },
   facet: { label: 'Facet', draw: facet },
+  satin: { label: 'Satin', draw: satin },
+  pebble: { label: 'Pebble', draw: pebble },
   glyph: { label: 'Glyph', glyph: true },
   classic: { label: 'Classic', url: (code) => `/pieces/classic/${code}.svg`, needsServer: true },
 };

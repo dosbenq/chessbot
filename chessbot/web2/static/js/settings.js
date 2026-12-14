@@ -19,6 +19,9 @@ export const DEFAULTS = {
   evalBar: true, // the evaluation bar (the server analyses only while it is on)
   color: 'white',
   preset: null,
+  timeControl: 'none', // 'none', a time control id such as '180+2', or 'custom'
+  customBase: 5, // minutes, for 'custom'
+  customInc: 3, // seconds, for 'custom'
 };
 
 // Speed levels; the glide times for each are in BoardView.glideMs.

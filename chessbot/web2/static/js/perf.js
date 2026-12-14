@@ -9,6 +9,9 @@
 //   delivery  : from the server building that state to the page receiving it.
 //   drawing   : from the page receiving the answer to the next frame.
 //   dropped   : frames missed while the last animation ran.
+//   lift      : picking up a piece, from the pointer-down event to the next
+//               frame (the first that shows the piece lifted under the pointer).
+//   dragDropped: frames missed while a piece was held and dragged.
 //   evaluation: the server's time for the evaluation bar's last value (its own
 //               thread and engine, so it never sits on the move path).
 // A frame is counted when its requestAnimationFrame callback runs, just before
@@ -16,7 +19,10 @@
 // the callback (its argument is the frame's start, which can be earlier).
 
 const LIMIT = 200;
-const samples = { move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [], evaluation: [] };
+const samples = {
+  move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [], evaluation: [],
+  lift: [], dragDropped: [], dragFrames: [],
+};
 const listeners = new Set();
 
 function record(kind, value) {
@@ -74,6 +80,38 @@ export function watchFrames(ms) {
     record('dropped', missed);
   };
   requestAnimationFrame(tick);
+}
+
+/** Picking up a piece: from the pointer-down event to the next frame, the first that shows it lifted. */
+export function liftDrawn(start) {
+  requestAnimationFrame(() => record('lift', Math.max(0, performance.now() - start)));
+}
+
+/**
+ * Count frames missed while a piece is held. Call at pointer-down; the returned
+ * function ends the count at pointer-up (``moved``: it was a drag, not a click,
+ * and only drags are recorded). Same frame rule as watchFrames.
+ */
+export function watchDrag() {
+  const gaps = [];
+  let last = performance.now();
+  let on = true;
+  const tick = () => {
+    if (!on) return;
+    const now = performance.now();
+    gaps.push(now - last);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return (moved) => {
+    on = false;
+    if (!moved || gaps.length < 5) return;
+    const sorted = [...gaps].sort((x, y) => x - y);
+    const frame = Math.max(4, sorted[Math.floor(sorted.length / 2)]);
+    record('dragDropped', gaps.reduce((n, g) => n + Math.max(0, Math.round(g / frame) - 1), 0));
+    record('dragFrames', gaps.length);
+  };
 }
 
 function stats(list) {

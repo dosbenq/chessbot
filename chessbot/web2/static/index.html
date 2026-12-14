@@ -18,6 +18,7 @@
   <link rel="modulepreload" href="/js/perf.js">
   <link rel="modulepreload" href="/js/evalbar.js">
   <link rel="modulepreload" href="/js/review.js">
+  <link rel="modulepreload" href="/js/clocks.js">
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -40,6 +41,7 @@
         <span class="avatar" aria-hidden="true"></span>
         <span class="who"><span class="name">Opponent</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>
         <span class="captures"></span>
+        <span class="clock" id="clock-top" role="timer" hidden></span>
       </div>
       <div class="board-row">
       <div class="evalbar pending" id="evalbar" role="img" aria-label="Evaluation" hidden>
@@ -72,6 +74,10 @@
         <span class="avatar you" aria-hidden="true"></span>
         <span class="who"><span class="name">You</span></span>
         <span class="captures"></span>
+        <span class="clock" id="clock-bottom" role="timer" hidden></span>
+        <button type="button" id="open-styles" class="pill style-pill" aria-haspopup="dialog" aria-label="Pieces and board"
+                title="Choose the piece set and the board colours">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h6 M8.5 17h7 M10 17c0-3-2.5-4.5-2.5-7.5a4.5 4.5 0 0 1 9 0c0 3-2.5 4.5-2.5 7.5"/></svg><span class="pill-text">Pieces &amp; board</span></button>
         <button type="button" id="eval-toggle" class="pill" aria-pressed="true" hidden
                 title="Show or hide the evaluation bar (E)">Eval</button>
       </div>
@@ -88,6 +94,7 @@
         <svg id="review-graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img"
              aria-label="Evaluation over the game; click to go to a move"></svg>
         <div id="review-move" class="review-move" aria-live="polite"></div>
+        <details class="review-story" id="review-story" open hidden><summary>The game in a few words</summary><div id="review-story-body"></div></details>
         <table class="review-summary" id="review-summary"></table>
         <div class="row">
           <button type="button" id="review-exit" title="Leave the review (Esc)">Back to result</button>
@@ -123,6 +130,15 @@
       <div class="card new-card">
         <h3>New game</h3>
         <label class="field"><span>Opponent</span><select id="preset"></select></label>
+        <div class="bot-about" id="bot-about" hidden>
+          <p id="bot-description"></p>
+          <details id="bot-details"><summary>Exact settings</summary><p id="bot-config"></p></details>
+        </div>
+        <label class="field"><span>Time</span><select id="time-control"></select></label>
+        <div class="field custom-time" id="custom-time" hidden>
+          <label><span>Minutes each</span><input type="number" id="custom-base" min="0.25" max="180" step="0.25" inputmode="decimal"></label>
+          <label><span>Seconds added a move</span><input type="number" id="custom-inc" min="0" max="60" step="1" inputmode="numeric"></label>
+        </div>
         <div class="field">
           <span id="color-label">Play as</span>
           <div class="segmented" role="radiogroup" aria-labelledby="color-label" id="color">
@@ -144,8 +160,9 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog" class="settings">
       <header><h2 id="settings-title">Settings</h2><button class="icon" value="close" aria-label="Close settings">&#x2715;&#xFE0E;</button></header>
-      <section><h3>Board</h3><div class="swatches" id="set-theme" role="radiogroup" aria-label="Board theme"></div></section>
-      <section><h3>Pieces</h3><div class="piece-sets" id="set-pieces" role="radiogroup" aria-label="Piece set"></div></section>
+      <section><h3>Pieces and board</h3>
+        <button type="button" id="settings-styles" class="wide">Choose pieces and board colours&hellip;</button>
+      </section>
       <section><h3>Sound</h3>
         <div class="segmented" id="set-sound" role="radiogroup" aria-label="Sound style"></div>
         <label class="field inline"><span>Volume</span><input type="range" id="set-volume" min="0" max="1" step="0.05"></label>
@@ -176,6 +193,16 @@
         <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>E</kbd> evaluation bar, <kbd>Esc</kbd> cancel a pre-move. On the focused board, arrows move a cursor and
         <kbd>Enter</kbd> picks up or puts down a piece. Right-click cancels a pre-move; otherwise right-drag draws arrows.</p>
       </section>
+    </form>
+  </dialog>
+
+  <dialog id="styles" aria-labelledby="styles-title">
+    <form method="dialog" class="settings styles">
+      <header><h2 id="styles-title">Pieces and board</h2><button class="icon" value="close" aria-label="Close">&#x2715;&#xFE0E;</button></header>
+      <div class="style-live" id="style-live" aria-hidden="true"></div>
+      <section><h3>Pieces</h3><div class="piece-sets" id="set-pieces" role="radiogroup" aria-label="Piece set"></div></section>
+      <section><h3>Board</h3><div class="swatches" id="set-theme" role="radiogroup" aria-label="Board colours"></div></section>
+      <p class="hint-text">Every change shows on the board at once and is remembered in this browser.</p>
     </form>
   </dialog>
 

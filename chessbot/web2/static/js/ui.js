@@ -23,9 +23,10 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 let playersKey = '';
 
-export function drawPlayers({ orientation, human, opponent, thinking, fen }) {
+export function drawPlayers({ orientation, human, opponent, bot, thinking, fen }) {
   const { lost, balance } = captured(placement(fen));
-  const key = [orientation, human, opponent, thinking, fen.split(' ')[0]].join('|');
+  const level = bot && bot.level ? `Level ${bot.level} · ${bot.strength}` : '';
+  const key = [orientation, human, opponent, level, thinking, fen.split(' ')[0]].join('|');
   if (key === playersKey) return;
   playersKey = key;
   const top = $('player-top');
@@ -35,6 +36,10 @@ export function drawPlayers({ orientation, human, opponent, thinking, fen }) {
   youEl.querySelector('.name').textContent = 'You';
   youEl.querySelector('.avatar').className = 'avatar you';
   botEl.querySelector('.name').textContent = opponent || 'Opponent';
+  for (const el of [youEl, botEl]) el.querySelector('.lvl')?.remove();
+  if (level) botEl.querySelector('.name').insertAdjacentHTML('afterend', `<span class="lvl">${esc(level)}</span>`);
+  botEl.querySelector('.who').title = bot && bot.details ? `${bot.description} ${bot.details}` : '';
+  youEl.querySelector('.who').title = '';
   botEl.querySelector('.avatar').className = 'avatar bot';
   youEl.classList.remove('is-thinking');
   botEl.classList.toggle('is-thinking', !!thinking);
@@ -213,22 +218,46 @@ function bindRadios(container, key) {
   return sync;
 }
 
-export function setupSettings(classicAvailable) {
-  const dialog = $('settings');
-  $('open-settings').addEventListener('click', () => dialog.showModal());
+/** A small board of ``cols`` columns holding ``pieces`` (FEN letters, '' for an empty square). */
+function miniBoard(pieces, cols, extra = '') {
+  return `<span class="mini" style="--cols:${cols}"${extra}>`
+    + pieces.map((p) => (p ? `<i class="pc ${pieceClass(p)}"></i>` : '<i class="pc empty"></i>')).join('') + '</span>';
+}
+
+// What each picker tile shows: a piece-set tile shows its pieces on the
+// current board colours, a board tile shows the current pieces on its colours,
+// so every tile is a live preview of what choosing it gives.
+const SET_SAMPLE = ['k', 'q', 'n', 'P', 'B', 'R'];
+const THEME_SAMPLE = ['r', '', 'k', '', 'N', 'P'];
+const LIVE_SAMPLE = ['r', 'n', 'b', 'q', 'k', 'p', 'P', 'N', 'B', 'Q', 'K', 'R'];
+
+export function setupStyles(classicAvailable) {
+  const dialog = $('styles');
+  const open = () => { if (!dialog.open) dialog.showModal(); };
+  $('open-styles').addEventListener('click', open);
+  $('settings-styles').addEventListener('click', () => { $('settings').close(); open(); });
+
+  $('style-live').innerHTML = miniBoard(LIVE_SAMPLE, 6);
 
   const themes = $('set-theme');
   themes.innerHTML = Object.entries(THEMES).map(([id, label]) =>
-    `<button type="button" role="radio" data-value="${id}" class="swatch theme-${id}" aria-label="${label}" aria-checked="false"><span class="sw"></span><span>${label}</span></button>`).join('');
+    `<button type="button" role="radio" data-value="${id}" class="swatch theme-${id}" aria-label="${label} board" aria-checked="false">`
+    + `${miniBoard(THEME_SAMPLE, 3)}<span>${label}</span></button>`).join('');
   bindRadios(themes, 'theme');
 
   const sets = $('set-pieces');
   const available = Object.entries(SETS).filter(([, s]) => !s.needsServer || classicAvailable);
   for (const [id] of available) install(id);
   sets.innerHTML = available.map(([id, s]) =>
-    `<button type="button" role="radio" data-value="${id}" class="piece-set preview-${id}" aria-label="${s.label}" aria-checked="false">`
-    + `<span class="preview"><i class="pc wN"></i><i class="pc wQ"></i><i class="pc bK"></i><i class="pc bP"></i></span><span>${s.label}</span></button>`).join('');
+    `<button type="button" role="radio" data-value="${id}" class="piece-set preview-${id}" aria-label="${s.label} pieces" aria-checked="false">`
+    + `${miniBoard(SET_SAMPLE, 3)}<span>${s.label}</span></button>`).join('');
   bindRadios(sets, 'pieces');
+}
+
+export function setupSettings(classicAvailable) {
+  const dialog = $('settings');
+  $('open-settings').addEventListener('click', () => dialog.showModal());
+  setupStyles(classicAvailable);
 
   radios($('set-sound'), Object.entries(PACKS).map(([id, [label]]) => [id, label]), 'sound');
   bindRadios($('set-appearance'), 'appearance');
@@ -284,5 +313,7 @@ export function drawPerf() {
     + row('Opponent thinking (server)', s.thinking)
     + row('Reply received to screen', s.drawing)
     + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`
+    + row('Pick-up to screen', s.lift)
+    + `<tr><th>Dropped frames while dragging</th><td>${s.dragDropped ? `${s.dragDropped.last} <small>in the last drag (${s.dragFrames.last} frames); ${s.dragDropped.max} at most in ${s.dragDropped.n}</small>` : '–'}</td></tr>`
     + `<tr><th>Last evaluation (bar)</th><td>${s.evaluation ? `${last(s.evaluation)} <small>on the server, in its own thread: not on the move path</small>` : '\u2013'}</td></tr>`;
 }

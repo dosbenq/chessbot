@@ -232,39 +232,89 @@ export class BoardView {
 
   // ------------------------------------------------------------ dragging
 
-  startDrag(sq, rect) {
+  /**
+   * Lift the piece on ``sq`` at once, centred under the point (x, y). ``lift``
+   * is how far above the point the piece sits, in squares (a finger would
+   * hide it otherwise). The board rectangle is read by the caller once, at
+   * pointer-down; nothing here reads layout. A faint copy stays on the
+   * square the piece came from.
+   */
+  startDrag(sq, rect, x, y, lift = 0) {
     const el = this.pieces.get(sq);
     if (!el) return false;
+    if (this.dragEl) this.endDrag();
     this.dragEl = el;
     this.dragRect = rect;
+    this.dragHalf = rect.width / 16;
+    this.dragLift = lift * (rect.width / 8);
+    el.style.transition = 'none';
     el.classList.add('dragging');
+    this.root.classList.add('holding');
+    const ghost = document.createElement('div');
+    ghost.className = `${el.className.replace(/\b(dragging|moving|vanish)\b/g, '')} ghost`;
+    ghost.style.transform = this.place(sq);
+    this.piecesLayer.appendChild(ghost);
+    this.ghost = ghost;
+    this.dragTo(x, y);
     return true;
   }
 
+  /** Move the lifted piece so its centre is at (x, y) less the lift. Only a transform is written. */
   dragTo(x, y) {
-    if (!this.dragEl) return;
-    const half = this.dragRect.width / 16;
-    this.dragEl.style.transform = `translate(${x - this.dragRect.left - half}px,${y - this.dragRect.top - half}px)`;
+    const el = this.dragEl;
+    if (!el) return;
+    const r = this.dragRect;
+    el.style.transform = `translate(${x - r.left - this.dragHalf}px,${y - r.top - this.dragHalf - this.dragLift}px)`;
+  }
+
+  /** The square under the lifted piece's centre for a pointer at (x, y); -1 when off the board. */
+  dragSquare(x, y) {
+    if (!this.dragRect) return -1;
+    const r = this.dragRect;
+    // A raised piece near the top edge still counts as on the top row.
+    const cy = Math.max(r.top, y - this.dragLift);
+    return this.squareAt(x, Math.min(cy, r.bottom - 0.5), r);
   }
 
   showHover(sq) {
+    if (sq === this.hoverSq) return;
+    this.hoverSq = sq;
     if (sq < 0) { this.hover.hidden = true; return; }
     this.hover.hidden = false;
     this.hover.style.transform = this.place(sq);
   }
 
-  /** Put the dragged piece back on its square (an invalid drop). */
-  cancelDrag(sq) {
+  /**
+   * Put the dragged piece back on its square: at once after a click (it only
+   * lifted under the pointer), with a short glide after a drag that went nowhere.
+   */
+  cancelDrag(sq, instant = false) {
     const el = this.dragEl;
     if (!el) return;
     this.endDrag();
-    el.style.transform = this.place(sq);
+    if (instant || !this.speed) {
+      el.style.transition = 'none';
+      el.style.transform = this.place(sq);
+      requestAnimationFrame(() => { el.style.transition = ''; });
+    } else {
+      el.style.transition = '';
+      glide(el, this.glideMs('view', 1));
+      el.style.transform = this.place(sq);
+    }
   }
 
   endDrag() {
-    if (this.dragEl) this.dragEl.classList.remove('dragging');
+    if (this.dragEl) {
+      this.dragEl.classList.remove('dragging');
+      const el = this.dragEl;
+      requestAnimationFrame(() => { if (el !== this.dragEl && el.style.transition === 'none') el.style.transition = ''; });
+    }
+    this.root.classList.remove('holding');
+    if (this.ghost) this.ghost.remove();
+    this.ghost = null;
     this.dragEl = null;
-    this.hover.hidden = true;
+    this.dragRect = null;
+    this.showHover(-1);
   }
 
   // ------------------------------------------------------------ marks
