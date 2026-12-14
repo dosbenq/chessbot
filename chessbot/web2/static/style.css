@@ -456,3 +456,12 @@ kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-w
 .custom-time label { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .custom-time input { padding: 7px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); width: 100%; }
 @media (max-width: 860px) { .clock { font-size: 17px; min-width: 66px; padding: 3px 8px; } }
+
+/* ------------------------------------------------------------- the bot ladder */
+
+.player .lvl { font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 1px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.bot-about { margin: -4px 0 10px; font-size: 13px; color: var(--ink-2); }
+.bot-about p { margin: 0; }
+.bot-about details { margin-top: 4px; }
+.bot-about summary { cursor: pointer; font-size: 12.5px; color: var(--accent); width: max-content; }
+.bot-about details p { margin-top: 4px; font-size: 12.5px; }

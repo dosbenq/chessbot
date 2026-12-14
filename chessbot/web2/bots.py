@@ -1,10 +1,11 @@
 """The bots of the second play interface: this repository's engines, driven with a
 node budget that may change from move to move.
 
-Each bot is a ``Player`` (``choose_move`` plays at the level's own budget, as
-without a clock) with one more method, ``choose_move_nodes(board, nodes)``, which
+Each bot is a ``Player`` (``choose_move`` plays at the level's own budget,
+``nodes``, as without a clock) with one more method, ``choose_move_nodes(board, nodes)``, which
 the game service calls in a timed game with the budget the time manager
-(``chessbot.web2.clock.node_budget``) worked out from the bot's clock. The
+(``chessbot.web2.clock.node_budget``) worked out from the bot's clock, never more
+than ``max_nodes`` (the level's cap on a clock; ``nodes`` unless set). The
 engine itself is only ever given a node limit: never a clock, never a time.
 
 * ``CoreBot``: the compiled core (``core/chessbot-core``) in a process of its
@@ -29,12 +30,14 @@ import chess.engine
 class CoreBot:
     """The compiled core, ``nodes`` per move unless a timed game asks for fewer."""
 
-    def __init__(self, binary: str, options: dict, nodes: int, name: str, speed=None) -> None:
+    def __init__(self, binary: str, options: dict, nodes: int, name: str, speed=None,
+                 max_nodes: int | None = None) -> None:
         if nodes < 1:
             raise ValueError("nodes must be at least 1")
         self.argv = [str(binary)]
         self.options = dict(options)
         self.nodes = int(nodes)
+        self.max_nodes = int(max_nodes or nodes)  # the cap in a timed game
         self.name = name
         self.speed = speed
         self.last_nodes: int | None = None
@@ -42,7 +45,7 @@ class CoreBot:
         self._game = object()
 
     def __deepcopy__(self, memo):  # configuration only; never a live process
-        return CoreBot(self.argv[0], self.options, self.nodes, self.name, self.speed)
+        return CoreBot(self.argv[0], self.options, self.nodes, self.name, self.speed, self.max_nodes)
 
     def _ensure(self) -> chess.engine.SimpleEngine:
         if self._engine is None:
@@ -64,7 +67,7 @@ class CoreBot:
         return self.choose_move_nodes(board, self.nodes)
 
     def choose_move_nodes(self, board: chess.Board, nodes: int) -> chess.Move:
-        nodes = max(1, min(int(nodes), self.nodes))
+        nodes = max(1, min(int(nodes), self.max_nodes))
         engine = self._ensure()
         started = time.monotonic()
         try:
@@ -98,12 +101,13 @@ class CoreBot:
 class PythonBot:
     """The Python engine, ``nodes`` per move unless a timed game asks for fewer."""
 
-    def __init__(self, nodes: int, name: str, evaluate=None, speed=None) -> None:
+    def __init__(self, nodes: int, name: str, evaluate=None, speed=None, max_nodes: int | None = None) -> None:
         from chessbot.engine import EnginePlayer
 
         if nodes < 1:
             raise ValueError("nodes must be at least 1")
         self.nodes = int(nodes)
+        self.max_nodes = int(max_nodes or nodes)  # the cap in a timed game
         self.name = name
         self.speed = speed
         self._evaluate = evaluate
@@ -111,7 +115,7 @@ class PythonBot:
         self.last_nodes: int | None = None
 
     def __deepcopy__(self, memo):
-        return PythonBot(self.nodes, self.name, self._evaluate, self.speed)
+        return PythonBot(self.nodes, self.name, self._evaluate, self.speed, self.max_nodes)
 
     def new_game(self) -> None:
         self._player.new_game()
@@ -120,7 +124,7 @@ class PythonBot:
         return self.choose_move_nodes(board, self.nodes)
 
     def choose_move_nodes(self, board: chess.Board, nodes: int) -> chess.Move:
-        self._player.nodes = max(1, min(int(nodes), self.nodes))
+        self._player.nodes = max(1, min(int(nodes), self.max_nodes))
         started = time.monotonic()
         try:
             move = self._player.choose_move(board)

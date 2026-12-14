@@ -255,12 +255,18 @@ class GameService:
         now=time.monotonic,
         wall=time.time,
         timers: bool = True,
+        bots: dict[str, dict] | None = None,
+        aliases: dict[str, str] | None = None,
     ) -> None:
         if not presets:
             raise ValueError("GameService needs at least one preset")
         if answer_timeout <= 0:
             raise ValueError("answer_timeout must be positive")
         self.presets = {p.id: p for p in presets}
+        # What the page shows about each opponent (name, level, strength, description,
+        # details; see chessbot/web2/levels.py), and old opponent ids mapped to current ones.
+        self.bots = {k: dict(v) for k, v in (bots or {}).items() if k in self.presets}
+        self.aliases = {k: v for k, v in (aliases or {}).items() if v in self.presets}
         self.default_preset = presets[0].id
         self.answer_timeout = float(answer_timeout)
         self.max_games = max_games
@@ -302,7 +308,8 @@ class GameService:
     def config(self) -> dict:
         return {
             "server": self.server_id,
-            "presets": [{"id": p.id, "label": p.label} for p in self.presets.values()],
+            "presets": [{"id": p.id, "label": p.label, **self.bots.get(p.id, {})} for p in self.presets.values()],
+            "aliases": self.aliases,
             "default_preset": self.default_preset,
             "colors": ["white", "black", "random"],
             "answer_timeout": self.answer_timeout,
@@ -654,7 +661,7 @@ class GameService:
     # ---------------------------------------------------------------- internals
 
     def _preset(self, preset_id: str) -> Preset:
-        preset = self.presets.get(preset_id)
+        preset = self.presets.get(preset_id) or self.presets.get(self.aliases.get(preset_id, ""))
         if preset is None:
             raise GameError("unknown_preset", f"Unknown opponent {preset_id!r}.")
         return preset
@@ -900,7 +907,8 @@ class GameService:
         if clock is None or getattr(player, "speed", None) is None or not hasattr(player, "choose_move_nodes"):
             return None
         bot = not game.human
-        return node_budget(clock.left(bot, self._now()), clock.control.inc_ms, player.speed, player.nodes)
+        cap = getattr(player, "max_nodes", None) or player.nodes
+        return node_budget(clock.left(bot, self._now()), clock.control.inc_ms, player.speed, cap)
 
     def _stop(self, game: Game, kind: str, text: str) -> None:
         if game.clock is not None:
@@ -1103,6 +1111,7 @@ class GameService:
                 "id": game.id,
                 "preset": game.preset.id,
                 "opponent": game.preset.label,
+                "bot": self.bots.get(game.preset.id),
                 "human": color_name(game.human),
                 "ply": len(board.move_stack),
                 "fen": board.fen(),

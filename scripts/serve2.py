@@ -1,16 +1,19 @@
 """Start the second (richer) play interface. See docs/web2.md.
 
-    uv run python scripts/serve2.py                       # built-in and engine opponents
+    uv run python scripts/serve2.py                       # the bot ladder, levels 1 to 9
     uv run python scripts/serve2.py --player builtin      # built-in opponents only
     uv run python scripts/serve2.py --player engine:depth=3 --player engine:nodes=5000
 
+Without ``--player`` the opponents are the bot ladder of chessbot/web2/levels.py:
+named bots from level 1 (beginner) to level 9 (maximum), the built-in players at
+the bottom and then the compiled core with the shipped network (or, if the core
+has not been built with ``sh core/build.sh``, the Python engine with the network).
+``--player`` replaces the ladder; it may be repeated, each value becomes one
+opponent (the first is the default): ``builtin`` offers the small built-in
+opponents, any other value is an arena player spec. A spec that cannot be
+resolved stops the server rather than being replaced by another opponent.
 Opponents answer as soon as they have a move; ``--think-delay`` adds a minimum
-thinking time if you want one. ``--player`` may be repeated; each value becomes one opponent in the page (the
-first is the default). ``builtin`` offers three small built-in opponents; any
-other value is an arena player spec. A spec that cannot be resolved stops the
-server rather than being replaced by another opponent. When the compiled core
-has been built (``sh core/build.sh``) and ``--player`` is not given, it is
-offered too. The server only listens on 127.0.0.1 and runs beside the first
+thinking time. The server only listens on 127.0.0.1 and runs beside the first
 interface (default port 8766, the first interface uses 8765).
 """
 
@@ -23,20 +26,15 @@ sys.path.insert(0, str(ROOT))
 
 import chess.engine  # noqa: E402
 
-from chessbot.web.game import Preset, PresetError, resolve_presets  # noqa: E402
+from chessbot.web.game import BuiltinGreedy, BuiltinLookahead, Delayed, Preset, PresetError, resolve_presets  # noqa: E402
 from chessbot.web2.analysis import CoreAnalyzer, PythonAnalyzer  # noqa: E402
-from chessbot.web2.bots import CALIBRATION_FENS, CoreBot  # noqa: E402
+from chessbot.web2.bots import CALIBRATION_FENS, CoreBot, PythonBot  # noqa: E402
 from chessbot.web2.clock import measure  # noqa: E402
+from chessbot.web2.levels import ALIASES, CORE_LADDER, DEFAULT_LEVEL, PYTHON_LADDER  # noqa: E402
+from chessbot.web2.levels import public as level_public  # noqa: E402
 from chessbot.web2.server import run  # noqa: E402
 from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
 
-# Python-engine opponents, strongest first (without the compiled core, the first is the default).
-DEFAULT_PLAYERS = [
-    ("engine:nodes=5000,eval=nn", "Engine · neural · 5,000 nodes"),
-    ("engine:nodes=2500,eval=nn", "Engine · neural · 2,500 nodes"),
-    ("engine:nodes=5000,eval=hce", "Engine · hand-written · 5,000 nodes"),
-    ("builtin", None),
-]
 #: Not offered by this interface (owner's decision), unless named exactly with --player.
 LEFT_OUT = {"builtin:random"}
 CORE_BINARY = ROOT / "core" / "chessbot-core"
@@ -48,10 +46,7 @@ PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node
 CORE_REVIEW_NODES = 200_000  # game review, compiled core
 PYTHON_REVIEW_NODES = 8_000  # game review, Python engine
 CALIBRATION_NODES = 200_000  # nodes per position when measuring the core's speed at start-up
-CORE_PLAYERS = [  # (id shown to the page, node budget); the first is the default opponent
-    ("core:nodes=50000", 50_000),
-    ("core:nodes=400000", 400_000),
-]
+PYTHON_CALIBRATION_NODES = 2_000  # the same for the Python engine (about a hundred times slower)
 
 
 class CoreSetup:
@@ -90,6 +85,14 @@ class CoreSetup:
         if self._folder is not None:
             shutil.rmtree(self._folder, ignore_errors=True)
             self._folder = None
+
+    @property
+    def engine(self) -> str:
+        """The engine and evaluation of the ladder's engine levels, for their details tooltip."""
+        if self.kind == "neural":
+            return ("Compiled core with the shipped network (chessbot/nn/weights/eval_net.npz, integer format) "
+                    "and the baseline options Selective, QsSee, Rfp, Futility, CheckExt")
+        return "Compiled core with its classic evaluation (the shipped network could not be exported)"
 
     def label(self, nodes: int) -> str:
         if self.kind == "neural":
@@ -141,21 +144,57 @@ def core_speed():
     return _CORE_SPEED
 
 
-def core_presets() -> list:
-    """The compiled core as opponents, if it has been built. Never fatal: it is optional.
+_PYTHON_SPEED = None
 
-    The player is built from an argument list, not a ``uci:`` spec string, so a
-    path with spaces works and no local path reaches the page.
+
+def python_speed(evaluate):
+    """The same measurement for the Python engine with the network (without the compiled core)."""
+    global _PYTHON_SPEED
+    if _PYTHON_SPEED is None:
+        probe = PythonBot(PYTHON_CALIBRATION_NODES, "calibration", evaluate=evaluate)
+        _PYTHON_SPEED = measure(probe.search_nodes, [chess.Board(f) for f in CALIBRATION_FENS], PYTHON_CALIBRATION_NODES)
+        print(f"Python engine speed on this machine: {_PYTHON_SPEED.nps:,.0f} nodes a second", flush=True)
+    return _PYTHON_SPEED
+
+
+def ladder() -> tuple[list[Preset], dict[str, dict]]:
+    """The bot ladder (chessbot/web2/levels.py) as opponents, and what the page shows of each.
+
+    With the compiled core built, its engine levels are the core with the shipped network,
+    built from an argument list (not a ``uci:`` spec string), so a path with spaces works and
+    no local path reaches the page. Otherwise they are the Python engine with the network.
     """
-    if not CORE_BINARY.is_file():
-        return []
-    setup = core_setup()
-    speed = core_speed()
-    return [
-        Preset(preset_id, setup.label(nodes), preset_id,
-               CoreBot(str(CORE_BINARY), setup.options, nodes, preset_id, speed=speed))
-        for preset_id, nodes in CORE_PLAYERS
-    ]
+    presets, shown = [], {}
+    if CORE_BINARY.is_file():
+        setup = core_setup()
+        speed = core_speed()
+        levels, engine = CORE_LADDER, setup.engine
+
+        def engine_bot(level):
+            return CoreBot(str(CORE_BINARY), setup.options, level.nodes, level.id, speed=speed,
+                           max_nodes=level.timed_nodes)
+    else:
+        from chessbot.nn.infer import NetworkEvaluator
+
+        evaluate = NetworkEvaluator()
+        speed = python_speed(evaluate)
+        levels, engine = PYTHON_LADDER, "Python engine (chessbot/engine) with the shipped network"
+
+        def engine_bot(level):
+            return PythonBot(level.nodes, level.id, evaluate=evaluate, speed=speed, max_nodes=level.timed_nodes)
+
+    for level in levels:
+        if level.kind == "greedy":
+            player = BuiltinGreedy(name=level.id)
+        elif level.kind == "lookahead":
+            player = BuiltinLookahead(name=level.id)
+        else:
+            player = engine_bot(level)
+        presets.append(Preset(level.id, level.name, level.id, player))
+        shown[level.id] = level_public(level, engine)
+    # The default opponent comes first.
+    presets.sort(key=lambda p: p.id != f"level:{DEFAULT_LEVEL}")
+    return presets, shown
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -192,19 +231,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def build_presets(args: argparse.Namespace) -> list:
     """The opponents for these arguments. Raises ``PresetError`` if one cannot be built."""
-    specs = args.player if args.player is not None else [spec for spec, _ in DEFAULT_PLAYERS]
-    named = {spec.strip() for spec in specs}
-    presets = [p for p in resolve_presets(specs, think_delay=args.think_delay)
-               if p.id not in LEFT_OUT or p.id in named]
+    return build_opponents(args)[0]
+
+
+def build_opponents(args: argparse.Namespace) -> tuple[list, dict[str, dict]]:
+    """The opponents and what the page shows of each: the ladder, or the ``--player`` specs."""
     if args.player is None:
-        labels = dict(DEFAULT_PLAYERS)
-        for preset in presets:
-            if labels.get(preset.id) is not None:
-                preset.label = labels[preset.id]
-        presets = core_presets() + presets  # the compiled core, when built, is the default opponent
+        presets, shown = ladder()
+        if args.think_delay > 0:
+            for preset in presets:
+                preset.player = Delayed(preset.player, args.think_delay)
+        return presets, shown
+    named = {spec.strip() for spec in args.player}
+    presets = [p for p in resolve_presets(args.player, think_delay=args.think_delay)
+               if p.id not in LEFT_OUT or p.id in named]
     if not presets:
         raise PresetError("no opponent left to offer")
-    return presets
+    return presets, {}
 
 
 def build_analyzer(args: argparse.Namespace):
@@ -245,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     stop_on_sigterm()
     try:
-        presets = build_presets(args)
+        presets, shown = build_opponents(args)
     except PresetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -254,7 +297,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evaluation bar: {analyzer.description}", flush=True)
     reviewer = build_reviewer(args)
     print(f"game review: {reviewer.description}", flush=True)
-    service = GameService(presets, answer_timeout=args.answer_timeout, analyzer=analyzer, reviewer=reviewer)
+    service = GameService(presets, answer_timeout=args.answer_timeout, analyzer=analyzer, reviewer=reviewer,
+                          bots=shown, aliases=ALIASES if args.player is None else None)
     run(service, port=args.port, open_browser=args.open)
     return 0
 

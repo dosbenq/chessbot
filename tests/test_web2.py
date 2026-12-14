@@ -981,7 +981,6 @@ def test_launcher_leaves_out_the_random_mover_unless_named():
     serve2 = load_launcher()
     named = serve2.build_presets(serve2.parse_args(["--player", "builtin:random", "--player", "builtin:greedy"]))
     assert [p.id for p in named] == ["builtin:random", "builtin:greedy"]
-    assert serve2.DEFAULT_PLAYERS[0][0] == "engine:nodes=5000,eval=nn"  # strongest Python opponent first
 
 
 def test_shipped_network_is_exported_outside_the_repository_and_removed():
@@ -1519,3 +1518,80 @@ def test_a_real_flag_timer_ends_the_game_on_its_own():
         service._schedule_flag(game, service._now())
     assert wait_until(lambda: service._games[gid].over, 2)
     assert service.state(gid)["game"]["status"]["reason"] == "timeout"
+
+
+# ------------------------------------------------------------ named bots with levels (#173)
+
+from chessbot.web2.levels import ALIASES, CORE_LADDER, DEFAULT_LEVEL, PYTHON_LADDER, details  # noqa: E402
+from chessbot.web2.levels import public as level_public  # noqa: E402
+
+
+@pytest.mark.parametrize("ladder", [CORE_LADDER, PYTHON_LADDER])
+def test_the_ladder_has_named_levels_from_beginner_to_maximum(ladder):
+    import re
+
+    assert len(ladder) >= 8
+    assert [lv.number for lv in ladder] == list(range(1, len(ladder) + 1))
+    assert len({lv.name for lv in ladder}) == len(ladder)
+    assert ladder[0].strength == "Beginner" and ladder[-1].strength == "Maximum"
+    assert [lv.kind for lv in ladder[:2]] == ["greedy", "lookahead"]
+    budgets = [lv.nodes for lv in ladder if lv.kind == "engine"]
+    assert budgets == sorted(budgets) and len(set(budgets)) == len(budgets)  # strictly rising
+    assert ladder[-1].timed_nodes > ladder[-1].nodes  # the top level is limited by the clock
+    for lv in ladder:
+        shown = level_public(lv, "Compiled core")
+        # Names, strength words and descriptions carry no ratings and no node counts ...
+        for text in (shown["name"], shown["strength"]):
+            assert not re.search(r"\d", text), text
+        assert not re.search(r"\b(elo|rating|rated)\b", (shown["description"] + shown["details"]).lower())
+        # ... the exact configuration is in the details.
+        if lv.kind == "engine":
+            assert f"{lv.nodes:,}" in shown["details"] and "Compiled core" in shown["details"]
+
+
+def test_old_opponent_ids_map_to_sensible_levels():
+    numbers = {lv.id: lv.number for lv in CORE_LADDER}
+    assert all(target in numbers for target in ALIASES.values())
+    assert numbers[ALIASES["core:nodes=50000"]] == 7 and numbers[ALIASES["core:nodes=400000"]] == 8
+    assert numbers[ALIASES["builtin:random"]] == 1 and numbers[ALIASES["builtin:lookahead"]] == 2
+    assert DEFAULT_LEVEL == numbers[ALIASES["core:nodes=50000"]]  # the old default stays the default strength
+    assert "60,000 nodes per move" in details(CORE_LADDER[6], "Compiled core")
+
+
+def test_service_shows_levels_and_resolves_old_ids():
+    presets = [Preset("level:1", "Sprout", "level:1", Scripted()), Preset("level:7", "Atlas", "level:7", Scripted())]
+    bots = {"level:1": level_public(CORE_LADDER[0], "x"), "level:7": level_public(CORE_LADDER[6], "x")}
+    service = GameService(presets, rng=random.Random(1), bots=bots,
+                          aliases={"core:nodes=50000": "level:7", "gone": "level:42"})
+    config = service.config()
+    assert [(p["id"], p["name"], p["level"]) for p in config["presets"]] == [("level:1", "Sprout", 1), ("level:7", "Atlas", 7)]
+    assert config["aliases"] == {"core:nodes=50000": "level:7"}  # an alias to nothing is dropped
+    state = service.new_game("white", "core:nodes=50000")
+    assert state["game"]["preset"] == "level:7" and state["game"]["opponent"] == "Atlas"
+    assert state["game"]["bot"]["strength"] == "Expert" and state["game"]["bot"]["level"] == 7
+
+
+def test_launcher_builds_the_ladder():
+    serve2 = load_launcher()
+    if not serve2.CORE_BINARY.is_file():
+        pytest.skip("the compiled core is not built")
+    presets, shown = serve2.build_opponents(serve2.parse_args([]))
+    try:
+        assert presets[0].id == f"level:{DEFAULT_LEVEL}"  # the default comes first
+        assert sorted(p.id for p in presets) == sorted(lv.id for lv in CORE_LADDER)
+        by_id = {p.id: p for p in presets}
+        assert type(by_id["level:1"].player).__name__ == "BuiltinGreedy"
+        assert type(by_id["level:2"].player).__name__ == "BuiltinLookahead"
+        for lv in CORE_LADDER[2:]:
+            bot = by_id[lv.id].player
+            assert bot.nodes == lv.nodes and bot.max_nodes == (lv.timed_nodes or lv.nodes)
+            assert bot.speed is not None and bot.speed.nps > 0
+            assert by_id[lv.id].label == lv.name and shown[lv.id]["level"] == lv.number
+        # A level plays at its own budget without a clock: the core is asked for exactly that.
+        move = by_id["level:3"].player.choose_move(chess.Board())
+        assert move in chess.Board().legal_moves and by_id["level:3"].player.last_nodes <= 100 * 2
+    finally:
+        for p in presets:
+            close = getattr(p.player, "close", None)
+            if close:
+                close()

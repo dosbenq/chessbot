@@ -179,6 +179,7 @@ function renderPanels() {
     orientation: board.orientation,
     human: human(),
     opponent: game ? game.opponent : selectedPresetLabel(),
+    bot: game ? game.bot : selectedBot(),
     thinking: !!game && !over() && (game.thinking || !!S.pending),
     fen,
   });
@@ -639,9 +640,27 @@ function takeback() {
 let startArmed = false;
 let startTimer = 0;
 
+function selectedBot() {
+  return S.config ? S.config.presets.find((p) => p.id === $('preset').value) || null : null;
+}
+
 function selectedPresetLabel() {
-  const select = $('preset');
-  return select.selectedOptions[0]?.textContent || 'Opponent';
+  const bot = selectedBot();
+  return bot ? bot.name || bot.label : 'Opponent';
+}
+
+/** How an opponent is listed: "Level 7 · Atlas · Expert", or its label for an opponent given with --player. */
+function botTitle(p) {
+  return p.level ? `Level ${p.level} · ${p.name} · ${p.strength}` : p.label;
+}
+
+function drawBotAbout() {
+  const bot = selectedBot();
+  $('bot-about').hidden = !bot || !bot.description;
+  if (!bot || !bot.description) return;
+  $('bot-description').textContent = bot.description;
+  $('bot-config').textContent = bot.details;
+  $('bot-details').title = bot.details;
 }
 
 /** The time control chosen in the New game card: null for no clock, else {base_ms, inc_ms}. */
@@ -886,7 +905,7 @@ $('color').addEventListener('keydown', (e) => {
   next.click();
   next.focus();
 });
-$('preset').addEventListener('change', () => { set('preset', $('preset').value); renderPanels(); });
+$('preset').addEventListener('change', () => { set('preset', $('preset').value); drawBotAbout(); renderPanels(); });
 $('start').addEventListener('click', () => startGame(chosenColor(), $('preset').value));
 $('banner-new').addEventListener('click', () => {
   S.bannerClosed = true;
@@ -970,8 +989,18 @@ async function init() {
   S.config = res.data;
   const presetSelect = $('preset');
   presetSelect.innerHTML = '';
-  for (const p of S.config.presets) presetSelect.add(new Option(p.label, p.id));
-  presetSelect.value = S.config.presets.some((p) => p.id === settings.preset) ? settings.preset : S.config.default_preset;
+  // Lowest level first; an opponent given with --player keeps its place.
+  const listed = [...S.config.presets].sort((a, b) => (a.level || 0) - (b.level || 0));
+  for (const p of listed) {
+    const option = new Option(botTitle(p), p.id);
+    if (p.details) option.title = p.details;
+    presetSelect.add(option);
+  }
+  // A browser that stored an opponent from before the ladder gets the level it became.
+  const stored = (S.config.aliases || {})[settings.preset] || settings.preset;
+  presetSelect.value = S.config.presets.some((p) => p.id === stored) ? stored : S.config.default_preset;
+  if (presetSelect.value !== settings.preset) set('preset', presetSelect.value);
+  drawBotAbout();
   for (const b of $('color').querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === settings.color));
   syncSettings = ui.setupSettings(S.config.classic_pieces);
   setupTimeControls();

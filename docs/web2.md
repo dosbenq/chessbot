@@ -6,7 +6,7 @@ which is unchanged. Issue #155; the second round of owner feedback is issue #173
 ## Running it
 
 ```sh
-uv run python scripts/serve2.py                     # built-in and engine opponents
+uv run python scripts/serve2.py                     # the bot ladder, levels 1 to 9
 uv run python scripts/serve2.py --player builtin    # built-in opponents only, starts at once
 ```
 
@@ -23,15 +23,61 @@ is the default, so it can run beside the first interface on 8765.
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
-Without `--player` the opponents are, in this order:
-1. the compiled core at 50,000 and 400,000 nodes, if it has been built
-   (`sh core/build.sh`). Its 50,000-node preset is then the default;
-2. the Python engine: neural at 5,000 and 2,500 nodes, then hand-written at 5,000
-   nodes. Without the core, the neural 5,000-node preset is the default;
-3. the greedy and lookahead built-ins.
+Without `--player` the opponents are **the bot ladder** (#173, `chessbot/web2/levels.py`):
+nine named bots from beginner to maximum, all of them this repository's own engines.
+`--player` replaces the ladder with the opponents it names.
 
-The random mover is not offered. A browser that still has it stored as its choice
-gets the default opponent.
+| Level | Name | In words | Engine | Nodes per move (no clock) |
+|---|---|---|---|---|
+| 1 | Sprout | Beginner | built-in greedy player: the most valuable capture, else a random move | none (no search) |
+| 2 | Pip | Novice | built-in lookahead: a two-ply material search that takes mate in one | none (two plies) |
+| 3 | Bramble | Casual | compiled core, shipped network | 100 |
+| 4 | Finch | Improving | compiled core, shipped network | 600 |
+| 5 | Quill | Club player | compiled core, shipped network | 3,000 |
+| 6 | Harbor | Strong club player | compiled core, shipped network | 15,000 |
+| 7 | Atlas | Expert (the default) | compiled core, shipped network | 60,000 |
+| 8 | Vega | Strong | compiled core, shipped network | 250,000 |
+| 9 | Titan | Maximum | compiled core, shipped network | 2,000,000; on a clock as many as its time allows, up to 30,000,000 |
+
+* **Names and words, no ratings.** The page lists "Level 7 · Atlas · Expert" with a
+  one-line description of how it plays. The words describe the order of the ladder,
+  not a rating: the levels have not been rated against anything outside this
+  repository, and the repository's ratings are relative to its own ladder (AGENTS.md,
+  "Reporting Elo"), so no number is shown. The exact configuration (engine,
+  evaluation, options, node budget) is under "Exact settings" below the list, in the
+  tooltip of each entry, and in the tooltip on the opponent's name during a game.
+* **A level never changes during a game**, and nothing weakens a bot except its stated
+  budget; in a timed game the time manager may give it fewer nodes than that when its
+  clock runs low, never more (Titan's cap on a clock is 30,000,000).
+* **Without the compiled core** the same names play with the Python engine and the
+  shipped network, at 30, 120, 500, 1,500, 4,000 and 10,000 nodes, and Titan at
+  25,000 (up to 200,000 on a clock); the Python engine is about a hundred times slower
+  per node. This order was not measured.
+* **Old choices.** A browser that stored an opponent from before the ladder gets the
+  level it became: the core at 50,000 nodes becomes Atlas (level 7, the old default
+  strength), at 400,000 Vega (8); the Python engine at 5,000 nodes with the network
+  Quill (5), the other Python presets Finch (4); greedy and the random mover Sprout
+  (1), lookahead Pip (2).
+* **The order was checked** with short node-limited matches between neighbours
+  (scratch script with `chessbot.arena.match.play_match`, the core with the shipped
+  network and the baseline options as above, 12 openings with both colours, `--workers
+  2` equivalent, seed 0; heavily loaded machine). Each row is the lower level's score
+  and the Elo difference, lower minus higher, with its 95% interval. These are
+  differences within this match only, not ratings.
+
+  | Pair (lower first) | Games | Lower level's score | Elo, lower minus higher, 95% interval |
+  |---|---|---|---|
+  | Sprout (1) vs Pip (2) | 24 | 0 / 24 (0%) | below -178 (open bound) |
+  | Pip (2) vs Bramble (3) | 24 | 1.5 / 24 (6%) | -470 [-722, -174] |
+  | Bramble (3) vs Finch (4) | 24 | 3.5 / 24 (15%) | -307 [-486, -128] |
+  | Finch (4) vs Quill (5) | 24 | 2.5 / 24 (10%) | -374 [-554, -172] |
+  | Quill (5) vs Harbor (6) | 24 | 0.5 / 24 (2%) | -669 [-996, -176] |
+  | Harbor (6) vs Atlas (7) | 24 | 2.5 / 24 (10%) | -374 [-623, -125] |
+  | Atlas (7) vs Vega (8) | 24 | 5 / 24 (21%) | -232 [-388, -75] |
+  | Vega (8) vs Titan (9) | 12 | still running at this push | |
+
+  Every finished interval lies wholly below zero: each of those levels is measurably
+  stronger than the one beneath it in these matches.
 
 **The compiled core plays with the shipped network.** At start-up the launcher
 exports `chessbot/nn/weights/eval_net.npz` to the core's integer format. It uses the
@@ -39,9 +85,8 @@ repository's own exporter, `scripts/export_net_for_core.py`, calling its functio
 in-process, and writes into a temporary folder that is removed when the server exits;
 nothing is written into the repository. It passes that file as `EvalFile`, together
 with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
-CheckExt=true`. The presets then read "Compiled core · neural · 50,000 nodes". If the
-export fails, the core runs with its classic evaluation, the labels say so, and the
-server prints why. No other network is ever used. The temporary folder is removed
+CheckExt=true`. If the export fails, the core runs with its classic evaluation, the
+levels' exact settings say so, and the server prints why. No other network is ever used. The temporary folder is removed
 when the server stops, whether by Ctrl+C, SIGTERM or a normal exit; a test checks
 SIGTERM.
 

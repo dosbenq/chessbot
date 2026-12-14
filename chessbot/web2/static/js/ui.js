@@ -23,9 +23,10 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 let playersKey = '';
 
-export function drawPlayers({ orientation, human, opponent, thinking, fen }) {
+export function drawPlayers({ orientation, human, opponent, bot, thinking, fen }) {
   const { lost, balance } = captured(placement(fen));
-  const key = [orientation, human, opponent, thinking, fen.split(' ')[0]].join('|');
+  const level = bot && bot.level ? `Level ${bot.level} · ${bot.strength}` : '';
+  const key = [orientation, human, opponent, level, thinking, fen.split(' ')[0]].join('|');
   if (key === playersKey) return;
   playersKey = key;
   const top = $('player-top');
@@ -35,6 +36,10 @@ export function drawPlayers({ orientation, human, opponent, thinking, fen }) {
   youEl.querySelector('.name').textContent = 'You';
   youEl.querySelector('.avatar').className = 'avatar you';
   botEl.querySelector('.name').textContent = opponent || 'Opponent';
+  for (const el of [youEl, botEl]) el.querySelector('.lvl')?.remove();
+  if (level) botEl.querySelector('.name').insertAdjacentHTML('afterend', `<span class="lvl">${esc(level)}</span>`);
+  botEl.querySelector('.who').title = bot && bot.details ? `${bot.description} ${bot.details}` : '';
+  youEl.querySelector('.who').title = '';
   botEl.querySelector('.avatar').className = 'avatar bot';
   youEl.classList.remove('is-thinking');
   botEl.classList.toggle('is-thinking', !!thinking);
