@@ -237,8 +237,11 @@ body.with-evalbar { --barw: 26px; } /* the bar (18 px) and its gap */
   color: #24232a; -webkit-text-stroke: calc(var(--sq, 60px) * .012) #0d0d10;
 }
 .pc.moving { will-change: transform; z-index: 2; } /* a layer of its own only while it glides */
-/* The dragged piece follows the pointer with no transition; its lift and shadow are not animated. */
-.pc.dragging { transition: none; will-change: transform; z-index: 10; scale: 1.1; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .3)); cursor: grabbing; }
+/* The held piece follows the pointer by its transform only: no transition, no filter, no
+   scale, so every frame is a compositor move of one layer. A faint copy marks where it came from. */
+.pc.dragging { transition: none !important; will-change: transform; z-index: 10; }
+.pc.ghost { opacity: .32; transition: none; }
+.board.holding { cursor: grabbing; }
 .pc.vanish { opacity: 0; transition-property: opacity; transition-timing-function: linear; }
 
 /* marks */
@@ -408,24 +411,78 @@ dialog::backdrop { background: rgba(10, 10, 14, .45); backdrop-filter: blur(2px)
 .settings h2 { margin: 0; font-size: 20px; }
 .settings section { border-top: 1px solid var(--line); padding: 14px 0 6px; margin-top: 10px; }
 .settings h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
-.swatches, .piece-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.swatches, .piece-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .swatch, .piece-set {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border-radius: 12px;
   border: 2px solid var(--line); background: var(--panel-2); cursor: pointer; font-size: 13px; font-weight: 600;
 }
 .swatch[aria-checked="true"], .piece-set[aria-checked="true"] { border-color: var(--focus); }
-.swatch .sw {
-  width: 64px; height: 64px; border-radius: 6px;
-  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 50% 50%;
+/* Small boards in the style picker: real squares and real pieces in the chosen style. */
+.mini {
+  --cell: 34px;
+  display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: var(--cell);
+  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / calc(var(--cell) * 2) calc(var(--cell) * 2);
+  border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08);
 }
-.piece-set .preview {
-  display: grid; grid-template-columns: repeat(2, 30px); grid-template-rows: repeat(2, 30px);
-  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 60px 60px; border-radius: 6px; overflow: hidden;
-}
-.piece-set .pc { position: relative; width: 30px; height: 30px; transform: none; transition: none; --sq: 30px; }
+.mini .pc { position: relative; width: var(--cell); height: var(--cell); transform: none; transition: none; --sq: var(--cell); }
+.mini .pc.empty { background: none; }
+.mini .pc.empty::before { content: none; }
+.style-live { display: flex; justify-content: center; margin: 14px 0 4px; }
+.style-live .mini { --cell: min(64px, calc((100vw - 70px) / 6)); }
+.swatch, .piece-set { transition: border-color .12s, transform .12s; }
+.swatch:hover, .piece-set:hover { border-color: color-mix(in srgb, var(--focus) 45%, var(--line)); }
+.style-pill { display: inline-flex; align-items: center; gap: 5px; }
+.style-pill + .pill { margin-left: 6px; }
+.style-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .keys p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.8; }
 kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; background: var(--panel-2); color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   .banner, .banner-card, .player .thinking i, .link { animation: none !important; }
 }
+
+/* ------------------------------------------------------------- clocks */
+
+.clock {
+  flex: none; margin-left: 8px; min-width: 76px; padding: 4px 10px; border-radius: 8px; text-align: right;
+  font: 700 19px/1.2 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line);
+  transition: background .15s, color .15s;
+}
+.clock.running { background: var(--panel); color: var(--ink); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.clock.low { color: var(--bad); }
+.clock.low.running { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); box-shadow: inset 3px 0 0 var(--bad); }
+.custom-time { flex-direction: row; gap: 10px; }
+.custom-time label { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.custom-time input { padding: 7px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); width: 100%; }
+@media (max-width: 860px) {
+  .clock { font-size: 17px; min-width: 62px; padding: 3px 7px; margin-left: 6px; }
+  .style-pill .pill-text { display: none; } /* the icon alone on a phone; its label stays for screen readers */
+  .style-pill svg { width: 17px; height: 17px; }
+  .player .who { flex-shrink: 0; }
+  .player .lvl { font-size: 11px; padding: 1px 5px; }
+}
+
+/* ------------------------------------------------------------- the bot ladder */
+
+.player .lvl { font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 1px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.bot-about { margin: -4px 0 10px; font-size: 13px; color: var(--ink-2); }
+.bot-about p { margin: 0; }
+.bot-about details { margin-top: 4px; }
+.bot-about summary { cursor: pointer; font-size: 12.5px; color: var(--accent); width: max-content; }
+.bot-about details p { margin-top: 4px; font-size: 12.5px; }
+
+/* ------------------------------------------------------------- the review in words */
+
+.review-move .ex-played { font-size: 14.5px; line-height: 1.5; margin: 6px 0; }
+.review-move .ex-better { font-size: 14.5px; line-height: 1.5; margin: 6px 0; padding: 7px 10px; border-radius: 9px;
+  background: color-mix(in srgb, var(--focus) 9%, var(--panel)); border-left: 3px solid var(--focus); }
+.review-move .ex-detail p { margin: 3px 0; font-size: 12.5px; color: var(--ink-2); }
+.review-story { margin: 8px 0; font-size: 13.5px; }
+.review-story summary { cursor: pointer; font-weight: 650; color: var(--ink-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; }
+.review-story p { margin: 6px 0 2px; }
+.review-story .story-head { font-weight: 650; margin-top: 8px; }
+.review-story ul { margin: 2px 0 0; padding-left: 18px; }
+.review-story li { margin: 2px 0; }
+.linkish { border: 0; background: none; padding: 0; text-align: left; color: inherit; cursor: pointer; font: inherit; }
+.linkish:hover { color: var(--focus); text-decoration: underline; }

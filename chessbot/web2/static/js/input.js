@@ -8,14 +8,25 @@
 //   keyboard    : with the board focused, arrows move a cursor, Enter or Space
 //                 acts like a click, Escape cancels
 
+//
+// Picking up a piece: the piece lifts in the pointer-down handler itself and
+// sits centred under the pointer from the next frame on; it follows the
+// pointer by a transform written in the move handler (no frame of delay, no
+// layout read). Moving less than DRAG_START_PX before release counts as a
+// click: the piece drops back on its square and the click selects it. Under a
+// finger the piece is drawn TOUCH_LIFT squares higher so it stays visible; the
+// square it is dropped on is the one under the piece, which is also the one
+// highlighted while dragging.
+
+import { liftDrawn, watchDrag } from './perf.js';
+
 const DRAG_START_PX = 4;
+const TOUCH_LIFT = 0.6;
 
 export function attachInput(board, ctl) {
   const root = board.root;
   let press = null; // the left-button press in progress
   let right = -1; // square where a right-button press started
-  let frame = 0;
-  let lastMove = null;
   let cursor = -1;
 
   const squareOf = (e, rect) => board.squareAt(e.clientX, e.clientY, rect || root.getBoundingClientRect());
@@ -49,9 +60,26 @@ export function attachInput(board, ctl) {
       return;
     }
     if (ctl.pickable(sq)) {
-      press = { sq, x: e.clientX, y: e.clientY, rect, dragging: false, wasSelected: selected === sq, id: e.pointerId };
+      const lift = e.pointerType === 'touch' ? TOUCH_LIFT : 0;
       ctl.select(sq);
-      root.setPointerCapture(e.pointerId);
+      const lifted = board.startDrag(sq, rect, e.clientX, e.clientY, lift);
+      press = {
+        sq, x: e.clientX, y: e.clientY, rect, lifted, moved: false, wasSelected: selected === sq, id: e.pointerId,
+        // Read once, and again only if a new state arrives while the piece is held (a
+        // reply landing during a pre-move drag), so a move event does no extra work.
+        targets: ctl.targets(sq),
+        stamp: ctl.stamp(),
+        stopWatch: lifted ? watchDrag() : null,
+      };
+      if (lifted) {
+        ctl.dragging(sq);
+        liftDrawn(e.timeStamp);
+      }
+      try {
+        root.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer the browser no longer tracks (it was released already): nothing to capture */
+      }
       e.preventDefault();
     } else if (selected >= 0) {
       ctl.select(-1);
@@ -60,36 +88,42 @@ export function attachInput(board, ctl) {
     }
   });
 
-  root.addEventListener('pointermove', (e) => {
+  // The newest position the browser has for this pointer: the last coalesced
+  // sample when the browser groups several into one event.
+  const latest = (e) => {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+    return list && list.length ? list[list.length - 1] : e;
+  };
+
+  const follow = (e) => {
     if (!press || e.pointerId !== press.id) return;
-    if (!press.dragging) {
-      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_START_PX) return;
-      press.dragging = board.startDrag(press.sq, press.rect);
-      if (!press.dragging) return;
-      ctl.dragging(press.sq);
+    const pt = latest(e);
+    if (!press.moved && Math.hypot(pt.clientX - press.x, pt.clientY - press.y) >= DRAG_START_PX) press.moved = true;
+    if (!press.lifted) return;
+    board.dragTo(pt.clientX, pt.clientY);
+    if (press.stamp !== ctl.stamp()) {
+      press.targets = ctl.targets(press.sq);
+      press.stamp = ctl.stamp();
     }
-    lastMove = e;
-    if (!frame) {
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (!press || !lastMove) return;
-        board.dragTo(lastMove.clientX, lastMove.clientY);
-        const over = squareOf(lastMove, press.rect);
-        board.showHover(over >= 0 && ctl.targets(press.sq).has(over) ? over : -1);
-      });
-    }
-  });
+    const over = board.dragSquare(pt.clientX, pt.clientY);
+    board.showHover(press.moved && over >= 0 && over !== press.sq && press.targets.has(over) ? over : -1);
+  };
+  root.addEventListener('pointermove', follow);
+  // Where supported, raw updates arrive as soon as the pointer moves, not once per frame.
+  if ('onpointerrawupdate' in window) root.addEventListener('pointerrawupdate', follow);
 
   const finish = (e, cancelled) => {
     if (!press || e.pointerId !== press.id) return;
     const p = press;
     press = null;
-    lastMove = null;
-    if (!p.dragging) {
+    if (p.stopWatch) p.stopWatch(p.moved);
+    if (!p.moved) { // a click: the piece goes straight back, the click selects or deselects
+      board.cancelDrag(p.sq, true);
+      ctl.dragging(-1);
       if (p.wasSelected && !cancelled) ctl.select(-1); // a second click on the same piece
       return;
     }
-    const sq = cancelled ? -1 : squareOf(e, p.rect);
+    const sq = cancelled || !p.lifted ? -1 : board.dragSquare(e.clientX, e.clientY);
     if (sq >= 0 && sq !== p.sq && ctl.targets(p.sq).has(sq)) {
       ctl.attempt(p.sq, sq, true, e.timeStamp);
     } else {

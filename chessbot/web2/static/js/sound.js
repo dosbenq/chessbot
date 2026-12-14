@@ -1,7 +1,7 @@
 // Sounds, synthesised in the page with Web Audio: no audio files at all.
 // Three sound packs, each with the same events: move, capture, castle, check,
 // promote, win, loss, draw, cancel (a pre-move that could not be played),
-// illegal (a move the server refused) and start.
+// illegal (a move the server refused), start and lowtime (your clock is getting low).
 
 import { settings, onChange } from './settings.js';
 
@@ -80,6 +80,7 @@ const wood = {
   cancel: (t) => tone(330, t, 0.18, { type: 'square', gain: 0.05, to: 150 }),
   illegal: (t) => tone(120, t, 0.12, { type: 'square', gain: 0.06 }),
   start: (t) => chord([523, 784], t, 0.07, 0.2, { type: 'triangle', gain: 0.08 }),
+  lowtime: (t) => { tone(988, t, 0.09, { type: 'triangle', gain: 0.12 }); tone(988, t + 0.16, 0.09, { type: 'triangle', gain: 0.12 }); },
 };
 
 const glass = {
@@ -94,6 +95,7 @@ const glass = {
   cancel: (t) => tone(660, t, 0.2, { gain: 0.08, to: 330 }),
   illegal: (t) => tone(330, t, 0.1, { gain: 0.08, type: 'triangle' }),
   start: (t) => chord([1046, 1568], t, 0.08, 0.3, { gain: 0.08 }),
+  lowtime: (t) => { tone(1760, t, 0.12, { gain: 0.1 }); tone(1760, t + 0.18, 0.12, { gain: 0.1 }); },
 };
 
 const synth = {
@@ -108,6 +110,7 @@ const synth = {
   cancel: (t) => { tone(500, t, 0.07, { type: 'square', gain: 0.05 }); tone(250, t + 0.08, 0.12, { type: 'square', gain: 0.05 }); },
   illegal: (t) => tone(90, t, 0.15, { type: 'sawtooth', gain: 0.07 }),
   start: (t) => chord([392, 523, 784], t, 0.06, 0.15, { type: 'triangle', gain: 0.1 }),
+  lowtime: (t) => { tone(880, t, 0.07, { type: 'square', gain: 0.05 }); tone(880, t + 0.14, 0.07, { type: 'square', gain: 0.05 }); },
 };
 
 export const PACKS = { wood: ['Wood', wood], glass: ['Glass', glass], synth: ['Arcade', synth] };

@@ -1,12 +1,12 @@
 # The second play interface
 
 A richer page for playing the bot, next to the first interface (`scripts/serve.py`),
-which is unchanged. Issue #155.
+which is unchanged. Issue #155; the second round of owner feedback is issue #173.
 
 ## Running it
 
 ```sh
-uv run python scripts/serve2.py                     # built-in and engine opponents
+uv run python scripts/serve2.py                     # the bot ladder, levels 1 to 9
 uv run python scripts/serve2.py --player builtin    # built-in opponents only, starts at once
 ```
 
@@ -23,15 +23,61 @@ is the default, so it can run beside the first interface on 8765.
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
-Without `--player` the opponents are, in this order:
-1. the compiled core at 50,000 and 400,000 nodes, if it has been built
-   (`sh core/build.sh`). Its 50,000-node preset is then the default;
-2. the Python engine: neural at 5,000 and 2,500 nodes, then hand-written at 5,000
-   nodes. Without the core, the neural 5,000-node preset is the default;
-3. the greedy and lookahead built-ins.
+Without `--player` the opponents are **the bot ladder** (#173, `chessbot/web2/levels.py`):
+nine named bots from beginner to maximum, all of them this repository's own engines.
+`--player` replaces the ladder with the opponents it names.
 
-The random mover is not offered. A browser that still has it stored as its choice
-gets the default opponent.
+| Level | Name | In words | Engine | Nodes per move (no clock) |
+|---|---|---|---|---|
+| 1 | Sprout | Beginner | built-in greedy player: the most valuable capture, else a random move | none (no search) |
+| 2 | Pip | Novice | built-in lookahead: a two-ply material search that takes mate in one | none (two plies) |
+| 3 | Bramble | Casual | compiled core, shipped network | 100 |
+| 4 | Finch | Improving | compiled core, shipped network | 600 |
+| 5 | Quill | Club player | compiled core, shipped network | 3,000 |
+| 6 | Harbor | Strong club player | compiled core, shipped network | 15,000 |
+| 7 | Atlas | Expert (the default) | compiled core, shipped network | 60,000 |
+| 8 | Vega | Master | compiled core, shipped network | 250,000 |
+| 9 | Titan | Maximum | compiled core, shipped network | 2,000,000; on a clock as many as its time allows, up to 30,000,000 |
+
+* **Names and words, no ratings.** The page lists "Level 7 · Atlas · Expert" with a
+  one-line description of how it plays. The words describe the order of the ladder,
+  not a rating: the levels have not been rated against anything outside this
+  repository, and the repository's ratings are relative to its own ladder (AGENTS.md,
+  "Reporting Elo"), so no number is shown. The exact configuration (engine,
+  evaluation, options, node budget) is under "Exact settings" below the list, in the
+  tooltip of each entry, and in the tooltip on the opponent's name during a game.
+* **A level never changes during a game**, and nothing weakens a bot except its stated
+  budget; in a timed game the time manager may give it fewer nodes than that when its
+  clock runs low, never more (Titan's cap on a clock is 30,000,000).
+* **Without the compiled core** the same names play with the Python engine and the
+  shipped network, at 30, 120, 500, 1,500, 4,000 and 10,000 nodes, and Titan at
+  25,000 (up to 200,000 on a clock); the Python engine is about a hundred times slower
+  per node. This order was not measured.
+* **Old choices.** A browser that stored an opponent from before the ladder gets the
+  level it became: the core at 50,000 nodes becomes Atlas (level 7, the old default
+  strength), at 400,000 Vega (8); the Python engine at 5,000 nodes with the network
+  Quill (5), the other Python presets Finch (4); greedy and the random mover Sprout
+  (1), lookahead Pip (2).
+* **The order was checked** with short node-limited matches between neighbours
+  (scratch script with `chessbot.arena.match.play_match`, the core with the shipped
+  network and the baseline options as above, 12 openings with both colours, `--workers
+  2` equivalent, seed 0; heavily loaded machine). Each row is the lower level's score
+  and the Elo difference, lower minus higher, with its 95% interval. These are
+  differences within this match only, not ratings.
+
+  | Pair (lower first) | Games | Lower level's score | Elo, lower minus higher, 95% interval |
+  |---|---|---|---|
+  | Sprout (1) vs Pip (2) | 24 | 0 / 24 (0%) | below -178 (open bound) |
+  | Pip (2) vs Bramble (3) | 24 | 1.5 / 24 (6%) | -470 [-722, -174] |
+  | Bramble (3) vs Finch (4) | 24 | 3.5 / 24 (15%) | -307 [-486, -128] |
+  | Finch (4) vs Quill (5) | 24 | 2.5 / 24 (10%) | -374 [-554, -172] |
+  | Quill (5) vs Harbor (6) | 24 | 0.5 / 24 (2%) | -669 [-996, -176] |
+  | Harbor (6) vs Atlas (7) | 24 | 2.5 / 24 (10%) | -374 [-623, -125] |
+  | Atlas (7) vs Vega (8) | 24 | 5 / 24 (21%) | -232 [-388, -75] |
+  | Vega (8) vs Titan (9) | 12 | 0 / 12 (0%) | below -28 (open bound) |
+
+  Every interval lies wholly below zero: each level is measurably stronger than the one
+  beneath it in these matches. The scratch script that ran them is in pull request 174.
 
 **The compiled core plays with the shipped network.** At start-up the launcher
 exports `chessbot/nn/weights/eval_net.npz` to the core's integer format. It uses the
@@ -39,9 +85,8 @@ repository's own exporter, `scripts/export_net_for_core.py`, calling its functio
 in-process, and writes into a temporary folder that is removed when the server exits;
 nothing is written into the repository. It passes that file as `EvalFile`, together
 with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
-CheckExt=true`. The presets then read "Compiled core · neural · 50,000 nodes". If the
-export fails, the core runs with its classic evaluation, the labels say so, and the
-server prints why. No other network is ever used. The temporary folder is removed
+CheckExt=true`. If the export fails, the core runs with its classic evaluation, the
+levels' exact settings say so, and the server prints why. No other network is ever used. The temporary folder is removed
 when the server stops, whether by Ctrl+C, SIGTERM or a normal exit; a test checks
 SIGTERM.
 
@@ -53,6 +98,18 @@ SIGTERM.
   with the right button. Move list with click-to-view, arrow-key and Home/End
   navigation. Board flip, side choice, opponent choice, take back, resign (press
   twice), new game and rematch.
+* **Picking up a piece (#173).** The piece lifts in the pointer-down handler itself,
+  centred under the pointer, so the very next frame shows it in the hand; it never
+  waits for the pointer to move and then jumps. It follows the pointer by a transform
+  written directly in the move handler (the last coalesced sample, and raw pointer
+  updates where the browser has them), with no frame of delay and no layout read: the
+  board's rectangle is read once, at pointer-down. Nothing else changes while it is
+  held: no transition, no `filter`, no `scale`; a faint copy stays on the square it
+  came from. Moving less than 4 px before letting go is a click: the piece drops
+  straight back and the click selects it (a second click on it deselects it, and
+  click-click still moves). Under a finger the piece is drawn 0.6 of a square higher
+  so it stays visible; the square it lands on is the one under the piece, which is
+  also the one highlighted while you drag. Pre-moves are dragged the same way.
 * **Pre-moves.** While the opponent thinks you can drag or click a move for later; it
   is shown in its own colour. The server plays it the instant the opponent's move
   arrives, if it is legal then. If it is not, it is dropped with a sound, a flash and
@@ -64,14 +121,89 @@ SIGTERM.
   because the opponent's reply could arrive while it is open. It promotes to the
   piece chosen under Settings, "Pre-moves promote to" (a queen by default). The
   status line shows the piece while the pre-move waits.
+* **Clocks (#173).** Choose the time in the New game card: no clock (the default), 1 min,
+  3 min, 3 min + 2 s, 5 min, 10 min, 10 min + 5 s, 15 min + 10 s, or Custom (15 seconds
+  to 180 minutes each, 0 to 60 seconds added a move). A rematch keeps the game's time
+  control. Both sides have a clock beside their name; the one that is running is
+  outlined.
+  * **The server keeps the time.** It charges each side the time between the moment its
+    clock started and the moment its move reached the server, using its own monotonic
+    clock. Every state it sends carries both times as of the moment the state was made,
+    and which clock runs. The page counts the running clock down from there and is
+    corrected by every new state, so a reload, a reconnect or a second tab shows the
+    right time. The page never decides that time is up.
+  * **Rules.** White's first move is not timed; the clocks start once it is made. After
+    every timed move the increment is added. Your clock stops on the screen the moment
+    you move (the server charges you up to the moment your move arrives, a few
+    milliseconds later).
+  * **Running out of time.** The server sets a timer for the moment the running side's
+    time would run out, and also checks on every request. When it runs out the game
+    ends at once and the banner says so: "You ran out of time" or "<bot> ran out of
+    time". If the side with time left cannot possibly checkmate (python-chess
+    `has_insufficient_material`, for example a bare king), it is a draw, and the banner
+    says that too. A move that reaches the server after its side's time ran out does
+    not count.
+  * **Pre-moves cost no time.** A pre-move is played the instant the bot's reply
+    arrives, so your clock is charged nothing for it and gets its increment.
+  * **Take back gives no time back (decision).** Both clocks keep what they show, and
+    the side to move (you) runs from the moment of the take back. Giving time back
+    would let a player think on the bot's clock and then undo. Taking back to the
+    starting position stops the clocks again until white's first move. A game lost on
+    time cannot be taken back.
+  * **Low time.** When your time falls under 10% of the starting time (at least 10
+    seconds, at most 30), your clock turns red and a short double beep plays once.
+    Under 20 seconds it shows tenths.
+* **The bot plays to its clock.** The search never reads a clock (AGENTS.md,
+  fair-play rules). A separate layer, `chessbot/web2/clock.py`, turns the bot's
+  remaining time and increment into a node budget for each move, and the engine is
+  asked for exactly that many nodes:
+  * **Speed.** At start-up the launcher measures the compiled core on this machine:
+    three positions (opening, middlegame, endgame) at 200,000 nodes each, and the fixed
+    cost of a move as a one-node search. Speed = the median nodes per second. After
+    each move the bot plays, the speed of that move is folded in: a slower move counts
+    at once, a faster one by a fifth, and the budget uses the slower of the start-up
+    and recent figures. (Measured here, heavily loaded machine: about 840,000 nodes a
+    second, under 1 ms fixed cost.) This is a measurement taken around the search, not
+    a clock inside it.
+  * **Budget.** With `left` ms on the bot's clock and an increment of `inc` ms:
+
+    ```
+    usable    = left - 700                       (a reserve that is never planned for)
+    move time = min(usable / 30 + 0.75 * inc,  usable / 4),  and 0 if usable <= 0
+    nodes     = (move time - fixed cost) / 1000 * speed * 0.6
+    budget    = between 64 and the level's own node budget
+    ```
+
+    The 0.6 plans with 60% of the measured speed, so a machine that slows down by 40%
+    still keeps to the plan; the 700 ms reserve covers starting each search, the server's
+    own work and a slow moment. With almost no time left the bot plays 64-node moves,
+    which take a few milliseconds. A test plays this rule over 150 moves against an engine
+    40% slower than measured with twice the fixed cost, at 15 s, 1 min and 3 + 2: the bot
+    never runs out. The budget is worked out when the bot starts thinking, after any wait
+    for its engine, from the time it has left at that moment. The page shows nothing of
+    it; the state carries it as `think_nodes`.
+  * **Without a clock** the bot plays at its level's own budget, exactly as before.
+  * An opponent given with `--player` that cannot take a budget (any arena spec) plays
+    at its fixed limit even in a timed game, and can lose on time. So does a ladder bot
+    when `--think-delay` is given (the delay wraps it and hides its budget): the delay is
+    a testing aid, not for timed games.
 * **Results.** The banner and the status card show every ending in words:
   checkmate, stalemate, insufficient material, repetition, the fifty- and
-  seventy-five-move rules, resignation, an abandoned game (no winner is announced),
+  seventy-five-move rules, resignation, running out of time (a loss, or a draw when
+  the other side cannot mate), an abandoned game (no winner is announced),
   and an opponent that crashed, returned an illegal move or did not answer in time.
   The full text can always be read in the status card, without hovering.
-* **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and four
-  piece sets:
+* **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and six
+  piece sets, chosen with the **Pieces & board** button under the board (also reachable
+  from Settings). It opens a picker in which every choice is a live preview: each piece
+  set is shown on the current board colours, each board on the current pieces, and a
+  strip at the top shows all twelve pieces as they are now. A choice applies to the
+  board at once and is remembered. The sets:
   * Bold and Facet, drawn as SVG for this interface;
+  * Satin (slim pieces with fine outlines and a soft light-to-shade gradient) and
+    Pebble (short, rounded, toy-like pieces in two flat tones with a thick rim), also
+    drawn by hand as SVG for this interface in round two (#173), not traced from or
+    based on any existing set or font;
   * Glyph, the Unicode chess symbols in the browser's own font;
   * Classic, the drawings of the first interface, read from
     `chessbot/web/static/pieces/`, not copied.
@@ -145,8 +277,12 @@ SIGTERM.
     * for each side, the count of each label and the average loss.
   * **The line.** Neither engine reports a principal variation, so the line is the
     engine's preferred move followed by the engine's own next three moves, each
-    asked at a tenth of the review budget. This is done for the player's moves
-    only.
+    asked at a tenth of the review budget. In a second pass, after every position
+    has its evaluation (so the evaluations stay exactly what the engine gave), the
+    same is done for every flagged move of either side: the engine's preferred line,
+    and its line after the move that was played (its best answer and the three moves
+    it expects next). For each of your moves the engine chose, its line after the move
+    is spelled out too, for praise.
   * **The labels** are measured in winning chances on the same curve as the bar.
     The loss of a move is the mover's share of the bar before the move minus after
     it (never below 0):
@@ -167,9 +303,67 @@ SIGTERM.
   * **Only after the game.** The engine's opinion of the moves is sent only for a
     game that is over. During a game nothing beyond the evaluation bar's number is
     revealed: no preferred move and no arrow.
+* **The review in plain language (#173).** Every move the review flags (inaccuracy,
+  mistake, blunder), yours or the bot's, gets a short explanation, written on the
+  server by `chessbot/web2/explain.py` once the engine has finished:
+  * **What you played and what went wrong**, for example "This ignores the threat to
+    your queen on h5; ...gxh5 wins the queen." or "This takes the pawn, but your queen
+    on d4 is then lost to Bxd4: the queen for a pawn."
+  * **What the engine suggests and what it achieves**, for example "Qd1 was stronger:
+    it gets the queen away from the attack." or "The engine prefers Nc7+: the knight
+    checks the king and hits the rook on a8 (a fork), winning a rook."
+  * **The lines in notation**, smaller, underneath: the engine's line, its expected
+    answer to the move played, and the evaluation before and after (the number only
+    here, never in the main text).
+  * **Praise** for one of your moves only when there is something concrete: it mates,
+    it is a fork, pin, skewer or discovered attack, or it wins at least a piece. A
+    recapture is never praised. (The engine cannot report a second-best move, so "the
+    only move" is never claimed.)
+  * **A summary of the game**: how many of your moves were flagged, up to three
+    turning points (the biggest mistakes of either side, each one click away), and one
+    or two things to work on, chosen from what went wrong in your moves (pieces left
+    en prise, mates allowed, back rank, forks, pins, missed wins, missed mates, king
+    safety, development).
+
+  **How a statement is checked.** Each sentence is built from a fact that a function
+  has verified on the board it is about, with python-chess; the wording is assembled
+  from the facts, with a few phrasings for each kind picked by the game and the move
+  (so a review does not read like a form, and is the same every time it is drawn):
+  * *Material* is counted along the engine's own line, with an exchange the line
+    stops in the middle of played out on that square. A loss is claimed only if the
+    line loses it compared with the engine's preferred line (material lost either way
+    was not lost by this move), and only if the engine's score shows at least half of
+    it. A win likewise. "The queen" or "a rook" is said only if that piece is taken in
+    the line; a mixed exchange is described as such ("two rooks for the queen").
+  * *Why it was lost*: the piece is the one that just moved, or the piece that moved
+    was its only guard, or it was already attacked (static exchange evaluation with
+    the other side to move) and the move did nothing about it, or it is undefended.
+  * *Tactics*, read from the position after the move: a **fork** (one piece attacking
+    two or more that it could win, or the king and one), a **pin** (a line piece
+    attacking a piece with the king or a more valuable piece behind it, and the pinned
+    piece cannot simply take it), a **skewer** (the more valuable piece, or the king,
+    in front), a **discovered attack** (another line piece now attacking something it
+    did not), **check**, **mate** (the engine's mate score, and the line ending in
+    checkmate when it does), a **back-rank mate**, **promotion**.
+  * *Quieter reasons*, only when no tactic was found: castling (and whether the
+    king's file was open or half-open), a passed pawn past the middle of the board,
+    development of a knight or bishop in the first twelve moves, a pawn to the
+    centre, trading when ahead, a knight put on the edge (with the squares it reaches
+    there and on the engine's square), an early queen (and the move that chases it),
+    the same piece moved twice while a knight or bishop is still at home.
+  * Where nothing is verified, the text says only what the engine thinks ("The engine
+    counts this as a mistake: you go from about equal to clearly worse.") and gives
+    its main answer. In a game that was already decided (the mover's share of the bar
+    under 12% or over 88%) the winning-chances scale hardly moves: a move labelled
+    "good" there is shown as "game already decided", with a sentence saying the scale
+    does not tell whether it was good, and a flagged move without an explanation says
+    the game was already decided.
+
+  Nothing of this exists while a game is in progress: the review, and with it every
+  explanation, is built only for a finished game.
 * **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
   Audio: no sound files. They cover move, capture, castle, check, promotion, win,
-  loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
+  loss, draw, a cancelled pre-move, a refused move, game start and low time on your clock. There is a mute
   switch (also the M key) and a volume control.
 * **Keyboard.** With the board focused, the arrow keys move a cursor and Enter or
   Space picks up and puts down a piece. You can also type moves in standard notation
@@ -205,7 +399,7 @@ needs no new dependency.
   then publishes. The page receives both moves together. A test proves the order and
   that no state with only the opponent's move is ever published.
 * **Drawing is cheap.** There is one element per piece, moved only with CSS
-  transforms; only the dragged piece has a shadow. A new position is applied as a difference: pieces that stayed are not
+  transforms. A new position is applied as a difference: pieces that stayed are not
   touched, and a moved piece keeps its element and slides. Highlights are a handful of
   small elements. The board's size is read once per resize, never during a move.
   Commands are queued so a pre-move never overtakes the move before it. Nagle's
@@ -273,6 +467,24 @@ needs no new dependency.
     analysis while it is off, a stale result not delivered, earlier positions on
     request, the opponent's moves and node counts identical with the bar on and off,
     and nothing left queued for finished or evicted games;
+  * the clocks, with a fake clock: time runs only for the side to move; the
+    increment is added after a move; the first move is untimed; a flag fall loses, a
+    late move is refused, and against a bare king it is a draw (both ways round); the
+    bot's own flag fall, with its late answer ignored; a pre-move costs no time and gets
+    the increment; take back gives no time back; a reconnect gets times as of the moment
+    the state was made, and counting down from there gives the true time; the bot's
+    budget shrinks as its clock runs down, is capped by the level, and the bot never
+    runs out of time through its own slowness; a real timer ends a game with no request;
+    the time controls offered over HTTP and a bad one refused;
+  * the review in plain language: 37 hand-made positions, each checked by hand on a
+    board, covering every motif above; for each the facts are asserted (kinds,
+    squares, pieces, amounts), not the wording; a property test that no explanation
+    names a piece on a square where it is not (in any position it talks about) or a
+    square no fact or move refers to, for both voices; the wording is stable and has
+    no engine jargon or numbers; material is not claimed when the engine's score does
+    not show it; good moves get no text and praise needs a concrete reason; the game
+    summary; and three whole games, reviewed by the Python engine, in which every
+    flagged move has an explanation and nothing appears during the game;
   * the game review: refused while the game is in progress; its values equal
     independent calls to the same engine at the same budget; the labels follow the
     thresholds; a replaced game's review is cancelled and its thread ends; and a
@@ -295,7 +507,8 @@ needs no new dependency.
     second or two;
   * the compiled core (50,000 nodes) and `engine:nodes=5000,eval=hce` as opponents.
     Stopping the server also ends the core's process;
-  * every board theme and piece set, light and dark;
+  * every board theme and piece set, light and dark; Satin and Pebble also at 118 px
+    a square and in the 34 px picker tiles;
   * the evaluation bar with the compiled core at 100,000 nodes (about 35 ms a
     position):
     * the value after 1. e4 Nc6 2. Qh5 Nf6 (-0.5) and for an earlier position (+0.3);
@@ -331,6 +544,24 @@ needs no new dependency.
 
   Building the legal-move list costs the server about 8 ms per position on the same
   loaded machine, and it is built once per position.
+
+* Picking up a piece (#173), measured with a script in the page (desktop app's
+  browser pane, about 75 frames a second, 13.3 ms a frame): pointer-down on a piece
+  grabbed off-centre, then one pointer move per frame for two seconds. "Lifted" is the
+  first frame in which the piece is in the hand; "off by" is the distance from the
+  piece's centre to the pointer in that frame. The old build is pull request 157's
+  branch, run beside it on another port at the same time. The machine was heavily
+  loaded (load average about 17, engine matches running), and the pane was not on
+  screen, so the browser sometimes ran it at 15 frames a second or paused it for a
+  second; runs hit by that are left out.
+
+  | | old: lifted after | old: off by | new: lifted after | new: off by | new: dropped frames in a 2 s drag |
+  |---|---|---|---|---|---|
+  | desktop (739 px board, mouse) | 40 ms (3 frames: it waited for 4 px of movement) | 53 to 63 px, then one frame behind the pointer | 13.4 ms (the next frame) | 0 px, and 0 px in every later frame | 0 or 1 in 149 frames |
+  | phone (375 x 812, 359 px board, touch) | 67 ms (5 frames) | 30 px | 13.4 ms | the intended 0.6 of a square above the finger | 0 or 1 in 149 frames |
+
+  The page records both on its own as well: Settings, "Show speed measurements",
+  rows "Pick-up to screen" and "Dropped frames while dragging".
 
 ## Limits
 
