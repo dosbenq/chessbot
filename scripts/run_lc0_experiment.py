@@ -668,6 +668,8 @@ def r2_report(cfg: R2, out_dir: str | None) -> None:
         q = e.get("quantisation", {})
         m = rec.get("screening") or rec.get("qat_vs_parent")
         elo = fmt_elo(m) if m and "skipped" not in m else "-"
+        if e.get("export") == "refused":  # out by the rule; a match of such a run played the classic evaluation (see the report)
+            elo = "out: integer export refused"
         total = s["train_rows"]
         share = s["train_rows_lc0"] / total if total else 0
         rows.append(f"| {name} | {s['data']} | {s['lam']} | {s['train_rows']:,} | {share:.0%} | {s['epochs']} | {s['steps']:,} | {s['hours']:.2f} | "
