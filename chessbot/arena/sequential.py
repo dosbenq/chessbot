@@ -26,6 +26,7 @@ every pair is valid, even when the games stop as soon as a bound is crossed.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 from chessbot.arena.elo import elo_to_score
 
@@ -43,46 +44,19 @@ def _log_factor(score: float, expected: float, bet: float) -> float:
     return math.log1p(bet * (score - expected))
 
 
-class SequentialTest:
-    """Stop on evidence against a score at or below elo0 or at or above elo1.
+class _PairHistory:
+    """Retain scores and predictable bets for finite-population interval inversion."""
 
-    Rejecting the first claim gives "gain" (false gain risk at most alpha
-    when the pool's true Elo <= elo0). Rejecting the second gives "no gain"
-    (false no-gain risk at most beta when true Elo >= elo1). Either verdict
-    can occur between the hypotheses. If both cross together, the test
-    reports "gain". The verdict is "inconclusive" if neither crosses
-    by max_pairs.
-    """
-
-    def __init__(
-        self,
-        elo0: float,
-        elo1: float,
-        alpha: float,
-        beta: float,
-        max_pairs: int,
-        population_size: int,
-    ) -> None:
-        if not 0 < alpha < 1 or not 0 < beta < 1:
-            raise ValueError("alpha and beta must be in (0, 1)")
-        if not isinstance(max_pairs, int) or not isinstance(population_size, int):
-            raise ValueError("max_pairs and population_size must be integers")
-        if not 1 <= max_pairs <= population_size:
-            raise ValueError("require 1 <= max_pairs <= population_size")
+    def __init__(self, elo0: float, elo1: float, population_size: int) -> None:
         try:
             self._score0, self._score1 = elo_to_score(elo0), elo_to_score(elo1)
         except OverflowError as error:
             raise ValueError("Elo hypotheses must map to scores inside (0, 1)") from error
         if not 0 < self._score0 < self._score1 < 1:
             raise ValueError("Elo hypotheses must satisfy elo0 < elo1 and map inside (0, 1)")
-        self._log_gain_threshold = -math.log(alpha)
-        self._log_no_gain_threshold = -math.log(beta)
-        self._max_pairs = max_pairs
         self._population_size = population_size
         self._total = self._sum_squares = 0.0
-        self._log_gain = self._log_no_gain = 0.0
         self._observations: list[tuple[float, float, float]] = []
-        self._verdict = "continue"
 
     @property
     def pairs(self) -> int:
@@ -98,10 +72,6 @@ class SequentialTest:
         if self.pairs:
             return _elo(self._total / self.pairs)
         return None
-
-    @property
-    def verdict(self) -> str:
-        return self._verdict
 
     def _bets(self) -> tuple[float, float]:
         # Estimate drift and variance from the past scores using a small
@@ -127,38 +97,10 @@ class SequentialTest:
         # where it is already ruled out, update() detects that directly.
         return max(0.0, min(1.0, (self._population_size * mean - total) / remaining))
 
-    def update(self, pair_score: float) -> str:
-        """Consume one pair in sampling order and return the current verdict."""
-        if self._verdict != "continue":
-            raise RuntimeError("the sequential test has already stopped")
-        if not 0.0 <= pair_score <= 1.0:
-            raise ValueError("pair_score must be in [0, 1]")
-
-        remaining = self._population_size - self.pairs
-        expected0 = self._conditional_mean(self._score0, self._total, remaining)
-        expected1 = self._conditional_mean(self._score1, self._total, remaining)
-        upward_bet, downward_bet = self._bets()
-        self._log_gain += _log_factor(pair_score, expected0, upward_bet)
-        self._log_no_gain += _log_factor(1.0 - pair_score, 1.0 - expected1, downward_bet)
+    def _record(self, pair_score: float, upward_bet: float, downward_bet: float) -> None:
         self._observations.append((pair_score, upward_bet, downward_bet))
         self._total += pair_score
         self._sum_squares += pair_score**2
-
-        # Bound the missing scores by [0, 1] to reject impossible nulls,
-        # including at a full census. Allow for roundoff near the boundary.
-        tolerance = 1e-12 * self._population_size
-        if self._total - self._score0 * self._population_size > tolerance:
-            self._log_gain = math.inf
-        if self._score1 * self._population_size - self._total - (remaining - 1) > tolerance:
-            self._log_no_gain = math.inf
-
-        if self._log_gain >= self._log_gain_threshold:
-            self._verdict = "gain"
-        elif self._log_no_gain >= self._log_no_gain_threshold:
-            self._verdict = "no gain"
-        elif self.pairs == self._max_pairs:
-            self._verdict = "inconclusive"
-        return self._verdict
 
     def _log_wealth(self, mean: float, upward: bool) -> float:
         total = log_wealth = 0.0
@@ -210,3 +152,101 @@ class SequentialTest:
             # In that case report the wider deterministic interval.
             lower, upper = lo, hi
         return _elo(lower), _elo(upper)
+
+
+class SequentialTest(_PairHistory):
+    """Stop on evidence against a score at or below elo0 or at or above elo1.
+
+    Rejecting the first claim gives "gain" (false gain risk at most alpha
+    when the pool's true Elo <= elo0). Rejecting the second gives "no gain"
+    (false no-gain risk at most beta when true Elo >= elo1). Either verdict
+    can occur between the hypotheses. If both cross together, the test
+    reports "gain". The verdict is "inconclusive" if neither crosses
+    by max_pairs.
+    """
+
+    def __init__(
+        self,
+        elo0: float,
+        elo1: float,
+        alpha: float,
+        beta: float,
+        max_pairs: int,
+        population_size: int,
+    ) -> None:
+        if not 0 < alpha < 1 or not 0 < beta < 1:
+            raise ValueError("alpha and beta must be in (0, 1)")
+        if not isinstance(max_pairs, int) or not isinstance(population_size, int):
+            raise ValueError("max_pairs and population_size must be integers")
+        if not 1 <= max_pairs <= population_size:
+            raise ValueError("require 1 <= max_pairs <= population_size")
+        super().__init__(elo0, elo1, population_size)
+        self._log_gain_threshold = -math.log(alpha)
+        self._log_no_gain_threshold = -math.log(beta)
+        self._max_pairs = max_pairs
+        self._log_gain = self._log_no_gain = 0.0
+        self._verdict = "continue"
+
+    @property
+    def verdict(self) -> str:
+        return self._verdict
+
+    def update(self, pair_score: float) -> str:
+        """Consume one pair in sampling order and return the current verdict."""
+        if self._verdict != "continue":
+            raise RuntimeError("the sequential test has already stopped")
+        if not 0.0 <= pair_score <= 1.0:
+            raise ValueError("pair_score must be in [0, 1]")
+
+        remaining = self._population_size - self.pairs
+        expected0 = self._conditional_mean(self._score0, self._total, remaining)
+        expected1 = self._conditional_mean(self._score1, self._total, remaining)
+        upward_bet, downward_bet = self._bets()
+        self._log_gain += _log_factor(pair_score, expected0, upward_bet)
+        self._log_no_gain += _log_factor(1.0 - pair_score, 1.0 - expected1, downward_bet)
+        self._record(pair_score, upward_bet, downward_bet)
+
+        # Bound the missing scores by [0, 1] to reject impossible nulls,
+        # including at a full census. Allow for roundoff near the boundary.
+        tolerance = 1e-12 * self._population_size
+        if self._total - self._score0 * self._population_size > tolerance:
+            self._log_gain = math.inf
+        if self._score1 * self._population_size - self._total - (remaining - 1) > tolerance:
+            self._log_no_gain = math.inf
+
+        if self._log_gain >= self._log_gain_threshold:
+            self._verdict = "gain"
+        elif self._log_no_gain >= self._log_no_gain_threshold:
+            self._verdict = "no gain"
+        elif self.pairs == self._max_pairs:
+            self._verdict = "inconclusive"
+        return self._verdict
+
+
+def fixed_pair_interval(
+    pair_scores: Iterable[float],
+    population_size: int,
+    confidence: float = 0.95,
+    *,
+    elo0: float = 0.0,
+    elo1: float = 20.0,
+) -> tuple[float | None, float | None]:
+    """Evaluate the anytime-valid Elo interval after a fixed sample of pairs.
+
+    Supply the pair scores in sampling order, from a uniform random permutation
+    of the opening pool. The only size bound is the pool itself. The Elo settings
+    tune the bets and must be fixed before sampling. Their defaults match the
+    existing fixed-pair runner. To reproduce a sequential interval, pass the
+    same Elo settings and confidence as that test. Open ends are represented
+    by None, including both endpoints at a unanimous census.
+    """
+    if not isinstance(population_size, int) or population_size < 1:
+        raise ValueError("population_size must be a positive integer")
+    history = _PairHistory(elo0, elo1, population_size)
+    for score in pair_scores:
+        if history.pairs == population_size:
+            raise ValueError("pair_scores cannot exceed population_size")
+        if not 0.0 <= score <= 1.0:
+            raise ValueError("pair_score must be in [0, 1]")
+        history._record(score, *history._bets())
+    return history.interval(confidence)
