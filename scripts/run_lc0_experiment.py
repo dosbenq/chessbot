@@ -443,6 +443,10 @@ def r2_screen_one(cfg: R2, name: str) -> dict:
     rd = cfg.rd(name)
     if (rd / "match_screen.json").exists():
         return jread(rd / "match_screen.json")
+    if jread(rd / "int_export.json")["export"] != "ok":  # out by the declared rule; a missing EvalFile would silently play the classic evaluation
+        out = {"skipped": "the integer export was refused, so the run is out and no match is played"}
+        jwrite(rd / "match_screen.json", out)
+        return out
     s = cfg.grid["screening"]
     opp = cfg.grid["opponent"]["name"]
     record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, name)), r2_spec(cfg.work, int_net(cfg.work, opp)),
@@ -463,6 +467,10 @@ def r2_select(cfg: R2) -> dict:
         rd = cfg.rd(entry["name"])
         s, m, e = jread(rd / "summary.json"), jread(rd / "match_screen.json"), jread(rd / "int_export.json")
         loss_sum = s["final_leela_val"]["search_loss"] + s["final_lichess_val"]["loss"]
+        if "skipped" in m:
+            rows.append({"name": entry["name"], "elo": None, "interval": None, "score": None, "val_loss_sum": loss_sum, "eligible": False,
+                         "reason": e.get("message", m["skipped"])})
+            continue
         elo = m["elo_a_minus_b"]
         if elo is None:  # a sweep: every pair lost (or won) has no finite estimate; rank it below (above) every finite one
             elo = -1e9 if m["wins"] == 0 else 1e9
@@ -659,7 +667,7 @@ def r2_report(cfg: R2, out_dir: str | None) -> None:
         e = rec.get("export_check_int", {})
         q = e.get("quantisation", {})
         m = rec.get("screening") or rec.get("qat_vs_parent")
-        elo = fmt_elo(m) if m else "-"
+        elo = fmt_elo(m) if m and "skipped" not in m else "-"
         total = s["train_rows"]
         share = s["train_rows_lc0"] / total if total else 0
         rows.append(f"| {name} | {s['data']} | {s['lam']} | {s['train_rows']:,} | {share:.0%} | {s['epochs']} | {s['steps']:,} | {s['hours']:.2f} | "
