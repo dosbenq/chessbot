@@ -24,7 +24,7 @@ the repository.
 A token is a long secret string that lets a program act as the account. Treat it like a password.
 
 1. Signed in as the new account, open Lichess's API access token page (Preferences, then "API access tokens").
-2. Create a new token. Tick **only** "Play games with the bot API" (the scope `bot:play`). Nothing else.
+2. Create a new token. Tick **only** the permission for the scope `bot:play` (Lichess words it something like "Play bot moves"). Nothing else.
 3. Copy the token once, when Lichess shows it. Lichess will not show it again.
 
 ## 2. Save the token in a file

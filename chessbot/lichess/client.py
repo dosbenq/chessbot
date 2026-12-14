@@ -34,7 +34,7 @@ log = logging.getLogger("chessbot.lichess")
 DEFAULT_BASE_URL = "https://lichess.org"
 DEFAULT_TOKEN_FILE = "~/.config/chessbot/lichess-token"
 TOKEN_ENV = "LICHESS_BOT_TOKEN"
-USER_AGENT = "chessbot-lichess-bridge (https://github.com/dosbenq/chessbot)"
+USER_AGENT = "chessbot-lichess-bridge"
 RATE_LIMIT_WAIT_S = 60.0
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
 _TOKEN_CHARS = re.compile(r"[A-Za-z0-9_\-.~+/=]{8,512}")

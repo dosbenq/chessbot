@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 
 import chess
 
+START_FENS = (None, "startpos", chess.STARTING_FEN)
+
 from chessbot.lichess.client import Client, HttpError, LichessError, Stream, StreamDropped
 from chessbot.lichess.engine import EngineError
 
@@ -25,6 +27,8 @@ IGNORE = "ignore"  # not a decision to answer: our own challenge, or one already
 ACCEPT = "accept"
 DEFAULT_SPEEDS = ("bullet", "blitz", "rapid")
 BACKOFF_START_S, BACKOFF_MAX_S = 1.0, 60.0
+STABLE_STREAM_S = 60.0  # a stream that stayed up this long resets the back-off
+DELIVER_BUDGET_S = 30.0  # how long one attempt to deliver a move keeps trying
 RESERVATION_S = 30.0  # an accepted challenge that never becomes a game frees its slot after this
 
 
@@ -46,7 +50,7 @@ class Policy:
             return IGNORE
         if challenge.get("status") not in (None, "created"):
             return IGNORE
-        if (challenge.get("variant") or {}).get("key") != "standard" or challenge.get("initialFen"):
+        if (challenge.get("variant") or {}).get("key") != "standard" or challenge.get("initialFen") not in START_FENS:
             return "standard" if (challenge.get("variant") or {}).get("key") == "fromPosition" else "variant"
         tc = challenge.get("timeControl") or {}
         if tc.get("type") != "clock":
@@ -189,7 +193,7 @@ class Bot:
                     continue
                 with self._lock:
                     self._event_stream = stream
-                backoff = BACKOFF_START_S
+                opened = self._clock()
                 if self._stopping and not self._games and not self._reserved:
                     stream.close()
                 try:
@@ -200,12 +204,16 @@ class Bot:
                 except StreamDropped as exc:
                     if not self._finished():
                         log.warning("event stream dropped (%s); reconnecting", exc)
-                        self._pause(backoff)
-                        backoff = min(backoff * 2, BACKOFF_MAX_S)
                 finally:
                     stream.close()
                     with self._lock:
                         self._event_stream = None
+                if self._finished():
+                    break
+                # Only a stream that stayed up a while earns a fresh start: two bridges on one
+                # token close each other's stream and would otherwise reconnect every second.
+                backoff = BACKOFF_START_S if self._clock() - opened >= STABLE_STREAM_S else min(backoff * 2, BACKOFF_MAX_S)
+                self._pause(backoff)
         finally:
             self._join_games()
 
@@ -295,7 +303,8 @@ class _GameRunner:
         self.bot, self.game = bot, game
         self.client = bot.client
         self.color: bool | None = None
-        self.sent: dict[int, str] = {}  # ply -> move already sent for it
+        self.sent: dict[int, str] = {}  # ply -> the engine's move for it (computed once, never searched twice)
+        self.delivered: set[int] = set()  # plies whose move Lichess has answered
         self.draw_declined_at = -1
         self.resigned = False
         self.over = False
@@ -332,7 +341,7 @@ class _GameRunner:
                 backoff = min(backoff * 2, BACKOFF_MAX_S)
                 continue
             self.game.stream = stream
-            backoff = BACKOFF_START_S
+            opened = self.bot._clock()
             try:
                 for event in stream:
                     self.on_event(event)
@@ -341,9 +350,12 @@ class _GameRunner:
             except StreamDropped as exc:
                 if not self.bot._forced:
                     log.warning("game %s: stream dropped (%s); reconnecting", self.game.game_id, exc)
-                    self.bot._sleep(BACKOFF_START_S)
             finally:
                 stream.close()
+            if self.over or self.resigned or self.bot._forced:
+                break
+            backoff = BACKOFF_START_S if self.bot._clock() - opened >= STABLE_STREAM_S else min(backoff * 2, BACKOFF_MAX_S)
+            self.bot._sleep(backoff)
         if self.bot._forced and not self.over and not self.resigned:
             self.resign("shutdown requested twice")
 
@@ -351,7 +363,7 @@ class _GameRunner:
         kind = event.get("type")
         if kind == "gameFull":
             variant = (event.get("variant") or {}).get("key")
-            if variant != "standard" or event.get("initialFen", "startpos") != "startpos":
+            if variant != "standard" or event.get("initialFen") not in START_FENS:
                 self.resign("not a standard game from the start position")
                 return
             me = self.bot.my_id
@@ -405,10 +417,14 @@ class _GameRunner:
                 self.client.decline_draw(self.game.game_id)
             except (HttpError, StreamDropped) as exc:
                 log.warning("game %s: could not decline the draw offer: %s", self.game.game_id, exc)
-        if board.turn != self.color or board.is_game_over() or ply in self.sent:
+        if board.turn != self.color or board.is_game_over():
             return
         if self.bot._forced:
             self.resign("shutdown requested twice")
+            return
+        if ply in self.sent:  # already searched: only an undelivered move is sent again, never searched again
+            if ply not in self.delivered:
+                self.deliver(ply, self.sent[ply])
             return
         engine = self.game.engine
         try:
@@ -433,16 +449,28 @@ class _GameRunner:
             self.resign("engine returned no legal move")
             return
         self.sent[ply] = text
-        self.send_move(text)
+        self.deliver(ply, text)
 
-    def send_move(self, text: str) -> None:
-        for attempt in range(3):
+    def deliver(self, ply: int, text: str) -> None:
+        """Send the engine's move until Lichess answers it (success, or a refusal that retrying
+        cannot fix). Network trouble, 5xx and 429 are retried with a growing pause."""
+        bot = self.bot
+        delay, deadline = 0.2, bot._clock() + DELIVER_BUDGET_S
+        while not bot._forced:
             try:
                 self.client.move(self.game.game_id, text)
+                self.delivered.add(ply)
                 return
             except HttpError as exc:
-                log.warning("game %s: move %s refused: %s", self.game.game_id, text, exc)
-                return  # a refused move is not retried: the game is probably over
+                if exc.status < 500 and exc.status != 429:
+                    log.warning("game %s: move %s refused: %s", self.game.game_id, text, exc)
+                    self.delivered.add(ply)  # a refusal is final (the game is probably over)
+                    return
+                log.warning("game %s: sending the move failed: %s", self.game.game_id, exc)
             except StreamDropped as exc:
-                log.warning("game %s: sending the move failed (%s), attempt %d", self.game.game_id, exc, attempt + 1)
-                self.bot._sleep(0.2)
+                log.warning("game %s: sending the move failed: %s", self.game.game_id, exc)
+            if bot._clock() >= deadline:
+                log.error("game %s: the move could not be delivered; it is sent again with the next update", self.game.game_id)
+                return
+            bot._sleep(delay)
+            delay = min(delay * 2, 2.0)

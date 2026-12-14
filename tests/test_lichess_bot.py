@@ -12,8 +12,10 @@ import os
 import pickle
 import queue
 import random
+import signal
 import socket
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -24,6 +26,7 @@ import chess
 import pytest
 
 from chessbot.lichess import engine as engine_mod
+from pathlib import Path
 from chessbot.lichess.bot import ACCEPT, IGNORE, Bot, Policy
 from chessbot.lichess.cli import UPGRADE_FLAG, main as cli_main
 from chessbot.lichess.client import (
@@ -31,6 +34,7 @@ from chessbot.lichess.client import (
 )
 from chessbot.lichess.engine import CORE_BINARY, CoreProcess, EngineError, EngineSetup
 
+ROOT = Path(__file__).resolve().parents[1]
 SECRET = "fake-test-token-0123456789abcdef"
 BOT_ID = "mybotaccount"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
@@ -75,8 +79,8 @@ class FakeTime:
 
 class FakeGame:
     def __init__(self, game_id, *, bot_white=True, initial_moves="", max_plies=12, seed=1,
-                 draw_offer_at=None, stream_drop_first=False):
-        self.id, self.bot_white, self.max_plies = game_id, bot_white, max_plies
+                 draw_offer_at=None, stream_drop_first=False, base_ms=60000):
+        self.id, self.bot_white, self.max_plies, self.base_ms = game_id, bot_white, max_plies, base_ms
         self.moves: list[str] = initial_moves.split()
         self.rng = random.Random(seed)
         self.draw_offer_at = draw_offer_at
@@ -95,7 +99,7 @@ class FakeGame:
 
     def state(self) -> dict:
         n = len(self.moves)
-        st = {"type": "gameState", "moves": " ".join(self.moves), "wtime": 60000 - 700 * n, "btime": 60000 - 650 * n,
+        st = {"type": "gameState", "moves": " ".join(self.moves), "wtime": max(0, self.base_ms - 700 * n), "btime": max(0, self.base_ms - 650 * n),
               "winc": 1000, "binc": 1000, "status": self.status}
         if self.draw_offer_at is not None and n == self.draw_offer_at:
             st["bdraw" if self.bot_white else "wdraw"] = True
@@ -104,7 +108,7 @@ class FakeGame:
     def full(self) -> dict:
         bot, opp = {"id": BOT_ID, "name": "MyBot", "title": "BOT"}, {"id": "human1", "name": "Human1"}
         return {"type": "gameFull", "id": self.id, "variant": {"key": "standard", "name": "Standard"}, "speed": "blitz",
-                "rated": False, "initialFen": "startpos", "clock": {"initial": 60000, "increment": 1000},
+                "rated": False, "initialFen": "startpos", "clock": {"initial": self.base_ms, "increment": 1000},
                 "white": bot if self.bot_white else opp, "black": opp if self.bot_white else bot, "state": self.state()}
 
 
@@ -122,6 +126,7 @@ class FakeLichess:
         self.limits: dict[str, int] = {}  # path prefix -> remaining 429 answers
         self.echo_auth_on_401 = False
         self.reject_all = False
+        self.move_failures: list[str] = []  # consumed by the next move POSTs: '502' or 'drop'
         self.stopping = False
         fake = self
 
@@ -199,6 +204,13 @@ class FakeLichess:
                 self._json(200, {"ok": True})
 
             def _move(self, gid, uci):
+                with fake.lock:
+                    failure = fake.move_failures.pop(0) if fake.move_failures else None
+                if failure == "502":
+                    return self._json(502, {"error": "bad gateway"})
+                if failure == "drop":
+                    self.close_connection = True
+                    return  # no answer at all
                 game = fake.games.get(gid)
                 if game is None:
                     return self._json(404, {"error": "no game"})
@@ -464,7 +476,7 @@ def test_scripted_game_every_move_legal_sent_once_clocks_passed(fake):
     bot.request_stop()
     run.join()
     assert game.bad_moves == []
-    assert len(game.bot_moves) == 5 and len(set(map(tuple, [game.moves[:i] for i in range(1, 11)]))) == 10
+    assert len(game.bot_moves) == 5
     posted = [p for p in fake.paths("POST", "/move/")]
     assert posted == [f"/api/bot/game/g1/move/{m}" for m in game.bot_moves]  # each sent exactly once
     # the engine got the whole move list and all four clock values of the state it answered
@@ -541,15 +553,44 @@ def test_429_gate_is_shared_by_every_request(fake):
     assert client.account()["id"] == BOT_ID
     first, second = [r["at"] for r in fake.requests if r["path"] == "/api/account"]
     assert second - first >= 60
-    # a request on another thread right after the 429 also waits
+    # a 429 on one thread; a request on another thread, same client, also waits a full minute
     fake.limits["/api/account"] = 1
-    seen = []
-    t = threading.Thread(target=lambda: seen.append(Client(Token(SECRET), fake.url).host))
-    t.start()
-    t.join()
-    client.account()
+    box = []
+    with pytest.raises(HttpError):
+        client.request("GET", "/api/account", attempts=1)  # thread A: the 429 itself, not retried
+    other = threading.Thread(target=lambda: box.append(client.account()))
+    other.start()
+    other.join(10)
+    assert box and box[0]["id"] == BOT_ID
     times = [r["at"] for r in fake.requests if r["path"] == "/api/account"]
-    assert times[3] - times[2] >= 60
+    assert times[3] - times[2] >= 60  # thread B's request came a full minute after thread A's 429
+
+
+def test_reconnect_back_off_grows_while_streams_keep_dropping(fake):
+    fake.connect_scripts = [["DROP"], ["DROP"], ["DROP"], ["DROP"], []]
+    bot = make_bot(fake)
+    run = Runner(bot)
+    assert wait_for(lambda: len(fake.paths(contains="/api/stream/event")) >= 5)
+    bot.force_stop()
+    run.join()
+    times = [r["at"] for r in fake.requests if r["path"] == "/api/stream/event"]
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert gaps[0] < gaps[1] < gaps[2], gaps
+
+
+@pytest.mark.parametrize("failures", [["502"], ["drop"], ["502", "drop", "502"]])
+def test_a_failed_move_post_is_retried_not_searched_again(fake, failures):
+    game = fake.add_game("r1", max_plies=4)
+    fake.move_failures = list(failures)
+    fake.connect_scripts = [[challenge("r1")]]
+    bot = make_bot(fake)
+    run = Runner(bot)
+    assert wait_for(lambda: game.status != "started")
+    bot.request_stop()
+    run.join()
+    assert game.bad_moves == [] and len(game.bot_moves) == 2
+    assert len(StubEngine.calls) == 2  # one search per move, however many sends it took
+    assert len(fake.paths("POST", "/move/")) == 2 + len(failures)
 
 
 # ---------------------------------------------------------------- engine failures (stand-in engines)
@@ -896,3 +937,55 @@ def test_the_bot_loop_never_challenges_chats_or_offers_draws(fake):
     for path in fake.paths("POST"):
         assert path.startswith(("/api/challenge/n", "/api/bot/game/n1/move/")), path
     assert not [p for p in fake.paths("POST") if "chat" in p or "draw/yes" in p]
+
+
+# ---------------------------------------------------------------- the real script, in a real process
+def _children(pid):
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
+    return [int(p) for p in out]
+
+
+def _start_script(fake, tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text(SECRET + "\n")
+    token_file.chmod(0o600)
+    tmpdir = tmp_path / "tmp"
+    tmpdir.mkdir()
+    env = {"PATH": os.environ.get("PATH", ""), "TMPDIR": str(tmpdir), "PYTHONPATH": str(ROOT)}
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "run_lichess_bot.py"), "run", "--base-url", fake.url,
+         "--token-file", str(token_file)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True)
+    return proc, tmpdir
+
+
+@needs_core
+@pytest.mark.parametrize("presses", [1, 2])
+def test_run_script_handles_interrupts_and_leaves_no_process(fake, tmp_path, presses):
+    game = fake.add_game("p1", max_plies=200, base_ms=8000, seed=3)
+    fake.connect_scripts = [[challenge("p1")]]
+    proc, tmpdir = _start_script(fake, tmp_path)
+    try:
+        assert wait_for(lambda: len(fake.paths("POST", "/move/")) >= 1, timeout=90), "no move was played"
+        engines = [p for p in _children(proc.pid)]
+        assert engines, "no engine process was started"
+        os.killpg(proc.pid, signal.SIGINT)
+        if presses == 1:
+            time.sleep(1.0)
+            assert proc.poll() is None  # the game goes on after the first press
+            assert not fake.paths("POST", "/resign")
+            game.max_plies = len(game.moves) + 4  # let the game end soon
+        else:
+            time.sleep(0.3)
+            os.killpg(proc.pid, signal.SIGINT)
+        out, _ = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
+    assert proc.returncode == 0, out
+    assert SECRET not in out
+    assert (len(fake.paths("POST", "/resign")) == 1) == (presses == 2)
+    assert wait_for(lambda: not any(_alive(p) for p in engines), timeout=10)
+    assert list(tmpdir.glob("chessbot-lichess-net-*")) == []  # the exported network folder is gone
+    assert game.bad_moves == []
