@@ -13,10 +13,17 @@ lazily; a spec that cannot be resolved is an error, never a silent substitute).
 Every change bumps ``version``; ``wait_for_change`` lets the HTTP layer
 long-poll on it. All mutation happens under one lock; the opponent is called
 outside that lock so the service stays responsive while it thinks.
+
+A call into the opponent cannot be interrupted from Python, so a call that
+takes too long (``opponent_timeout``), or that a take back, resignation or new
+game has made pointless, is abandoned rather than killed: the game stops or
+moves on, and the preset gets a fresh lock and (where it can be copied) a fresh
+copy of the player, so the forgotten call cannot delay the next reply.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import random
@@ -177,6 +184,18 @@ class Preset:
     player: Player
     lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def forget_running_call(self) -> None:
+        """Stop a call that will never be waited for from blocking later ones.
+
+        The call itself keeps running on its thread. New calls get a new lock and,
+        if the player can be copied, a copy, so they do not share a search with it.
+        """
+        self.lock = threading.Lock()
+        try:
+            self.player = copy.deepcopy(self.player)
+        except Exception:  # not copyable (or changing under us): share it, as before
+            pass
+
     def public(self) -> dict:
         return {"id": self.id, "label": self.label, "spec": self.spec}
 
@@ -278,6 +297,7 @@ class _Game:
     sans: list[str] = field(default_factory=list)
     positions: list[str] = field(default_factory=lambda: [chess.STARTING_FEN])
     resigned: bool = False
+    abandoned: bool = False  # replaced by a new game before it ended
     error: str | None = None
     saved: bool = False
     thinking: bool = False
@@ -318,6 +338,7 @@ class PlayService:
         presets: list[Preset],
         games_dir: Path | str | None = None,
         rng: random.Random | None = None,
+        opponent_timeout: float | None = 60.0,
     ) -> None:
         if not presets:
             raise ValueError("PlayService needs at least one preset")
@@ -325,6 +346,7 @@ class PlayService:
         self.default_preset = presets[0].id
         self.games_dir = Path(games_dir) if games_dir is not None else None
         self._rng = rng or random.Random()
+        self.opponent_timeout = opponent_timeout if opponent_timeout and opponent_timeout > 0 else None
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._version = 1
@@ -397,7 +419,7 @@ class PlayService:
             color = self._rng.choice(["white", "black"])
         with self._lock:
             if self._game is not None:
-                self._game.epoch += 1  # forget any running think
+                self._leave(self._game)
             self._game_counter += 1
             game = _Game(
                 id=f"g{self._game_counter}-{self._rng.getrandbits(32):08x}",
@@ -456,8 +478,7 @@ class PlayService:
             human_plies = len(game.board.move_stack) - (0 if game.human == chess.WHITE else 1)
             if human_plies < 1:
                 raise PlayError("nothing_to_take_back", "You have not moved yet.", 409)
-            game.epoch += 1  # discards a reply that is being computed
-            game.thinking = False
+            self._forget_think(game)  # discards a reply that is being computed
             game.premove = None
             game.error = None
             while True:
@@ -471,8 +492,7 @@ class PlayService:
         with self._lock:
             game = self._require_game()
             self._require_live(game)
-            game.epoch += 1
-            game.thinking = False
+            self._forget_think(game)
             game.premove = None
             game.resigned = True
             self._finish(game)
@@ -480,6 +500,25 @@ class PlayService:
             return self._snapshot()
 
     # ---------------------------------------------------------------- internals
+
+    def _forget_think(self, game: _Game) -> None:
+        """Discard the reply being computed, and free the opponent from that call."""
+        game.epoch += 1
+        if game.thinking:
+            game.thinking = False
+            game.preset.forget_running_call()
+            game.player_started = False  # a fresh copy needs its new_game()
+
+    def _leave(self, game: _Game) -> None:
+        """The player starts another game: an unfinished one in which they moved is a loss."""
+        self._forget_think(game)
+        if not self._is_over(game):
+            game.abandoned = True
+            self._finish(game)
+
+    @staticmethod
+    def _human_moved(game: _Game) -> bool:
+        return len(game.board.move_stack) - (0 if game.human == chess.WHITE else 1) >= 1
 
     def _preset(self, preset_id: str) -> Preset:
         preset = self.presets.get(preset_id)
@@ -557,7 +596,7 @@ class PlayService:
 
     @staticmethod
     def _is_over(game: _Game) -> bool:
-        return game.resigned or game.error is not None or _outcome(game.board) is not None
+        return game.resigned or game.abandoned or game.error is not None or _outcome(game.board) is not None
 
     def _bump(self, game: _Game | None = None) -> None:
         self._version += 1
@@ -577,30 +616,54 @@ class PlayService:
         game.epoch += 1
         epoch = game.epoch
         board = game.board.copy()
-        thread = threading.Thread(target=self._think, args=(game, epoch, board), daemon=True, name="opponent")
+        preset = game.preset
+        call = (preset.lock, preset.player)  # what this call uses, even if the preset is later replaced
+        timer = None
+        if self.opponent_timeout is not None:
+            timer = threading.Timer(self.opponent_timeout, self._timed_out, args=(game, epoch))
+            timer.daemon = True
+            timer.start()
+        thread = threading.Thread(target=self._think, args=(game, epoch, board, call, timer), daemon=True, name="opponent")
         self._workers = [t for t in self._workers if t.is_alive()] + [thread]
         thread.start()
 
     def _current(self, game: _Game, epoch: int) -> bool:
         return self._game is game and game.epoch == epoch and game.thinking
 
-    def _think(self, game: _Game, epoch: int, board: chess.Board) -> None:
+    def _timed_out(self, game: _Game, epoch: int) -> None:
+        """The opponent has not answered in time: stop the game like an opponent error."""
+        with self._lock:
+            if not self._current(game, epoch):
+                return
+            game.thinking = False
+            game.epoch += 1
+            game.preset.forget_running_call()
+            game.player_started = False
+            game.premove = None
+            seconds = f"{self.opponent_timeout:g}"
+            game.error = f"The opponent ({game.preset.label}) did not answer within {seconds} seconds."
+            self._bump(game)
+
+    def _think(self, game: _Game, epoch: int, board: chess.Board, call, timer) -> None:
         preset = game.preset
+        lock, player = call
         move = None
         failure = None
         try:
-            with preset.lock:
+            with lock:
                 with self._lock:
                     if not self._current(game, epoch):
                         return  # forgotten while waiting for the player
                     start = not game.player_started
                     game.player_started = True
                 if start:
-                    preset.player.new_game()
-                move = preset.player.choose_move(board)
+                    player.new_game()
+                move = player.choose_move(board)
         except Exception as exc:  # the opponent is untrusted code
             traceback.print_exc(file=sys.stderr)
             failure = f"The opponent ({preset.label}) crashed: {type(exc).__name__}: {exc}."
+        if timer is not None:
+            timer.cancel()
         with self._lock:
             if not self._current(game, epoch):
                 return
@@ -633,6 +696,10 @@ class PlayService:
     def _result(self, game: _Game) -> tuple[str, str, str]:
         """Return (result, reason, text) for a finished game."""
         opponent = game.preset.label
+        if (game.resigned or game.abandoned) and not self._human_moved(game):
+            return "*", "abandoned", "Game abandoned before your first move. It was not scored."
+        if game.abandoned:
+            return ("0-1" if game.human == chess.WHITE else "1-0", "abandoned", f"Game abandoned. It counts as a loss against {opponent}.")
         if game.resigned:
             return ("0-1" if game.human == chess.WHITE else "1-0", "resignation", f"You resigned. {opponent} wins.")
         outcome = _outcome(game.board)
@@ -679,9 +746,8 @@ class PlayService:
         if game.saved or game.error is not None:
             return
         game.saved = True
-        human_moved = len(game.board.move_stack) - (0 if game.human == chess.WHITE else 1) >= 1
-        if game.resigned and not human_moved:
-            return  # resigning before making a move is an abandoned game: not saved, not scored
+        if (game.resigned or game.abandoned) and not self._human_moved(game):
+            return  # abandoned before making a move: not saved, not scored
         path = self._pgn_path()
         if path is None:
             return
@@ -766,7 +832,7 @@ class PlayService:
         elif over:
             result, reason, text = self._result(game)
             winner = None
-            if result != "1/2-1/2":
+            if result in ("1-0", "0-1"):
                 human_won = (result == "1-0") == (game.human == chess.WHITE)
                 winner = "human" if human_won else "bot"
             status = {"over": True, "result": result, "winner": winner, "reason": reason, "text": text}
@@ -797,8 +863,7 @@ class PlayService:
                 "moves": [{"uci": m.uci(), "san": s} for m, s in zip(board.move_stack, game.sans)],
                 "positions": list(game.positions),
                 "status": status,
-                "can_takeback": (not over or game.error is not None)
-                and len(board.move_stack) - (0 if game.human == chess.WHITE else 1) >= 1,
+                "can_takeback": (not over or game.error is not None) and self._human_moved(game),
                 "pgn": self._pgn_text(game),
             },
         }

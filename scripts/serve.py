@@ -38,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--games-dir", default=str(ROOT / "games"), help="where finished games are saved (default: games/)")
     parser.add_argument("--think-delay", type=float, default=None, metavar="SECONDS",
                         help="make the opponent take at least this long per move (default: 0.5 for builtin, 0 otherwise)")
+    parser.add_argument("--opponent-timeout", type=float, default=60.0, metavar="SECONDS",
+                        help="stop the game if the opponent has not answered after this long (default 60; 0 never gives up). "
+                             "A watchdog for the page, not a strength limit")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     parser.add_argument("--verbose", action="store_true", help="log every HTTP request")
     args = parser.parse_args(argv)
@@ -52,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     except PresetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    service = PlayService(presets, games_dir=args.games_dir)
+    service = PlayService(presets, games_dir=args.games_dir, opponent_timeout=args.opponent_timeout)
     run(service, port=args.port, open_browser=args.open)
     return 0
 
