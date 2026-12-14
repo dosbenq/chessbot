@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>chessbot · play</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23a97a56'/%3E%3Crect width='8' height='8' fill='%23ecd8b4'/%3E%3Crect x='8' y='8' width='8' height='8' fill='%23ecd8b4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="modulepreload" href="/js/board.js">
+  <link rel="modulepreload" href="/js/input.js">
+  <link rel="modulepreload" href="/js/net.js">
+  <link rel="modulepreload" href="/js/pieces.js">
+  <link rel="modulepreload" href="/js/sound.js">
+  <link rel="modulepreload" href="/js/settings.js">
+  <link rel="modulepreload" href="/js/ui.js">
+  <link rel="modulepreload" href="/js/fen.js">
+  <link rel="modulepreload" href="/js/perf.js">
+  <link rel="modulepreload" href="/js/evalbar.js">
+  <link rel="modulepreload" href="/js/review.js">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span>chessbot</span><span class="sub">play</span></div>
+    <div class="top-actions">
+      <span id="link" class="link" data-state="idle" role="status" aria-label="Connection: not connected"></span>
+      <button id="mute" class="icon" type="button" aria-pressed="false" aria-label="Mute sounds" title="Mute sounds (M)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M4 9h4l5-4v14l-5-4H4z M16 8.5a5 5 0 0 1 0 7 M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M4 9h4l5-4v14l-5-4H4z M16 9l6 6 M22 9l-6 6"/></svg>
+      </button>
+      <button id="open-settings" class="icon" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3 M12 18.5v3 M2.5 12h3 M18.5 12h3 M5.3 5.3l2.1 2.1 M16.6 16.6l2.1 2.1 M5.3 18.7l2.1-2.1 M16.6 7.4l2.1-2.1"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="board-area" aria-label="Game">
+      <div class="player" id="player-top">
+        <span class="avatar" aria-hidden="true"></span>
+        <span class="who"><span class="name">Opponent</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>
+        <span class="captures"></span>
+      </div>
+      <div class="board-row">
+      <div class="evalbar pending" id="evalbar" role="img" aria-label="Evaluation" hidden>
+        <div class="fill"></div><span class="label">&hellip;</span>
+      </div>
+      <div class="board-wrap">
+        <div id="board" class="board" tabindex="0" role="application" aria-roledescription="chess board"
+             aria-label="Chess board" aria-describedby="board-help">
+          <div class="coords" aria-hidden="true"></div>
+          <div class="marks" aria-hidden="true"></div>
+          <div class="overlay-marks" aria-hidden="true"></div>
+          <div class="pieces" aria-hidden="true"></div>
+          <div class="promo" id="promo" hidden role="dialog" aria-label="Promote to"></div>
+        </div>
+        <div class="banner" id="banner" hidden>
+          <div class="banner-card" role="dialog" aria-labelledby="banner-title">
+            <div class="banner-result" id="banner-result"></div>
+            <h2 id="banner-title"></h2>
+            <p id="banner-text"></p>
+            <div class="banner-actions">
+              <button type="button" class="primary" id="banner-rematch">Rematch</button>
+              <button type="button" id="banner-new">New game</button>
+              <button type="button" class="ghost" id="banner-close" title="The engine reviews the game: graph, mistakes and better moves">Review</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+      <div class="player" id="player-bottom">
+        <span class="avatar you" aria-hidden="true"></span>
+        <span class="who"><span class="name">You</span></span>
+        <span class="captures"></span>
+        <button type="button" id="eval-toggle" class="pill" aria-pressed="true" hidden
+                title="Show or hide the evaluation bar (E)">Eval</button>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="card status-card" id="status" aria-live="polite">
+        <div class="status-line" id="status-line">Choose an opponent and press Play.</div>
+        <div class="status-detail" id="status-detail"></div>
+      </div>
+
+      <div class="card review-card" id="review" hidden aria-label="Game review">
+        <div class="review-head"><h3>Reviewing</h3><span id="review-progress" class="hint-text"></span></div>
+        <svg id="review-graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img"
+             aria-label="Evaluation over the game; click to go to a move"></svg>
+        <div id="review-move" class="review-move" aria-live="polite"></div>
+        <table class="review-summary" id="review-summary"></table>
+        <div class="row">
+          <button type="button" id="review-exit" title="Leave the review (Esc)">Back to result</button>
+          <button type="button" id="review-rematch" class="primary">Rematch</button>
+          <button type="button" id="review-new">New game</button>
+        </div>
+      </div>
+
+      <div class="card moves-card">
+        <div class="moves" id="moves" role="list" aria-label="Moves"></div>
+        <div class="nav" role="group" aria-label="Move navigation">
+          <button type="button" id="nav-first" aria-label="First position" title="First position (Home)">&#x23EE;&#xFE0E;</button>
+          <button type="button" id="nav-prev" aria-label="Previous move" title="Previous move (Left arrow)">&#x25C0;&#xFE0E;</button>
+          <button type="button" id="nav-next" aria-label="Next move" title="Next move (Right arrow)">&#x25B6;&#xFE0E;</button>
+          <button type="button" id="nav-last" aria-label="Latest position" title="Latest position (End)">&#x23ED;&#xFE0E;</button>
+        </div>
+      </div>
+
+      <div class="card actions-card">
+        <div class="row">
+          <button type="button" id="flip" title="Flip the board (F)">Flip</button>
+          <button type="button" id="takeback" title="Take back your last move">Take back</button>
+          <button type="button" id="resign" class="danger" title="Resign the game">Resign</button>
+        </div>
+        <form id="typed" class="typed" autocomplete="off">
+          <label for="typed-move" class="sr-only">Type a move</label>
+          <input id="typed-move" type="text" inputmode="text" spellcheck="false" placeholder="Type a move: Nf3, e2e4, O-O" aria-describedby="typed-help">
+          <button type="submit">Play</button>
+        </form>
+        <p id="typed-help" class="hint-text">Typed moves use standard notation or from-to squares. While the engine thinks, from-to squares set a pre-move.</p>
+      </div>
+
+      <div class="card new-card">
+        <h3>New game</h3>
+        <label class="field"><span>Opponent</span><select id="preset"></select></label>
+        <div class="field">
+          <span id="color-label">Play as</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="color-label" id="color">
+            <button type="button" role="radio" data-color="white" aria-checked="true">White</button>
+            <button type="button" role="radio" data-color="random" aria-checked="false">Random</button>
+            <button type="button" role="radio" data-color="black" aria-checked="false">Black</button>
+          </div>
+        </div>
+        <button type="button" id="start" class="primary wide" disabled>Play</button>
+      </div>
+
+      <div class="card perf-card" id="perf" hidden>
+        <h3>Speed in this browser</h3>
+        <table><tbody id="perf-body"></tbody></table>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog" class="settings">
+      <header><h2 id="settings-title">Settings</h2><button class="icon" value="close" aria-label="Close settings">&#x2715;&#xFE0E;</button></header>
+      <section><h3>Board</h3><div class="swatches" id="set-theme" role="radiogroup" aria-label="Board theme"></div></section>
+      <section><h3>Pieces</h3><div class="piece-sets" id="set-pieces" role="radiogroup" aria-label="Piece set"></div></section>
+      <section><h3>Sound</h3>
+        <div class="segmented" id="set-sound" role="radiogroup" aria-label="Sound style"></div>
+        <label class="field inline"><span>Volume</span><input type="range" id="set-volume" min="0" max="1" step="0.05"></label>
+        <label class="check"><input type="checkbox" id="set-muted"> Mute</label>
+      </section>
+      <section><h3>Appearance</h3>
+        <div class="segmented" id="set-appearance" role="radiogroup" aria-label="Light or dark">
+          <button type="button" role="radio" data-value="auto">Auto</button>
+          <button type="button" role="radio" data-value="light">Light</button>
+          <button type="button" role="radio" data-value="dark">Dark</button>
+        </div>
+        <label class="field inline"><span>Animation</span>
+          <select id="set-animation"><option value="instant">Instant</option><option value="fast">Fast</option><option value="normal">Normal</option><option value="slow">Slow</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="set-coords"> Show coordinates</label>
+        <label class="check"><input type="checkbox" id="set-hints"> Show legal moves</label>
+      </section>
+      <section><h3>Moves</h3>
+        <label class="check"><input type="checkbox" id="set-autoqueen"> Always promote to a queen</label>
+        <label class="field inline"><span>Pre-moves promote to</span>
+          <select id="set-premove-promo"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="set-evalbar"> Show the evaluation bar (our engine's opinion; the opponent never sees it)</label>
+        <label class="check"><input type="checkbox" id="set-perf"> Show speed measurements</label>
+      </section>
+      <section class="keys"><h3>Keys</h3>
+        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> step through moves, <kbd>Home</kbd> <kbd>End</kbd> first and latest,
+        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>E</kbd> evaluation bar, <kbd>Esc</kbd> cancel a pre-move. On the focused board, arrows move a cursor and
+        <kbd>Enter</kbd> picks up or puts down a piece. Right-click cancels a pre-move; otherwise right-drag draws arrows.</p>
+      </section>
+    </form>
+  </dialog>
+
+  <p id="board-help" class="sr-only">Use the arrow keys to move between squares and Enter to pick up and put down a piece, or type a move in the box beside the board.</p>
+  <div id="announce" class="sr-only" aria-live="assertive"></div>
+</body>
+</html>
