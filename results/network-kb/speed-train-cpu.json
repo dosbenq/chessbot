@@ -1,0 +1,91 @@
+{
+  "what": "training throughput, positions per second, whole step: derive inputs, forward, backward, Adam",
+  "rows_used": 100000,
+  "warmup_steps": 3,
+  "steps_per_repeat": 3,
+  "repeats": 2,
+  "PYTORCH_ENABLE_MPS_FALLBACK_set": false,
+  "torch": "2.15.0",
+  "results": [
+    {
+      "device": "cpu",
+      "hidden": 256,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 10660,
+      "positions_per_second_min": 9425,
+      "positions_per_second_max": 11896,
+      "warnings": [],
+      "load1": 32.5
+    },
+    {
+      "device": "cpu",
+      "hidden": 256,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 7922,
+      "positions_per_second_min": 6215,
+      "positions_per_second_max": 9628,
+      "warnings": [],
+      "load1": 32.4
+    },
+    {
+      "device": "cpu",
+      "hidden": 512,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 10517,
+      "positions_per_second_min": 9298,
+      "positions_per_second_max": 11735,
+      "warnings": [],
+      "load1": 31.8
+    },
+    {
+      "device": "cpu",
+      "hidden": 512,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 6287,
+      "positions_per_second_min": 6035,
+      "positions_per_second_max": 6539,
+      "warnings": [],
+      "load1": 31.2
+    },
+    {
+      "device": "cpu",
+      "hidden": 1024,
+      "mode": "bag",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 8550,
+      "positions_per_second_min": 7680,
+      "positions_per_second_max": 9420,
+      "warnings": [],
+      "load1": 30.8
+    },
+    {
+      "device": "cpu",
+      "hidden": 1024,
+      "mode": "gather",
+      "batch": 4096,
+      "buckets": 8,
+      "positions_per_second_median": 4389,
+      "positions_per_second_min": 4259,
+      "positions_per_second_max": 4518,
+      "warnings": [],
+      "load1": 29.1
+    }
+  ],
+  "command": "uv run --group train python scripts/run_kb_experiment.py speed-train --data-dir <data-dir> --devices cpu --widths 256 512 1024 --modes bag gather --batch-sizes 4096 --buckets 8 --rows 100000",
+  "machine": "Darwin arm64, Python 3.12.15",
+  "cpu_count": 10,
+  "load_average_at_end_1_5_15": [
+    29.1,
+    37.2,
+    36.3
+  ]
+}

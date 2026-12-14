@@ -1,0 +1,5 @@
+uci:core@nodes=20000@Selective=true@QsSee=true@Futility=true vs uci:core@nodes=20000@Selective=true@QsSee=true after 16 opening pairs
+W/D/L 21/5/6  Verdict gain
+Relative Elo (A minus B) +176.7  95% confidence sequence [+8.5, +1232.2]
+Forfeits {"a": {}, "b": {}}
+Game digest f9f7e6e1316c6ae3e7d855e3944b1009f0668523d2f0c25c28c82ef355b6863b

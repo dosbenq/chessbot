@@ -1,0 +1,173 @@
+{
+ "nodes_per_search": 300000,
+ "rounds": 12,
+ "positions": 40,
+ "sets": {
+  "baseline": "",
+  "recommended": "Futility,CheckExt"
+ },
+ "summary": {
+  "baseline": {
+   "median_nodes_per_second": 1801731.6672096793,
+   "median_ratio_to_baseline": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "recommended": {
+   "median_nodes_per_second": 1399711.6701504518,
+   "median_ratio_to_baseline": 0.7758485679300687,
+   "min_ratio": 0.3709773850179144,
+   "max_ratio": 0.7870687706373785
+  }
+ },
+ "load_average_1min_range": [
+  3.3564453125,
+  4.78125
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "baseline": 3726412.2003205167,
+    "recommended": 2851404.518454098
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 4.5849609375,
+   "load_after": 4.5380859375
+  },
+  {
+   "nps": {
+    "recommended": 2970380.203967485,
+    "baseline": 4100633.7074337862
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 4.5380859375,
+   "load_after": 4.49462890625
+  },
+  {
+   "nps": {
+    "baseline": 3777337.645877757,
+    "recommended": 1401306.842197455
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 4.49462890625,
+   "load_after": 4.1689453125
+  },
+  {
+   "nps": {
+    "recommended": 1402719.3527140808,
+    "baseline": 1782206.8477931612
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 4.1689453125,
+   "load_after": 4.78125
+  },
+  {
+   "nps": {
+    "baseline": 1792425.1554511436,
+    "recommended": 1388684.892374939
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 4.78125,
+   "load_after": 4.52734375
+  },
+  {
+   "nps": {
+    "recommended": 1403695.808366178,
+    "baseline": 1806685.7764690612
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 4.52734375,
+   "load_after": 4.4345703125
+  },
+  {
+   "nps": {
+    "baseline": 1778817.8592802607,
+    "recommended": 1394537.8634374102
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 4.4345703125,
+   "load_after": 3.90673828125
+  },
+  {
+   "nps": {
+    "recommended": 1391011.74478613,
+    "baseline": 1796777.5579502976
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 3.90673828125,
+   "load_after": 3.79052734375
+  },
+  {
+   "nps": {
+    "baseline": 1785010.0544231045,
+    "recommended": 1393570.0503434849
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 3.79052734375,
+   "load_after": 3.541015625
+  },
+  {
+   "nps": {
+    "recommended": 1412606.5154987418,
+    "baseline": 1811158.3199130963
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 3.541015625,
+   "load_after": 3.5615234375
+  },
+  {
+   "nps": {
+    "baseline": 1814198.3587536751,
+    "recommended": 1398116.4981034487
+   },
+   "order": [
+    "baseline",
+    "recommended"
+   ],
+   "load_before": 3.5615234375,
+   "load_after": 3.44287109375
+  },
+  {
+   "nps": {
+    "recommended": 1397148.078270843,
+    "baseline": 1791186.5226740139
+   },
+   "order": [
+    "recommended",
+    "baseline"
+   ],
+   "load_before": 3.44287109375,
+   "load_after": 3.3564453125
+  }
+ ]
+}

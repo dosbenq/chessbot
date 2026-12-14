@@ -1,0 +1,75 @@
+{
+  "shipped_100k": {
+    "positions": 100000,
+    "seed": 10101,
+    "sums_equal": 100000,
+    "centipawns_equal": 100000,
+    "vector_equals_portable": 100000,
+    "cp_range": [
+      -3626,
+      4015
+    ],
+    "past_the_clamp": 0,
+    "includes_a_64_piece_board": true
+  },
+  "other_networks_3000_each": {
+    "hidden128": {
+      "positions": 3000,
+      "seed": 10102,
+      "sums_equal": 3000,
+      "centipawns_equal": 3000,
+      "vector_equals_portable": 3000,
+      "cp_range": [
+        -682,
+        612
+      ],
+      "past_the_clamp": 0,
+      "includes_a_64_piece_board": true
+    },
+    "wide": {
+      "positions": 3000,
+      "seed": 10102,
+      "sums_equal": 3000,
+      "centipawns_equal": 3000,
+      "vector_equals_portable": 3000,
+      "cp_range": [
+        -13950,
+        52948
+      ],
+      "past_the_clamp": 366,
+      "includes_a_64_piece_board": true
+    },
+    "wideneg": {
+      "positions": 3000,
+      "seed": 10102,
+      "sums_equal": 3000,
+      "centipawns_equal": 3000,
+      "vector_equals_portable": 3000,
+      "cp_range": [
+        -57079,
+        6434
+      ],
+      "past_the_clamp": 915,
+      "includes_a_64_piece_board": true
+    },
+    "saturated": {
+      "positions": 3000,
+      "seed": 10102,
+      "sums_equal": 3000,
+      "centipawns_equal": 3000,
+      "vector_equals_portable": 3000,
+      "cp_range": [
+        32248,
+        37844
+      ],
+      "past_the_clamp": 3000,
+      "includes_a_64_piece_board": true
+    }
+  },
+  "vector_build_equals_portable_build_on_20000_positions": true,
+  "kernel_comparison": "vector=neon trials=20000 bad=0",
+  "lazy_against_full_refresh": {
+    "shipped": "lines=3000 plies=148150 evaluations=127934 peeks=127934 mismatches=0 sums_differ=0",
+    "king_dependent_toy_feature_set_1000_lines": "lines=1000 plies=50362 evaluations=43301 peeks=43301 mismatches=0 sums_differ=0"
+  }
+}

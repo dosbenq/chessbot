@@ -1,4 +1,4 @@
-#include "nnue.hpp"
+#include "network_evaluator.hpp"
 #include "search.hpp"
 #include "timeman.hpp"
 
@@ -94,82 +94,6 @@ std::int64_t signed_number(std::istream& args) {
     return value;
 }
 
-// --------------------------------------------------------------- the network
-
-// The network behind the search's evaluator seam (search.hpp). The weights are read once,
-// by the EvalFile option, and are never touched by a search. Scores are clamped to
-// +-max_static_score so that a network can never report a mate; the Python reference
-// (chessbot/nn/core_reference.py) clamps the same way.
-//
-// Build flags for tests and measurements (the first two change no answer, the third is wrong on purpose):
-//   -DCORE_CHECK_EVAL_STATE  every node compares the incremental state with a full
-//                            refresh (and its depth with the ply) and aborts on a difference
-//   -DCORE_NETWORK_REFRESH   no incremental update: every evaluation is a full refresh,
-//                            what a stateless evaluator seam would have to do
-//   -DCORE_TEST_DROP_CAPTURE_CHANGES  with the check: a wrong update, to show the check stops it
-int clamp_static(int centipawns) {
-    return std::clamp(centipawns, -max_static_score, max_static_score);
-}
-
-class NetworkState final : public EvalState {
-public:
-    NetworkState(const nnue::Network& network, const Board& root) : network_(network), stack_(network) {
-        stack_.refresh(root);
-    }
-#ifdef CORE_NETWORK_REFRESH
-    void push(const Board&, const PieceChanges&) override { ++depth_; }
-    void pop() override { --depth_; }
-    int evaluate(const Board& board) override {
-        stack_.refresh(board);
-        return clamp_static(stack_.evaluate());
-    }
-    int depth() const override { return depth_; }
-#else
-    void push(const Board& after, const PieceChanges& changes) override {
-#ifdef CORE_TEST_DROP_CAPTURE_CHANGES
-        // Test only: a deliberately wrong update (a capture changes nothing), to show that
-        // CORE_CHECK_EVAL_STATE stops it.
-        if (changes.count == 3) {
-            stack_.push(after, PieceChanges{});
-            return;
-        }
-#endif
-        stack_.push(after, changes);
-    }
-    void pop() override { stack_.pop(); }
-    int evaluate(const Board&) override { return clamp_static(stack_.evaluate()); }
-    int depth() const override { return stack_.depth(); }
-    bool consistent(const Board& board) const override {
-        nnue::Accumulator fresh;
-        fresh.turn = board.turn;
-        for (const bool view : {WHITE, BLACK}) network_.refresh_view(board, view, fresh.view[view].data());
-        return nnue::same_state(fresh, stack_.accumulator(), network_.hidden());
-    }
-#endif
-
-private:
-    [[maybe_unused]] const nnue::Network& network_;
-    nnue::AccumulatorStack stack_;
-    [[maybe_unused]] int depth_ = 0;
-};
-
-class NetworkEvaluator final : public Evaluator {
-public:
-    explicit NetworkEvaluator(nnue::Network network) : network_(std::move(network)) {}
-    // The stateless path: a full refresh of the one position.
-    int evaluate(const Board& board) const override {
-        nnue::AccumulatorStack stack(network_);
-        stack.refresh(board);
-        return clamp_static(stack.evaluate());
-    }
-    std::unique_ptr<EvalState> start(const Board& root) const override {
-        return std::make_unique<NetworkState>(network_, root);
-    }
-
-private:
-    nnue::Network network_;
-};
-
 // ---------------------------------------------------------------- options
 
 // One row per option. Adding an option is one line in `Engine::options()`.
@@ -195,8 +119,13 @@ struct Engine {
     std::int64_t nps = 0, overhead_ms = 30, speed_percent = 70, infinite_nodes = 2'000'000;
     // Search settings. `selective` is a check option (0 or 1).
     std::int64_t selective = 0;
-    // The network of the EvalFile option, or none (the classic evaluation).
-    std::unique_ptr<NetworkEvaluator> network;
+    // Capture search pruning (issue #109, stage 1): check options (0 or 1).
+    std::int64_t qs_see = 0, qs_delta = 0;
+    // Shallow pruning and the check extension (issue #109, stage 2): check options (0 or 1).
+    std::int64_t rfp = 0, futility = 0, lmp = 0, check_ext = 0, qs_delta_checks = 0;
+    // The network of the EvalFile option, or none (the classic evaluation): the exact network
+    // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
+    std::unique_ptr<Evaluator> network;
     // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
     std::uint64_t measured_nps = 0;
     // `go infinite` computes its result at once but may only announce it on `stop`.
@@ -209,6 +138,13 @@ struct Engine {
             {Option::Spin, "SpeedPercent", &speed_percent, 70, 1, 100},
             {Option::Spin, "InfiniteNodes", &infinite_nodes, 2'000'000, 1, 4'000'000'000},
             {Option::Check, "Selective", &selective, 0, 0, 1},
+            {Option::Check, "QsSee", &qs_see, 0, 0, 1},
+            {Option::Check, "QsDelta", &qs_delta, 0, 0, 1},
+            {Option::Check, "QsDeltaChecks", &qs_delta_checks, 0, 0, 1},
+            {Option::Check, "Rfp", &rfp, 0, 0, 1},
+            {Option::Check, "Futility", &futility, 0, 0, 1},
+            {Option::Check, "Lmp", &lmp, 0, 0, 1},
+            {Option::Check, "CheckExt", &check_ext, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -217,6 +153,13 @@ struct Engine {
     SearchOptions search_options() const {
         SearchOptions options;
         options.selective = selective != 0;
+        options.qs_see = qs_see != 0;
+        options.qs_delta = qs_delta != 0;
+        options.qs_delta_checks = qs_delta_checks != 0;
+        options.rfp = rfp != 0;
+        options.futility = futility != 0;
+        options.lmp = lmp != 0;
+        options.check_ext = check_ext != 0;
         options.evaluator = network.get();
         return options;
     }
@@ -268,7 +211,7 @@ struct Engine {
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
             // The speed depends on the search being run, so it is measured again.
-            if (o.value == &selective) measured_nps = static_cast<std::uint64_t>(nps);
+            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
@@ -278,10 +221,9 @@ struct Engine {
     // spelling "<empty>") selects the classic evaluation. A file that cannot be loaded is
     // refused, with the reason, and the previous evaluator stays.
     void set_eval_file(const std::string& path) {
-        std::unique_ptr<NetworkEvaluator> next;
-        if (!path.empty() && path != "<empty>") {
-            next = std::make_unique<NetworkEvaluator>(nnue::Network::load(path));  // throws on a bad file
-        }
+        std::unique_ptr<Evaluator> next;
+        // The file's first four bytes select the kind (network_evaluator.hpp).
+        if (!path.empty() && path != "<empty>") next = load_network_evaluator(path);  // throws on a bad file
         network = std::move(next);
         measured_nps = static_cast<std::uint64_t>(nps);  // the speed changes with the evaluator
     }
