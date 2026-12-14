@@ -1134,12 +1134,39 @@ def uci_nodes_report(binary: Path, eval_file: str | None, fens: list[str], named
     return report
 
 
+def _pvs_rate_job(job: tuple) -> dict:
+    tool, options, depth, fens = job
+    scouts = researches = aborted = nodes = 0
+    for row in run_tool(Path(tool), ["--pvsstats"], [f"{options}\t{depth}\t0\t{fen}\t" for fen in fens]):
+        _, _, _, spent, found, again, cut = row.split()
+        nodes += int(spent)
+        scouts += int(found)
+        researches += int(again)
+        aborted += int(cut)
+    return {"depth": depth, "nodes": nodes, "scouts": scouts, "researches": researches,
+            "rate": researches / scouts if scouts else 0.0}
+
+
+def pvs_rate_report(tool: Path, fens: list[str], options: str, depths=range(2, 9), workers: int = 2) -> dict:
+    """The re-search rate of ``Pvs`` without games: over ``fens`` searched to each depth (iterative, so the
+    figures include the shallower iterations), the null-window searches Pvs made at full depth ("scouts"),
+    how many scored inside (alpha, beta) and were searched again with the full window, and the ratio.
+    ``tool`` must be built with -DCORE_ORDER_STATS (classic evaluation: the tool has no network)."""
+    jobs = [(str(tool), options, d, fens) for d in depths]
+    with ProcessPoolExecutor(workers) as pool:
+        rows = list(pool.map(_pvs_rate_job, jobs))
+    scouts = sum(r["scouts"] for r in rows)
+    researches = sum(r["researches"] for r in rows)
+    return {"options": options, "positions": len(fens), "evaluation": "classic", "by_depth": rows,
+            "scouts": scouts, "researches": researches, "rate": researches / scouts if scouts else 0.0}
+
+
 # ---------------------------------------------------------------------------- main
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["see", "identity", "nodes", "mates", "tactics", "speed", "uci-identity", "uci-speed", "time-adjusted",
                                                   "nodes2", "mates2", "tactics2", "uci-identity2", "uci-speed2", "uci-identity-on",
-                                                  "order", "uci-nodes"])
+                                                  "order", "uci-nodes", "pvs-rate"])
     parser.add_argument("--base", type=Path, help="search_check built from origin/main (identity)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--tool", type=Path, help="a built qs_check (default: build one in $TMPDIR)")
@@ -1159,6 +1186,7 @@ def main() -> None:
     parser.add_argument("--eval-file", default=None, help="EvalFile network for uci-speed2")
     parser.add_argument("--pairs", type=int, default=200, help="opening pairs (time-adjusted)")
     parser.add_argument("--tag", default="", help="prefix of the output file name (tactics2, uci-speed2)")
+    parser.add_argument("--depths", type=int, nargs="*", default=[8, 10], help="depths to finish (uci-nodes, pvs-rate)")
     parser.add_argument("--budgets", type=int, nargs="*", default=[5_000, 20_000], help="node budgets (tactics2)")
     parser.add_argument("--baseline", default=STAGE2_BASE,
                         help="comma separated qs_check words every set is added to (nodes2, tactics2, order, "
@@ -1240,9 +1268,15 @@ def main() -> None:
         report = order_report(tool, fens, named, args.baseline, workers=args.workers)
         (args.out / (args.tag + "order.json")).write_text(json.dumps(report, indent=1) + "\n")
         print(json.dumps(report, indent=1))
+    if args.command == "pvs-rate":
+        fens = json.loads(STAGE1_POSITIONS.read_text())["fens"]
+        report = pvs_rate_report(tool, fens, args.baseline + ",pvs", depths=range(2, 9), workers=args.workers)
+        (args.out / (args.tag + "pvs-rate.json")).write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
     if args.command == "uci-nodes":
         fens = json.loads(STAGE1_POSITIONS.read_text())["fens"]
-        report = uci_nodes_report(args.branch_uci, args.eval_file, fens, named, args.baseline, workers=args.workers)
+        report = uci_nodes_report(args.branch_uci, args.eval_file, fens, named, args.baseline, depths=tuple(args.depths),
+                                  workers=args.workers)
         (args.out / (args.tag + "uci-nodes-raw.json")).write_text(json.dumps(report) + "\n")
         compact = {k: ({lab: {kk: vv for kk, vv in v.items() if not kk.startswith("raw_")} for lab, v in val.items()}
                        if k == "sets" else val) for k, val in report.items()}
