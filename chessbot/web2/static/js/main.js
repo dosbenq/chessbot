@@ -17,12 +17,14 @@ import { settings, set, onChange } from './settings.js';
 import * as perf from './perf.js';
 import * as ui from './ui.js';
 import { EvalBar } from './evalbar.js';
+import { MARKS, bestArrow, drawReview } from './review.js';
 import { START_FEN, castling, colorOf, kingSquare, placement, sqIndex, sqName, turnOf } from './fen.js';
 
 const GAME_KEY = 'chessbot.web2.game';
 const $ = (id) => document.getElementById(id);
 
 const S = {
+  reviewing: false, // the engine's review of a finished game is on screen
   stepTimer: 0, // a pending second step of a two-move reply
   config: null,
   game: null, // state.game from the server
@@ -163,7 +165,9 @@ function renderMarks() {
   }
   if (S.cursor >= 0) marks.push([S.cursor, 'cursor']);
   board.setMarks(marks);
-  board.setDrawings(S.arrows, S.circles);
+  // The engine's preferred move is drawn only while reviewing a finished game.
+  const engine = S.reviewing && S.game && S.game.review ? bestArrow(S.game.review, shownPly()) : null;
+  board.setDrawings(S.arrows, S.circles, engine ? engine.map(sqIndex) : null);
 }
 
 function renderPanels() {
@@ -176,7 +180,11 @@ function renderPanels() {
     thinking: !!game && !over() && (game.thinking || !!S.pending),
     fen,
   });
-  const moves = game ? game.history.map((m) => ({ san: m.san })) : [];
+  const review = S.reviewing && game ? game.review : null;
+  const moves = game ? game.history.map((m, i) => {
+    const label = review && review.moves[i] ? review.moves[i].label : null;
+    return { san: m.san, label, mark: label ? MARKS[label] || '' : '' };
+  }) : [];
   if (S.pending) moves.push({ san: S.pending.entry.san, pending: true });
   ui.drawMoves(moves, S.viewPly === null ? moves.length : S.viewPly, (ply) => view(ply));
 
@@ -218,7 +226,8 @@ function renderPanels() {
   $('typed-move').disabled = !live;
   drawEval();
 
-  if (game && over() && !S.bannerClosed && S.viewPly === null) ui.showBanner(game.status, human());
+  drawReview(review, shownPly(), (ply) => view(ply));
+  if (game && over() && !S.bannerClosed && !S.reviewing && S.viewPly === null) ui.showBanner(game.status, human());
   else ui.showBanner(null);
   $('start').textContent = startArmed ? 'Abandon this game and start?' : live ? 'New game' : 'Play';
   $('start').classList.toggle('danger', startArmed);
@@ -227,6 +236,13 @@ function renderPanels() {
 /** The bar shows the value for the position on screen: live, or the one being reviewed. */
 let lastEvalKey = '';
 function drawEval() {
+  const showBar = barOn() || (S.reviewing && !!(S.game && S.game.review));
+  document.body.classList.toggle('with-evalbar', showBar);
+  $('evalbar').hidden = !showBar;
+  if (S.reviewing && S.game && S.game.review) { // forced on in review, with the review's own values
+    evalbar.show(S.game.review.positions[shownPly()] || null, board.orientation, S.game.review.engine);
+    return;
+  }
   if (!barOn()) {
     syncAnalysis(); // off: the server stops analysing this game
     return;
@@ -257,6 +273,35 @@ function syncAnalysis() {
   net.command(`/api/games/${encodeURIComponent(id)}/analysis`, { on, ply }).then((res) => {
     if (res.ok) receive(res.data);
   });
+}
+
+/** The ply on screen: the one being reviewed or viewed, or the latest. */
+function shownPly() {
+  if (S.viewPly !== null) return S.viewPly;
+  return S.game ? S.game.history.length : 0;
+}
+
+async function startReview() {
+  if (!S.game || !over() || !S.config || !S.config.review) return;
+  const id = S.game.id;
+  const res = await net.command(`/api/games/${encodeURIComponent(id)}/review`, {});
+  if (!S.game || S.game.id !== id) return;
+  if (!res.ok) {
+    S.note = res.data?.error?.message || 'The review could not start.';
+    renderPanels();
+    return;
+  }
+  S.reviewing = true;
+  S.bannerClosed = true;
+  receive(res.data, { force: true });
+  view(S.game.history.length ? 1 : 0); // from the first move
+  announce('Reviewing the game. Use the arrow keys to step through it, Escape to leave.');
+}
+
+function exitReview() {
+  S.reviewing = false;
+  S.bannerClosed = false;
+  view(null);
 }
 
 function announce(text) {
@@ -605,7 +650,7 @@ async function startGame(color, preset) {
   startArmed = false;
   clearTimeout(startTimer);
   sound.unlock();
-  const replaces = S.game && !over() ? S.game.id : null;
+  const replaces = S.game ? S.game.id : null; // a live game is abandoned; a review in progress stops
   const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn() });
   if (!res.ok) {
     S.note = res.data?.error?.message || 'Could not start a game.';
@@ -627,6 +672,7 @@ function loadGame(state) {
     heardPly: game.history.length,
     endHeard: game.status.over,
     bannerClosed: false,
+    reviewing: false,
   });
   analysisSent = '';
   try {
@@ -667,8 +713,9 @@ function applySettings() {
   document.body.classList.add(`pieces-${settings.pieces}`, `theme-${settings.theme}`);
   boardEl.classList.toggle('no-coords', !settings.coords);
   const analysisAvailable = !!(S.config && S.config.analysis);
-  document.body.classList.toggle('with-evalbar', barOn());
-  $('evalbar').hidden = !barOn();
+  const showBar = barOn() || S.reviewing; // forced on while reviewing
+  document.body.classList.toggle('with-evalbar', showBar);
+  $('evalbar').hidden = !showBar;
   $('eval-toggle').hidden = !analysisAvailable;
   $('eval-toggle').setAttribute('aria-pressed', String(settings.evalBar));
   $('set-evalbar').closest('label').hidden = !analysisAvailable;
@@ -735,6 +782,10 @@ document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   if (e.key === 'Escape') {
     if (cancel()) e.preventDefault();
+    else if (S.reviewing) {
+      e.preventDefault();
+      exitReview();
+    }
     return;
   }
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || $('settings').open) return;
@@ -801,7 +852,10 @@ $('banner-rematch').addEventListener('click', () => {
   S.bannerClosed = true;
   startGame(human() === 'white' ? 'black' : 'white', S.game ? S.game.preset : $('preset').value);
 });
-$('banner-close').addEventListener('click', () => { S.bannerClosed = true; renderPanels(); });
+$('banner-close').addEventListener('click', startReview);
+$('review-exit').addEventListener('click', exitReview);
+$('review-rematch').addEventListener('click', () => $('banner-rematch').click());
+$('review-new').addEventListener('click', () => $('banner-new').click());
 
 $('typed').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -875,6 +929,7 @@ async function init() {
   for (const b of $('color').querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === settings.color));
   syncSettings = ui.setupSettings(S.config.classic_pieces);
   $('start').disabled = false; // usable once the opponents are known
+  $('banner-close').hidden = !S.config.review;
   applySettings();
   const resumed = await resumeSaved();
   if (!resumed) render({ animate: false });

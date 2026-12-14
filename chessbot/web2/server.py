@@ -13,6 +13,7 @@ Binds to 127.0.0.1. API (JSON unless stated):
     POST /api/games/<id>/resign   {}
     POST /api/games/<id>/analysis {on, ply | null}   evaluation bar on or off,
                                              and the earlier position on screen
+    POST /api/games/<id>/review   {}         the engine reviews a finished game
 
 Errors are ``{"error": {"code", "message"}, "state": <state or null>}`` so the
 page can always return to the true position.
@@ -42,7 +43,7 @@ HOST = "127.0.0.1"
 MAX_BODY = 8192
 HEARTBEAT = 15.0  # seconds between keep-alive comments on an idle event stream
 STREAM_LIFETIME = 600.0  # an event stream is closed after this long; the page reconnects at once
-GAME_PATH = re.compile(r"^/api/games/([A-Za-z0-9-]{1,64})(?:/(events|move|premove|takeback|resign|analysis))?$")
+GAME_PATH = re.compile(r"^/api/games/([A-Za-z0-9-]{1,64})(?:/(events|move|premove|takeback|resign|analysis|review))?$")
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("image/svg+xml", ".svg")
@@ -250,6 +251,8 @@ class Web2Handler(BaseHTTPRequestHandler):
                 state = service.move(game_id, self._str(data, "uci"), self._int(data, "ply"))
             elif action == "premove":
                 state = service.premove(game_id, self._str(data, "uci", None), self._int(data, "ply"))
+            elif action == "review":
+                state = service.start_review(game_id)
             elif action == "analysis":
                 state = service.set_analysis(game_id, self._bool(data, "on"), self._int(data, "ply"))
             elif action == "takeback":

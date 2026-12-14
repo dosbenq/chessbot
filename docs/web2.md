@@ -19,6 +19,7 @@ is the default, so it can run beside the first interface on 8765.
 | `--think-delay S` | Every opponent takes at least S seconds a move. The default is 0: every opponent, the built-ins included, answers as soon as it has a move. (The first interface gives its built-ins 0.5 s; this one does not.) A delay is handy for trying pre-moves. |
 | `--eval-nodes N` | Node budget per position for the evaluation bar: 100,000 by default with the compiled core, 4,000 with the Python engine. |
 | `--no-eval` | Offer no evaluation bar. |
+| `--review-nodes N` | Node budget per position for a game review: 200,000 by default with the compiled core, 8,000 with the Python engine. |
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
@@ -114,6 +115,49 @@ server prints why. No other network is ever used.
   the choice. The page tells the server, and **while it is off the server analyses
   nothing for that game.** When you step back through the move list, the bar shows
   the value of the position on screen.
+* **Game review.** When a game is over, the banner's **Review** button has our own
+  engine review it.
+  * **The engine.** The same analysis player as the bar, with a larger budget: the
+    compiled core with the shipped network at **200,000 nodes per position**
+    (`--review-nodes`), or the Python engine at 8,000 nodes if the core is not
+    built. It runs in a thread of its own per review, holds no game lock while it
+    searches, and uses the engine one review at a time.
+  * **What it covers.** Every position of the game is analysed once, in order, and
+    the progress is pushed on the event stream. A game is reviewed only once; asking
+    again shows the same review. The review stops if the game is replaced (new game,
+    rematch) or forgotten. A game still in progress cannot be reviewed.
+  * **What it shows.**
+    * a graph of the bar's value over the whole game; click it to go to a move;
+    * the evaluation bar, forced on with the review's values;
+    * for the move on screen, the evaluation before and after it, and a label;
+    * when the engine preferred another move, that move as a blue arrow on the
+      board, with its line in notation;
+    * marks in the move list (?! ? ??);
+    * for each side, the count of each label and the average loss.
+  * **The line.** Neither engine reports a principal variation, so the line is the
+    engine's preferred move followed by the engine's own next three moves, each
+    asked at a tenth of the review budget. This is done for the player's moves
+    only.
+  * **The labels** are measured in winning chances on the same curve as the bar.
+    The loss of a move is the mover's share of the bar before the move minus after
+    it (never below 0):
+
+    | label | loss |
+    |---|---|
+    | best | the move the engine chose |
+    | good | under 0.05 |
+    | inaccuracy (?!) | 0.05 to under 0.10 |
+    | mistake (?) | 0.10 to under 0.20 |
+    | blunder (??) | 0.20 or more |
+
+    Because the bar never goes below 3% for a non-mate score, a position that is
+    already lost is not filled with blunders. The average loss is the mean loss per
+    labelled move.
+  * **Leaving it.** Arrows step through the game, Home and End jump, and Esc (or
+    "Back to result") leaves the review. Rematch and New game are on the card.
+  * **Only after the game.** The engine's opinion of the moves is sent only for a
+    game that is over. During a game nothing beyond the evaluation bar's number is
+    revealed: no preferred move and no arrow.
 * **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
   Audio: no sound files. They cover move, capture, castle, check, promotion, win,
   loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
@@ -219,7 +263,11 @@ needs no new dependency.
   * the evaluation bar: score-to-share conversion (mates, both orientations), no
     analysis while it is off, a stale result not delivered, earlier positions on
     request, the opponent's moves and node counts identical with the bar on and off,
-    and nothing left queued for finished or evicted games.
+    and nothing left queued for finished or evicted games;
+  * the game review: refused while the game is in progress; its values equal
+    independent calls to the same engine at the same budget; the labels follow the
+    thresholds; a replaced game's review is cancelled and its thread ends; and a
+    later game's moves are unchanged by a review running in the background.
 * In a real browser (Chromium, the desktop app's browser pane), at desktop width and at
   375 x 812 (phone):
   * whole games against the random built-in, played by mouse drag, click,

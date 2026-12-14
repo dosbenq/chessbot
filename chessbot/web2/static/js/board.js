@@ -280,7 +280,7 @@ export class BoardView {
   }
 
   /** Arrows and circles the player drew with the right button. */
-  setDrawings(arrows, circles) {
+  setDrawings(arrows, circles, engine = null) {
     const point = (sq) => {
       const [c, r] = this.colRow(sq);
       return [c + 0.5, r + 0.5];
@@ -297,6 +297,14 @@ export class BoardView {
       const ex = x2 - ((x2 - x1) / len) * 0.3;
       const ey = y2 - ((y2 - y1) / len) * 0.3;
       parts.push(`<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" class="arrow" marker-end="url(#head)"/>`);
+    }
+    if (engine) { // the engine's preferred move, in review only
+      const [x1, y1] = point(engine[0]);
+      const [x2, y2] = point(engine[1]);
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      const ex = x2 - ((x2 - x1) / len) * 0.3;
+      const ey = y2 - ((y2 - y1) / len) * 0.3;
+      parts.push(`<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" class="arrow engine" marker-end="url(#head-engine)"/>`);
     }
     this.svg.querySelector('g').innerHTML = parts.join('');
   }
@@ -327,6 +335,8 @@ export function createDrawingsSvg() {
   svg.setAttribute('class', 'drawings');
   svg.setAttribute('viewBox', '0 0 8 8');
   svg.innerHTML = '<defs><marker id="head" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="3" markerHeight="3" orient="auto">'
-    + '<path d="M0 0 L10 5 L0 10 Z" class="arrowhead"/></marker></defs><g></g>';
+    + '<path d="M0 0 L10 5 L0 10 Z" class="arrowhead"/></marker>'
+    + '<marker id="head-engine" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="3" markerHeight="3" orient="auto">'
+    + '<path d="M0 0 L10 5 L0 10 Z" class="arrowhead engine"/></marker></defs><g></g>';
   return svg;
 }

@@ -38,6 +38,9 @@ from dataclasses import dataclass, field
 import chess
 
 from chessbot.web.game import Preset
+import dataclasses
+
+from chessbot.web2.analysis import LABELS, classify, move_loss, spell_line
 
 PROMOTION_LETTERS = {"q": chess.QUEEN, "r": chess.ROOK, "b": chess.BISHOP, "n": chess.KNIGHT}
 DEFAULT_ANSWER_TIMEOUT = 120.0
@@ -195,6 +198,7 @@ class Game:
     legal_cache: tuple[str, list[dict]] | None = None
     json_cache: tuple[int, bytes] | None = None
     analysis: bool = False  # the page shows the evaluation bar for this game
+    review: "Review | None" = None  # the engine's review, once the game is over and asked for
     view_ply: int | None = None  # the earlier position the page is showing, if any
 
     def push(self, move: chess.Move) -> None:
@@ -220,6 +224,20 @@ class Game:
         return self.ended in ("opponent_error", "opponent_timeout", "opponent_illegal")
 
 
+@dataclass
+class Review:
+    """The engine's review of a finished game: one evaluation per position, filled in order."""
+
+    boards: list
+    evals: list
+    state: str = "running"  # running, done, cancelled, failed
+    done: int = 0
+    error: str | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+    cache: tuple | None = None
+
+
 class GameService:
     def __init__(
         self,
@@ -228,6 +246,7 @@ class GameService:
         rng: random.Random | None = None,
         max_games: int = MAX_GAMES,
         analyzer=None,
+        reviewer=None,
     ) -> None:
         if not presets:
             raise ValueError("GameService needs at least one preset")
@@ -258,6 +277,11 @@ class GameService:
         self._eval_thread: threading.Thread | None = None
         self._closed = False
         self.eval_dropped = 0  # results for positions that were no longer on screen (for tests)
+        # Game review: ``reviewer`` is another instance of the same analysis player,
+        # with its own (larger) node budget. Each review runs in its own thread;
+        # ``_review_engine`` lets one review use the engine at a time.
+        self.reviewer = reviewer
+        self._review_engine = threading.Lock()
 
     # ------------------------------------------------------------------ queries
 
@@ -270,6 +294,7 @@ class GameService:
             "answer_timeout": self.answer_timeout,
             "premove_geometry": _geometry(),
             "analysis": self.analyzer.description if self.analyzer is not None else None,
+            "review": self.reviewer.description if self.reviewer is not None else None,
         }
 
     def state(self, game_id: str) -> dict:
@@ -318,11 +343,19 @@ class GameService:
             self._closed = True
             self._eval_wanted.clear()
             self._eval_cond.notify_all()
+        with self._lock:
+            reviews = [g.review for g in self._games.values() if g.review is not None]
+            for game in self._games.values():
+                self._cancel_review(game)
         thread = self._eval_thread
         if thread is not None:
             thread.join(timeout=30)
-        if self.analyzer is not None:
-            self.analyzer.close()
+        for review in reviews:
+            if review.thread is not None:
+                review.thread.join(timeout=30)
+        for engine in (self.analyzer, self.reviewer):
+            if engine is not None:
+                engine.close()
 
     def wait_idle(self, game_id: str, timeout: float = 10.0) -> bool:
         """Test helper: wait until the opponent is not thinking."""
@@ -342,6 +375,8 @@ class GameService:
             old = self._games.get(replaces) if replaces else None
             if old is not None and not old.over:
                 self._abandon(old, "You started a new game, so this one was abandoned. Abandoned games have no result.")
+            if old is not None:
+                self._cancel_review(old)  # a replaced game is not reviewed any further
             self._sweep()
             self._counter += 1
             game = Game(
@@ -445,6 +480,125 @@ class GameService:
                 self._forget_eval(game.id)
             self._bump(game)
             return self._snapshot(game)
+
+    def start_review(self, game_id: str) -> dict:
+        """Have the engine review a finished game: every position once, in order, pushed as it goes.
+
+        A game in progress cannot be reviewed. Asking again returns the same review.
+        """
+        with self._lock:
+            game = self._get(game_id)
+            if self.reviewer is None:
+                raise GameError("no_review", "This server has no engine for reviews.", 409)
+            if not game.over:
+                raise GameError("game_in_progress", "A game can be reviewed once it is over.", 409)
+            if game.review is not None and game.review.state in ("running", "done"):
+                return self._snapshot(game)
+            boards = []
+            board = chess.Board()
+            boards.append(board.copy())
+            for move in game.board.move_stack:
+                board.push(move)
+                boards.append(board.copy())
+            review = Review(boards=boards, evals=[None] * len(boards))
+            game.review = review
+            review.thread = threading.Thread(target=self._review_worker, args=(game, review), daemon=True,
+                                             name="web2-review")
+            review.thread.start()
+            self._bump(game)
+            return self._snapshot(game)
+
+    def _cancel_review(self, game: Game) -> None:
+        review = game.review
+        if review is not None and review.state == "running":
+            review.cancel.set()
+            review.state = "cancelled"
+
+    def _review_worker(self, game: Game, review: "Review") -> None:
+        """Evaluate each position of the game; stop between positions if cancelled."""
+        for i, board in enumerate(review.boards):
+            if review.cancel.is_set():
+                return
+            with self._review_engine:  # one review at a time uses the engine; no game lock held
+                if review.cancel.is_set():
+                    return
+                try:
+                    result = self.reviewer.evaluate(board)
+                    played = game.board.move_stack[i] if i < len(game.board.move_stack) else None
+                    if (result.best and played is not None and board.turn == game.human
+                            and result.best != played.uci()):
+                        # For the player's moves the engine did not choose, spell out its line.
+                        nodes = max(1, getattr(self.reviewer, "nodes", 10_000) // 10)
+                        result = dataclasses.replace(result, pv=spell_line(self.reviewer, board, result.best, 3, nodes))
+                except Exception as exc:  # a failing engine ends the review, never the game
+                    traceback.print_exc(file=sys.stderr)
+                    with self._lock:
+                        review.state = "failed"
+                        review.error = f"{type(exc).__name__}: {exc}"
+                        if self._games.get(game.id) is game:
+                            self._bump(game)
+                    return
+            with self._lock:
+                if review.cancel.is_set() or self._games.get(game.id) is not game:
+                    return
+                review.evals[i] = result
+                review.done = i + 1
+                if review.done == len(review.boards):
+                    review.state = "done"
+                self._bump(game)  # progress pushed on the event stream
+
+    def _review_public(self, game: Game) -> dict | None:
+        review = game.review
+        if review is None:
+            return None
+        if review.cache is not None and review.cache[0] == (review.done, review.state):
+            return review.cache[1]
+        evals = review.evals
+        moves = []
+        tally = {color: {"counts": {label: 0 for label in LABELS}, "loss": 0.0, "moves": 0}
+                 for color in ("white", "black")}
+        board = chess.Board()
+        for i, move in enumerate(game.board.move_stack):
+            color = color_name(board.turn)
+            entry: dict = {"ply": i + 1, "uci": move.uci(), "san": board.san(move), "color": color}
+            before, after = evals[i], evals[i + 1]
+            if before is not None and after is not None:
+                loss = move_loss(before, after, board.turn == chess.WHITE)
+                label = classify(loss, played_best=before.best == move.uci())
+                entry.update(loss=round(loss, 4), label=label)
+                tally[color]["counts"][label] += 1
+                tally[color]["loss"] += loss
+                tally[color]["moves"] += 1
+            if before is not None and before.best and before.best != move.uci():
+                line, pv_board = [], board.copy()
+                for uci in before.pv[:6]:
+                    try:
+                        pv_move = chess.Move.from_uci(uci)
+                    except ValueError:
+                        break
+                    if pv_move not in pv_board.legal_moves:
+                        break
+                    line.append(pv_board.san(pv_move))
+                    pv_board.push(pv_move)
+                entry.update(best=before.best, line=line)
+            moves.append(entry)
+            board.push(move)
+        summary = {
+            color: {"counts": t["counts"], "average_loss": round(t["loss"] / t["moves"], 4) if t["moves"] else None}
+            for color, t in tally.items()
+        }
+        public = {
+            "state": review.state,
+            "done": review.done,
+            "total": len(review.boards),
+            "error": review.error,
+            "engine": self.reviewer.description if self.reviewer is not None else None,
+            "positions": [e.public() if e is not None else None for e in evals],
+            "moves": moves,
+            "summary": summary,
+        }
+        review.cache = ((review.done, review.state), public)
+        return public
 
     def resign(self, game_id: str) -> dict:
         with self._lock:
@@ -644,16 +798,19 @@ class GameService:
             elif game.watchers == 0 and game.over and idle > FORGET_SECONDS:
                 del self._games[game.id]
                 self._forget_eval(game.id)
+                self._cancel_review(game)
         if len(self._games) >= self.max_games:
             finished = sorted((g for g in self._games.values() if g.over and g.watchers == 0), key=lambda g: g.touched)
             for game in finished[: len(self._games) - self.max_games + 1]:
                 del self._games[game.id]
                 self._forget_eval(game.id)
+                self._cancel_review(game)
         if len(self._games) >= self.max_games:
             oldest = min(self._games.values(), key=lambda g: g.touched)
             oldest.epoch += 1
             del self._games[oldest.id]
             self._forget_eval(oldest.id)
+            self._cancel_review(oldest)
         self._cond.notify_all()
 
     # ------------------------------------------------------------- the opponent
@@ -803,6 +960,8 @@ class GameService:
                 "status": self._status(game),
                 "can_takeback": (not over or game.stopped_by_opponent) and game.human_moves >= 1,
                 "analysis": game.analysis,
+                # The engine's opinion of the moves is shown only after the game is over.
+                "review": self._review_public(game) if over else None,
                 "eval": self._eval_public(board) if game.analysis else None,
                 "eval_view": (
                     {"ply": game.view_ply, "eval": self._eval_public(self._view_board(game))}

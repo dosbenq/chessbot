@@ -58,7 +58,8 @@ let shown = null; // the moves now in the list, as "san" or "san?" (pending)
 let shownCurrent = -1;
 
 function moveButton(m, ply) {
-  return `<button type="button" class="mv${m.pending ? ' pending' : ''}" data-ply="${ply}">${esc(m.san)}</button>`;
+  const mark = m.mark ? `<span class="mark lbl-${m.label}" title="${m.label}">${m.mark}</span>` : '';
+  return `<button type="button" class="mv${m.pending ? ' pending' : ''}" data-ply="${ply}">${esc(m.san)}${mark}</button>`;
 }
 
 /**
@@ -75,8 +76,8 @@ export function drawMoves(moves, current, onPick) {
       if (ply) onPick(Number(ply));
     });
   }
-  const keys = moves.map((m) => m.san + (m.pending ? '?' : ''));
-  const strip = (k) => k.replace(/\?$/, '');
+  const keys = moves.map((m) => m.san + (m.pending ? '~' : '') + (m.mark ? `|${m.mark}` : ''));
+  const strip = (k) => k.replace(/~$/, '');
   const prefix = shown !== null && shown.length <= keys.length && shown.every((k, i) => strip(k) === strip(keys[i]));
   if (!prefix) {
     let html = '';

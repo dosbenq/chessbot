@@ -17,6 +17,7 @@
   <link rel="modulepreload" href="/js/fen.js">
   <link rel="modulepreload" href="/js/perf.js">
   <link rel="modulepreload" href="/js/evalbar.js">
+  <link rel="modulepreload" href="/js/review.js">
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -61,7 +62,7 @@
             <div class="banner-actions">
               <button type="button" class="primary" id="banner-rematch">Rematch</button>
               <button type="button" id="banner-new">New game</button>
-              <button type="button" class="ghost" id="banner-close">Review</button>
+              <button type="button" class="ghost" id="banner-close" title="The engine reviews the game: graph, mistakes and better moves">Review</button>
             </div>
           </div>
         </div>
@@ -80,6 +81,19 @@
       <div class="card status-card" id="status" aria-live="polite">
         <div class="status-line" id="status-line">Choose an opponent and press Play.</div>
         <div class="status-detail" id="status-detail"></div>
+      </div>
+
+      <div class="card review-card" id="review" hidden aria-label="Game review">
+        <div class="review-head"><h3>Reviewing</h3><span id="review-progress" class="hint-text"></span></div>
+        <svg id="review-graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img"
+             aria-label="Evaluation over the game; click to go to a move"></svg>
+        <div id="review-move" class="review-move" aria-live="polite"></div>
+        <table class="review-summary" id="review-summary"></table>
+        <div class="row">
+          <button type="button" id="review-exit" title="Leave the review (Esc)">Back to result</button>
+          <button type="button" id="review-rematch" class="primary">Rematch</button>
+          <button type="button" id="review-new">New game</button>
+        </div>
       </div>
 
       <div class="card moves-card">

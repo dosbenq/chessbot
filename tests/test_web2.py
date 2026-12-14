@@ -998,3 +998,113 @@ def test_shipped_network_is_exported_outside_the_repository_and_removed():
     finally:
         setup.cleanup()
     assert not path.exists()
+
+
+# ------------------------------------------------------------ game review
+
+from chessbot.web2.analysis import classify, move_loss  # noqa: E402
+
+
+def finished_game(service, preset="p0"):
+    """Fool's mate as black: 1. f3 e5 2. g4 Qh4#, the human (black) delivers mate."""
+    gid = service.new_game("black", preset)["game"]["id"]
+    assert service.wait_idle(gid)
+    service.move(gid, "e7e5", ply=1)
+    assert service.wait_idle(gid)
+    service.move(gid, "d8h4", ply=3)
+    state = service.state(gid)
+    assert state["game"]["status"]["reason"] == "checkmate"
+    return gid
+
+
+def test_labels_follow_the_documented_thresholds():
+    assert classify(0.0) == "good" and classify(0.0499) == "good"
+    assert classify(0.05) == "inaccuracy" and classify(0.0999) == "inaccuracy"
+    assert classify(0.10) == "mistake" and classify(0.1999) == "mistake"
+    assert classify(0.20) == "blunder" and classify(0.9) == "blunder"
+    assert classify(0.5, played_best=True) == "best"
+    even, white_up = Evaluation(0, None, 1, 0, "t"), Evaluation(400, None, 1, 0, "t")
+    assert move_loss(even, white_up, mover_is_white=True) == 0.0  # gaining is no loss
+    assert move_loss(even, white_up, mover_is_white=False) == pytest.approx(10 / 11 - 0.5, abs=1e-3)
+    # In a lost position (the bar near its 3% floor) a further bad move costs little.
+    lost, more_lost = Evaluation(-1500, None, 1, 0, "t"), Evaluation(-3000, None, 1, 0, "t")
+    assert classify(move_loss(lost, more_lost, mover_is_white=True)) == "good"
+
+
+def test_review_is_refused_while_the_game_is_in_progress():
+    service = analysis_service(None, Scripted(["e7e5"]), reviewer=PythonAnalyzer(200))
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    with pytest.raises(GameError) as err:
+        service.start_review(gid)
+    assert err.value.code == "game_in_progress" and err.value.status == 409
+    assert service.state(gid)["game"]["review"] is None
+    service.close()
+
+
+def test_review_values_equal_independent_calls_to_the_same_engine():
+    budget = 300
+    service = analysis_service(None, Scripted(["f2f3", "g2g4"]), reviewer=PythonAnalyzer(budget))
+    gid = finished_game(service)
+    service.start_review(gid)
+    review = service._games[gid].review
+    review.thread.join(60)
+    state = service.state(gid)["game"]["review"]
+    assert state["state"] == "done" and state["done"] == state["total"] == 5
+    independent = PythonAnalyzer(budget)
+    board = chess.Board()
+    for i, uci in enumerate([None, "f2f3", "e7e5", "g2g4", "d8h4"]):
+        if uci:
+            board.push_uci(uci)
+        mine, theirs = review.evals[i], independent.evaluate(board)
+        assert (mine.cp, mine.mate, mine.winner, mine.best) == (theirs.cp, theirs.mate, theirs.winner, theirs.best)
+    moves = state["moves"]
+    assert [m["san"] for m in moves] == ["f3", "e5", "g4", "Qh4#"]
+    assert all(m["label"] in ("best", "good", "inaccuracy", "mistake", "blunder") for m in moves)
+    assert moves[2]["label"] == "blunder" and moves[2]["best"] != "g2g4" and moves[2]["line"]  # g4 allows mate
+    assert state["summary"]["white"]["counts"]["blunder"] >= 1
+    assert state["positions"][-1]["label"] == "0-1"
+    service.close()
+
+
+def test_review_of_a_replaced_game_is_cancelled_and_its_thread_ends():
+    gated = FakeAnalyzer(gated=True)
+    service = analysis_service(None, Scripted(["f2f3", "g2g4"]), reviewer=gated)
+    gid = finished_game(service)
+    service.start_review(gid)
+    review = service._games[gid].review
+    assert gated.entered.acquire(timeout=5)  # analysing the first position
+    service.new_game("white", "p0", replaces=gid)  # replaced: the review stops
+    gated.go.release()
+    review.thread.join(10)
+    assert not review.thread.is_alive()
+    assert review.state == "cancelled" and len(gated.calls) == 1 and review.done == 0
+    service.close()
+
+
+def test_a_review_in_the_background_does_not_change_a_later_games_moves():
+    def play(review_running):
+        engine = CountingEngine()
+        reviewer = PythonAnalyzer(2000)
+        service = analysis_service(None, engine, Scripted(["f2f3", "g2g4"]), reviewer=reviewer)
+        if review_running:
+            service.start_review(finished_game(service, preset="p1"))
+        gid = service.new_game("white", "p0")["game"]["id"]
+        for _ in range(3):
+            board = service._games[gid].board
+            move = next(m for m in ("e2e4", "d2d4", "g1f3", "b1c3") if chess.Move.from_uci(m) in board.legal_moves)
+            service.move(gid, move, ply=len(board.move_stack))
+            assert service.wait_idle(gid, 30)
+        result = (ucis(service.state(gid)), engine.record)
+        service.close()
+        return result
+
+    assert play(True) == play(False)
+
+
+def test_http_review(server):
+    srv, service, _ = server
+    gid = service.new_game("white", "p1")["game"]["id"]
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/review", {})
+    assert status == 409 and json.loads(body)["error"]["code"] == "no_review"  # this server has no reviewer

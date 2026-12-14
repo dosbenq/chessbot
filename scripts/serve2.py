@@ -44,6 +44,8 @@ SHIPPED_NETWORK = ROOT / "chessbot" / "nn" / "weights" / "eval_net.npz"
 CORE_BASELINE_OPTIONS = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True}
 CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
 PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
+CORE_REVIEW_NODES = 200_000  # game review, compiled core
+PYTHON_REVIEW_NODES = 8_000  # game review, Python engine
 CORE_PLAYERS = [  # (id shown to the page, node budget); the first is the default opponent
     ("core:nodes=50000", 50_000),
     ("core:nodes=400000", 400_000),
@@ -148,11 +150,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="node budget per position for the evaluation bar (default: 100,000 with the compiled "
                              f"core, {PYTHON_EVAL_NODES:,} with the Python engine when the core is not built)")
     parser.add_argument("--no-eval", action="store_true", help="offer no evaluation bar")
+    parser.add_argument("--review-nodes", type=int, default=None, metavar="N",
+                        help="node budget per position for a game review (default: 200,000 with the compiled "
+                             f"core, {PYTHON_REVIEW_NODES:,} with the Python engine when the core is not built)")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     parser.add_argument("--verbose", action="store_true", help="log every HTTP request")
     args = parser.parse_args(argv)
     if args.answer_timeout <= 0:
         parser.error("--answer-timeout must be positive")
+    if args.review_nodes is not None and args.review_nodes < 1:
+        parser.error("--review-nodes must be at least 1")
     if args.eval_nodes is not None and args.eval_nodes < 1:
         parser.error("--eval-nodes must be at least 1")
     if args.think_delay < 0:
@@ -191,6 +198,15 @@ def build_analyzer(args: argparse.Namespace):
     return PythonAnalyzer(args.eval_nodes or PYTHON_EVAL_NODES)
 
 
+def build_reviewer(args: argparse.Namespace):
+    """The game review's engine: the same analysis player as the bar, with the review's budget."""
+    if CORE_BINARY.is_file():
+        setup = core_setup()
+        return CoreAnalyzer(str(CORE_BINARY), args.review_nodes or CORE_REVIEW_NODES, options=setup.options,
+                            evaluation=setup.kind)
+    return PythonAnalyzer(args.review_nodes or PYTHON_REVIEW_NODES)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -201,7 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     analyzer = build_analyzer(args)
     if analyzer is not None:
         print(f"evaluation bar: {analyzer.description}", flush=True)
-    service = GameService(presets, answer_timeout=args.answer_timeout, analyzer=analyzer)
+    reviewer = build_reviewer(args)
+    print(f"game review: {reviewer.description}", flush=True)
+    service = GameService(presets, answer_timeout=args.answer_timeout, analyzer=analyzer, reviewer=reviewer)
     run(service, port=args.port, open_browser=args.open)
     return 0
 

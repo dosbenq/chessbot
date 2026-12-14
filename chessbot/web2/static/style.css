@@ -258,6 +258,8 @@ body.with-evalbar { --barw: 26px; } /* the bar (18 px) and its gap */
 
 svg.drawings .arrow { stroke: rgba(30, 140, 70, .75); stroke-width: .16; stroke-linecap: round; }
 svg.drawings .arrowhead { fill: rgba(30, 140, 70, .85); }
+svg.drawings .arrow.engine { stroke: rgba(40, 110, 220, .8); stroke-width: .13; }
+svg.drawings .arrowhead.engine { fill: rgba(40, 110, 220, .9); }
 svg.drawings .ring { fill: none; stroke: rgba(30, 140, 70, .75); stroke-width: .08; }
 
 /* coordinates, in the contrasting square colour */
@@ -360,6 +362,34 @@ select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); 
 .segmented button { border: 0; background: transparent; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--ink-2); font-weight: 600; }
 .segmented button[aria-checked="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; cursor: pointer; }
+
+/* ------------------------------------------------------------- game review */
+
+.review-card { border-left: 4px solid var(--focus); }
+.review-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.review-head h3 { margin: 0; }
+.review-head .hint-text { margin: 0; text-align: right; }
+#review-graph { width: 100%; height: 84px; margin: 8px 0 6px; cursor: pointer; border-radius: 6px; overflow: hidden; display: block; }
+#review-graph .bg { fill: #2b2a30; }
+#review-graph .area { fill: #f3efe6; }
+#review-graph .mid { stroke: #888; stroke-width: .3; stroke-dasharray: 1 1; vector-effect: non-scaling-stroke; }
+#review-graph .line { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#review-graph .now { stroke: var(--focus); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#review-graph .dot.inaccuracy { fill: #d6a21e; }
+#review-graph .dot.mistake { fill: #e07a1f; }
+#review-graph .dot.blunder { fill: #d0342c; }
+.review-move p { margin: 4px 0; font-size: 14px; overflow-wrap: anywhere; }
+.review-move .pv { font-family: var(--mono); font-size: 13px; }
+.lbl { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--panel-2); }
+.lbl-best, .lbl.lbl-best { color: var(--good); }
+.lbl-good { color: var(--ink-2); }
+.lbl-inaccuracy { color: #b8860b; }
+.lbl-mistake { color: #d2691e; }
+.lbl-blunder { color: var(--bad); }
+.review-summary { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; text-align: center; }
+.review-summary th { font-weight: 600; color: var(--ink-2); padding: 2px; }
+.review-summary td { font-family: var(--mono); padding: 2px; }
+.mv .mark { margin-left: 2px; font-weight: 800; }
 
 .perf-card table { width: 100%; font-size: 13.5px; border-collapse: collapse; }
 .perf-card th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 3px 0; }
