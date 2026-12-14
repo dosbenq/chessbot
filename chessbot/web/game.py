@@ -17,8 +17,8 @@ outside that lock so the service stays responsive while it thinks.
 A call into the opponent cannot be interrupted from Python, so a call that
 takes too long (``opponent_timeout``), or that a take back, resignation or new
 game has made pointless, is abandoned rather than killed: the game stops or
-moves on, and the preset gets a fresh lock and (where it can be copied) a fresh
-copy of the player, so the forgotten call cannot delay the next reply.
+moves on, and the preset gets a copy of the player with a fresh lock, so the
+forgotten call cannot delay the next reply (see ``Preset.forget_running_call``).
 """
 
 from __future__ import annotations
@@ -187,14 +187,18 @@ class Preset:
     def forget_running_call(self) -> None:
         """Stop a call that will never be waited for from blocking later ones.
 
-        The call itself keeps running on its thread. New calls get a new lock and,
-        if the player can be copied, a copy, so they do not share a search with it.
+        The call itself keeps running on its thread. New calls get a copy of the
+        player and a new lock, so they do not share a search with it. A player that
+        cannot be copied keeps its lock instead (two searches must never run in one
+        player): the next game then waits for the old call, and the watchdog reports
+        it if that takes too long.
         """
-        self.lock = threading.Lock()
         try:
-            self.player = copy.deepcopy(self.player)
-        except Exception:  # not copyable (or changing under us): share it, as before
-            pass
+            player = copy.deepcopy(self.player)
+        except Exception:
+            return
+        self.player = player
+        self.lock = threading.Lock()
 
     def public(self) -> dict:
         return {"id": self.id, "label": self.label, "spec": self.spec}

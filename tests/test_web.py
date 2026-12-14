@@ -743,24 +743,38 @@ def test_premove_targets_follow_geometry_so_recaptures_can_be_premoved():
 
 
 class HangOnce:
-    """The first call never returns (until released); later calls play the first legal move."""
+    """The first call never returns (until released); later calls play the first legal move.
+
+    Copyable, like a real engine: a copy is a different object that does not hang.
+    """
 
     name = "hang"
+    copies = 0
 
-    def __init__(self):
+    def __init__(self, hangs=True):
         self.entered = threading.Event()
         self.release = threading.Event()
+        self.hangs = hangs
         self.calls = 0
+
+    def __deepcopy__(self, memo):
+        type(self).copies += 1
+        return HangOnce(hangs=False)
 
     def new_game(self):
         pass
 
     def choose_move(self, board):
         self.calls += 1
-        if self.calls == 1:
+        if self.hangs:
             self.entered.set()
             self.release.wait(30)
         return next(iter(board.legal_moves))
+
+
+class HangOnceUncopyable(HangOnce):
+    def __deepcopy__(self, memo):
+        raise TypeError("cannot copy")
 
 
 def test_opponent_that_never_answers_stops_the_game_with_a_message():
@@ -789,15 +803,32 @@ def test_takeback_after_a_hung_call_is_not_delayed_by_it():
     bot.release.set()
 
 
+def test_the_next_call_runs_on_a_copy_not_beside_the_forgotten_one():
+    bot = HangOnce()
+    before = HangOnce.copies
+    service = make(bot)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.takeback()
+    preset = service.presets["p"]
+    assert HangOnce.copies == before + 1 and preset.player is not bot
+    service.move("d2d4")
+    assert service.wait_idle(3)
+    assert bot.calls == 1 and preset.player.calls == 1  # the stale call and the new one are in different players
+    bot.release.set()
+
+
 def test_new_game_after_a_timed_out_call_gets_replies():
     bot = HangOnce()
-    service = make(bot, opponent_timeout=0.2)
+    service = make(bot, opponent_timeout=1.0)
     service.new_game("white", "p")
     service.move("e2e4")
-    assert service.wait_idle(5)
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
     service.new_game("white", "p")
     service.move("e2e4")
-    assert service.wait_idle(3)
+    assert service.wait_idle(10)
     game = service.state()["game"]
     bot.release.set()
     assert game["ply"] == 2 and not game["status"]["over"]
@@ -814,6 +845,21 @@ def test_resign_and_new_game_forget_a_hung_call():
     service.move("e2e4")
     assert service.wait_idle(3), "the forgotten call still holds the opponent"
     bot.release.set()
+
+
+def test_an_uncopyable_opponent_is_never_used_twice_at_once_and_the_watchdog_still_reports():
+    bot = HangOnceUncopyable()
+    service = make(bot, opponent_timeout=0.5)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.takeback()
+    service.move("d2d4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    bot.release.set()
+    assert bot.calls == 1  # the second request never reached the player while the first was running
+    assert game["status"]["reason"] == "opponent_error" and "did not answer" in game["status"]["text"]
 
 
 def test_serve_has_an_opponent_timeout_flag(monkeypatch, tmp_path):
