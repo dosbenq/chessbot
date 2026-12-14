@@ -328,6 +328,13 @@ function renderAll() {
   paintHighlights();
 }
 
+function resultTitle() {
+  const s = G.status;
+  if (s.reason === "opponent_error") return "Game stopped";
+  if (s.reason === "abandoned" && s.winner === null) return "Game abandoned";
+  return s.winner === "human" ? "You won" : s.winner === "bot" ? "You lost" : "Draw";
+}
+
 function renderStatus() {
   const s = els.status;
   s.classList.remove("over");
@@ -336,14 +343,13 @@ function renderStatus() {
     s.append(main);
     const small = document.createElement("small");
     small.textContent = detail;
-    if (detail) small.title = detail;
+    small.tabIndex = 0; // keyboard users can scroll a long message
     s.append(small);
   };
   if (!G) return line("New game", "Pick a colour and a strength, then start.");
   if (G.status.over) {
     s.classList.add("over");
-    const title = G.status.reason === "opponent_error" ? "Game stopped" : G.status.winner === "human" ? "You won" : G.status.winner === "bot" ? "You lost" : "Draw";
-    return line(title, G.status.text);
+    return line(resultTitle(), G.status.text);
   }
   if (G.thinking || pendingMove) return line(`${G.opponent} is thinking`, "You can play a premove now.");
   return line("Your move", G.check ? "You are in check." : "");
@@ -459,11 +465,12 @@ function renderResult() {
       if (!G || !G.status.over || resultDismissedFor === G.id) return;
       const human = G.status.winner === "human";
       const bot = G.status.winner === "bot";
-      $("result-title").textContent = G.status.reason === "opponent_error" ? "Game stopped" : human ? "You won" : bot ? "You lost" : "Draw";
+      const silent = G.status.reason === "opponent_error" || G.status.result === "*";
+      $("result-title").textContent = resultTitle();
       $("result-text").textContent = G.status.text;
       $("rematch").hidden = G.status.reason === "opponent_error";
       card.hidden = false;
-      if (G.status.reason !== "opponent_error") sound.play(human ? "win" : bot ? "lose" : "draw");
+      if (!silent) sound.play(human ? "win" : bot ? "lose" : "draw");
       refreshScore();
       showResultScore();
     }, 350);
@@ -511,6 +518,7 @@ async function startGame(color, preset) {
     startedByUser = true;
     const st = await api.newGame(color, preset);
     applyState(st);
+    refreshScore(); // the game just left may have been scored as abandoned
   } catch (err) {
     startedByUser = false;
     failed(err);
@@ -529,7 +537,8 @@ function wireControls() {
       localStorage.setItem("rookery.preset", $("preset").value);
       startGame(formColor(), $("preset").value);
     };
-    if (G && !G.status.over && G.moves.length > 0) arm($("start"), "Start game", "Abandon this game? Click again", go);
+    // Only a game in which you have moved is kept (as a loss); before that nothing is scored.
+    if (G && !G.status.over && G.can_takeback) arm($("start"), "Start game", "Abandon this game? It counts as a loss. Click again", go);
     else go();
   });
   $("rematch").addEventListener("click", () => {
