@@ -1,0 +1,265 @@
+[
+ {
+  "option": "HistoryMalus",
+  "mutation": "malus applied with the wrong sign",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[malus]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus"
+  ]
+ },
+ {
+  "option": "HistoryMalus",
+  "mutation": "no malus",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[malus]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus",
+   "test_uci_setoption_false_is_the_default_and_each_option_reaches_the_search",
+   "test_the_options_change_the_search_but_not_the_set_of_moves_it_may_return"
+  ]
+ },
+ {
+  "option": "HistoryMalus",
+  "mutation": "no gravity (unbounded add)",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[malus]",
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "HistoryMalus",
+  "mutation": "bonus 8 d^2",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[malus]",
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "HistoryMalus",
+  "mutation": "bonus cap 1000",
+  "caught": true,
+  "failed": [
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus"
+  ]
+ },
+ {
+  "option": "HistoryMalus",
+  "mutation": "captures enter the tried list",
+  "result": "NOT APPLIED (0 matches)"
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "no malus in the continuation tables",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "tried list kept only for HistoryMalus",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "CounterMove",
+  "mutation": "counter move score below the history cap",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[counter]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_counter_move_is_the_quiet_refutation_of_the_previous_move"
+  ]
+ },
+ {
+  "option": "CounterMove",
+  "mutation": "counter move above the second killer",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[counter]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_counter_move_is_the_quiet_refutation_of_the_previous_move"
+  ]
+ },
+ {
+  "option": "CounterMove",
+  "mutation": "table not split by colour on update",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[counter]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_counter_move_is_the_quiet_refutation_of_the_previous_move"
+  ]
+ },
+ {
+  "option": "CounterMove",
+  "mutation": "table keyed by target only",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[counter]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_counter_move_is_the_quiet_refutation_of_the_previous_move",
+   "test_uci_setoption_false_is_the_default_and_each_option_reaches_the_search"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "table not used in the score",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus",
+   "test_uci_setoption_false_is_the_default_and_each_option_reaches_the_search",
+   "test_the_options_change_the_search_but_not_the_set_of_moves_it_may_return"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "index without the side to move",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "two-ply table reads the one-ply move",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_clean_under_address_and_undefined_behaviour_sanitizers"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "update with the mover's from square as target",
+  "result": "NOT APPLIED (0 matches)"
+ },
+ {
+  "option": "SeeOrder",
+  "mutation": "even trades go behind the quiet moves",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[seeorder]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_see_order_saves_nodes_on_a_seeded_set"
+  ]
+ },
+ {
+  "option": "SeeOrder",
+  "mutation": "threshold -100",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[seeorder]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ },
+ {
+  "option": "SeeOrder",
+  "mutation": "losing captures only below the captures, above quiet",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[seeorder]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_see_order_searches_a_losing_capture_after_the_quiet_moves"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "destination not checked",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_threat_order_does_not_move_to_a_square_that_is_just_as_dangerous"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "pawns count as threatened",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_threat_order_ignores_an_attacked_pawn_and_the_king"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "equal value counts as cheaper",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "undefended not considered",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "threat score above the counter move",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "no piece-value term",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ },
+ {
+  "option": "ThreatOrder",
+  "mutation": "destination attackers counted before the move",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[threat]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]"
+  ]
+ }
+]

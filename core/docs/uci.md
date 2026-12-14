@@ -98,6 +98,11 @@ benchmark runs with warm positions and the first move of a game does not.
 | `Futility` | check | false | at depth 1 to 3, under the same conditions: skip quiet, non-promoting, non-checking moves (never the first move or the hash move) when `static eval + 50 + 150 * depth` is not above alpha |
 | `Lmp` | check | false | late-move pruning: at depth 1 to 4, under the same conditions: after the first `3 + depth * depth` quiet moves (the hash move and the killers count) skip the other quiet, non-promoting, non-checking moves, except a move of a piece that the other side attacks where it stands, and never the hash move |
 | `CheckExt` | check | false | search one ply deeper at a node where the side to move is in check, while `ply < 2 * (depth of the iteration)` and `ply + depth < 96`: bounded whatever the checks |
+| `HistoryMalus` | check | false | move ordering: when a quiet move causes a cut-off, the quiet moves searched before it at that node lose history, and the history update is bounded (see below) |
+| `CounterMove` | check | false | move ordering: the quiet move that last caused a cut-off after the opponent's previous move (its piece and target square) is ordered directly after the killers |
+| `ContHistory` | check | false | move ordering: a history indexed by the previous move's piece and target and this move's piece and target (one ply back) is added to the ordering score of quiet moves |
+| `SeeOrder` | check | false | move ordering: a capture whose static exchange value is negative is searched after the quiet moves (main search only) |
+| `ThreatOrder` | check | false | move ordering: a quiet move of a knight, bishop, rook or queen that is attacked by a cheaper piece, or attacked and undefended, to a square where it is not in the same danger, is ordered ahead of the other quiet moves |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -129,6 +134,44 @@ other; with all of them off the search is, node for node, the search that did no
   ends every iteration after the first as before.
 * **`QsDeltaChecks`** exempts a capture that gives check from the `QsDelta` bound. The check is made only
   for a capture that the bound would skip.
+
+### Move ordering (issue 109, stage 3)
+
+`HistoryMalus`, `CounterMove`, `ContHistory`, `SeeOrder` and `ThreatOrder` are off by default and independent of
+each other. None changes which moves a node may search, only the order (and so what null-move pruning, the late-move
+reductions and the stage 2 options, which depend on the order, then do); with all of them off the search is, node for
+node, the search that did not have them. They act in the main search only: the capture search orders by the same rules as before (its check evasions read the history table, which `HistoryMalus` fills differently).
+
+The ordering score of a move at a node of the main search, best first: hash move 10,000,000; captures and
+promotions from 1,000,000 (most valuable victim, least valuable attacker); first killer 900,000; second killer
+800,000; counter move 750,000; a move out of a threat 710,030 to 710,090; the other quiet moves by history, at most
+700,000; with `SeeOrder`, a capture that loses material by static exchange (`core/see.hpp`) from -1,000,000 (same
+order among them), below every quiet move. Ties keep the generator's order.
+
+* **`HistoryMalus`.** A quiet move that causes a cut-off at depth d gets a bonus of `16 d^2` (at most 1,600), and the
+  quiet moves searched before it at that node (at most the first 64) get the same amount taken away, in the history
+  of the side to move (indexed by from and to square). The update is bounded: `h += b - h * |b| / 16384`, so a score
+  never leaves [-16384, 16384] and one near its limit moves little (old information fades). Without the option the
+  history is as before: `d^2` added, all scores halved when one passes 1,000,000.
+* **`CounterMove`.** One quiet move per (side to move, piece and target square of the previous move): the last quiet
+  move that caused a cut-off after it. Not at the root, and not after a null move. It sits between the second killer
+  and the history, and a killer that is also the counter move keeps the killer's score.
+* **`ContHistory`.** A table indexed by (side to move, previous move's piece and target, this move's piece and target),
+  16-bit scores bounded as above. A quiet move that causes a cut-off gets the bonus of `HistoryMalus` and the quiet moves tried before it the
+  same malus, in these tables, whether or not `HistoryMalus` is on; its score is added to the move's history in the ordering (still
+  capped at 700,000). Not at the root and not after a null move. `qs_check` also has `conthist2`, the same table
+  for the move two plies back as well (a second table, measured, not offered over UCI).
+* **`SeeOrder`.** Moves that do not lose material by static exchange evaluation keep their place before the killers.
+  The static exchange does not model pins (see `core/see.hpp`), so a capture it calls losing may be good.
+* **`ThreatOrder`.** Threatened pieces: our knights, bishops, rooks and queens that the other side attacks with a piece
+  of lower value (P 100, N and B 300, R 500, Q 900), or attacks while none of ours defends them. Pawns and the king are not
+  included. A quiet move of one of them is ordered `710,000 + 10 * (piece value in 1, 3, 3, 5, 9)` ahead of history, but
+  behind the killers and the counter move, unless the piece lands where it is attacked by a cheaper piece, or is
+  attacked and undefended (attacks counted with the piece on its new square and off its old one).
+
+The tables are per search (a new `go` starts them empty), so the same position and limits give the same move,
+score and node count. Measurement builds (`-DCORE_ORDER_STATS`, `core/tools/qs_check.cpp --order` and `--trace`)
+count first-move cut-offs and print the ordering of every node; the UCI binary has none of that.
 
 ### The network and selective search
 
