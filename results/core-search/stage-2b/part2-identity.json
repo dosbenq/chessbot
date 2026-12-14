@@ -1,0 +1,133 @@
+{
+ "searches": 14700,
+ "differing_output_lines": 0,
+ "searches_starting_in_check": 3633,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "options": "futility",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "futility",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "lmp",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "lmp",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "all",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "all",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "futility",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "futility",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "lmp",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "lmp",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "all",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "all",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "futility",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "futility",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "lmp",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "lmp",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "all",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "all",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  }
+ ]
+}

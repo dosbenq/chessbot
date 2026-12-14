@@ -1,0 +1,49 @@
+{
+ "searches": 4900,
+ "differing_output_lines": 0,
+ "searches_starting_in_check": 1211,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "options": "off",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "off",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "off",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "exact",
+   "options": "off",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "off",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "off",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  }
+ ]
+}

@@ -356,6 +356,49 @@ private:
         return (board.occupied[board.turn] & ~(board.pieces[PAWN] | board.pieces[KING])) != 0;
     }
 
+    // Does this quiet (not a capture), non-promoting move give check? Answered from the board
+    // before the move: a direct check by the piece on its target square, or a discovered check by
+    // a slider of ours that the piece uncovers. A king move (castling included) is made to find
+    // out, since only a king move can combine a rook's check with the king's own step.
+    static bool quiet_move_gives_check(const Board& board, Move move) {
+        const int mover = board.piece_at(move.from);
+        if (mover == KING) {
+            return board.after(move).in_check();
+        }
+        using namespace see_detail;
+        const bool us = board.turn;
+        const Bits king_bit = board.pieces[KING] & board.occupied[!us];
+        const int king = __builtin_ctzll(king_bit);
+        const Bits occupied = (board.all() & ~bit(move.from)) | bit(move.to);
+        switch (mover) {
+        case PAWN:
+            if (tables.pawn[us][move.to] & king_bit) return true;
+            break;
+        case KNIGHT:
+            if (tables.knight[move.to] & king_bit) return true;
+            break;
+        case BISHOP:
+            if (tables.bishop(move.to, occupied) & king_bit) return true;
+            break;
+        case ROOK:
+            if (tables.rook(move.to, occupied) & king_bit) return true;
+            break;
+        default: // QUEEN
+            if ((tables.rook(move.to, occupied) | tables.bishop(move.to, occupied)) & king_bit) return true;
+            break;
+        }
+        const Bits ours = board.occupied[us] & ~bit(move.from);
+        return ((tables.rook(king, occupied) & (board.pieces[ROOK] | board.pieces[QUEEN]) & ours)
+                | (tables.bishop(king, occupied) & (board.pieces[BISHOP] | board.pieces[QUEEN]) & ours)) != 0;
+    }
+
+    // Is the piece that `move` moves attacked by the other side where it stands? Late-move pruning
+    // spares such a move: the quiet moves are ordered only by history, which never sees a threat,
+    // so the retreat of an attacked piece is often beyond the limit (issue #128).
+    static bool moves_an_attacked_piece(const Board& board, Move move) {
+        return (see_detail::attackers_to(board, move.from, board.all()) & board.occupied[!board.turn]) != 0;
+    }
+
     // A bound the pruning rules may rely on: a plain score or an open bound (+-inf), not a mate score.
     static bool not_mate_bound(int bound) {
         return bound >= inf || bound <= -inf || (-mate_bound < bound && bound < mate_bound);
@@ -485,18 +528,21 @@ private:
         for (const OrderedMove& ordered : order_moves(board, moves, tt_move, ply)) {
             const Move move = ordered.move;
             const bool quiet = !board.is_capture(move);
-            const Board child = make(board, move);
-            const StatePop pop(state_.get()); // covers the reduced probe and the re-search
             if ((futile || late) && quiet && !move.promotion) {
                 ++quiet_seen;
                 // Never the first move of the node (so best_score is a searched score), never
                 // the table move, never once a mated score is the best found, never a check.
+                // Decided before the move is made, so a skipped move costs neither a board nor
+                // an evaluator update.
                 if (index > 0 && move != tt_move && best_score > -mate_bound
-                    && (futile || quiet_seen > quiet_limit) && !child.in_check()) {
+                    && (futile || (quiet_seen > quiet_limit && !moves_an_attacked_piece(board, move)))
+                    && !quiet_move_gives_check(board, move)) {
                     ++index;
                     continue;
                 }
             }
+            const Board child = make(board, move);
+            const StatePop pop(state_.get()); // covers the reduced probe and the re-search
             int reduction = 0;
             if (use_lmr && index >= lmr_first && quiet && !move.promotion
                 && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
