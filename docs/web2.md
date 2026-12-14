@@ -16,7 +16,7 @@ is the default, so it can run beside the first interface on 8765.
 | Option | Meaning |
 |---|---|
 | `--player SPEC` | An opponent: `builtin`, `builtin:<random\|greedy\|lookahead>`, or any arena spec such as `engine:nodes=5000`. You can repeat it, and the first is the default. A spec that cannot be built stops the server; it is never replaced by another opponent. |
-| `--think-delay S` | Every opponent takes at least S seconds a move (default: 0.5 for built-ins, 0 otherwise). Useful for trying pre-moves. |
+| `--think-delay S` | Every opponent takes at least S seconds a move. The default is 0: every opponent, the built-ins included, answers as soon as it has a move. (The first interface gives its built-ins 0.5 s; this one does not.) A delay is handy for trying pre-moves. |
 | `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
 | `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
 
@@ -55,9 +55,24 @@ with its classic evaluation and default options.
   * Classic, the drawings of the first interface, read from
     `chessbot/web/static/pieces/`, not copied.
 
-  Light, dark or automatic. The layout fits a phone and a wide screen. Animation can
-  be off, fast, normal or slow, and is off by default when the system asks for reduced
-  motion. Coordinates and move hints can be switched off.
+  Light, dark or automatic. The layout fits a phone and a wide screen. Coordinates and
+  move hints can be switched off.
+* **Animation.** Quick by default, and only the compositor does the work (transform and
+  opacity; a piece is given its own layer only while it moves). At the default speed,
+  Fast:
+  * a piece you **drop** after dragging does not glide at all: it is already under the
+    pointer, so it snaps to its square in the same frame. With castling the rook glides
+    briefly; with en passant the taken pawn fades;
+  * a **click** or **typed** move glides in 80 to 100 ms;
+  * the **opponent's** move glides in 110 to 130 ms, starting at once, with a fast start
+    and a soft landing.
+
+  Longer trips take a little longer within those ranges. Captured pieces fade during
+  the glide, not after it. A reply that arrives together with your pre-move is shown
+  as two glides of 95 ms one after the other, so both are seen, in order, in about
+  200 ms. Settings offers Instant, Fast (the default), Normal (1.7 times longer) and
+  Slow (2.8 times). A browser that had stored the old default, Normal, moves to Fast.
+  Instant is the default when the system asks for reduced motion.
 * **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
   Audio: no sound files. They cover move, capture, castle, check, promotion, win,
   loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
@@ -96,7 +111,7 @@ needs no new dependency.
   then publishes. The page receives both moves together. A test proves the order and
   that no state with only the opponent's move is ever published.
 * **Drawing is cheap.** There is one element per piece, moved only with CSS
-  transforms. A new position is applied as a difference: pieces that stayed are not
+  transforms; only the dragged piece has a shadow. A new position is applied as a difference: pieces that stayed are not
   touched, and a moved piece keeps its element and slides. Highlights are a handful of
   small elements. The board's size is read once per resize, never during a move.
   Commands are queued so a pre-move never overtakes the move before it. Nagle's
@@ -153,25 +168,28 @@ needs no new dependency.
   The console showed no script errors. The only errors were the failed requests
   expected while the server was restarted.
 * Speed, measured in the page by its own instrumentation (Settings, "Show speed
-  measurements", or `chessbotPerf.summary()` in the console). The machine was heavily
-  loaded throughout: load average about 17 to 20, because other agents were running
-  engine matches.
+  measurements", or `chessbotPerf.summary()` in the console). The panel records every
+  move, whether dragged, clicked or typed. It splits the opponent's reply into
+  "thinking" (the server's time from receiving your move to having the answer),
+  "delivery" (from the server to the page) and "drawing" (from receiving the answer to
+  the next frame). It also counts frames dropped during the last animation. The figures
+  come from a visible tab at about 75 frames a second, with the default opponents and
+  no think delay. Each opponent got 8 to 15 moves, by drag, click and typed move in
+  turn. The machine was heavily loaded (load average about 17 to 20, other agents
+  running engine matches).
 
-  | Path | median | 90th percentile | samples |
-  |---|---|---|---|
-  | Your move: real mouse drags, drop to board updated (page work) | 1.6 to 2.3 ms (each) | n/a | 4 |
-  | Your move: drags made with pointer events, page work | 1.5 ms | 1.8 ms | 73 |
-  | Engine answer arrives to board updated, page work | 1.7 ms | 1.9 ms | 78 |
-  | The same, last 20 moves of a 163-ply game | 1.8 ms | 2.0 ms | 20 |
+  | Opponent | your move to screen | opponent thinking | delivery | drawing | dropped frames |
+  |---|---|---|---|---|---|
+  | Built-in random mover | 2.3 ms (p90 2.8) | 11 ms (p90 26) | 5 ms | 7 ms (p90 11) | 0 in 16 animations |
+  | Compiled core, 50,000 nodes | 2.4 ms (p90 14) | 55 ms (p90 68) | 2 ms | 7 ms (p90 12) | 0 in 9 |
+  | Compiled core, 400,000 nodes | 8.9 ms (p90 11) | 226 ms (p90 418) | 2 ms | 6 ms (p90 12) | 0 in 14 |
 
-  "Page work" runs from the event (the drop, or the stream message) until the board's
-  DOM is updated and its style and layout are computed. The browser then paints on
-  its next frame, at most one frame later (16.7 ms at 60 Hz). The page also measures
-  "to the next frame". In this pane, though, the browser ran animation frames only
-  once a second, because the pane was not being painted while it was driven, so those
-  figures were not meaningful here. On a visible page the speed panel shows them
-  directly. The cost does not grow with the length of the game: the move list only
-  appends.
+  All figures are medians unless marked p90. "To screen" means up to the frame that
+  shows the move, so it includes waiting for that frame. Against the random mover, the
+  reply now reaches the board in about 25 ms in all; it used to wait the built-ins' old
+  0.5 s delay first. A reply that arrived with a pre-move was seen in two steps: the
+  reply glided first, the pre-move started 97 ms later, and both had landed by about
+  192 ms.
 
   Building the legal-move list costs the server about 8 ms per position on the same
   loaded machine, and it is built once per position.

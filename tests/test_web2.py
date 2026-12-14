@@ -752,3 +752,35 @@ def test_page_loads_nothing_from_other_sites():
         if path.suffix in (".html", ".css", ".js"):
             text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")  # a namespace, not a fetch
             assert "http://" not in text and "https://" not in text and "//cdn" not in text, path
+
+
+# ------------------------------------------------------------ the launcher
+
+
+def load_launcher():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "serve2.py"
+    spec = importlib.util.spec_from_file_location("serve2_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_launcher_gives_builtin_opponents_no_think_delay_by_default():
+    from chessbot.web.game import Delayed
+
+    serve2 = load_launcher()
+    assert serve2.parse_args([]).think_delay == 0
+    presets = serve2.build_presets(serve2.parse_args(["--player", "builtin"]))
+    assert [p.id for p in presets] == ["builtin:random", "builtin:greedy", "builtin:lookahead"]
+    assert not any(isinstance(p.player, Delayed) for p in presets)
+    service = GameService(presets, rng=random.Random(1))
+    gid = service.new_game("white", "builtin:random")["game"]["id"]
+    started = time.monotonic()
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid, 5) and time.monotonic() - started < 0.4  # was at least 0.5 s
+    # The flag still adds a delay for anyone who wants one.
+    delayed = serve2.build_presets(serve2.parse_args(["--player", "builtin:random", "--think-delay", "0.3"]))
+    assert isinstance(delayed[0].player, Delayed) and delayed[0].player.seconds == 0.3

@@ -263,15 +263,24 @@ export function setupSettings(classicAvailable) {
 
 // ------------------------------------------------------------------ speed panel
 
-const fmt = (v) => (v == null ? '–' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
+const fmt = (v) => (v == null ? '\u2013' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
 
 export function drawPerf() {
   const panel = $('perf');
   panel.hidden = !settings.showPerf;
   if (panel.hidden) return;
   const s = summary();
-  const row = (label, st) => `<tr><th>${label}</th><td>${st ? `${fmt(st.median)} <small>median of ${st.n}, p90 ${fmt(st.p90)}</small>` : '–'}</td></tr>`;
-  $('perf-body').innerHTML = row('Drop to next frame', s.drop) + row('Drop, page work only', s.dropWork)
-    + row('Engine answer to next frame', s.answer) + row('Engine answer, page work only', s.answerWork)
-    + row('Server state built to next frame', s.server);
+  const med = (st) => (st ? fmt(st.median) : '\u2013');
+  const row = (label, st, note = '') => `<tr><th>${label}</th><td>${st ? `${fmt(st.median)} <small>median of ${st.n}, p90 ${fmt(st.p90)}${note}</small>` : '\u2013'}</td></tr>`;
+  const kinds = ['drag', 'click', 'typed'].filter((k) => s[k]).map((k) => `${k} ${med(s[k])}`).join(', ');
+  const last = (st) => (st ? `${st.last.toFixed(0)} ms` : '\u2013');
+  const reply = s.thinking || s.drawing
+    ? `<tr><th>Opponent's last reply</th><td>${last(s.thinking)} thinking + ${last(s.delivery)} delivery + ${last(s.drawing)} drawing</td></tr>`
+    : '<tr><th>Opponent\'s last reply</th><td>\u2013</td></tr>';
+  const dropped = s.dropped ? `${s.dropped.last} <small>in the last animation; ${s.dropped.max} at most in ${s.dropped.n}</small>` : '\u2013';
+  $('perf-body').innerHTML = row('Your move to screen', s.move, kinds ? `<br>${kinds}` : '')
+    + reply
+    + row('Opponent thinking (server)', s.thinking)
+    + row('Reply received to screen', s.drawing)
+    + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`;
 }

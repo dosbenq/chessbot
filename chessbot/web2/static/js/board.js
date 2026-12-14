@@ -19,7 +19,7 @@ export class BoardView {
     this.root = root;
     this.orientation = 'white';
     this.pieces = new Map(); // square index -> element
-    this.animMs = 190;
+    this.speed = 1;
     this.size = 0;
     this.marksLayer = root.querySelector('.marks');
     this.piecesLayer = root.querySelector('.pieces');
@@ -75,9 +75,9 @@ export class BoardView {
     this.marksKey = '';
   }
 
-  setAnimation(ms) {
-    this.animMs = ms;
-    this.root.style.setProperty('--anim', `${ms}ms`);
+  /** Animation speed: 0 = instant, 1 = Fast (the default), larger is slower. */
+  setSpeed(factor) {
+    this.speed = factor;
   }
 
   // ------------------------------------------------------------ pieces
@@ -91,11 +91,30 @@ export class BoardView {
   }
 
   /**
-   * Show ``fen`` (a FEN, or a map of square to piece). ``snap`` is a set of squares whose piece must appear there at
-   * once (the piece the player just dropped); ``hints`` are [from, to] pairs
-   * that say which piece went where, for exact animation.
+   * How long a piece takes to glide ``dist`` squares (king-move distance) for
+   * a move of this ``kind``, at the "Fast" speed; ``this.speed`` scales it.
+   *   player  : click or typed move, 80 to 100 ms (a dropped piece never glides);
+   *   opponent: the engine's move, 110 to 130 ms;
+   *   view    : stepping through the move list, take back, 110 ms;
+   *   step    : each half of a reply that arrives with your pre-move, 95 ms,
+   *             so the two moves are seen in order within about 200 ms.
    */
-  setPosition(fen, { animate = true, snap = null, hints = null } = {}) {
+  glideMs(kind, dist) {
+    const step = Math.min(Math.max(dist, 1), 7) - 1; // 0..6
+    const base = kind === 'player' ? 80 : 110;
+    const fixed = { view: 110, step: 95 }[kind];
+    const ms = fixed ?? base + (step * 20) / 6;
+    return Math.round(ms * this.speed);
+  }
+
+  /**
+   * Show ``fen`` (a FEN, or a map of square to piece). ``snap`` is a set of
+   * squares whose piece must appear there at once (the piece the player just
+   * dropped: it is already under the pointer); ``hints`` are [from, to] pairs
+   * that say which piece went where, for exact animation; ``kind`` picks the
+   * glide speed (see glideMs). Returns how long the animation lasts, in ms.
+   */
+  setPosition(fen, { animate = true, snap = null, hints = null, kind = 'view' } = {}) {
     const next = typeof fen === 'string' ? placement(fen) : fen;
     // A described move onto a square holding the same kind of piece (knight
     // takes knight) must still slide the mover, not keep the captured one.
@@ -114,21 +133,29 @@ export class BoardView {
     const spare = new Map();
     for (const [sq, el] of this.pieces) if (keep.get(sq) !== el) spare.set(sq, el);
     const moved = new Map(keep);
-    const slide = animate && this.animMs > 0;
+    const slide = animate && this.speed > 0;
+    let longest = 0;
 
     const take = (from, to) => {
       const el = spare.get(from);
       spare.delete(from);
       moved.set(to, el);
-      const instant = !slide || (snap && snap.has(to));
       if (el === this.dragEl) this.endDrag();
-      if (instant) {
+      const dist = Math.max(Math.abs((from & 7) - (to & 7)), Math.abs((from >> 3) - (to >> 3)));
+      if (!slide || (snap && snap.has(to))) {
+        el.classList.remove('moving');
         el.style.transition = 'none';
         el.style.transform = this.place(to);
         requestAnimationFrame(() => { el.style.transition = ''; });
-      } else {
-        el.style.transform = this.place(to);
+        return;
       }
+      const ms = this.glideMs(kind, dist);
+      longest = Math.max(longest, ms);
+      el.style.transitionDuration = `${ms}ms`;
+      el.classList.add('moving'); // will-change only while it moves
+      el.style.transform = this.place(to);
+      clearTimeout(el.movingTimer);
+      el.movingTimer = setTimeout(() => el.classList.remove('moving'), ms + 40);
     };
 
     // Moves the server described exactly come first, then the nearest same piece.
@@ -139,6 +166,7 @@ export class BoardView {
         wanted.splice(i, 1);
       }
     }
+    const created = [];
     for (const to of wanted) {
       const p = next.get(to);
       let best = -1;
@@ -152,22 +180,31 @@ export class BoardView {
         take(best, to);
       } else {
         const el = this.makePiece(p, to);
-        if (slide) el.classList.add('appear');
         this.piecesLayer.appendChild(el);
-        if (slide) requestAnimationFrame(() => el.classList.remove('appear'));
         moved.set(to, el);
+        if (slide && !(snap && snap.has(to))) created.push(el);
       }
+    }
+    // Captured pieces fade while the capturing piece glides, not after it;
+    // new pieces (a promotion) fade in over the same time.
+    const fade = longest || this.glideMs(kind, 1);
+    for (const el of created) {
+      el.style.transitionDuration = `${fade}ms`;
+      el.style.opacity = '0';
+      requestAnimationFrame(() => { el.style.opacity = ''; });
     }
     for (const el of spare.values()) {
       if (el === this.dragEl) this.endDrag();
       if (slide) {
+        el.style.transitionDuration = `${fade}ms`;
         el.classList.add('vanish');
-        setTimeout(() => el.remove(), this.animMs + 40);
+        setTimeout(() => el.remove(), fade + 40);
       } else {
         el.remove();
       }
     }
     this.pieces = moved;
+    return slide ? Math.max(longest, created.length || spare.size ? fade : 0) : 0;
   }
 
   // ------------------------------------------------------------ dragging

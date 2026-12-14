@@ -1,45 +1,72 @@
-// Latency measurement. Two numbers matter (issue #155):
-//   drop   : from the player's drop (the pointer event's timestamp) to the
-//            animation frame that draws the moved piece;
-//   answer : from the moment the engine's move reaches the page (the event
-//            stream message) to the frame that draws it. "server" adds the
-//            time from the server building that state to the same frame.
-//   dropWork / answerWork: the same, but stopped as soon as the page has
-//            updated the board (see workDone), without waiting for a frame.
+// Speed measurement, shown under Settings > "Show speed measurements" and in
+// the console as chessbotPerf.summary().
+//
+//   move      : your move, from the input event (the drop, the click on the
+//               target square, or the typed move's submit) to the next frame,
+//               the one that shows the move; also split by drag, click, typed.
+//   thinking  : the opponent's time on the server, from your move reaching the
+//               server to its answer (sent by the server with the state).
+//   delivery  : from the server building that state to the page receiving it.
+//   drawing   : from the page receiving the answer to the next frame.
+//   dropped   : frames missed while the last animation ran.
 // A frame is counted when its requestAnimationFrame callback runs, just before
-// the browser paints the changes made for it.
+// the browser paints what was changed for it; performance.now() is read inside
+// the callback (its argument is the frame's start, which can be earlier).
 
 const LIMIT = 200;
-const samples = { drop: [], answer: [], server: [], dropWork: [], answerWork: [] };
+const samples = { move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [] };
 const listeners = new Set();
 
-function record(kind, ms) {
+function record(kind, value) {
   const list = samples[kind];
-  list.push(ms);
+  list.push(value);
   if (list.length > LIMIT) list.shift();
   for (const fn of listeners) fn();
 }
 
-/** Measure from ``start`` (a performance.now() time) to the next frame. */
-export function untilFrame(kind, start, serverMadeAt = null) {
+/** Your move: from ``start`` (an event timestamp) to the next frame. ``how`` is drag, click or typed. */
+export function moveDrawn(how, start) {
   requestAnimationFrame(() => {
-    // performance.now(), not the callback's argument: that is the frame's start
-    // time, which can be earlier than work done for this very frame.
-    const now = performance.now();
-    record(kind, Math.max(0, now - start));
-    if (serverMadeAt) record('server', Math.max(0, performance.timeOrigin + now - serverMadeAt));
+    const ms = Math.max(0, performance.now() - start);
+    record('move', ms);
+    if (samples[how]) record(how, ms);
   });
 }
 
+/** The opponent's reply, received at ``receivedAt`` (performance.now()). */
+export function replyDrawn({ thinkMs, madeAt, receivedAt }) {
+  if (thinkMs != null) record('thinking', thinkMs);
+  if (madeAt) record('delivery', Math.max(0, performance.timeOrigin + receivedAt - madeAt));
+  requestAnimationFrame(() => record('drawing', Math.max(0, performance.now() - receivedAt)));
+}
+
 /**
- * The page's own work, measured at once: from ``start`` to now, after forcing
- * the browser to compute styles for the change. It does not wait for a frame,
- * so it is meaningful even when the page is in the background and frames are
- * throttled; the frame figure adds at most one frame interval to it.
+ * Count frames missed during an animation of ``ms`` milliseconds: the frame
+ * interval is taken as the median gap seen (so it works at 60, 120 or 144 Hz),
+ * and a gap of about two or more intervals counts as the frames it skipped.
  */
-export function workDone(kind, start, element) {
-  if (element) element.getBoundingClientRect(); // style and layout for the new position
-  record(kind, Math.max(0, performance.now() - start));
+let watching = 0;
+export function watchFrames(ms) {
+  if (ms <= 0) return;
+  const id = ++watching;
+  const gaps = [];
+  let last = performance.now();
+  const end = last + ms + 34;
+  const tick = () => {
+    if (id !== watching) return; // a newer animation took over
+    const now = performance.now();
+    gaps.push(now - last);
+    last = now;
+    if (now < end) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    const sorted = [...gaps].sort((x, y) => x - y);
+    const frame = Math.max(4, sorted[Math.floor(sorted.length / 2)]); // the usual frame interval
+    const missed = gaps.reduce((n, g) => n + Math.max(0, Math.round(g / frame) - 1), 0);
+    record('dropped', missed);
+  };
+  requestAnimationFrame(tick);
 }
 
 function stats(list) {

@@ -4,7 +4,8 @@
     uv run python scripts/serve2.py --player builtin      # built-in opponents only
     uv run python scripts/serve2.py --player engine:depth=3 --player engine:nodes=5000
 
-``--player`` may be repeated; each value becomes one opponent in the page (the
+Opponents answer as soon as they have a move; ``--think-delay`` adds a minimum
+thinking time if you want one. ``--player`` may be repeated; each value becomes one opponent in the page (the
 first is the default). ``builtin`` offers three small built-in opponents; any
 other value is an arena player spec. A spec that cannot be resolved stops the
 server rather than being replaced by another opponent. When the compiled core
@@ -55,13 +56,14 @@ def core_presets() -> list:
     ]
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--player", action="append", metavar="SPEC",
                         help="opponent: builtin, builtin:<random|greedy|lookahead>, or an arena spec; repeatable")
     parser.add_argument("--port", type=int, default=8766, help="port on 127.0.0.1 (default 8766; 0 picks a free one)")
-    parser.add_argument("--think-delay", type=float, default=None, metavar="SECONDS",
-                        help="make every opponent take at least this long per move (default: 0.5 for builtin, 0 otherwise)")
+    parser.add_argument("--think-delay", type=float, default=0.0, metavar="SECONDS",
+                        help="make every opponent take at least this long per move (default 0: every opponent, "
+                             "the built-ins included, answers as soon as it has a move)")
     parser.add_argument("--answer-timeout", type=float, default=DEFAULT_ANSWER_TIMEOUT, metavar="SECONDS",
                         help=f"stop the game if the opponent has not answered after this long (default {DEFAULT_ANSWER_TIMEOUT:g})")
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
@@ -69,15 +71,28 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.answer_timeout <= 0:
         parser.error("--answer-timeout must be positive")
+    if args.think_delay < 0:
+        parser.error("--think-delay cannot be negative")
+    return args
+
+
+def build_presets(args: argparse.Namespace) -> list:
+    """The opponents for these arguments. Raises ``PresetError`` if one cannot be built."""
+    specs = args.player if args.player is not None else [spec for spec, _ in DEFAULT_PLAYERS]
+    presets = resolve_presets(specs, think_delay=args.think_delay)
+    if args.player is None:
+        labels = dict(DEFAULT_PLAYERS)
+        for preset in presets:
+            if labels.get(preset.id) is not None:
+                preset.label = labels[preset.id]
+        presets += core_presets()
+    return presets
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     try:
-        specs = args.player if args.player is not None else [spec for spec, _ in DEFAULT_PLAYERS]
-        presets = resolve_presets(specs, think_delay=args.think_delay)
-        if args.player is None:
-            labels = dict(DEFAULT_PLAYERS)
-            for preset in presets:
-                if labels.get(preset.id) is not None:
-                    preset.label = labels[preset.id]
-            presets += core_presets()
+        presets = build_presets(args)
     except PresetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -13,7 +13,7 @@ import { attachInput } from './input.js';
 import * as net from './net.js';
 import { install } from './pieces.js';
 import * as sound from './sound.js';
-import { settings, set, onChange, ANIMATION_MS } from './settings.js';
+import { settings, set, onChange, ANIMATION_SPEED } from './settings.js';
 import * as perf from './perf.js';
 import * as ui from './ui.js';
 import { START_FEN, castling, colorOf, kingSquare, placement, sqIndex, sqName, turnOf } from './fen.js';
@@ -22,6 +22,7 @@ const GAME_KEY = 'chessbot.web2.game';
 const $ = (id) => document.getElementById(id);
 
 const S = {
+  stepTimer: 0, // a pending second step of a two-move reply
   config: null,
   game: null, // state.game from the server
   version: -1,
@@ -103,9 +104,16 @@ function moveHints(uci, san) {
 // ------------------------------------------------------------------ drawing
 
 function render(opts = {}) {
+  if (S.stepTimer) { // a two-step reply still showing its first step: go straight to the end
+    clearTimeout(S.stepTimer);
+    S.stepTimer = 0;
+  }
   const live = S.viewPly === null;
   const fen = live ? liveFen() : historyFen(S.viewPly);
-  board.setPosition(fen, { animate: opts.animate !== false, snap: opts.snap || null, hints: opts.hints || null });
+  const ms = board.setPosition(fen, {
+    animate: opts.animate !== false, snap: opts.snap || null, hints: opts.hints || null, kind: opts.kind || 'view',
+  });
+  perf.watchFrames(ms);
   renderMarks();
   renderPanels();
 }
@@ -269,14 +277,24 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   // Sounds and animation hints for moves that are new to this page.
   const h = game.history;
   if (S.heardPly > h.length + (S.pending ? 1 : 0)) S.heardPly = h.length;
+  const firstFresh = S.heardPly;
   const fresh = h.slice(S.heardPly);
-  if (fresh.length && fresh.length <= 3) fresh.forEach((m, i) => sound.play(sound.forSan(m.san), i * 0.12));
+  // Two new moves at once (the reply and your pre-move) are shown one after the
+  // other: each glides for STEP_MS, so both are seen, in order, within ~200 ms.
+  const stepped = fresh.length === 2 && S.viewPly === null && !S.pending;
+  if (fresh.length && fresh.length <= 3) {
+    fresh.forEach((m, i) => sound.play(sound.forSan(m.san), stepped ? (i * board.glideMs('step', 1)) / 1000 : i * 0.12));
+  }
   S.heardPly = Math.max(S.heardPly, h.length);
   const hints = [];
   for (const m of fresh) hints.push(...moveHints(m.uci, m.san));
   if (fresh.length) {
     announce(`${fresh.map((m) => m.san).join(', ')}.`);
-    if (receivedAt != null && before && fresh.length <= 3) perf.untilFrame('answer', receivedAt, state.made_at);
+    const humanFirst = human() === 'white' ? 0 : 1; // plies the human plays have this parity
+    const replied = fresh.some((m, i) => (firstFresh + i) % 2 !== humanFirst);
+    if (receivedAt != null && before && replied && fresh.length <= 3) {
+      perf.replyDrawn({ thinkMs: game.think_ms, madeAt: state.made_at, receivedAt });
+    }
   }
 
   if (game.status.over && !S.endHeard) {
@@ -290,8 +308,19 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   }
   if (S.viewPly !== null && S.viewPly > h.length) S.viewPly = null;
   if (S.selected >= 0 && !pickable(S.selected)) S.selected = -1;
-  render({ hints });
-  if (settings.showPerf && fresh.length && receivedAt != null && before && fresh.length <= 3) perf.workDone('answerWork', receivedAt, boardEl);
+  if (stepped) {
+    const [a, b] = fresh;
+    const first = board.setPosition(a.fen, { hints: moveHints(a.uci, a.san), kind: 'step' });
+    perf.watchFrames(first + board.glideMs('step', 1));
+    renderMarks();
+    renderPanels();
+    S.stepTimer = setTimeout(() => {
+      S.stepTimer = 0;
+      board.setPosition(liveFen(), { hints: moveHints(b.uci, b.san), kind: 'step' });
+    }, first);
+  } else {
+    render({ hints, kind: fresh.length ? 'opponent' : 'view' });
+  }
 }
 
 function flash(squares) {
@@ -370,18 +399,16 @@ function refuse(from) {
   render();
 }
 
-function commit(entry, dragged, t0) {
+function commit(entry, dragged, t0, how = null) {
   const ply = S.game.ply;
   S.pending = { uci: entry.uci, ply, entry };
   S.selected = -1;
   S.dragFrom = -1;
   S.viewPly = null;
   const to = sqIndex(entry.to);
-  render({ snap: dragged ? new Set([to]) : null, hints: moveHints(entry.uci, entry.san) });
-  if (t0 != null) {
-    if (settings.showPerf) perf.workDone('dropWork', t0, boardEl); // forces a layout: only when asked
-    perf.untilFrame('drop', t0);
-  }
+  // A dropped piece is already under the pointer: it snaps, it does not glide.
+  render({ snap: dragged ? new Set([to]) : null, hints: moveHints(entry.uci, entry.san), kind: 'player' });
+  if (t0 != null) perf.moveDrawn(how || (dragged ? 'drag' : 'click'), t0);
   sound.play(sound.forSan(entry.san));
   S.heardPly = ply + 1;
   announce(`You played ${entry.san}.`);
@@ -585,7 +612,7 @@ function applySettings() {
   for (const cls of [...document.body.classList]) if (cls.startsWith('pieces-') || cls.startsWith('theme-')) document.body.classList.remove(cls);
   document.body.classList.add(`pieces-${settings.pieces}`, `theme-${settings.theme}`);
   boardEl.classList.toggle('no-coords', !settings.coords);
-  board.setAnimation(ANIMATION_MS[settings.animation] ?? 190);
+  board.setSpeed(ANIMATION_SPEED[settings.animation] ?? 1);
   const muteBtn = $('mute');
   muteBtn.setAttribute('aria-pressed', String(settings.muted));
   muteBtn.classList.toggle('muted', settings.muted);
@@ -731,7 +758,7 @@ $('typed').addEventListener('submit', (e) => {
     }
     if (entry) {
       input.value = '';
-      commit(entry, false, null);
+      commit(entry, false, e.timeStamp, 'typed');
       return;
     }
   } else if (premoveTime()) {
