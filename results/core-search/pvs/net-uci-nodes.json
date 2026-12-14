@@ -1,0 +1,71 @@
+{
+ "positions": 240,
+ "baseline": "selective,see,rfp,futility,checkext",
+ "network": true,
+ "sets": {
+  "base": {
+   "options": "selective,see,rfp,futility,checkext",
+   "median_nodes_to_depth": {
+    "2": 265.0,
+    "3": 1432.5,
+    "4": 3740.0,
+    "5": 8935.5,
+    "6": 22311.5,
+    "7": 49269.0,
+    "8": 107971.5
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.483333333333333,
+    "200000": 8.325
+   }
+  },
+  "pvs": {
+   "options": "selective,see,rfp,futility,checkext,pvs",
+   "median_nodes_to_depth": {
+    "2": 290.5,
+    "3": 1421.5,
+    "4": 3711.5,
+    "5": 8593.0,
+    "6": 20729.5,
+    "7": 45251.0,
+    "8": 103730.0
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.566666666666666,
+    "200000": 8.425
+   }
+  },
+  "ordbase": {
+   "options": "selective,see,rfp,futility,checkext,counter,seeorder",
+   "median_nodes_to_depth": {
+    "2": 254.0,
+    "3": 1436.5,
+    "4": 3444.0,
+    "5": 8568.0,
+    "6": 20793.0,
+    "7": 47353.5,
+    "8": 104558.5
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.554166666666666,
+    "200000": 8.379166666666666
+   }
+  },
+  "ordpvs": {
+   "options": "selective,see,rfp,futility,checkext,counter,seeorder,pvs",
+   "median_nodes_to_depth": {
+    "2": 272.0,
+    "3": 1351.0,
+    "4": 3493.5,
+    "5": 8230.0,
+    "6": 18886.0,
+    "7": 42961.0,
+    "8": 96207.5
+   },
+   "mean_depth_within_budget": {
+    "20000": 5.6375,
+    "200000": 8.379166666666666
+   }
+  }
+ }
+}

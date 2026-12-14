@@ -1,0 +1,109 @@
+{
+ "searches": 9800,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "qs_see": true,
+   "selective": true,
+   "searches": 2630,
+   "output_lines": 5260,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "qs_see": true,
+   "selective": false,
+   "searches": 870,
+   "output_lines": 1740,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "qs_see": false,
+   "selective": true,
+   "searches": 2630,
+   "output_lines": 5260,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "qs_see": false,
+   "selective": false,
+   "searches": 870,
+   "output_lines": 1740,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "qs_see": true,
+   "selective": true,
+   "searches": 528,
+   "output_lines": 1056,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "qs_see": true,
+   "selective": false,
+   "searches": 172,
+   "output_lines": 344,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "qs_see": false,
+   "selective": true,
+   "searches": 528,
+   "output_lines": 1056,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "qs_see": false,
+   "selective": false,
+   "searches": 172,
+   "output_lines": 344,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "qs_see": true,
+   "selective": true,
+   "searches": 550,
+   "output_lines": 1100,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "qs_see": true,
+   "selective": false,
+   "searches": 150,
+   "output_lines": 300,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "qs_see": false,
+   "selective": true,
+   "searches": 550,
+   "output_lines": 1100,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "qs_see": false,
+   "selective": false,
+   "searches": 150,
+   "output_lines": 300,
+   "differing_lines": 0
+  }
+ ],
+ "differing_output_lines": 0,
+ "searches_starting_in_check": 2422,
+ "searches_ending_in_a_mate_score": 987,
+ "uci_lines_added": [
+  "option name Pvs type check default false"
+ ],
+ "uci_lines_removed": [],
+ "compared": "every output line; branch run with the options at default and set to false"
+}

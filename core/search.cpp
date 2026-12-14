@@ -205,6 +205,7 @@ public:
           cont_plies_(options.cont_history < 0 ? 0 : options.cont_history > 2 ? 2 : options.cont_history),
           see_order_(options.see_order),
           threat_order_(options.threat_order),
+          pvs_(options.pvs),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
@@ -236,6 +237,7 @@ public:
                 result = search_root(board, root_moves, current,
                                      current > 1 ? result.move : no_move);
             } catch (const AbortSearch&) {
+                pvs_stat_abort();
                 break;
             }
             if (budget_spent()) {
@@ -254,6 +256,7 @@ private:
     bool history_malus_, counter_move_;
     int cont_plies_;
     bool see_order_, threat_order_;
+    bool pvs_; // principal variation search (issue #89)
     bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
     // The depth of the iteration being searched (CheckExt's cap on extended lines).
     int iter_depth_ = 0;
@@ -392,6 +395,13 @@ private:
 
 #ifdef CORE_ORDER_STATS
     std::vector<Move> line_; // the moves from the root to the node being searched (a pass is no_move)
+    static void pvs_stat_scout() { ++order_stats.pvs_scouts; }
+    static void pvs_stat_research() { ++order_stats.pvs_researches; ++order_stats.pvs_open_researches; }
+    static void pvs_stat_research_done() { --order_stats.pvs_open_researches; }
+    static void pvs_stat_abort() {
+        order_stats.pvs_aborts_in_research += order_stats.pvs_open_researches != 0;
+        order_stats.pvs_open_researches = 0;
+    }
     void line_push(Move move) { line_.push_back(move); }
     void line_pop() { line_.pop_back(); }
     void trace_enter(int ply, int depth, const std::vector<OrderedMove>& list) const {
@@ -410,6 +420,10 @@ private:
         order_trace.push_back("X " + std::to_string(ply) + ' ' + (cut ? move.uci() : std::string("-")));
     }
 #else
+    static void pvs_stat_scout() {}
+    static void pvs_stat_research() {}
+    static void pvs_stat_research_done() {}
+    static void pvs_stat_abort() {}
     static void line_push(Move) {}
     static void line_pop() {}
     static void trace_enter(int, int, const std::vector<OrderedMove>&) {}
@@ -556,7 +570,21 @@ private:
             const StatePop pop(state_.get());
             // The first root move is the principal line (the previous iteration's best move).
             line_push(move);
-            const int score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+            int score;
+            if (pvs_ && !first) {
+                // Pvs at the root: the window of a move after the first is (best, best + 1) from the
+                // root's side; a score above best is searched again with the full window (beta is
+                // open at the root, so "inside the window" is just "above best").
+                score = -negamax(child, depth - 1, -best_score - 1, -best_score, 1, true, false);
+                pvs_stat_scout();
+                if (score > best_score) {
+                    pvs_stat_research();
+                    score = -negamax(child, depth - 1, -inf, -best_score, 1, true, false);
+                    pvs_stat_research_done();
+                }
+            } else {
+                score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+            }
             line_pop();
             first = false;
             if (score > best_score) {
@@ -640,9 +668,23 @@ private:
     }
 
     // `pv`: this node is on the principal line, the chain of first moves from the root (each
-    // searched with the full window). This search has no null-window principal variation
-    // search, so "beta - alpha > 1" would hold almost everywhere and say nothing; the chain is
-    // the line the iteration reports, and nothing on it is pruned.
+    // searched with the full window). Without Pvs this search has no null-window principal
+    // variation search, so "beta - alpha > 1" would hold almost everywhere and say nothing; the
+    // chain is the line the iteration reports, and nothing on it is pruned. With Pvs it is still
+    // the chain of first moves: a move searched later (scout or full-window re-search) is not on it.
+    //
+    // Pvs (issue #89). The first move searched at a node (index 0) gets the node's window. Each later
+    // move gets (alpha, alpha + 1) first, with the same depth and the same flags as before, unless the
+    // node's own window is already that wide (beta = alpha + 1: nothing to scout). A scout that scores
+    // above alpha and below beta is searched again with (alpha, beta) at full depth; one that scores
+    // beta or more is a cut-off; one that scores alpha or less changes nothing, as a full-window search
+    // that fails low would not. A late-move reduction keeps its reduced null-window probe first; a
+    // probe that beats alpha is then searched at full depth with the null window (the scout), and
+    // only that result, if inside (alpha, beta), is searched with the full window. Without Pvs the
+    // probe goes straight to the full window, as before. Table probes and stores, mate distances,
+    // draw checks and the tie rule (a move replaces the best only with a strictly higher score) are
+    // untouched. The abort of a search inside a scout or a re-search is the abort of any node: the
+    // iteration is dropped and the last completed one is reported.
     int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true,
                 bool pv = false) {
         visit_node();
@@ -797,14 +839,37 @@ private:
                 reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
             }
             const bool child_pv = pv && index == 0;
+            // Pvs: a move after the first searched at a node whose window is wider than one gets a
+            // null-window scout first. In a null-window node the search already is one, so there is
+            // nothing to scout and nothing to search again.
+            const bool scout = pvs_ && index > 0 && beta - alpha > 1;
             ++index;
             int score;
             line_push(move);
             if (reduction) {
-                // Reduced probe with a null window; look again in full if it beats alpha.
+                // Reduced probe with a null window; look again at full depth if it beats alpha.
                 score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
                 if (score > alpha) {
+                    if (scout) {
+                        // Pvs: the order is reduced null window, full-depth null window, full window.
+                        score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
+                        pvs_stat_scout();
+                        if (score > alpha && score < beta) {
+                            pvs_stat_research();
+                            score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                            pvs_stat_research_done();
+                        }
+                    } else {
+                        score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                    }
+                }
+            } else if (scout) {
+                score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
+                pvs_stat_scout();
+                if (score > alpha && score < beta) {
+                    pvs_stat_research();
                     score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                    pvs_stat_research_done();
                 }
             } else {
                 score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, true, child_pv);

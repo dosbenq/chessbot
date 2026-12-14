@@ -1,0 +1,59 @@
+{
+ "options": "selective,see,rfp,futility,checkext,pvs",
+ "positions": 240,
+ "evaluation": "classic",
+ "by_depth": [
+  {
+   "depth": 2,
+   "nodes": 105671,
+   "scouts": 25989,
+   "researches": 1215,
+   "rate": 0.04675054830889992
+  },
+  {
+   "depth": 3,
+   "nodes": 407846,
+   "scouts": 60402,
+   "researches": 2490,
+   "rate": 0.04122380053640608
+  },
+  {
+   "depth": 4,
+   "nodes": 1078239,
+   "scouts": 110733,
+   "researches": 4442,
+   "rate": 0.040114509676428885
+  },
+  {
+   "depth": 5,
+   "nodes": 2480405,
+   "scouts": 182380,
+   "researches": 7329,
+   "rate": 0.04018532733852396
+  },
+  {
+   "depth": 6,
+   "nodes": 6046090,
+   "scouts": 297131,
+   "researches": 12272,
+   "rate": 0.04130164809461147
+  },
+  {
+   "depth": 7,
+   "nodes": 14177659,
+   "scouts": 469969,
+   "researches": 20056,
+   "rate": 0.042675155169809076
+  },
+  {
+   "depth": 8,
+   "nodes": 35492766,
+   "scouts": 728844,
+   "researches": 32352,
+   "rate": 0.044388099511006474
+  }
+ ],
+ "scouts": 1875448,
+ "researches": 80156,
+ "rate": 0.04273965473849448
+}
