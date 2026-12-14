@@ -1,0 +1,124 @@
+{
+  "what": "nodes per second of v2 vs v1 (same engine search, interleaved)",
+  "v1_weights": "eval_net.npz",
+  "v2_weights": "cand3_comp_dw_reg.npz",
+  "positions": 40,
+  "position_seed": 12345,
+  "node_budget_per_position": 2000,
+  "rounds": 10,
+  "single_process": true,
+  "timing": "process CPU time (primary; wall-clock ratio also recorded)",
+  "per_round": [
+    {
+      "v1_nps_cpu": 23714.2,
+      "v2_nps_cpu": 24011.0,
+      "v1_nps_wall": 23487.9,
+      "v2_nps_wall": 23686.5,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 23391.8,
+      "v2_nps_cpu": 23629.4,
+      "v1_nps_wall": 22866.6,
+      "v2_nps_wall": 23124.2,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 23388.9,
+      "v2_nps_cpu": 24755.0,
+      "v1_nps_wall": 22723.0,
+      "v2_nps_wall": 24599.4,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24539.2,
+      "v2_nps_cpu": 24872.2,
+      "v1_nps_wall": 24408.3,
+      "v2_nps_wall": 24736.0,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24352.3,
+      "v2_nps_cpu": 24359.1,
+      "v1_nps_wall": 24192.7,
+      "v2_nps_wall": 24189.4,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24464.8,
+      "v2_nps_cpu": 24288.0,
+      "v1_nps_wall": 24332.2,
+      "v2_nps_wall": 24172.8,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24111.9,
+      "v2_nps_cpu": 24237.1,
+      "v1_nps_wall": 23944.7,
+      "v2_nps_wall": 23833.9,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24942.1,
+      "v2_nps_cpu": 24434.0,
+      "v1_nps_wall": 24816.3,
+      "v2_nps_wall": 24301.0,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 24676.3,
+      "v2_nps_cpu": 24423.4,
+      "v1_nps_wall": 24540.1,
+      "v2_nps_wall": 24296.5,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    },
+    {
+      "v1_nps_cpu": 23401.5,
+      "v2_nps_cpu": 23103.9,
+      "v1_nps_wall": 23056.1,
+      "v2_nps_wall": 21950.1,
+      "v1_nodes": 80000,
+      "v2_nodes": 80253
+    }
+  ],
+  "median_v1_nps_cpu": 24232,
+  "median_v2_nps_cpu": 24324,
+  "ratio_v2_over_v1_cpu": {
+    "median": 1.0027,
+    "min": 0.9796,
+    "max": 1.0584
+  },
+  "ratio_v2_over_v1_wall": {
+    "median": 0.9976,
+    "min": 0.952,
+    "max": 1.0826
+  },
+  "load_average_1min_per_round": [
+    15.2,
+    14.7,
+    14.2,
+    13.2,
+    12.9,
+    12.6,
+    12.0,
+    11.7,
+    11.4,
+    11.1
+  ],
+  "cpu_count": 10,
+  "machine": "Darwin arm64, Python 3.12.15",
+  "v2_nodes_for_equal_time": {
+    "5000": 5014,
+    "20000": 20055
+  },
+  "commit": "2606c5a5454d024d34886da8be47c4c458023c11"
+}

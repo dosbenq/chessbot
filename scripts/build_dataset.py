@@ -360,6 +360,20 @@ def deepest(evals: list[dict]) -> dict:
     return max(evals, key=lambda e: (e["depth"], e.get("knodes", 0)))
 
 
+def shallowest(evals: list[dict]) -> dict:
+    """The shallowest stored evaluation (ties: fewer nodes)."""
+    return min(evals, key=lambda e: (e["depth"], e.get("knodes", 0)))
+
+
+def select_eval(evals: list[dict], eval_choice: str = "deepest") -> dict:
+    """Pick an evaluation from a Lichess record's ``evals`` list."""
+    if eval_choice == "deepest":
+        return deepest(evals)
+    if eval_choice == "shallowest":
+        return shallowest(evals)
+    raise ValueError(f"unknown eval_choice {eval_choice!r}; expected 'deepest' or 'shallowest'")
+
+
 def mate_outcome(board: chess.Board, line: str) -> str | None:
     """Play a mate principal variation out; return the colour that got mated, or None if it does not end in mate."""
     board = board.copy(stack=False)
@@ -371,7 +385,13 @@ def mate_outcome(board: chess.Board, line: str) -> str | None:
     return ("white" if board.turn == chess.WHITE else "black") if board.is_checkmate() else None
 
 
-def evaluate_line(line: bytes, evidence: dict, min_depth: int = MIN_DEPTH):
+def evaluate_line(
+    line: bytes,
+    evidence: dict,
+    min_depth: int = MIN_DEPTH,
+    eval_choice: str = "deepest",
+    quiet_only: bool = True,
+):
     """Parse and filter one database line.
 
     Returns ``(failed, record, info)``.  ``failed`` lists every filter the position fails, in
@@ -383,7 +403,7 @@ def evaluate_line(line: bytes, evidence: dict, min_depth: int = MIN_DEPTH):
     try:
         d = json.loads(line)
         fen = d["fen"]
-        best = deepest(d["evals"])
+        best = select_eval(d["evals"], eval_choice)
         depth = int(best["depth"])
         pv0 = best["pvs"][0]
         cp, mate = pv0.get("cp"), pv0.get("mate")
@@ -417,7 +437,7 @@ def evaluate_line(line: bytes, evidence: dict, min_depth: int = MIN_DEPTH):
             evidence["mate"][f"{who}:mate{'+' if mate > 0 else '-'}:{mated}_mated"] += 1
 
     failed = []
-    if board.is_check():
+    if quiet_only and board.is_check():
         failed.append("in_check")
     if depth < min_depth:
         failed.append("shallow")
@@ -426,7 +446,7 @@ def evaluate_line(line: bytes, evidence: dict, min_depth: int = MIN_DEPTH):
         move = board.parse_uci(pv0["line"].split()[0])
     except (ValueError, KeyError, IndexError):
         failed.append("no_best_move")
-    if move is not None and (board.is_capture(move) or move.promotion is not None):
+    if quiet_only and move is not None and (board.is_capture(move) or move.promotion is not None):
         failed.append("capture_or_promotion")
     bucket = None
     if not failed and cp is not None:
@@ -457,7 +477,11 @@ def process_frame(task: tuple) -> dict:
 
     import zstandard
 
-    path, offset, length, fraction, min_depth = task
+    if len(task) == 5:
+        path, offset, length, fraction, min_depth = task
+        eval_choice, quiet_only = "deepest", True
+    else:
+        path, offset, length, fraction, min_depth, eval_choice, quiet_only = task
     with open(path, "rb") as f:
         f.seek(offset + HEADER)
         data = f.read(length - HEADER)
@@ -476,7 +500,7 @@ def process_frame(task: tuple) -> dict:
         if line_hash(line[len(LINE_PREFIX) : line.index(b'"', len(LINE_PREFIX))]) >= threshold:
             continue
         counters["selected"] += 1
-        failed, record, info = evaluate_line(line, evidence, min_depth)
+        failed, record, info = evaluate_line(line, evidence, min_depth, eval_choice=eval_choice, quiet_only=quiet_only)
         for name in failed:
             counters["independent"][name] += 1
         if failed:
@@ -563,14 +587,26 @@ def histogram(values: np.ndarray, edges: list[int]) -> dict:
     return {f"[{edges[i]},{edges[i + 1]})": int(c) for i, c in enumerate(counts)}
 
 
-def build_dataset(data_dir: Path, fraction: float, min_depth: int, workers: int, limit_frames: int | None = None) -> dict:
+def build_dataset(
+    data_dir: Path,
+    fraction: float,
+    min_depth: int,
+    workers: int,
+    limit_frames: int | None = None,
+    eval_choice: str = "deepest",
+    quiet_only: bool = True,
+    dataset_dirname: str = D.DATASET_DIRNAME,
+) -> dict:
     state = load_state(data_dir)
     frames = list_frames(data_dir, state)
     if limit_frames:
         frames = frames[:limit_frames]
     if not frames:
         raise SystemExit(f"no cached frames under {data_dir / RAW_DIR}; run --stage fetch first")
-    tasks = [(path, offset, length, fraction, min_depth) for path, offset, length, _ in frames]
+    tasks = [
+        (path, offset, length, fraction, min_depth, eval_choice, quiet_only)
+        for path, offset, length, _ in frames
+    ]
     started = time.monotonic()
     results = []
     if workers <= 1:
@@ -601,16 +637,16 @@ def build_dataset(data_dir: Path, fraction: float, min_depth: int, workers: int,
 
     # Split by a hash of the position (its network input), so no input appears in two splits.
     split_ids = np.array([split_of(int(k)) for k in arrays["key"]])
-    out_dir = data_dir / D.DATASET_DIRNAME
+    out_dir = data_dir / dataset_dirname
     out_dir.mkdir(parents=True, exist_ok=True)
     split_sizes = {}
     for split in SPLITS:
         mask = split_ids == split
         split_sizes[split] = int(mask.sum())
-        save_array(D.array_path(data_dir, split, "x"), x[mask])
-        save_array(D.array_path(data_dir, split, "y"), arrays["y"][mask])
-        save_array(D.array_path(data_dir, split, "white_to_move"), arrays["white"][mask])
-        save_array(D.array_path(data_dir, split, "depth"), arrays["depth"][mask])
+        save_array(D.array_path(data_dir, split, "x", dataset_dirname=dataset_dirname), x[mask])
+        save_array(D.array_path(data_dir, split, "y", dataset_dirname=dataset_dirname), arrays["y"][mask])
+        save_array(D.array_path(data_dir, split, "white_to_move", dataset_dirname=dataset_dirname), arrays["white"][mask])
+        save_array(D.array_path(data_dir, split, "depth", dataset_dirname=dataset_dirname), arrays["depth"][mask])
 
     y, white, pieces, depth = arrays["y"], arrays["white"], arrays["pieces"], arrays["depth"]
     white_pov = np.where(white == 1, y, -y).astype(np.int32)
@@ -646,6 +682,9 @@ def build_dataset(data_dir: Path, fraction: float, min_depth: int, workers: int,
     report = {
         "config": {
             "min_depth": min_depth,
+            "eval_choice": eval_choice,
+            "quiet_only": quiet_only,
+            "dataset_dirname": dataset_dirname,
             "sample_fraction": fraction,
             "split_percent": SPLIT_PERCENT,
             "target_clip": F.TARGET_CLIP,
@@ -696,7 +735,10 @@ def main() -> int:
     parser.add_argument("--hard-cap", type=int, default=HARD_CAP_BYTES, help="never receive more than this many compressed bytes in total, over all runs")
     parser.add_argument("--seed", type=int, default=0, help="chooses the window offsets")
     parser.add_argument("--sample-fraction", type=float, default=SAMPLE_FRACTION, help="share of lines kept before filtering (hash of the FEN)")
-    parser.add_argument("--min-depth", type=int, default=MIN_DEPTH, help="minimum depth of the deepest evaluation")
+    parser.add_argument("--min-depth", type=int, default=MIN_DEPTH, help="minimum depth of the selected evaluation")
+    parser.add_argument("--eval-choice", choices=("deepest", "shallowest"), default="deepest", help="which eval entry to select when a position has multiple")
+    parser.add_argument("--include-non-quiet", action="store_true", help="keep positions in check or whose best move is a capture/promotion")
+    parser.add_argument("--dataset-dirname", default=D.DATASET_DIRNAME, help="subdirectory under --data-dir to write arrays to (default: dataset)")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="processes for the build stage; the output does not depend on it")
     parser.add_argument("--limit-frames", type=int, help="only decode this many frames (smoke tests)")
     args = parser.parse_args()
@@ -705,7 +747,16 @@ def main() -> int:
     if args.stage in ("all", "fetch"):
         fetch_all(data_dir, args.prefix_bytes, args.windows, args.window_bytes, args.hard_cap, args.seed)
     if args.stage in ("all", "build"):
-        build_dataset(data_dir, args.sample_fraction, args.min_depth, args.workers, args.limit_frames)
+        build_dataset(
+            data_dir,
+            args.sample_fraction,
+            args.min_depth,
+            args.workers,
+            args.limit_frames,
+            eval_choice=args.eval_choice,
+            quiet_only=not args.include_non_quiet,
+            dataset_dirname=args.dataset_dirname,
+        )
     return 0
 
 

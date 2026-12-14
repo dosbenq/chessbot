@@ -39,15 +39,30 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn.functional as F_nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from chessbot.nn.dataset import Split, load_split  # noqa: E402
-from chessbot.nn.features import NUM_FEATURES  # noqa: E402
+from chessbot.nn.dataset import DATASET_DIRNAME, Split, load_split  # noqa: E402
+from chessbot.nn.features import NUM_FEATURES, PAD, TARGET_CLIP  # noqa: E402
 from chessbot.nn.infer import HIDDEN_SIZES, NetworkEvaluator  # noqa: E402
 from chessbot.nn.model import DEFAULT_K, EvalNet  # noqa: E402
 
 PIECE_CP = np.array([100.0, 300.0, 300.0, 500.0, 900.0, 0.0], dtype=np.float32)  # kings cancel anyway
+
+
+def material_lookup_table(device: torch.device) -> torch.Tensor:
+    """Lookup table (PAD + 1,) returning centipawn piece value for own-piece indices ``0..383``."""
+    table = np.zeros(PAD + 1, dtype=np.float32)
+    idx = np.arange(384, dtype=np.int32)
+    piece = np.minimum(idx // 64, 5)
+    table[:384] = PIECE_CP[piece]
+    return torch.from_numpy(table).to(device)
+
+
+def torch_material_diff_cp(rows: torch.Tensor, mat_table: torch.Tensor) -> torch.Tensor:
+    """Plain material count in cp (side to move minus opponent), vectorized on ``rows`` ``(B, 2, 32)``."""
+    return mat_table[rows[:, 0]].sum(dim=1) - mat_table[rows[:, 1]].sum(dim=1)
 
 
 def pick_device(name: str) -> torch.device:
@@ -102,6 +117,73 @@ def evaluate(net: EvalNet, split: Split, device: torch.device, k: float, limit: 
     return {"loss": sq / n, "mae_cp": ab / n, "rmse_cp": math.sqrt(sq_cp / n), "n": n}
 
 
+@torch.no_grad()
+def evaluate_detailed(net: EvalNet, split: Split, device: torch.device, k: float, limit: int | None = None) -> dict:
+    """Overall and slice metrics (material balance, compensation, overconfidence, STM offset)."""
+    net.eval()
+    n = len(split) if limit is None else min(limit, len(split))
+    preds = np.empty(n, dtype=np.float32)
+    preds_flip = np.empty(n, dtype=np.float32)
+    mat = np.empty(n, dtype=np.float32)
+    for start in range(0, n, 65536):
+        end = min(start + 65536, n)
+        x_np = np.asarray(split.x[start:end])
+        mat[start:end] = material_diff_cp(x_np)
+        rows = torch.from_numpy(x_np.astype(np.int64)).to(device)
+        preds[start:end] = net(rows[:, 0], rows[:, 1]).cpu().numpy()
+        preds_flip[start:end] = net(rows[:, 1], rows[:, 0]).cpu().numpy()
+    net.train()
+
+    y = np.asarray(split.y[:n], dtype=np.float32)
+    rp = 1.0 / (1.0 + np.exp(-np.clip(preds, -80 * k, 80 * k) / k))
+    ry = 1.0 / (1.0 + np.exp(-np.clip(y, -80 * k, 80 * k) / k))
+    sq = (rp - ry) ** 2
+    ab = np.abs(preds - y)
+    sq_cp = (preds - y) ** 2
+    stm_sum = preds + preds_flip
+
+    def summarize(mask: np.ndarray) -> dict:
+        cnt = int(mask.sum())
+        if cnt == 0:
+            return {"n": 0}
+        return {
+            "n": cnt,
+            "share_pct": round(100.0 * cnt / n, 2),
+            "loss": round(float(sq[mask].mean()), 6),
+            "mae_cp": round(float(ab[mask].mean()), 2),
+            "rmse_cp": round(float(np.sqrt(sq_cp[mask].mean())), 2),
+            "mean_mat_cp": round(float(mat[mask].mean()), 1),
+            "mean_y_cp": round(float(y[mask].mean()), 1),
+            "mean_pred_cp": round(float(preds[mask].mean()), 1),
+            "bias_cp": round(float((preds[mask] - y[mask]).mean()), 1),
+            "pred_ge500_pct": round(float(100.0 * (preds[mask] >= 500.0).mean()), 3),
+            "pred_ge500_while_y_le0_pct": round(float(100.0 * ((preds[mask] >= 500.0) & (y[mask] <= 0.0)).mean()), 3),
+        }
+
+    comp = y - mat
+    slices = {
+        "overall": summarize(np.ones(n, dtype=bool)),
+        "behind_all": summarize(mat < 0),
+        "behind_6plus": summarize(mat <= -600),
+        "behind_3to5": summarize((mat > -600) & (mat <= -300)),
+        "behind_1to2": summarize((mat > -300) & (mat < 0)),
+        "behind_3plus": summarize(mat <= -300),
+        "level": summarize(mat == 0),
+        "ahead_all": summarize(mat > 0),
+        "behind_no_comp": summarize((mat < 0) & (comp < 100)),
+        "behind_mod_comp": summarize((mat < 0) & (comp >= 100) & (comp < 300)),
+        "behind_strong_comp": summarize((mat < 0) & (comp >= 300) & (comp < 600)),
+        "behind_huge_comp": summarize((mat < 0) & (comp >= 600)),
+    }
+    return {
+        "slices": slices,
+        "stm_offset_mean_cp": round(float(stm_sum.mean()), 2),
+        "stm_offset_median_cp": round(float(np.median(stm_sum)), 2),
+        "pred_ge500_behind_count": int(((preds >= 500.0) & (mat < 0)).sum()),
+        "pred_ge500_behind_3plus_count": int(((preds >= 500.0) & (mat <= -300)).sum()),
+    }
+
+
 def material_diff_cp(x: np.ndarray) -> np.ndarray:
     """Plain material count (100/300/300/500/900) in cp, side to move minus other side, from the features."""
     total = np.zeros(len(x), dtype=np.float32)
@@ -136,14 +218,62 @@ def reference_losses(train: Split, other: Split, k: float) -> dict:
     }
 
 
+def compute_targets_and_weights(
+    y: torch.Tensor,
+    mat_cp: torch.Tensor,
+    *,
+    mat_blend: float = 0.0,
+    mat_scale: float = 1.0,
+    comp_downweight: float = 0.0,
+    comp_margin: float = 250.0,
+    comp_min_weight: float = 0.05,
+    comp_exclude: float | None = None,
+    disagree_downweight: float = 0.0,
+    disagree_margin: float = 400.0,
+    behind_weight: float = 1.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute adjusted training targets and per-example weights from material balance."""
+    y_target = y
+    if mat_blend > 0.0:
+        mat_target = torch.clamp(mat_scale * mat_cp, -float(TARGET_CLIP), float(TARGET_CLIP))
+        y_target = (1.0 - mat_blend) * y + mat_blend * mat_target
+
+    weights = torch.ones_like(y)
+    behind = mat_cp < 0.0
+    if behind_weight != 1.0:
+        weights = torch.where(behind, weights * behind_weight, weights)
+    if comp_downweight > 0.0:
+        excess = torch.clamp((y - mat_cp) - comp_margin, min=0.0)
+        comp_w = torch.clamp(1.0 / (1.0 + (excess / comp_downweight) ** 2), min=comp_min_weight)
+        weights = torch.where(behind, weights * comp_w, weights)
+    if comp_exclude is not None:
+        drop = behind & ((y - mat_cp) >= comp_exclude)
+        weights = torch.where(drop, torch.zeros_like(weights), weights)
+    if disagree_downweight > 0.0:
+        dis = torch.clamp((y - mat_cp).abs() - disagree_margin, min=0.0)
+        weights = weights * torch.clamp(1.0 / (1.0 + (dis / disagree_downweight) ** 2), min=comp_min_weight)
+    return y_target, weights
+
+
 def train(args, train_split: Split, val_split: Split, hidden: int, device: torch.device, log) -> tuple[EvalNet, list]:
     torch.manual_seed(args.seed)
     net = EvalNet(hidden, args.mode).to(device)
-    opt = torch.optim.Adam(net.parameters(), lr=args.lr)
+    if args.weight_decay > 0.0:
+        opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    else:
+        opt = torch.optim.Adam(net.parameters(), lr=args.lr)
+    mat_table = material_lookup_table(device)
     n_train = len(train_split) if args.train_limit is None else min(args.train_limit, len(train_split))
     steps_per_epoch = n_train // args.batch_size
     total = steps_per_epoch * args.epochs
     warmup = min(200, total // 10)
+    uses_reweighting = (
+        args.mat_blend > 0.0
+        or args.comp_downweight > 0.0
+        or args.comp_exclude is not None
+        or args.disagree_downweight > 0.0
+        or args.behind_weight != 1.0
+    )
 
     def lr_at(step: int) -> float:
         if step < warmup:
@@ -162,7 +292,35 @@ def train(args, train_split: Split, val_split: Split, hidden: int, device: torch
             for group in opt.param_groups:
                 group["lr"] = lr_at(step)
             pred = net(rows[:, 0], rows[:, 1])
-            loss = ((to_result(pred, args.k) - to_result(y, args.k)) ** 2).mean()
+            if uses_reweighting:
+                mat_cp = torch_material_diff_cp(rows, mat_table)
+                y_target, w = compute_targets_and_weights(
+                    y,
+                    mat_cp,
+                    mat_blend=args.mat_blend,
+                    mat_scale=args.mat_scale,
+                    comp_downweight=args.comp_downweight,
+                    comp_margin=args.comp_margin,
+                    comp_min_weight=args.comp_min_weight,
+                    comp_exclude=args.comp_exclude,
+                    disagree_downweight=args.disagree_downweight,
+                    disagree_margin=args.disagree_margin,
+                    behind_weight=args.behind_weight,
+                )
+                sq_err = (to_result(pred, args.k) - to_result(y_target, args.k)) ** 2
+                w_sum = w.sum()
+                loss = (sq_err * w).sum() / torch.clamp(w_sum, min=1.0)
+            else:
+                y_target = y
+                loss = ((to_result(pred, args.k) - to_result(y_target, args.k)) ** 2).mean()
+            if args.cp_loss_weight > 0.0:
+                loss = loss + args.cp_loss_weight * F_nn.smooth_l1_loss(
+                    pred / args.k, y_target / args.k, beta=0.5
+                )
+            if args.stm_sym_weight > 0.0:
+                pred_flip = net(rows[:, 1], rows[:, 0])
+                stm_loss = (((pred + pred_flip - args.stm_target_cp) / args.k) ** 2).mean()
+                loss = loss + args.stm_sym_weight * stm_loss
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
@@ -214,26 +372,50 @@ def git_commit() -> str:
         return "unknown"
 
 
+def default_provenance_path(export_path: Path) -> Path:
+    """Keep v1's PROVENANCE.json intact when exporting candidate or v2 weights."""
+    if export_path.name == "eval_net.npz":
+        return export_path.with_name("PROVENANCE.json")
+    return export_path.with_name(f"PROVENANCE_{export_path.stem}.json")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-dir", default="data", help="directory holding dataset/ (read only) and runs/")
+    parser.add_argument("--dataset-dirname", default=DATASET_DIRNAME, help="train dataset subdirectory under --data-dir")
+    parser.add_argument("--eval-dataset-dirname", default=None, help="val/test dataset subdirectory (defaults to --dataset-dirname)")
     parser.add_argument("--hidden", type=int, default=128, choices=HIDDEN_SIZES)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=16384)
     parser.add_argument("--lr", type=float, default=2e-3)
+    parser.add_argument("--weight-decay", type=float, default=0.0)
     parser.add_argument("--k", type=float, default=DEFAULT_K, help="expected-result scale, cp")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="auto", help="auto, mps or cpu")
     parser.add_argument("--mode", default="dense", choices=("bag", "dense"), help="first-layer implementation")
     parser.add_argument("--train-limit", type=int, default=None, help="use only this many training positions")
     parser.add_argument("--val-limit", type=int, default=None)
+    parser.add_argument("--mat-blend", type=float, default=0.0, help="blend target toward clipped material diff in [0, 1]")
+    parser.add_argument("--mat-scale", type=float, default=1.0, help="multiplier applied to material diff for --mat-blend")
+    parser.add_argument("--comp-downweight", type=float, default=0.0, help="scale cp for down-weighting compensation when behind in material")
+    parser.add_argument("--comp-margin", type=float, default=250.0, help="free margin (y - mat) in cp before compensation down-weighting starts")
+    parser.add_argument("--comp-min-weight", type=float, default=0.05, help="minimum weight for down-weighted examples")
+    parser.add_argument("--comp-exclude", type=float, default=None, help="hard-exclude behind positions where y - mat >= threshold")
+    parser.add_argument("--disagree-downweight", type=float, default=0.0, help="symmetric scale cp for down-weighting |y - mat| disagreement")
+    parser.add_argument("--disagree-margin", type=float, default=400.0, help="free margin |y - mat| before symmetric down-weighting starts")
+    parser.add_argument("--behind-weight", type=float, default=1.0, help="weight multiplier for behind-in-material positions")
+    parser.add_argument("--stm-sym-weight", type=float, default=0.0, help="regularization weight for pred(us,them)+pred(them,us)")
+    parser.add_argument("--stm-target-cp", type=float, default=40.0, help="target sum pred(us,them)+pred(them,us) in cp")
+    parser.add_argument("--cp-loss-weight", type=float, default=0.0, help="optional SmoothL1 centipawn loss weight")
     parser.add_argument("--compare", action="store_true", help="train every allowed hidden size, report, export nothing")
     parser.add_argument("--export", default=None, help="write the final weights (npz) here")
+    parser.add_argument("--provenance", default=None, help="optional path for the provenance JSON")
     parser.add_argument("--final", action="store_true", help="after training: references and the one test-split evaluation")
     parser.add_argument("--name", default=None, help="run name under <data-dir>/runs/")
     args = parser.parse_args()
 
     data_dir = Path(args.data_dir)
+    eval_dirname = args.eval_dataset_dirname or args.dataset_dirname
     device = pick_device(args.device)
     name = args.name or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     run_dir = data_dir / "runs" / name
@@ -247,8 +429,8 @@ def main() -> None:
         log_file.flush()
 
     np.random.seed(args.seed)
-    train_split = load_split(data_dir, "train")
-    val_split = load_split(data_dir, "val")
+    train_split = load_split(data_dir, "train", dataset_dirname=args.dataset_dirname)
+    val_split = load_split(data_dir, "val", dataset_dirname=eval_dirname)
     log({"device": str(device), "train": len(train_split), "val": len(val_split), "args": vars(args)})
 
     if args.compare:
@@ -265,35 +447,36 @@ def main() -> None:
     torch.save({"state": net.state_dict(), "hidden": args.hidden, "args": vars(args)}, run_dir / "model.pt")
 
     val = evaluate(net, val_split, device, args.k)
-    result = {"final_val": val, "train_seconds": round(seconds, 1)}
+    val_detailed = evaluate_detailed(net, val_split, device, args.k)
+    result = {"final_val": val, "val_detailed": val_detailed, "train_seconds": round(seconds, 1)}
     export_path = Path(args.export) if args.export else None
     result["parity"] = export_and_check(net, val_split, args.k, export_path)
 
     if args.final:
         refs = reference_losses(train_split, val_split, args.k)
         result["val_references"] = refs
-        test_split = load_split(data_dir, "test")
+        test_split = load_split(data_dir, "test", dataset_dirname=eval_dirname)
         result["test"] = evaluate(net, test_split, device, args.k)  # the one and only test evaluation
+        result["test_detailed"] = evaluate_detailed(net, test_split, device, args.k)
         result["test_references"] = reference_losses(train_split, test_split, args.k)
         result["test_references"]["material_scale_note"] = "scale fitted on train only"
     log({"result": result})
 
     if export_path is not None:
+        prov_path = Path(args.provenance) if args.provenance else default_provenance_path(export_path)
         provenance = {
             "data_source": "Lichess evaluation database (CC0), https://database.lichess.org/#evals, "
-            "prepared by scripts/build_dataset.py (#32); labels are the deepest stored evaluation, side to move's view",
-            "dataset_built": "2026-12 (see pull request #34 report)",
+            "prepared by scripts/build_dataset.py (#32 / #57); targets are side to move's view",
+            "train_dataset_dirname": args.dataset_dirname,
+            "eval_dataset_dirname": eval_dirname,
             "positions_train": len(train_split),
             "positions_val": len(val_split),
-            "filters": "legal; side to move not in check; depth >= 20; best move not a capture/promotion; duplicates removed; "
-            "split by hash of the input (90/5/5); targets clipped to +-2000 cp, mates = +-2000",
             "architecture": f"768 -> {args.hidden} (shared, sum of <=32 rows + bias, both perspectives) -> clip[0,1] -> concat 2x{args.hidden} -> 1; output x400 cp",
             "hidden": args.hidden,
             "parameters": net.parameter_count(),
             "loss": f"MSE of sigmoid(cp/{args.k}) (expected result), K={args.k}",
-            "training_command": "uv run --group train python scripts/train_nn.py "
-            f"--data-dir data --hidden {args.hidden} --epochs {args.epochs} --batch-size {args.batch_size} --lr {args.lr} "
-            f"--k {args.k} --seed {args.seed} --mode {args.mode} --export chessbot/nn/weights/eval_net.npz --final",
+            "training_command": "uv run --group train python scripts/train_nn.py " + " ".join(sys.argv[1:]),
+            "args": vars(args),
             "seed": args.seed,
             "device": str(device),
             "train_seconds": round(seconds, 1),
@@ -302,7 +485,8 @@ def main() -> None:
             "trained_at_commit": git_commit(),
             "trained_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         }
-        export_path.with_name("PROVENANCE.json").write_text(json.dumps(provenance, indent=2) + "\n")
+        prov_path.parent.mkdir(parents=True, exist_ok=True)
+        prov_path.write_text(json.dumps(provenance, indent=2) + "\n")
 
 
 if __name__ == "__main__":
