@@ -3,7 +3,8 @@
 Binds to 127.0.0.1. API (JSON unless stated):
 
     GET  /api/config                         opponents, colours, pre-move geometry
-    POST /api/games          {color, preset, replaces, analysis}   start a game
+    POST /api/games          {color, preset, replaces, analysis, time}   start a game;
+                                             time is null (no clock) or {base_ms, inc_ms}
     GET  /api/games/<id>                     the game's state
     GET  /api/games/<id>/events              server-sent events: the state now,
                                              then again on every change
@@ -34,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .clock import parse_time_control
 from .service import GameError, GameService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -238,8 +240,13 @@ class Web2Handler(BaseHTTPRequestHandler):
                 raise GameError("bad_request", "Content-Type must be application/json", 415)
             data = self._read_json()
             if path == "/api/games":
+                try:
+                    control = parse_time_control(data.get("time"))
+                except ValueError as exc:
+                    raise GameError("bad_request", str(exc)) from None
                 state = service.new_game(self._str(data, "color", "random"), self._str(data, "preset", None),
-                                         self._str(data, "replaces", None), self._bool(data, "analysis"))
+                                         self._str(data, "replaces", None), self._bool(data, "analysis"),
+                                         time_control=control)
                 self._send_json(state)
                 return
             match = GAME_PATH.match(path)

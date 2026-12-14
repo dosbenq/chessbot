@@ -76,9 +76,74 @@ SIGTERM.
   because the opponent's reply could arrive while it is open. It promotes to the
   piece chosen under Settings, "Pre-moves promote to" (a queen by default). The
   status line shows the piece while the pre-move waits.
+* **Clocks (#173).** Choose the time in the New game card: no clock (the default), 1 min,
+  3 min, 3 min + 2 s, 5 min, 10 min, 10 min + 5 s, 15 min + 10 s, or Custom (15 seconds
+  to 180 minutes each, 0 to 60 seconds added a move). A rematch keeps the game's time
+  control. Both sides have a clock beside their name; the one that is running is
+  outlined.
+  * **The server keeps the time.** It charges each side the time between the moment its
+    clock started and the moment its move reached the server, using its own monotonic
+    clock. Every state it sends carries both times as of the moment the state was made,
+    and which clock runs. The page counts the running clock down from there and is
+    corrected by every new state, so a reload, a reconnect or a second tab shows the
+    right time. The page never decides that time is up.
+  * **Rules.** White's first move is not timed; the clocks start once it is made. After
+    every timed move the increment is added. Your clock stops on the screen the moment
+    you move (the server charges you up to the moment your move arrives, a few
+    milliseconds later).
+  * **Running out of time.** The server sets a timer for the moment the running side's
+    time would run out, and also checks on every request. When it runs out the game
+    ends at once and the banner says so: "You ran out of time" or "<bot> ran out of
+    time". If the side with time left cannot possibly checkmate (python-chess
+    `has_insufficient_material`, for example a bare king), it is a draw, and the banner
+    says that too. A move that reaches the server after its side's time ran out does
+    not count.
+  * **Pre-moves cost no time.** A pre-move is played the instant the bot's reply
+    arrives, so your clock is charged nothing for it and gets its increment.
+  * **Take back gives no time back (decision).** Both clocks keep what they show, and
+    the side to move (you) runs from the moment of the take back. Giving time back
+    would let a player think on the bot's clock and then undo. Taking back to the
+    starting position stops the clocks again until white's first move. A game lost on
+    time cannot be taken back.
+  * **Low time.** When your time falls under 10% of the starting time (at least 10
+    seconds, at most 30), your clock turns red and a short double beep plays once.
+    Under 20 seconds it shows tenths.
+* **The bot plays to its clock.** The search never reads a clock (AGENTS.md,
+  fair-play rules). A separate layer, `chessbot/web2/clock.py`, turns the bot's
+  remaining time and increment into a node budget for each move, and the engine is
+  asked for exactly that many nodes:
+  * **Speed.** At start-up the launcher measures the compiled core on this machine:
+    three positions (opening, middlegame, endgame) at 200,000 nodes each, and the fixed
+    cost of a move as a one-node search. Speed = the median nodes per second. After
+    each move the bot plays, the speed of that move is folded in: a slower move counts
+    at once, a faster one by a fifth, and the budget uses the slower of the start-up
+    and recent figures. (Measured here, heavily loaded machine: about 840,000 nodes a
+    second, under 1 ms fixed cost.) This is a measurement taken around the search, not
+    a clock inside it.
+  * **Budget.** With `left` ms on the bot's clock and an increment of `inc` ms:
+
+    ```
+    usable    = left - 700                       (a reserve that is never planned for)
+    move time = min(usable / 30 + 0.75 * inc,  usable / 4),  and 0 if usable <= 0
+    nodes     = (move time - fixed cost) / 1000 * speed * 0.6
+    budget    = between 64 and the level's own node budget
+    ```
+
+    The 0.6 plans with 60% of the measured speed, so a machine that slows down by 40%
+    still keeps to the plan; the 700 ms reserve covers starting each search, the server's
+    own work and a slow moment. With almost no time left the bot plays 64-node moves,
+    which take a few milliseconds. A test plays this rule over 150 moves against an engine
+    40% slower than measured with twice the fixed cost, at 15 s, 1 min and 3 + 2: the bot
+    never runs out. The budget is worked out when the bot starts thinking, after any wait
+    for its engine, from the time it has left at that moment. The page shows nothing of
+    it; the state carries it as `think_nodes`.
+  * **Without a clock** the bot plays at its level's own budget, exactly as before.
+  * An opponent given with `--player` that cannot take a budget (any arena spec) plays
+    at its fixed limit even in a timed game, and can lose on time.
 * **Results.** The banner and the status card show every ending in words:
   checkmate, stalemate, insufficient material, repetition, the fifty- and
-  seventy-five-move rules, resignation, an abandoned game (no winner is announced),
+  seventy-five-move rules, resignation, running out of time (a loss, or a draw when
+  the other side cannot mate), an abandoned game (no winner is announced),
   and an opponent that crashed, returned an illegal move or did not answer in time.
   The full text can always be read in the status card, without hovering.
 * **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and six
@@ -293,6 +358,15 @@ needs no new dependency.
     analysis while it is off, a stale result not delivered, earlier positions on
     request, the opponent's moves and node counts identical with the bar on and off,
     and nothing left queued for finished or evicted games;
+  * the clocks, with a fake clock: time runs only for the side to move; the
+    increment is added after a move; the first move is untimed; a flag fall loses, a
+    late move is refused, and against a bare king it is a draw (both ways round); the
+    bot's own flag fall, with its late answer ignored; a pre-move costs no time and gets
+    the increment; take back gives no time back; a reconnect gets times as of the moment
+    the state was made, and counting down from there gives the true time; the bot's
+    budget shrinks as its clock runs down, is capped by the level, and the bot never
+    runs out of time through its own slowness; a real timer ends a game with no request;
+    the time controls offered over HTTP and a bad one refused;
   * the game review: refused while the game is in progress; its values equal
     independent calls to the same engine at the same budget; the labels follow the
     thresholds; a replaced game's review is cancelled and its thread ends; and a

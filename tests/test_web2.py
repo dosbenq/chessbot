@@ -1212,3 +1212,310 @@ def test_the_temporary_network_folder_is_removed_on_sigterm(tmp_path):
             proc.kill()
     assert proc.returncode == 0
     assert not list(tmp_path.glob("chessbot-web2-net-*"))
+
+
+# ------------------------------------------------------------ clocks (#173)
+
+from chessbot.web2.clock import (  # noqa: E402
+    RESERVE_MS,
+    EngineSpeed,
+    GameClock,
+    TimeControl,
+    move_time_ms,
+    node_budget,
+    parse_time_control,
+)
+
+
+class FakeTime:
+    """A clock the test moves by hand: ``now`` in monotonic seconds, ``wall`` in epoch seconds."""
+
+    def __init__(self):
+        self.t = 1000.0
+
+    def now(self):
+        return self.t
+
+    def wall(self):
+        return 1_700_000_000.0 + self.t
+
+    def advance(self, seconds):
+        self.t += seconds
+
+
+class BudgetBot:
+    """Plays like Scripted, takes a node budget per move and records it (no real search)."""
+
+    def __init__(self, moves=(), cap=1_000_000, nps=1_000_000.0):
+        self.name = "budget"
+        self.moves = list(moves)
+        self.nodes = cap
+        self.speed = EngineSpeed(nps, overhead_ms=5.0)
+        self.budgets: list[int] = []
+        self.gate = None
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        return self.choose_move_nodes(board, self.nodes)
+
+    def choose_move_nodes(self, board, nodes):
+        self.budgets.append(nodes)
+        if self.gate is not None:
+            assert self.gate.wait(10)
+            self.gate.clear()
+        while self.moves:
+            move = chess.Move.from_uci(self.moves.pop(0))
+            if move in board.legal_moves:
+                return move
+        return next(iter(board.legal_moves))
+
+
+def clock_service(player, clock):
+    presets = [Preset("p0", "Bot", "p0", player)]
+    return GameService(presets, rng=random.Random(1), now=clock.now, wall=clock.wall, timers=False)
+
+
+def times(service, gid):
+    c = service.state(gid)["game"]["clock"]
+    return c["white_ms"], c["black_ms"], c["running"]
+
+
+def test_time_controls_are_parsed_and_checked():
+    assert parse_time_control(None) is None
+    assert parse_time_control({"base_ms": 180_000, "inc_ms": 2_000}) == TimeControl(180_000, 2_000)
+    assert TimeControl(180_000, 2_000).label == "3 min + 2 s" and TimeControl(60_000).label == "1 min"
+    for bad in ({"base_ms": 1000}, {"base_ms": "60"}, {"base_ms": 60_000, "inc_ms": -1}, {"base_ms": 60_000, "inc_ms": 120_000}, 5):
+        with pytest.raises(ValueError):
+            parse_time_control(bad)
+
+
+def test_clock_runs_only_for_the_side_to_move_and_adds_the_increment():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5", "b8c6"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000, 2_000))["game"]["id"]
+    assert times(service, gid) == (60_000, 60_000, None)  # nothing runs before white's first move
+    clock.advance(7)
+    service.move(gid, "e2e4", ply=0)  # white's first move is not timed
+    assert times(service, gid) == (60_000, 60_000, "black")
+    clock.advance(5)  # the bot thinks for five seconds
+    assert times(service, gid) == (60_000, 55_000, "black")
+    bot.gate.set()
+    assert service.wait_idle(gid)
+    assert times(service, gid) == (60_000, 57_000, "white")  # 60 - 5 + 2
+    clock.advance(3)
+    assert times(service, gid) == (57_000, 57_000, "white")
+    service.move(gid, "g1f3", ply=2)
+    assert times(service, gid)[0] == 59_000 and times(service, gid)[2] == "black"  # 60 - 3 + 2
+    bot.gate.set()
+    assert service.wait_idle(gid)
+
+
+def test_human_flag_fall_loses_and_a_late_move_is_refused():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(60.5)
+    with pytest.raises(GameError) as err:
+        service.move(gid, "g1f3", ply=2)
+    assert err.value.code == "game_over"
+    status = service.state(gid)["game"]["status"]
+    assert status["reason"] == "timeout" and status["winner"] == "bot" and status["result"] == "0-1"
+    assert "You ran out of time" in status["text"]
+    assert times(service, gid) == (0, 60_000, None)
+
+
+def test_flag_found_by_the_clock_check_without_any_request():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    version = service._games[gid].version
+    clock.advance(61)
+    service.check_clocks()
+    game = service._games[gid]
+    assert game.over and game.ended == "time" and game.version > version  # pushed on the event stream
+
+
+def test_flag_fall_against_a_side_that_cannot_mate_is_a_draw():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    with service._lock:  # set a position: white (the human) has a rook, black a bare king
+        game = service._games[gid]
+        game.board = chess.Board("8/8/4k3/8/8/8/4K3/4R3 w - - 0 60")
+        game.clock.start(chess.WHITE, clock.now())
+    clock.advance(61)
+    service.check_clocks()
+    status = service.state(gid)["game"]["status"]
+    assert status["result"] == "1/2-1/2" and status["reason"] == "timeout_vs_insufficient"
+    assert "too little material" in status["text"]
+    # The other way round: the bare king's side runs out against the rook: a win.
+    gid = service.new_game("black", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    with service._lock:
+        game = service._games[gid]
+        game.board = chess.Board("8/8/4k3/8/8/8/4K3/4R3 b - - 0 60")
+        game.thinking = False
+        game.epoch += 1
+        game.clock.start(chess.BLACK, clock.now())
+    clock.advance(61)
+    service.check_clocks()
+    status = service.state(gid)["game"]["status"]
+    assert status["result"] == "1-0" and status["winner"] == "bot"
+
+
+def test_bot_flag_fall_ends_the_game_and_its_late_answer_is_ignored():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    clock.advance(70)
+    service.check_clocks()
+    bot.gate.set()
+    assert wait_until(lambda: not service._games[gid].thinking)
+    state = service.state(gid)["game"]
+    assert state["status"]["reason"] == "timeout" and state["status"]["winner"] == "human"
+    assert ucis({"game": state}) == ["e2e4"]
+
+
+def test_premove_costs_no_time_and_gets_the_increment():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5"])
+    bot.gate = threading.Event()
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(180_000, 2_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    clock.advance(1)
+    service.premove(gid, "g1f3", ply=1)
+    clock.advance(3)
+    bot.gate.set()
+    assert wait_until(lambda: len(service._games[gid].board.move_stack) >= 3)
+    white, black, running = times(service, gid)
+    assert white == 182_000  # the pre-move took no time, and the increment was added
+    assert black == 180_000 - 4_000 + 2_000 and running == "black"
+    bot.gate.set()
+    assert service.wait_idle(gid)
+
+
+def test_takeback_gives_no_time_back_and_the_side_to_move_runs():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5", "b8c6"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(10)
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    clock.advance(4)
+    before = times(service, gid)
+    service.takeback(gid)
+    after = times(service, gid)
+    assert after == before and after[2] == "white"
+    clock.advance(2)
+    assert times(service, gid)[0] == before[0] - 2_000
+    service.takeback(gid)  # back to the start: white's first move is untimed again
+    assert times(service, gid)[2] is None
+
+
+def test_reconnect_gets_times_as_of_the_moment_the_state_was_made():
+    clock = FakeTime()
+    service = clock_service(BudgetBot(["e7e5"]), clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    clock.advance(2)
+    _, body = service.state_json(gid)
+    first = json.loads(body)["game"]["clock"]
+    clock.advance(5)  # nothing happened in between: a reconnect gets the same body ...
+    _, again = service.state_json(gid)
+    second = json.loads(again)["game"]["clock"]
+    assert second == first
+    # ... and counting down from its own stamp gives the true time now.
+    now_wall_ms = clock.wall() * 1000
+    assert first["white_ms"] - (now_wall_ms - first["as_of"]) == pytest.approx(60_000 - 7_000, abs=1)
+
+
+def test_bot_budget_shrinks_as_its_clock_runs_down_and_is_capped_by_the_level():
+    speed = EngineSpeed(1_000_000, overhead_ms=5)
+    budgets = [node_budget(left, 0, speed, cap=10**9) for left in (300_000, 60_000, 20_000, 5_000, 1_000, 200)]
+    assert budgets == sorted(budgets, reverse=True) and budgets[0] > budgets[-1]
+    assert node_budget(300_000, 0, speed, cap=50_000) == 50_000
+    assert node_budget(200, 0, speed, cap=50_000) == 64  # almost no time left: the smallest budget
+    assert node_budget(10_000, 5_000, speed, cap=10**9) > node_budget(10_000, 0, speed, cap=10**9)
+    # A slower move seen in play lowers the speed used at once; a faster one only a little.
+    speed.observe(200_000, 405)
+    assert speed.nps == pytest.approx(500_000)
+    speed.observe(1_000_000, 505)
+    assert speed.nps < 1_000_000
+
+
+def test_service_gives_the_bot_a_smaller_budget_with_less_time():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5", "b8c6", "g8f6"], cap=10**9)
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(120_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    with service._lock:
+        service._games[gid].clock.left_ms[chess.BLACK] = 10_000.0
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    assert bot.budgets[1] < bot.budgets[0]
+    assert service.state(gid)["game"]["think_nodes"] == bot.budgets[1]
+    # Without a clock the bot plays at its level's own budget.
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    assert bot.budgets[-1] == bot.nodes and service.state(gid)["game"]["clock"] is None
+
+
+@pytest.mark.parametrize("control", [TimeControl(60_000), TimeControl(15_000), TimeControl(180_000, 2_000)])
+def test_the_bot_never_runs_out_of_time_through_its_own_slowness(control):
+    """Play out the time manager over a 150-move game against an engine that is 40% slower
+    than measured and pays its fixed cost twice over: the bot keeps time in hand."""
+    speed = EngineSpeed(1_500_000, overhead_ms=8)
+    clock = GameClock(control)
+    t = 0.0
+    clock.start(chess.BLACK, t)
+    for _ in range(150):
+        nodes = node_budget(clock.left(chess.BLACK, t), control.inc_ms, speed, cap=10**9)
+        spent = 2 * speed.overhead_ms + nodes / (0.6 * speed.measured_nps) * 1000
+        t += spent / 1000
+        assert clock.moved(chess.BLACK, t), "the bot lost on time"
+        clock.start(chess.BLACK, t)  # (the human's time does not matter here)
+    assert clock.left(chess.BLACK, t) > 0
+    assert move_time_ms(RESERVE_MS, 0) == 0  # the reserve is never planned for
+
+
+def test_http_time_control(server):
+    srv, service, _ = server
+    status, body, _ = call(srv, "GET", "/api/config")
+    config = json.loads(body)
+    assert [c["id"] for c in config["time_controls"]] == ["60+0", "180+0", "180+2", "300+0", "600+0", "600+5", "900+10"]
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "preset": "p1", "time": {"base_ms": 300_000, "inc_ms": 3_000}})
+    clock = json.loads(body)["game"]["clock"]
+    assert status == 200 and clock["base_ms"] == 300_000 and clock["inc_ms"] == 3_000 and clock["running"] is None
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "time": {"base_ms": 5}})
+    assert status == 400 and "between" in json.loads(body)["error"]["message"]
+
+
+def test_a_real_flag_timer_ends_the_game_on_its_own():
+    service = GameService([Preset("p0", "Bot", "p0", Scripted(["e7e5"]))], rng=random.Random(1))
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000))["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    with service._lock:  # leave the human 50 ms and let the timer find it
+        game = service._games[gid]
+        game.clock.left_ms[chess.WHITE] = 50.0
+        game.clock.since = service._now()
+        service._schedule_flag(game, service._now())
+    assert wait_until(lambda: service._games[gid].over, 2)
+    assert service.state(gid)["game"]["status"]["reason"] == "timeout"

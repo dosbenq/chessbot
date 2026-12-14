@@ -23,9 +23,10 @@ sys.path.insert(0, str(ROOT))
 
 import chess.engine  # noqa: E402
 
-from chessbot.arena.references import UciPlayer  # noqa: E402
 from chessbot.web.game import Preset, PresetError, resolve_presets  # noqa: E402
 from chessbot.web2.analysis import CoreAnalyzer, PythonAnalyzer  # noqa: E402
+from chessbot.web2.bots import CALIBRATION_FENS, CoreBot  # noqa: E402
+from chessbot.web2.clock import measure  # noqa: E402
 from chessbot.web2.server import run  # noqa: E402
 from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
 
@@ -46,6 +47,7 @@ CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
 PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
 CORE_REVIEW_NODES = 200_000  # game review, compiled core
 PYTHON_REVIEW_NODES = 8_000  # game review, Python engine
+CALIBRATION_NODES = 200_000  # nodes per position when measuring the core's speed at start-up
 CORE_PLAYERS = [  # (id shown to the page, node budget); the first is the default opponent
     ("core:nodes=50000", 50_000),
     ("core:nodes=400000", 400_000),
@@ -119,6 +121,26 @@ def core_setup() -> CoreSetup:
     return _CORE
 
 
+_CORE_SPEED = None
+
+
+def core_speed():
+    """How fast the compiled core searches on this machine, measured once at start-up (see
+    chessbot/web2/clock.py): the median over three positions at CALIBRATION_NODES, less the
+    fixed cost of a one-node search. Used by the time manager of timed games only."""
+    global _CORE_SPEED
+    if _CORE_SPEED is None:
+        setup = core_setup()
+        probe = CoreBot(str(CORE_BINARY), setup.options, CALIBRATION_NODES, "calibration")
+        try:
+            _CORE_SPEED = measure(probe.search_nodes, [chess.Board(f) for f in CALIBRATION_FENS], CALIBRATION_NODES)
+        finally:
+            probe.close()
+        print(f"compiled core speed on this machine: {_CORE_SPEED.nps:,.0f} nodes a second, "
+              f"{_CORE_SPEED.overhead_ms:.1f} ms a move (used to turn clock time into nodes)", flush=True)
+    return _CORE_SPEED
+
+
 def core_presets() -> list:
     """The compiled core as opponents, if it has been built. Never fatal: it is optional.
 
@@ -128,9 +150,10 @@ def core_presets() -> list:
     if not CORE_BINARY.is_file():
         return []
     setup = core_setup()
+    speed = core_speed()
     return [
         Preset(preset_id, setup.label(nodes), preset_id,
-               UciPlayer([str(CORE_BINARY)], dict(setup.options), chess.engine.Limit(nodes=nodes), name=preset_id))
+               CoreBot(str(CORE_BINARY), setup.options, nodes, preset_id, speed=speed))
         for preset_id, nodes in CORE_PLAYERS
     ]
 

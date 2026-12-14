@@ -17,6 +17,7 @@ import { settings, set, onChange } from './settings.js';
 import * as perf from './perf.js';
 import * as ui from './ui.js';
 import { EvalBar } from './evalbar.js';
+import { Clocks } from './clocks.js';
 import { MARKS, bestArrow, drawReview } from './review.js';
 import { START_FEN, castling, colorOf, kingSquare, placement, sqIndex, sqName, turnOf } from './fen.js';
 
@@ -54,6 +55,7 @@ const boardEl = $('board');
 boardEl.appendChild(createDrawingsSvg());
 const board = new BoardView(boardEl);
 const evalbar = new EvalBar($('evalbar'));
+const clocks = new Clocks({ top: $('clock-top'), bottom: $('clock-bottom') }, () => sound.play('lowtime'));
 const barOn = () => !!(settings.evalBar && S.config && S.config.analysis);
 
 // ------------------------------------------------------------------ derived state
@@ -214,6 +216,9 @@ function renderPanels() {
     tone = S.premove ? 'pre' : '';
   }
   ui.drawStatus(line, detail, tone);
+  clocks.update(game ? game.clock : null, {
+    orientation: board.orientation, human: human(), pending: !!S.pending, over: over() || S.gone, gameId: game ? game.id : null,
+  });
 
   const live = game && !over() && !S.gone;
   $('takeback').disabled = !(game && game.can_takeback && !S.pending && !S.gone);
@@ -639,7 +644,46 @@ function selectedPresetLabel() {
   return select.selectedOptions[0]?.textContent || 'Opponent';
 }
 
-async function startGame(color, preset) {
+/** The time control chosen in the New game card: null for no clock, else {base_ms, inc_ms}. */
+function chosenTime() {
+  const value = $('time-control').value;
+  if (!value || value === 'none') return null;
+  if (value === 'custom') {
+    const base = Math.round(Number(settings.customBase) * 60_000);
+    const inc = Math.round(Number(settings.customInc) * 1000);
+    return { base_ms: base, inc_ms: inc };
+  }
+  const c = (S.config?.time_controls || []).find((t) => t.id === value);
+  return c ? { base_ms: c.base_ms, inc_ms: c.inc_ms } : null;
+}
+
+function setupTimeControls() {
+  const select = $('time-control');
+  select.innerHTML = '';
+  select.add(new Option('No clock', 'none'));
+  for (const c of S.config.time_controls || []) select.add(new Option(c.label, c.id));
+  select.add(new Option('Custom…', 'custom'));
+  select.value = [...select.options].some((o) => o.value === settings.timeControl) ? settings.timeControl : 'none';
+  const base = $('custom-base');
+  const inc = $('custom-inc');
+  base.value = settings.customBase;
+  inc.value = settings.customInc;
+  const sync = () => { $('custom-time').hidden = select.value !== 'custom'; };
+  select.addEventListener('change', () => { set('timeControl', select.value); sync(); });
+  base.addEventListener('change', () => {
+    const v = Math.min(180, Math.max(0.25, Number(base.value) || 5));
+    base.value = v;
+    set('customBase', v);
+  });
+  inc.addEventListener('change', () => {
+    const v = Math.min(60, Math.max(0, Math.round(Number(inc.value) || 0)));
+    inc.value = v;
+    set('customInc', v);
+  });
+  sync();
+}
+
+async function startGame(color, preset, time = chosenTime()) {
   const live = S.game && !over() && !S.gone && S.game.history.length > 0;
   if (live && !startArmed) {
     startArmed = true;
@@ -651,7 +695,7 @@ async function startGame(color, preset) {
   clearTimeout(startTimer);
   sound.unlock();
   const replaces = S.game ? S.game.id : null; // a live game is abandoned; a review in progress stops
-  const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn() });
+  const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn(), time });
   if (!res.ok) {
     S.note = res.data?.error?.message || 'Could not start a game.';
     renderPanels();
@@ -850,7 +894,9 @@ $('banner-new').addEventListener('click', () => {
 });
 $('banner-rematch').addEventListener('click', () => {
   S.bannerClosed = true;
-  startGame(human() === 'white' ? 'black' : 'white', S.game ? S.game.preset : $('preset').value);
+  const clock = S.game && S.game.clock;
+  startGame(human() === 'white' ? 'black' : 'white', S.game ? S.game.preset : $('preset').value,
+    clock ? { base_ms: clock.base_ms, inc_ms: clock.inc_ms } : chosenTime()); // a rematch keeps the time control
 });
 $('banner-close').addEventListener('click', startReview);
 $('review-exit').addEventListener('click', exitReview);
@@ -928,6 +974,7 @@ async function init() {
   presetSelect.value = S.config.presets.some((p) => p.id === settings.preset) ? settings.preset : S.config.default_preset;
   for (const b of $('color').querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === settings.color));
   syncSettings = ui.setupSettings(S.config.classic_pieces);
+  setupTimeControls();
   $('start').disabled = false; // usable once the opponents are known
   $('banner-close').hidden = !S.config.review;
   applySettings();

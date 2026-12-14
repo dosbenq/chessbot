@@ -440,3 +440,19 @@ kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-w
 @media (prefers-reduced-motion: reduce) {
   .banner, .banner-card, .player .thinking i, .link { animation: none !important; }
 }
+
+/* ------------------------------------------------------------- clocks */
+
+.clock {
+  flex: none; margin-left: 8px; min-width: 76px; padding: 4px 10px; border-radius: 8px; text-align: right;
+  font: 700 19px/1.2 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line);
+  transition: background .15s, color .15s;
+}
+.clock.running { background: var(--panel); color: var(--ink); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.clock.low { color: var(--bad); }
+.clock.low.running { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); border-color: var(--bad); box-shadow: inset 3px 0 0 var(--bad); }
+.custom-time { flex-direction: row; gap: 10px; }
+.custom-time label { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.custom-time input { padding: 7px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); width: 100%; }
+@media (max-width: 860px) { .clock { font-size: 17px; min-width: 66px; padding: 3px 8px; } }

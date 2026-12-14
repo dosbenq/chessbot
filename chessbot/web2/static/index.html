@@ -18,6 +18,7 @@
   <link rel="modulepreload" href="/js/perf.js">
   <link rel="modulepreload" href="/js/evalbar.js">
   <link rel="modulepreload" href="/js/review.js">
+  <link rel="modulepreload" href="/js/clocks.js">
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -40,6 +41,7 @@
         <span class="avatar" aria-hidden="true"></span>
         <span class="who"><span class="name">Opponent</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>
         <span class="captures"></span>
+        <span class="clock" id="clock-top" role="timer" hidden></span>
       </div>
       <div class="board-row">
       <div class="evalbar pending" id="evalbar" role="img" aria-label="Evaluation" hidden>
@@ -72,6 +74,7 @@
         <span class="avatar you" aria-hidden="true"></span>
         <span class="who"><span class="name">You</span></span>
         <span class="captures"></span>
+        <span class="clock" id="clock-bottom" role="timer" hidden></span>
         <button type="button" id="open-styles" class="pill style-pill" aria-haspopup="dialog"
                 title="Choose the piece set and the board colours">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h6 M8.5 17h7 M10 17c0-3-2.5-4.5-2.5-7.5a4.5 4.5 0 0 1 9 0c0 3-2.5 4.5-2.5 7.5"/></svg>Pieces &amp; board</button>
@@ -126,6 +129,11 @@
       <div class="card new-card">
         <h3>New game</h3>
         <label class="field"><span>Opponent</span><select id="preset"></select></label>
+        <label class="field"><span>Time</span><select id="time-control"></select></label>
+        <div class="field custom-time" id="custom-time" hidden>
+          <label><span>Minutes each</span><input type="number" id="custom-base" min="0.25" max="180" step="0.25" inputmode="decimal"></label>
+          <label><span>Seconds added a move</span><input type="number" id="custom-inc" min="0" max="60" step="1" inputmode="numeric"></label>
+        </div>
         <div class="field">
           <span id="color-label">Play as</span>
           <div class="segmented" role="radiogroup" aria-labelledby="color-label" id="color">
