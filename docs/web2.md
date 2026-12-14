@@ -1,0 +1,343 @@
+# The second play interface
+
+A richer page for playing the bot, next to the first interface (`scripts/serve.py`),
+which is unchanged. Issue #155.
+
+## Running it
+
+```sh
+uv run python scripts/serve2.py                     # built-in and engine opponents
+uv run python scripts/serve2.py --player builtin    # built-in opponents only, starts at once
+```
+
+Then open <http://127.0.0.1:8766/>. The server listens on 127.0.0.1 only. Port 8766
+is the default, so it can run beside the first interface on 8765.
+
+| Option | Meaning |
+|---|---|
+| `--player SPEC` | An opponent: `builtin` (the greedy and lookahead built-ins), `builtin:<greedy\|lookahead\|random>`, or any arena spec such as `engine:nodes=5000`. The random mover is offered only if named exactly. You can repeat it, and the first is the default. A spec that cannot be built stops the server; it is never replaced by another opponent. |
+| `--think-delay S` | Every opponent takes at least S seconds a move. The default is 0: every opponent, the built-ins included, answers as soon as it has a move. (The first interface gives its built-ins 0.5 s; this one does not.) A delay is handy for trying pre-moves. |
+| `--eval-nodes N` | Node budget per position for the evaluation bar: 100,000 by default with the compiled core, 4,000 with the Python engine. |
+| `--no-eval` | Offer no evaluation bar. |
+| `--review-nodes N` | Node budget per position for a game review: 200,000 by default with the compiled core, 8,000 with the Python engine. |
+| `--answer-timeout S` | Stop the game with a message if the opponent has not answered after S seconds (default 120). |
+| `--port`, `--open`, `--verbose` | Port, open a browser, log requests. |
+
+Without `--player` the opponents are, in this order:
+1. the compiled core at 50,000 and 400,000 nodes, if it has been built
+   (`sh core/build.sh`). Its 50,000-node preset is then the default;
+2. the Python engine: neural at 5,000 and 2,500 nodes, then hand-written at 5,000
+   nodes. Without the core, the neural 5,000-node preset is the default;
+3. the greedy and lookahead built-ins.
+
+The random mover is not offered. A browser that still has it stored as its choice
+gets the default opponent.
+
+**The compiled core plays with the shipped network.** At start-up the launcher
+exports `chessbot/nn/weights/eval_net.npz` to the core's integer format. It uses the
+repository's own exporter, `scripts/export_net_for_core.py`, calling its functions
+in-process, and writes into a temporary folder that is removed when the server exits;
+nothing is written into the repository. It passes that file as `EvalFile`, together
+with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
+CheckExt=true`. The presets then read "Compiled core · neural · 50,000 nodes". If the
+export fails, the core runs with its classic evaluation, the labels say so, and the
+server prints why. No other network is ever used. The temporary folder is removed
+when the server stops, whether by Ctrl+C, SIGTERM or a normal exit; a test checks
+SIGTERM.
+
+## What it does
+
+* **Play.** Drag and drop, or click-to-move. Legal-move hints, highlights for the
+  last move and for check, a promotion picker (with an "always promote to a queen"
+  setting), and castling and en passant drawn as single moves. Arrows and circles
+  with the right button. Move list with click-to-view, arrow-key and Home/End
+  navigation. Board flip, side choice, opponent choice, take back, resign (press
+  twice), new game and rematch.
+* **Pre-moves.** While the opponent thinks you can drag or click a move for later; it
+  is shown in its own colour. The server plays it the instant the opponent's move
+  arrives, if it is legal then. If it is not, it is dropped with a sound, a flash and
+  a message. Right-click or Esc cancels it. You can only queue one pre-move at a time.
+  A pre-move may go through or onto your own pieces (a recapture), because the
+  position will have changed when it is played. Make one onto your own piece by
+  dragging; clicking your own piece selects it.
+* **Pre-move promotion (decision).** A pre-move promotion does not open the picker,
+  because the opponent's reply could arrive while it is open. It promotes to the
+  piece chosen under Settings, "Pre-moves promote to" (a queen by default). The
+  status line shows the piece while the pre-move waits.
+* **Results.** The banner and the status card show every ending in words:
+  checkmate, stalemate, insufficient material, repetition, the fifty- and
+  seventy-five-move rules, resignation, an abandoned game (no winner is announced),
+  and an opponent that crashed, returned an illegal move or did not answer in time.
+  The full text can always be read in the status card, without hovering.
+* **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and four
+  piece sets:
+  * Bold and Facet, drawn as SVG for this interface;
+  * Glyph, the Unicode chess symbols in the browser's own font;
+  * Classic, the drawings of the first interface, read from
+    `chessbot/web/static/pieces/`, not copied.
+
+  Light, dark or automatic. The layout fits a phone and a wide screen. Coordinates and
+  move hints can be switched off.
+* **Animation.** Quick by default. Only the compositor does the work: transform and
+  opacity, with a piece given its own layer only while it moves. Glide times in ms:
+
+  | | Fast (default) | Normal | Slow |
+  |---|---|---|---|
+  | your click or typed move | 40 | 80 to 100 | 136 to 170 |
+  | the opponent's move (one square to a long move) | 60 to 75 | 110 to 130 | 187 to 221 |
+  | stepping through the move list, take back | 60 | 110 | 187 |
+  | each of the two steps when a reply arrives with your pre-move | 50 | 95 | 162 |
+
+  * A piece you **drop** after dragging never glides: it is already under the pointer,
+    so it snaps to its square in the same frame.
+  * With castling the rook glides; with en passant the taken pawn fades; a promotion
+    fades the new piece in. Captured pieces fade during the glide, not after it.
+  * The curve is a plain ease-out, with no delay. A CSS transition is still at its
+    start on the frame that begins it, so every glide starts one frame (16 ms) in, and
+    the piece still lands at the time in the table. Measured at about 75 frames a
+    second: a click move e2-e4 had covered 42% of the way by the first frame (12 ms)
+    and landed by about 45 ms. The opponent's pawn move glided for 63 ms.
+  * Move sounds play as the piece lands: at once for a dropped piece, at the end of
+    the glide otherwise.
+  * A reply that arrives together with your pre-move is shown as two steps, one after
+    the other, so both are seen in order.
+  * Instant turns all of it off, and is the default when the system asks for reduced
+    motion.
+  * Settings are stored with a version number. A browser on an older version (from
+    the first two builds) moves to the new Fast unless it had chosen Instant, and
+    the migrated settings are written back at once.
+
+* **Evaluation bar.** A bar beside the board shows who is winning, according to our
+  engine. It stands upright on the left of the board on a wide screen and lies as a
+  thin strip above it on a phone. White's part grows from the side white plays from,
+  so it turns over with the board. The number is in pawns from white's side (+1.3),
+  M5 or -M5 for a forced mate, and 1-0 or 0-1 once it is mate. It shows "…" while a
+  value is being computed. Switch it on or off in Settings, with the "Eval" button
+  under the board, or with the E key. It is on by default and the browser remembers
+  the choice. The page tells the server, and **while it is off the server analyses
+  nothing for that game.** When you step back through the move list, the bar shows
+  the value of the position on screen.
+* **Game review.** When a game is over, the banner's **Review** button has our own
+  engine review it.
+  * **The engine.** The same analysis player as the bar, with a larger budget: the
+    compiled core with the shipped network at **200,000 nodes per position**
+    (`--review-nodes`), or the Python engine at 8,000 nodes if the core is not
+    built. It runs in a thread of its own per review, holds no game lock while it
+    searches, and uses the engine one review at a time.
+  * **What it covers.** Every position of the game is analysed once, in order, and
+    the progress is pushed on the event stream. A game is reviewed only once; asking
+    again shows the same review. The review stops if the game is replaced (new game,
+    rematch) or forgotten.
+  * **Which games.** Only a game that is over for good can be reviewed: ended by
+    checkmate, a draw, resignation or abandonment. A game still in progress cannot be
+    reviewed. Neither can a game the opponent stopped (an error, a timeout or an
+    illegal move), because it can still be resumed with a take back; finish it
+    first. As a safeguard, anything that changes a game's moves (a take back) cancels
+    and discards any review of it. A review that does not match the game's moves is
+    discarded rather than shown.
+  * **What it shows.**
+    * a graph of the bar's value over the whole game; click it to go to a move;
+    * the evaluation bar, forced on with the review's values;
+    * for the move on screen, the evaluation before and after it, and a label;
+    * when the engine preferred another move, that move as a blue arrow on the
+      board, with its line in notation;
+    * marks in the move list (?! ? ??);
+    * for each side, the count of each label and the average loss.
+  * **The line.** Neither engine reports a principal variation, so the line is the
+    engine's preferred move followed by the engine's own next three moves, each
+    asked at a tenth of the review budget. This is done for the player's moves
+    only.
+  * **The labels** are measured in winning chances on the same curve as the bar.
+    The loss of a move is the mover's share of the bar before the move minus after
+    it (never below 0):
+
+    | label | loss |
+    |---|---|
+    | best | the move the engine chose |
+    | good | under 0.05 |
+    | inaccuracy (?!) | 0.05 to under 0.10 |
+    | mistake (?) | 0.10 to under 0.20 |
+    | blunder (??) | 0.20 or more |
+
+    Because the bar never goes below 3% for a non-mate score, a position that is
+    already lost is not filled with blunders. The average loss is the mean loss per
+    labelled move.
+  * **Leaving it.** Arrows step through the game, Home and End jump, and Esc (or
+    "Back to result") leaves the review. Rematch and New game are on the card.
+  * **Only after the game.** The engine's opinion of the moves is sent only for a
+    game that is over. During a game nothing beyond the evaluation bar's number is
+    revealed: no preferred move and no arrow.
+* **Sounds.** Three styles (Wood, Glass, Arcade), all made in the page with Web
+  Audio: no sound files. They cover move, capture, castle, check, promotion, win,
+  loss, draw, a cancelled pre-move, a refused move and game start. There is a mute
+  switch (also the M key) and a volume control.
+* **Keyboard.** With the board focused, the arrow keys move a cursor and Enter or
+  Space picks up and puts down a piece. You can also type moves in standard notation
+  or as from-to squares (from-to squares set a pre-move while the opponent thinks).
+  F flips the board, M mutes, Esc cancels. Moves and selections are announced to
+  screen readers.
+* **Settings** are remembered in this browser (localStorage) and shared between tabs.
+
+## How it is built, and why it is fast
+
+The page is plain HTML, CSS and JavaScript modules served by `chessbot/web2/server.py`
+(standard library only). It loads nothing from another site, has no build step, and
+needs no new dependency.
+
+* **Rules stay on the server.** With every position, `chessbot/web2/service.py` sends
+  each legal move with everything needed to draw it: the resulting FEN, the rook's
+  squares when castling, the captured square (different from the target for en
+  passant), the promotion piece, a check flag and the standard notation. These come
+  from python-chess. The page holds no move generator. For pre-move hints, the server
+  also sends once a table of where each piece could go on an empty board, built with
+  python-chess. The server checks every pre-move when it is played.
+* **Your move is drawn in the same frame.** On the drop the page draws the move from
+  that description, plays its sound and only then sends it. When the server answers,
+  nothing moves if it agrees. If it disagrees (rare: a stale position), the board
+  returns to the true position.
+* **The reply is pushed.** Each game has a server-sent event stream
+  (`/api/games/<id>/events`) that delivers the new state as soon as the opponent's
+  move is on the server's board. Every connect starts with the full current state, so
+  a dropped connection, a reload or a second tab never misses anything. The browser
+  reconnects by itself.
+* **The pre-move is applied on the server, in order.** When the opponent answers, the
+  service pushes that move and then the pre-move (if legal) under one lock, and only
+  then publishes. The page receives both moves together. A test proves the order and
+  that no state with only the opponent's move is ever published.
+* **Drawing is cheap.** There is one element per piece, moved only with CSS
+  transforms; only the dragged piece has a shadow. A new position is applied as a difference: pieces that stayed are not
+  touched, and a moved piece keeps its element and slides. Highlights are a handful of
+  small elements. The board's size is read once per resize, never during a move.
+  Commands are queued so a pre-move never overtakes the move before it. Nagle's
+  algorithm is off on the server's sockets, so small answers are not held back.
+
+### The evaluation bar's engine
+
+* **Which engine.** The number comes from this repository's own engine only, run by
+  the server as a separate analysis player. It is never the opponent's player object
+  and never an outside engine:
+  * when the compiled core has been built, it runs in its own process exactly as the
+    "Compiled core" opponents do (the shipped network and the baseline options above,
+    or the classic evaluation if the export failed), at **100,000 nodes per
+    position** (`--eval-nodes`);
+  * otherwise the Python engine runs with its hand-written evaluation at **4,000
+    nodes per position**.
+
+  The page's tooltip and the server's start-up line name the engine and budget in
+  use. Limits are node counts, never time.
+* **Off the move path.** One worker thread per server evaluates the queued positions.
+  It holds no lock the game uses while the engine runs, and takes the game lock only
+  briefly to store the result. Results are cached per position (FEN) and pushed on the
+  game's event stream. A result for a position that is no longer on screen (after a
+  move, a take back, a new game or navigating the move list) is not delivered. With
+  the compiled core the analysis runs in a separate process, so it cannot slow the
+  opponent. With the Python fallback it shares the interpreter, so a Python opponent
+  may take a little longer in wall-clock time; its moves and node counts are the same
+  (a test checks this). The speed panel shows how long the last evaluation took.
+* **From score to bar.** White's share is `1 / (1 + 10^(-cp / 400))`: the Elo
+  expected-score curve applied to the centipawn score, so +4.0 gives a 10:1 bar. It
+  is clamped to between 3% and 97%, so only a forced mate fills the bar (100% when
+  white mates, 0% when black does). See `chessbot/web2/analysis.py`.
+* **Fair play.** The bar is the engine's opinion, shown to the human at the human's
+  request. It does not alter any move, and the opponent never sees it.
+
+### Robustness
+
+| Situation | What happens |
+|---|---|
+| The opponent raises an error or returns an illegal move | The game stops with the opponent's message. Take back to try again, or start a new game. |
+| The opponent never answers | After `--answer-timeout` seconds the game stops with "did not answer". The call is abandoned (Python cannot interrupt it), and its late answer is ignored. While it is still running, later games against the same opponent also time out with the same message. Other opponents are not affected. |
+| A new game while one is in progress | Press Play twice to confirm. The old game is marked abandoned, with no result. Resigning before your first move also abandons the game. |
+| A game nobody looks at for two hours | It is abandoned. Finished games are forgotten an hour later. |
+| Two tabs | Both show the same game and stay in step. A new game in one tab is followed by the other. |
+| Reload in the middle of a game | The game id is kept in the browser and the page carries on where it was. |
+| Dropped stream | The browser reconnects and gets the full state at once. The dot in the top bar shows the connection. |
+| Server restart | Games live in memory, so the page says the game is no longer on the server and offers a new one. |
+
+## How it was checked
+
+* `uv run pytest -q -p no:cacheprovider tests/test_web2.py` covers:
+  * the legal-move payload (against python-chess, including castling, en passant,
+    promotion and check);
+  * a full game to checkmate, and playing as black;
+  * refused moves;
+  * the pre-move order, cancellation, replacement, clearing and race, and pre-move
+    promotion;
+  * take back and resign, and abandoned games;
+  * an opponent that crashes, cheats or never answers;
+  * concurrent games;
+  * the event stream (pushed moves, the full state on every reconnect), HTTP errors,
+    Host and Origin checks, static files, and that the page loads nothing from
+    another site;
+  * the evaluation bar: score-to-share conversion (mates, both orientations), no
+    analysis while it is off, a stale result not delivered, earlier positions on
+    request, the opponent's moves and node counts identical with the bar on and off,
+    and nothing left queued for finished or evicted games;
+  * the game review: refused while the game is in progress; its values equal
+    independent calls to the same engine at the same budget; the labels follow the
+    thresholds; a replaced game's review is cancelled and its thread ends; and a
+    later game's moves are unchanged by a review running in the background.
+* In a real browser (Chromium, the desktop app's browser pane), at desktop width and at
+  375 x 812 (phone):
+  * whole games against the random built-in, played by mouse drag, click,
+    script-driven pointer events and typed moves; one ended in the fifty-move draw
+    banner;
+  * a move made with the keyboard alone (cursor, Enter, cursor, Enter);
+  * pre-moves: played when legal, cancelled when not (with the message), cancelled
+    with Esc and with a real right-click, and shown again after a reload;
+  * from a set position, en passant (the captured pawn disappears), castling (the
+    rook moves too) and promotion through the picker (and Esc closing it);
+  * take back, resign with confirmation, rematch as black (board flipped);
+  * banners for an opponent that never answers (watchdog) and one that crashes,
+    with take back still available, and an abandoned game reported to the other tab;
+  * two tabs on one game, including a new game in one tab followed by the other;
+  * a server restart with the page open: the page says the game is gone within a
+    second or two;
+  * the compiled core (50,000 nodes) and `engine:nodes=5000,eval=hce` as opponents.
+    Stopping the server also ends the core's process;
+  * every board theme and piece set, light and dark;
+  * the evaluation bar with the compiled core at 100,000 nodes (about 35 ms a
+    position):
+    * the value after 1. e4 Nc6 2. Qh5 Nf6 (-0.5) and for an earlier position (+0.3);
+    * the flipped board;
+    * the phone layout;
+    * switching it off (the server stops analysing) and on again.
+
+  The console showed no script errors. The only errors were the failed requests
+  expected while the server was restarted.
+* Speed, measured in the page by its own instrumentation (Settings, "Show speed
+  measurements", or `chessbotPerf.summary()` in the console). The panel records every
+  move, whether dragged, clicked or typed. It splits the opponent's reply into
+  "thinking" (the server's time from receiving your move to having the answer),
+  "delivery" (from the server to the page) and "drawing" (from receiving the answer to
+  the next frame). It also counts frames dropped during the last animation. The figures
+  come from a visible tab at about 75 frames a second, with the default opponents and
+  no think delay. Each opponent got 8 to 15 moves, by drag, click and typed move in
+  turn. The machine was heavily loaded (load average about 17 to 20, other agents
+  running engine matches).
+
+  | Opponent | your move to screen | opponent thinking | delivery | drawing | dropped frames |
+  |---|---|---|---|---|---|
+  | Built-in random mover | 2.3 ms (p90 2.8) | 11 ms (p90 26) | 5 ms | 7 ms (p90 11) | 0 in 16 animations |
+  | Compiled core, 50,000 nodes | 2.4 ms (p90 14) | 55 ms (p90 68) | 2 ms | 7 ms (p90 12) | 0 in 9 |
+  | Compiled core, 400,000 nodes | 8.9 ms (p90 11) | 226 ms (p90 418) | 2 ms | 6 ms (p90 12) | 0 in 14 |
+
+  All figures are medians unless marked p90. "To screen" means up to the frame that
+  shows the move, so it includes waiting for that frame. Against the random mover, the
+  reply now reaches the board in about 25 ms in all; it used to wait the built-ins' old
+  0.5 s delay first. A reply that arrived with a pre-move was seen in two steps: the
+  reply glided first, the pre-move started 97 ms later, and both had landed by about
+  192 ms.
+
+  Building the legal-move list costs the server about 8 ms per position on the same
+  loaded machine, and it is built once per position.
+
+## Limits
+
+* Games are kept in memory only. They are not saved to `games/`, there is no running
+  score, and a server restart ends them.
+* The sounds were checked to play without errors, but nobody has listened to them in
+  this check.
+* On a touch screen, cancel a pre-move by tapping an empty square (there is no right
+  button).
+* Stop the server with Ctrl+C. An engine process it started ends with it.
