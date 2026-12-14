@@ -287,14 +287,21 @@ def test_a_pruned_search_keeps_the_mate_of_the_unpruned_one(tool, option, fen, d
     assert on[:2] == off[:2]
 
 
+# The tests below compare Lmp on with Lmp off on positions where the guard decides the result: the
+# position was found by a seeded search as one where the search with the guard intact equals the
+# search without Lmp at EVERY value of `lmp_base` from 0 to 12 (so these tests do not depend on the
+# constant: at 0 the limit of a depth-1 node is 1 quiet move, at 12 it is 13), while a search that
+# lacks the guard differs at the shipped value. Whether Lmp fires on a given position is not
+# asserted; a guard that holds makes it harmless there.
+#
 # Principal line: nothing on the chain of first moves from the root is pruned. Rfp and Futility never
-# prune there anyway (the chain has an open bound), so only Lmp shows it: on these positions the
-# search with Lmp finds what the search without it finds, and pruning the chain would not.
+# prune there anyway (the chain has an open bound), so only Lmp shows it. Two of the positions are
+# in check at a chain node, which a pruning of the side in check would also change.
 PRINCIPAL_LINE = [
-    ("3k4/8/8/8/2QB4/7p/1K6/8 b - - 0 1", 2),
-    ("8/2R5/8/8/3R3k/5K2/8/8 b - - 0 1", 2),
-    ("br3b1r/2p1pk2/pp5p/8/1P5P/BR4P1/PR6/4K3 b - - 2 30", 2),
-    ("6k1/8/8/8/1R1K4/4R3/8/8 w - - 0 1", 3),
+    ("5NQ1/1p6/8/2P1k2N/8/8/3K2P1/8 b - - 0 1", 2),
+    ("r1b2b1r/p1Bpkp1p/4n3/1p6/1P4Q1/8/P4PPP/RN2KBNR b KQ - 2 12", 2),
+    ("r3k2b/p1pqp3/n2p4/1p6/3P2P1/3KP2p/PPP3PP/RN1Q1B1R w q - 2 15", 2),
+    ("rn4nr/3pbkp1/5p2/2p1p2p/P5P1/4Pb2/2PPQK1P/RNq2R2 w - - 0 15", 2),
 ]
 
 
@@ -306,15 +313,14 @@ def test_the_principal_line_is_not_pruned(tool, fen, depth):
 
 # Lmp counts the quiet moves of one node, restarting at every node, and only quiet moves.
 LMP_PER_NODE = [
-    ("2b5/p2p4/p7/P1p1kP1R/P7/2PP4/4K3/1rB5 w - - 0 30", 2),
-    ("1nbqkb1r/r1ppn1p1/p6p/5p2/2NP4/5P1P/PP2P1P1/R2QKBNR b KQk - 0 9", 2),
-    ("rnb1kb2/pp3pp1/3p4/1p1n4/8/2P5/PP1N1PPN/R1Q1K2R w KQq - 0 14", 2),
+    ("2b4b/rp2p3/6k1/n1p5/P1P2P2/4P1K1/8/1R6 w - - 6 36", 2),
+    ("1rb3n1/ppkpb3/n1pq1p2/5ppr/1PP3p1/3P4/P1QNPPP1/1R2KB1R b - - 3 16", 3),
 ]
 LMP_QUIET_ONLY = [
-    ("rnb2knr/pp1p1pp1/3Qpq2/2P4p/1b6/2P3PN/P3PP1P/RNB1KB1R b KQ - 2 7", 2),
-    ("rn2kbnr/1p2pppp/p1p5/q1B5/2PP2b1/8/PP2PPPP/RN1QKBNR w KQkq - 1 7", 2),
-    ("4k1nr/r4pp1/n2pp2p/p7/4P3/5P2/4qNK1/2B5 w - - 8 32", 3),
-    ("1r6/6kP/2nK4/1Bn2P2/6P1/4P1P1/7r/8 w - - 0 1", 3),
+    ("rn2k3/p1qpppb1/1pp5/7r/PP3P2/2N3PB/3P3P/R1B1K1Nb w q - 0 15", 2),
+    ("1n2k2r/r1pqp2p/1p3ppn/8/7N/1PPP4/1PK1QPPP/1N3B1R w - - 0 15", 3),
+    ("rnb1kb1r/1pqppppp/7n/p1p5/2P2N2/P1N5/1P1PPPPP/R1BQKB1R b KQkq - 2 5", 3),
+    ("7r/3k3p/8/3N4/1ppp4/6Pr/1K6/8 w - - 2 33", 3),
 ]
 
 
@@ -325,29 +331,36 @@ def test_lmp_counts_the_quiet_moves_of_one_node(tool, fen, depth):
 
 
 def test_lmp_count_does_not_outlive_a_search(tool):
-    """Searches are independent: a batch gives the same rows whatever the order of its lines."""
+    """Searches are independent: a batch gives the same rows whatever the order of its lines (true
+    for any `lmp_base`; it compares the option with itself)."""
     lines = [f"{BASE},lmp\t3\t0\t{fen}\t" for fen in stage._playout_fens(10, 30)]
     assert _rows(tool, lines) == _rows(tool, lines[::-1])[::-1]
 
 
 # Lmp spares a quiet move of an attacked piece (the other side attacks the square it stands on,
-# not the square it moves to); where the search without Lmp finds the answer the search with it must.
+# not the square it moves to, nor one attacked by its own side), and a quiet move that gives check.
 LMP_ATTACKED = [
-    ("4kb1r/5p1p/6p1/2p5/5B2/8/nP2N1KP/7R w - - 0 27", 2),
-    ("rnbqkb2/pp2p2p/3p2rn/2p2p2/2P5/2N1PP2/PP1P2PP/R1BQKB1R w KQq - 0 8", 2),
-    ("5b1r/4p1p1/1pk4p/3R1p2/p3n3/P6P/8/4B1KR w - - 2 33", 2),
+    ("3b4/p2k4/1p3Bp1/5p2/1p5P/N4N2/2P5/3K3R b - - 5 33", 3),
+    ("r1bqkb1r/p1pp1pp1/5Q2/4p2p/n1P5/N4NP1/PP1PPPBP/R1B1K2R b KQkq - 0 10", 3),
+    ("2q1k1b1/4q3/8/8/1p5P/7P/4P3/1N1R3K w - - 0 1", 3),
+    ("8/1b1p4/6NK/2k4P/3RP3/n5Q1/7P/3n4 w - - 1 40", 3),
+]
+LMP_CHECKS = [
+    ("2bk4/1ppp4/8/4ppp1/8/3P1P2/3R4/4KBNq w - - 0 30", 3),
+    ("8/2PK1P1p/4P3/p5r1/1k6/3q3p/R7/5rB1 w - - 0 1", 3),
+    ("6K1/1P1p4/3R4/2QN4/8/5k2/3p4/b7 w - - 0 1", 3),
 ]
 
 
-@pytest.mark.parametrize("fen, depth", LMP_ATTACKED)
-def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece(tool, fen, depth):
+@pytest.mark.parametrize("fen, depth", LMP_ATTACKED + LMP_CHECKS)
+def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece_or_a_check(tool, fen, depth):
     on, off = _compare(tool, "lmp", fen, depth)
     assert on[:2] == off[:2]
 
 
 def test_the_guard_positions_are_distinct():
     fens = (MATE_IN_ONE + MATED_IN_ONE + RFP_KEEPS_THE_MATE + FUTILITY_KEEPS_THE_MATE
-            + [f for f, _ in PRINCIPAL_LINE + LMP_PER_NODE + LMP_QUIET_ONLY + LMP_ATTACKED])
+            + [f for f, _ in PRINCIPAL_LINE + LMP_PER_NODE + LMP_QUIET_ONLY + LMP_ATTACKED + LMP_CHECKS])
     assert len(fens) == len(set(fens))
 
 
