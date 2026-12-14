@@ -1,0 +1,359 @@
+{
+ "nodes_per_search": 300000,
+ "rounds": 12,
+ "positions": 40,
+ "sets": {
+  "baseline": "",
+  "rfp": "Rfp",
+  "futility": "Futility",
+  "futility_before": "Futility@scratch/core-base",
+  "lmp": "Lmp",
+  "lmp_before": "Lmp@scratch/core-base",
+  "checkext": "CheckExt",
+  "deltachecks": "QsDelta,QsDeltaChecks"
+ },
+ "summary": {
+  "baseline": {
+   "median_nodes_per_second": 3444148.6907890243,
+   "median_ratio_to_baseline": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "rfp": {
+   "median_nodes_per_second": 3482617.2274222574,
+   "median_ratio_to_baseline": 1.0009551671264467,
+   "min_ratio": 0.9132379556933516,
+   "max_ratio": 1.2272224332667383
+  },
+  "futility": {
+   "median_nodes_per_second": 2744151.0016914913,
+   "median_ratio_to_baseline": 0.7890631473120359,
+   "min_ratio": 0.696251697079848,
+   "max_ratio": 1.105759873739749
+  },
+  "futility_before": {
+   "median_nodes_per_second": 2735797.9012615215,
+   "median_ratio_to_baseline": 0.7774071172068039,
+   "min_ratio": 0.6824951819287987,
+   "max_ratio": 1.097384028657084
+  },
+  "lmp": {
+   "median_nodes_per_second": 2467630.6254299553,
+   "median_ratio_to_baseline": 0.7083680683319751,
+   "min_ratio": 0.5414334865470211,
+   "max_ratio": 1.0169517551324696
+  },
+  "lmp_before": {
+   "median_nodes_per_second": 2439654.0663553956,
+   "median_ratio_to_baseline": 0.7042061558937296,
+   "min_ratio": 0.4715569599599656,
+   "max_ratio": 1.0069785835003884
+  },
+  "checkext": {
+   "median_nodes_per_second": 3349124.1794080213,
+   "median_ratio_to_baseline": 0.9644604737143618,
+   "min_ratio": 0.7871061751545626,
+   "max_ratio": 1.3713105465122826
+  },
+  "deltachecks": {
+   "median_nodes_per_second": 3245636.5369716976,
+   "median_ratio_to_baseline": 0.9322294458244204,
+   "min_ratio": 0.8516930800066289,
+   "max_ratio": 0.954877997769831
+  }
+ },
+ "load_average_1min_range": [
+  5.373046875,
+  6.93408203125
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "baseline": 3471177.1108514075,
+    "rfp": 3256513.6465596035,
+    "futility": 2703384.0032787495,
+    "futility_before": 2634853.7352394057,
+    "lmp": 2467327.0215202426,
+    "lmp_before": 2444540.2152038463,
+    "checkext": 3279077.2807114106,
+    "deltachecks": 3314550.6495142584
+   },
+   "order": [
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks"
+   ],
+   "load_before": 5.71826171875,
+   "load_after": 5.57958984375
+  },
+  {
+   "nps": {
+    "rfp": 3398488.814215123,
+    "futility": 2814852.6555840126,
+    "futility_before": 2680911.9155551684,
+    "lmp": 2453700.2107874784,
+    "lmp_before": 2434767.917506945,
+    "checkext": 3380765.9894960853,
+    "deltachecks": 3163371.496772533,
+    "baseline": 3392871.5136648654
+   },
+   "order": [
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline"
+   ],
+   "load_before": 5.57958984375,
+   "load_after": 5.4228515625
+  },
+  {
+   "nps": {
+    "futility": 2717578.1268205973,
+    "futility_before": 2784003.1984842806,
+    "lmp": 2491738.265688113,
+    "lmp_before": 2534992.8245020937,
+    "checkext": 3345087.482527175,
+    "deltachecks": 3245892.045148007,
+    "baseline": 3447428.1641709716,
+    "rfp": 3148322.2490471825
+   },
+   "order": [
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp"
+   ],
+   "load_before": 5.4228515625,
+   "load_after": 5.87939453125
+  },
+  {
+   "nps": {
+    "futility_before": 2347031.756883141,
+    "lmp": 2311218.4528496577,
+    "lmp_before": 2490577.9400832974,
+    "checkext": 3353160.876288868,
+    "deltachecks": 3205399.887869357,
+    "baseline": 3438898.645775342,
+    "rfp": 3432443.5932779075,
+    "futility": 2738883.596650711
+   },
+   "order": [
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility"
+   ],
+   "load_before": 5.87939453125,
+   "load_after": 6.5595703125
+  },
+  {
+   "nps": {
+    "lmp": 2402703.7829869506,
+    "lmp_before": 2396716.019815105,
+    "checkext": 3262706.240982684,
+    "deltachecks": 3245381.028795388,
+    "baseline": 3403590.9344884683,
+    "rfp": 3532790.8615666074,
+    "futility": 2774067.8095099395,
+    "futility_before": 2513517.641430048
+   },
+   "order": [
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before"
+   ],
+   "load_before": 6.5595703125,
+   "load_after": 6.0185546875
+  },
+  {
+   "nps": {
+    "lmp_before": 2366738.0216520433,
+    "checkext": 3370941.057619946,
+    "deltachecks": 3263824.4129525013,
+    "baseline": 3440869.2174070776,
+    "rfp": 3375367.0449815504,
+    "futility": 2643308.2170872954,
+    "futility_before": 2722900.537918349,
+    "lmp": 2446506.3943839087
+   },
+   "order": [
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp"
+   ],
+   "load_before": 6.0185546875,
+   "load_after": 6.27392578125
+  },
+  {
+   "nps": {
+    "checkext": 3295456.749981581,
+    "deltachecks": 3292865.239128667,
+    "baseline": 3575444.0736948797,
+    "rfp": 3576354.795935849,
+    "futility": 2756011.665415019,
+    "futility_before": 2733977.8603910394,
+    "lmp": 1935865.150774503,
+    "lmp_before": 1686025.5378984327
+   },
+   "order": [
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before"
+   ],
+   "load_before": 6.27392578125,
+   "load_after": 6.93408203125
+  },
+  {
+   "nps": {
+    "deltachecks": 2174487.9667869424,
+    "baseline": 2553135.6516011823,
+    "rfp": 3133265.3468180625,
+    "futility": 2823154.955754975,
+    "futility_before": 2801770.2870621346,
+    "lmp": 2596415.7819871036,
+    "lmp_before": 2570952.9219336994,
+    "checkext": 3501141.84571721
+   },
+   "order": [
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext"
+   ],
+   "load_before": 6.93408203125,
+   "load_after": 6.43798828125
+  },
+  {
+   "nps": {
+    "baseline": 3527783.968672816,
+    "rfp": 3613696.134468748,
+    "futility": 2729147.465466851,
+    "futility_before": 2796590.513351396,
+    "lmp": 2470795.4766320125,
+    "lmp_before": 2508360.155611813,
+    "checkext": 3508068.0497417618,
+    "deltachecks": 3319144.9495814745
+   },
+   "order": [
+    "baseline",
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks"
+   ],
+   "load_before": 6.43798828125,
+   "load_after": 5.88134765625
+  },
+  {
+   "nps": {
+    "rfp": 3671818.942585171,
+    "futility": 2876828.5268604984,
+    "futility_before": 2784338.886892199,
+    "lmp": 2525500.850117108,
+    "lmp_before": 2398811.4686149526,
+    "checkext": 2866889.828375481,
+    "deltachecks": 3159425.845794627,
+    "baseline": 3642316.524594049
+   },
+   "order": [
+    "rfp",
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline"
+   ],
+   "load_before": 5.88134765625,
+   "load_after": 5.81884765625
+  },
+  {
+   "nps": {
+    "futility": 2749418.4067322714,
+    "futility_before": 2737617.942132004,
+    "lmp": 2467934.229339668,
+    "lmp_before": 2269017.0932460967,
+    "checkext": 3216220.006088235,
+    "deltachecks": 3097170.6976885,
+    "baseline": 3388127.711884085,
+    "rfp": 3741933.598252207
+   },
+   "order": [
+    "futility",
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp"
+   ],
+   "load_before": 5.81884765625,
+   "load_after": 5.55224609375
+  },
+  {
+   "nps": {
+    "futility_before": 2837011.446021173,
+    "lmp": 2491618.21381972,
+    "lmp_before": 2503692.337557061,
+    "checkext": 3493630.904560801,
+    "deltachecks": 3303305.938685105,
+    "baseline": 3833804.521861219,
+    "rfp": 3547546.772016042,
+    "futility": 2669292.904618269
+   },
+   "order": [
+    "futility_before",
+    "lmp",
+    "lmp_before",
+    "checkext",
+    "deltachecks",
+    "baseline",
+    "rfp",
+    "futility"
+   ],
+   "load_before": 5.55224609375,
+   "load_after": 5.373046875
+  }
+ ]
+}

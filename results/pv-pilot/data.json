@@ -1,0 +1,32 @@
+{
+  "best_idx_is_argmax_of_probabilities": 0.9919,
+  "config": {
+    "every": 1,
+    "games_per_shard": 1000,
+    "limit_games": null
+  },
+  "counts": {
+    "best_is_argmax": 5313962,
+    "best_not_legal": 0,
+    "chess960": 215389,
+    "games_malformed": 1,
+    "games_read": 50807,
+    "kept": 5357502,
+    "malformed": 0,
+    "records_read": 5572891,
+    "subsample": 0
+  },
+  "games_with_rows": {
+    "test": 2526,
+    "train": 43773,
+    "val": 2448
+  },
+  "mean_legal_moves": 27.91,
+  "positions": {
+    "test": 283195,
+    "train": 4804348,
+    "val": 269959
+  },
+  "shards": 51,
+  "split_rule": "hash of the game: 90% train, 5% val, 5% test"
+}
