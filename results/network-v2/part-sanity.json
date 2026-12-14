@@ -1,0 +1,15 @@
+{
+  "v1_weights": "eval_net.npz",
+  "v2_weights": "cand3_comp_dw_reg.npz",
+  "both_complete_games": {
+    "games": 8,
+    "illegal_moves_and_exceptions": 0,
+    "terminations": {
+      "checkmate": 8
+    }
+  },
+  "same_match_twice_identical_games": true,
+  "positions_where_players_choose_different_moves": "18 of 40",
+  "nodes_per_move": 2000,
+  "commit": "2606c5a5454d024d34886da8be47c4c458023c11"
+}
