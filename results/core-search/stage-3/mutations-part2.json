@@ -1,0 +1,28 @@
+[
+ {
+  "option": "HistoryMalus",
+  "mutation": "captures enter the tried list",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[malus]",
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_history_malus_lowers_the_moves_tried_before_a_cut_off_and_caps_the_bonus",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ },
+ {
+  "option": "ContHistory",
+  "mutation": "update with the mover's from square as target",
+  "caught": true,
+  "failed": [
+   "test_every_ordering_score_equals_the_model[conthist]",
+   "test_every_ordering_score_equals_the_model[conthist2]",
+   "test_every_ordering_score_equals_the_model[malus+counter+conthist2+seeorder+threat]",
+   "test_every_ordering_score_equals_the_model[malus+conthist]",
+   "test_cont_history_scores_follow_the_previous_move_and_fade_with_its_own_malus"
+  ]
+ }
+]

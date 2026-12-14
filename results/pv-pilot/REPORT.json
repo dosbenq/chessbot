@@ -1,0 +1,21 @@
+{
+  "files": [
+    "REPORT.json",
+    "data.json",
+    "match-core-800.json",
+    "match-self-100-v-800.json",
+    "match-self-1600-v-800.json",
+    "match-self-400-v-800.json",
+    "match-stash14-800.json",
+    "nps.json",
+    "provenance.json",
+    "speed.json",
+    "think.json",
+    "train-b10c128-nall.json",
+    "train-b6c64-n100k.json",
+    "train-b6c64-n1600k.json",
+    "train-b6c64-n400k.json",
+    "train-b6c64-nall.json",
+    "train-b8c96-nall.json"
+  ]
+}

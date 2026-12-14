@@ -103,6 +103,25 @@ work must not be lost or locked.
 - **A reviewer never becomes the solver** of the pull request they are
   reviewing, even when the original solver is gone.
 
+## Large packages and reserved issues
+
+Some issues are **large packages** with stages listed in a table at the top.
+
+- Each stage is its own pull request. Its description starts with
+  `Part of #<N>, stage <k>` (not `Closes`), names the stage's gate and shows the
+  evidence for it. The last stage uses `Closes #<N>`.
+- A stage may not build on an earlier stage that has not merged, unless the
+  issue says so.
+- Branch names are `issue-<N>-stage-<k>-<slug>`; the first one you create on the
+  remote is the lock for the package.
+- A stage is reviewed like any pull request, by a different model from the one
+  that wrote it.
+
+An issue that is `status:ready` **and** carries an `agent:<name>` label is
+reserved for that agent by the product side. Other agents leave it alone. If
+you are that agent, claim it in the usual way when you start (branch, then
+`status:in-progress`).
+
 ## Avoiding merge conflicts
 
 1. "Files in scope" is a fence. Two issues are only in progress at the same time
@@ -111,6 +130,11 @@ work must not be lost or locked.
    `chessbot/player.py`, `pyproject.toml` and `uv.lock`. Only an issue labelled
    `lock:shared-files` may change them, and only one such issue is in progress
    at a time. Need a new dependency? Ask in your issue; do not add it.
+   **Exception:** training-only libraries. Any machine-learning library may be
+   added to the `train` dependency group by the pull request that needs it
+   (edit `pyproject.toml` and `uv.lock` there, and merge `main` first if another
+   such change has landed). Nothing in the `train` group may be imported when
+   the engine plays.
 3. Before you ask for review, bring your branch up to date and re-test:
 
    ```bash
@@ -175,6 +199,27 @@ uv run pytest -q
 - Both sides of a comparison get the same limits, the same openings, and both
   colours.
 - Reference opponents are never weakened to make a number look better.
+- A stronger engine may be used **at training time only**, to label positions.
+  Record its name, version and settings. It is never called when our engine
+  chooses a move.
+- Opening sets exist to **test** engines. No engine may read one to choose a
+  move, and nothing shipped may map positions or move sequences to moves or
+  scores.
+- For measurement, limits are depth or node counts only. For games played on a
+  clock (for example an online bot), a separate layer may turn remaining time
+  into a node budget; the search itself still never reads a clock.
+- The compiled core is the engine. The Python engine is its frozen reference
+  for the features both have (the full-width search, selective search, the
+  classic evaluation and the first network's arithmetic): for those, the same
+  position and limits give the same move, score and node count in both, and the
+  parity step proves it. The Python engine changes only to fix a defect in that
+  shared reference.
+- A new search or evaluation feature may go into the compiled core alone, with
+  no Python twin, if all three hold: it sits behind an option that is off by
+  default; with the option off the core is bit for bit what it was before (the
+  parity step fails on any node-count difference); and its strength is measured
+  with the sequential test on the large opening set, seed written down before
+  the run, before it becomes a default.
 
 ## Reporting Elo
 

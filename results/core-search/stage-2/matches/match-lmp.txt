@@ -1,0 +1,5 @@
+uci:core@nodes=20000@Selective=true@QsSee=true@Lmp=true vs uci:core@nodes=20000@Selective=true@QsSee=true after 39 opening pairs
+W/D/L 21/10/47  Verdict no gain
+Relative Elo (A minus B) -120.4  95% confidence sequence [-1037.7, +8.0]
+Forfeits {"a": {}, "b": {}}
+Game digest 67d3756590a25c2d00db521319f02cba2aa1b7d9b60cd7207a50904cea8fe55d

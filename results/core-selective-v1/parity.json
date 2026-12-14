@@ -1,0 +1,144 @@
+{
+  "seed": 7401,
+  "scale": 1.0,
+  "compared": [
+    "move",
+    "score",
+    "depth",
+    "nodes"
+  ],
+  "reference": "Searcher(selective=...) on the same position and history",
+  "selective": {
+    "searches": 2060,
+    "mismatches": 0,
+    "by_category": {
+      "zugzwang": {
+        "searches": 400,
+        "mismatches": 0,
+        "mate_scores": 2,
+        "stopped_by_node_budget": 128,
+        "root_in_check": 44,
+        "searches_with_null_move": 118,
+        "searches_with_lmr": 309
+      },
+      "in-check": {
+        "searches": 300,
+        "mismatches": 0,
+        "mate_scores": 3,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 300,
+        "searches_with_null_move": 111,
+        "searches_with_lmr": 153
+      },
+      "mate": {
+        "searches": 360,
+        "mismatches": 0,
+        "mate_scores": 176,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 31,
+        "searches_with_null_move": 25,
+        "searches_with_lmr": 218
+      },
+      "node-budget": {
+        "searches": 380,
+        "mismatches": 0,
+        "mate_scores": 7,
+        "stopped_by_node_budget": 355,
+        "root_in_check": 39,
+        "searches_with_null_move": 48,
+        "searches_with_lmr": 68
+      },
+      "stalemate-trap": {
+        "searches": 160,
+        "mismatches": 0,
+        "mate_scores": 2,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 21,
+        "searches_with_null_move": 50,
+        "searches_with_lmr": 81
+      },
+      "fifty-move": {
+        "searches": 150,
+        "mismatches": 0,
+        "mate_scores": 10,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 28,
+        "searches_with_null_move": 55,
+        "searches_with_lmr": 86
+      },
+      "repetition": {
+        "searches": 150,
+        "mismatches": 0,
+        "mate_scores": 7,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 2,
+        "searches_with_null_move": 87,
+        "searches_with_lmr": 74
+      },
+      "general": {
+        "searches": 100,
+        "mismatches": 0,
+        "mate_scores": 1,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 4,
+        "searches_with_null_move": 16,
+        "searches_with_lmr": 21
+      },
+      "material-evaluator": {
+        "searches": 60,
+        "mismatches": 0,
+        "mate_scores": 0,
+        "stopped_by_node_budget": 34,
+        "root_in_check": 3,
+        "searches_with_null_move": 26,
+        "searches_with_lmr": 28
+      }
+    },
+    "cases_sha256": "3224ae8daa33dae128412503465fabdcdf74bdf4ad3928dc60be52e2fef99066",
+    "first_mismatches": []
+  },
+  "selective-off": {
+    "searches": 640,
+    "mismatches": 0,
+    "by_category": {
+      "off-general": {
+        "searches": 300,
+        "mismatches": 0,
+        "mate_scores": 4,
+        "stopped_by_node_budget": 0,
+        "root_in_check": 18,
+        "searches_with_null_move": 0,
+        "searches_with_lmr": 0
+      },
+      "off-endgame": {
+        "searches": 150,
+        "mismatches": 0,
+        "mate_scores": 3,
+        "stopped_by_node_budget": 45,
+        "root_in_check": 16,
+        "searches_with_null_move": 0,
+        "searches_with_lmr": 0
+      },
+      "off-node-budget": {
+        "searches": 150,
+        "mismatches": 0,
+        "mate_scores": 1,
+        "stopped_by_node_budget": 144,
+        "root_in_check": 9,
+        "searches_with_null_move": 0,
+        "searches_with_lmr": 0
+      },
+      "off-material-evaluator": {
+        "searches": 40,
+        "mismatches": 0,
+        "mate_scores": 1,
+        "stopped_by_node_budget": 25,
+        "root_in_check": 5,
+        "searches_with_null_move": 0,
+        "searches_with_lmr": 0
+      }
+    },
+    "cases_sha256": "b5ad62701cce5cb1bb0978e169eb286992071e7386aaf647b820fb2a6e782011",
+    "first_mismatches": []
+  }
+}

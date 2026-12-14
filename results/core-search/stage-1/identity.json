@@ -1,0 +1,49 @@
+{
+  "searches": 3600,
+  "cases_sha256": "7d20c4b12d0f71e21bda741bf1da87b454152b8d12cd55f378487b9ed9cfd2c9",
+  "compared": [
+    "move",
+    "score",
+    "depth",
+    "nodes"
+  ],
+  "main_vs_branch_search_check_mismatches": 0,
+  "main_search_check_vs_qs_check_options_off_mismatches": 0,
+  "qs_check_searches": 3500,
+  "root_in_check": 859,
+  "mate_scores": 352,
+  "stopped_by_node_budget": 1395,
+  "selective_on": 2690,
+  "node_budgets": [
+    1,
+    2,
+    7,
+    30,
+    50,
+    100,
+    333,
+    400,
+    500,
+    800,
+    1000,
+    2000,
+    2500,
+    3000,
+    5000,
+    6000,
+    12000,
+    20000,
+    60000
+  ],
+  "depth_limits": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "total_nodes": 20331533,
+  "first_mismatches": []
+}

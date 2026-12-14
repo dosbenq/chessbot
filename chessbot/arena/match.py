@@ -17,11 +17,17 @@ Design rules (each protects the measurement, see AGENTS.md "Fair-play rules"):
   seeded from the game's identity, not from how many games a worker has
   played), and results are returned in task order. The result is therefore
   identical for any worker count and on every re-run.
+* External engines are processes, so whoever builds a player closes it: the
+  arena closes both players of a game when the game ends (also in a worker,
+  which would otherwise never exit), and every engine is started and shaken
+  hands with once in the parent before the first game. An engine that cannot
+  start stops the run (``EngineStartError``); it is never scored as forfeits.
+  An engine that crashes or cheats *during* a game still forfeits that game.
 """
 
 from __future__ import annotations
 
-import atexit
+import contextlib
 import multiprocessing
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -35,6 +41,7 @@ from chessbot.player import Player
 
 from .elo import EloEstimate, LadderRating, fit_ladder, format_interval_bounds, paired_elo_difference
 from .openings import select_openings
+from .references import EngineStartError
 from .spec import build_player
 
 DEFAULT_MAX_PLIES = 300
@@ -142,6 +149,8 @@ def play_game(
     for is_white, player in ((True, white), (False, black)):
         try:
             player.new_game()
+        except EngineStartError:
+            raise  # a set-up failure stops the run; it is not a game result
         except Exception as exc:
             return _finish(
                 white, black, _forfeit(is_white), EXCEPTION, player.name,
@@ -159,6 +168,8 @@ def play_game(
         position = board.copy()  # player mutations cannot affect the arena board
         try:
             move = mover.choose_move(position)
+        except EngineStartError:
+            raise  # a set-up failure stops the run; it is not a game result
         except Exception as exc:
             return _finish(
                 white, black, _forfeit(loser_is_white), EXCEPTION, mover.name,
@@ -206,44 +217,46 @@ class GameTask:
     max_plies: int
 
 
-# Players that declare ``reuse_between_games`` (external UCI engines, which are
-# slow to start) are kept per process. Everything else is built fresh per game.
-_REUSABLE: dict[str, Player] = {}
-
-
 def _make_player(source: PlayerSource) -> Player:
-    if isinstance(source, str):
-        cached = _REUSABLE.get(source)
-        if cached is not None:
-            return cached
-        player = build_player(source)
-        if getattr(player, "reuse_between_games", False):
-            _REUSABLE[source] = player
-        return player
-    return source()
+    return build_player(source) if isinstance(source, str) else source()
 
 
-def close_reusable_players() -> None:
-    """Shut down kept-alive players (e.g. external engine processes)."""
-    while _REUSABLE:
-        _, player = _REUSABLE.popitem()
+def _close_players(players: Sequence[Player]) -> None:
+    """Close every player that has a ``close()``; clean-up never changes a result."""
+    for player in players:
         close = getattr(player, "close", None)
         if close is not None:
-            close()
-
-
-atexit.register(close_reusable_players)
+            with contextlib.suppress(Exception):
+                close()
 
 
 def _run_task(task: GameTask) -> GameResult:
-    white = _make_player(task.white)
-    black = _make_player(task.black)
-    # Seed random players from the game's identity (not from process state).
-    for colour, player, opponent in (("w", white, black), ("b", black, white)):
-        for_game = getattr(player, "for_game", None)
-        if for_game is not None:
-            for_game(f"{player.name}|{opponent.name}|{task.opening_index}|{colour}")
-    return play_game(white, black, task.opening, task.max_plies, task.opening_index)
+    """Play one game with players built for it, and close them afterwards.
+
+    Closing here (not at interpreter exit) is what lets a worker process end:
+    a live external engine owns a non-daemon thread, and the interpreter waits
+    for such threads before it runs any exit hook.
+    """
+    players: list[Player] = []
+    try:
+        white = _make_player(task.white)
+        players.append(white)
+        black = _make_player(task.black)
+        players.append(black)
+        # Seed random players from the game's identity (not from process state).
+        for colour, player, opponent in (("w", white, black), ("b", black, white)):
+            for_game = getattr(player, "for_game", None)
+            if for_game is not None:
+                for_game(f"{player.name}|{opponent.name}|{task.opening_index}|{colour}")
+        # Start external engines now, so "cannot start" is a run error and cannot
+        # be mistaken for a move that failed.
+        for player in players:
+            start = getattr(player, "start_engine", None)
+            if start is not None:
+                start()
+        return play_game(white, black, task.opening, task.max_plies, task.opening_index)
+    finally:
+        _close_players(players)
 
 
 def run_games(tasks: Sequence[GameTask], workers: int = 1) -> list[GameResult]:
@@ -257,20 +270,45 @@ def run_games(tasks: Sequence[GameTask], workers: int = 1) -> list[GameResult]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     if workers == 1 or len(tasks) <= 1:
-        try:
-            return [_run_task(t) for t in tasks]
-        finally:
-            close_reusable_players()
+        return [_run_task(t) for t in tasks]
     pool_size = min(workers, len(tasks))
     chunk = max(1, len(tasks) // (pool_size * 8))
     ctx = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(max_workers=pool_size, mp_context=ctx) as pool:
-        return list(pool.map(_run_task, tasks, chunksize=chunk))
+        try:
+            return list(pool.map(_run_task, tasks, chunksize=chunk))
+        except BaseException:
+            # A run-level error (e.g. an engine that cannot start in a worker):
+            # do not play out the rest of the queue before reporting it.
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+
+
+def _prepare(sources: Sequence[PlayerSource], check_names: Callable[[list[str]], None]) -> list[str]:
+    """Build each player once in this process and return their names.
+
+    Order matters: first the names (``check_names`` may refuse the run, e.g. for
+    duplicates), then every external engine is started and shaken hands with
+    (``check_ready``), so a broken engine stops the run before any game exists.
+    Everything built here is closed again before returning.
+    """
+    players: list[Player] = []
+    try:
+        for source in sources:
+            players.append(_make_player(source))
+        names = [p.name for p in players]
+        check_names(names)
+        for player in players:
+            check_ready = getattr(player, "check_ready", None)
+            if check_ready is not None:
+                check_ready()
+        return names
+    finally:
+        _close_players(players)
 
 
 def _name_of(source: PlayerSource) -> str:
-    player = _make_player(source) if isinstance(source, str) else source()
-    return player.name
+    return _prepare([source], lambda names: None)[0]
 
 
 def _check_games(games: int) -> int:
@@ -370,9 +408,14 @@ def play_match(
     zero-argument factories (only picklable top-level callables work with more
     than one worker). ``seed`` only chooses *which* openings are used.
     """
-    name_a, name_b = _name_of(a), _name_of(b)
-    if name_a == name_b:
-        raise ValueError(f"both players are called {name_a!r}; give them distinct names")
+    def check_names(names: list[str]) -> None:
+        if names[0] == names[1]:
+            raise ValueError(
+                f"both players are called {names[0]!r}; give them distinct names "
+                "(an external engine is named after its executable, limits and options)"
+            )
+
+    name_a, name_b = _prepare([a, b], check_names)
     openings = select_openings(_check_games(games), seed)
     results = run_games(_pair_tasks(a, b, openings, max_plies), workers)
     return MatchResult(name_a, name_b, tuple(results), max_plies)
@@ -404,14 +447,19 @@ def play_round_robin(
     anchor: str | None = None,
 ) -> LadderResult:
     """Every player against every other; all games run in one worker pool."""
-    names = [_name_of(s) for s in specs]
-    if len(set(names)) != len(names):
-        raise ValueError(f"player names must be unique, got {names}")
-    if len(specs) < 2:
-        raise ValueError("a ladder needs at least two players")
+    def check_names(names: list[str]) -> None:
+        if len(set(names)) != len(names):
+            raise ValueError(
+                f"player names must be unique, got {names} "
+                "(an external engine is named after its executable, limits and options)"
+            )
+        if len(specs) < 2:
+            raise ValueError("a ladder needs at least two players")
+        if anchor is not None and anchor not in names:
+            raise ValueError(f"anchor {anchor!r} is not one of {names}")
+
+    names = _prepare(specs, check_names)
     anchor = names[0] if anchor is None else anchor
-    if anchor not in names:
-        raise ValueError(f"anchor {anchor!r} is not one of {names}")
     openings = select_openings(_check_games(games_per_pair), seed)
     tasks: list[GameTask] = []
     for i in range(len(specs)):
