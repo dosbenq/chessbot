@@ -14,6 +14,12 @@
 //                               <re-searches> <aborted in a re-search>" (the null-window searches made
 //                               by Pvs, the ones that were searched again with the full window, and 1 when the node
 //                               budget ended the search inside such a re-search); needs -DCORE_ORDER_STATS
+//   qs_check --redstats         as --batch, but the output is "<move> <score> <depth> <nodes> <root fail lows>
+//                               <root fail highs> <aborted inside a root re-search> <reduced probes that beat
+//                               alpha> <full-depth searches after them> <upper-bound stores that kept a table move>
+//                               <nodes made shallower by Iir>" (issue #109 stage 4); needs -DCORE_ORDER_STATS
+//   qs_check --lmrtable         prints "<depth> <moves searched> <reduction>" for the base reduction of LmrTable,
+//                               depth and moves searched 0 to 64 (no input)
 //   qs_check --trace            as --batch; prints "S <fen>", then the ordering trace of the search
 //                               (search.hpp, order_trace); needs -DCORE_ORDER_STATS
 //   qs_check --speed --nodes N --rounds R --options "<a>;<b>;..."
@@ -23,7 +29,7 @@
 //
 // "options" is a comma separated list of: selective, see, delta, deltachecks, rfp, futility,
 // lmp, checkext (the last five are issue #109 stage 2), malus, counter, conthist, conthist2,
-// seeorder, threat (move ordering, stage 3), pvs (principal variation search, issue 89), or "-" for none.
+// seeorder, threat (move ordering, stage 3), pvs (principal variation search, issue 89), lmrtable, iir, aspiration, keephash (issue #109 stage 4), or "-" for none.
 // Zero means no limit for depth and nodes. The wall clock is read here, in the tool, to
 // measure throughput; the search itself reads no clock.
 #include "../search.hpp"
@@ -70,6 +76,10 @@ SearchOptions parse_options(const std::string& text) {
         else if (word == "seeorder") options.see_order = true;
         else if (word == "threat") options.threat_order = true;
         else if (word == "pvs") options.pvs = true;
+        else if (word == "lmrtable") options.lmr_table = true;
+        else if (word == "iir") options.iir = true;
+        else if (word == "aspiration") options.aspiration = true;
+        else if (word == "keephash") options.keep_hash_move = true;
         else throw std::invalid_argument("unknown option " + word);
     }
     return options;
@@ -171,6 +181,36 @@ void pvs_stats() {
 #endif
 }
 
+void red_stats() {
+#ifdef CORE_ORDER_STATS
+    for (std::string text; std::getline(std::cin, text);) {
+        if (text.empty()) continue;
+        std::istringstream line(text);
+        const SearchOptions options = parse_options(field(line));
+        const auto depth = number(field(line));
+        const auto nodes = number(field(line));
+        const std::string fen = field(line);
+        const Root root = root_of(fen, field(line));
+        order_stats = OrderStats{};
+        const Result result = run_search(root, options, depth, nodes);
+        std::cout << (root.board.has_legal_move() ? result.move.uci() : std::string("0000")) << ' '
+                  << result.score << ' ' << result.depth << ' ' << result.nodes << ' '
+                  << order_stats.asp_fail_lows << ' ' << order_stats.asp_fail_highs << ' '
+                  << order_stats.asp_aborts_in_research << ' ' << order_stats.lmr_probes_beating_alpha << ' '
+                  << order_stats.lmr_researches << ' ' << order_stats.keep_hash_kept << ' '
+                  << order_stats.iir_reductions << '\n';
+    }
+#else
+    throw std::invalid_argument("--redstats needs a tool built with -DCORE_ORDER_STATS");
+#endif
+}
+
+void lmr_table() {
+    for (int depth = 0; depth <= 64; ++depth)
+        for (int count = 0; count <= 64; ++count)
+            std::cout << depth << ' ' << count << ' ' << lmr_base_reduction(depth, count) << '\n';
+}
+
 void trace() {
 #ifdef CORE_ORDER_STATS
     for (std::string text; std::getline(std::cin, text);) {
@@ -242,7 +282,7 @@ int main(int argc, char** argv) {
                 if (i + 1 >= argc) throw std::invalid_argument("missing value for " + arg);
                 return argv[++i];
             };
-            if (arg == "--see" || arg == "--batch" || arg == "--speed" || arg == "--order" || arg == "--trace" || arg == "--pvsstats") mode = arg;
+            if (arg == "--see" || arg == "--batch" || arg == "--speed" || arg == "--order" || arg == "--trace" || arg == "--pvsstats" || arg == "--redstats" || arg == "--lmrtable") mode = arg;
             else if (arg == "--nodes") nodes = number(value());
             else if (arg == "--rounds") rounds = number(value());
             else if (arg == "--options") option_sets = value();
@@ -253,6 +293,8 @@ int main(int argc, char** argv) {
         else if (mode == "--order") order();
         else if (mode == "--trace") trace();
         else if (mode == "--pvsstats") pvs_stats();
+        else if (mode == "--redstats") red_stats();
+        else if (mode == "--lmrtable") lmr_table();
         else if (mode == "--speed") speed(nodes, rounds, option_sets);
         else throw std::invalid_argument("choose --see, --batch, --order or --speed");
         return 0;

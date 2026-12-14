@@ -114,6 +114,38 @@ constexpr int hist_bonus_cap = 1'600;
 // A node tries at most this many quiet moves into its malus list (HistoryMalus, ContHistory); later ones are not penalised.
 constexpr int tried_max = 64;
 
+// LmrTable (issue #109 stage 4). The reduction of a late quiet move at depth d (>= 3) and move index i
+// (0 = the first move searched; moves at index >= 3 qualify, as for the rule it replaces) is
+//     r(d, i) = floor(0.75 + ln(d) * ln(i + 1) / 2.25)
+// with d and i + 1 clamped to 64, computed in integers from lmr_ln_fp (below) so that every machine gets
+// the same table: with a = lmr_ln_fp[d] and b = lmr_ln_fp[i + 1] (1024 * ln), r = (768 + a * b / 2304) / 1024.
+// Samples: (3, 3) 1, (4, 6) 1, (6, 10) 2, (8, 20) 3, (10, 30) 4. The shape is the usual one: a move
+// late in a deep node is the least likely to matter. Then, in this order: one ply less (-1) on a node
+// of the principal chain, one ply less for a move with good history (history >= 4,096), one ply more for
+// bad history (history < 0, which only HistoryMalus produces), and the result is clamped to [0, d - 2] so
+// the reduced child is searched at depth 1 at least. Killers, captures, promotions, checking moves and
+// the first three moves are never reduced, as before.
+constexpr int lmr_table_max = 64;
+constexpr std::array<int, lmr_table_max + 1> lmr_ln_fp{
+    0, 0, 710, 1125, 1420, 1648, 1835, 1993, 2129, 2250, 2358, 2455, 2545, 2627, 2702, 2773, 2839,
+    2901, 2960, 3015, 3068, 3118, 3165, 3211, 3254, 3296, 3336, 3375, 3412, 3448, 3483, 3516, 3549,
+    3580, 3611, 3641, 3670, 3698, 3725, 3751, 3777, 3803, 3827, 3851, 3875, 3898, 3921, 3943, 3964,
+    3985, 4006, 4026, 4046, 4066, 4085, 4104, 4122, 4140, 4158, 4175, 4193, 4210, 4226, 4243, 4259};
+constexpr int lmr_good_history = 4'096;
+
+// Iir: depth at or above which a node without a table move is searched one ply shallower. Below 4 the
+// shallower search would be depth 2 or less, where a hash move saves too little to pay for the lost ply.
+constexpr int iir_min_depth = 4;
+
+// Aspiration: iterations from this depth on search the root in (score - 30, score + 30) around the last
+// completed iteration's score. A bound that fails is widened on that side by the current delta, which
+// starts at 30 and grows by half each time (30, 45, 67, ...); at 1,000 the side is opened (infinite). A
+// fail low also pulls the upper bound down to the middle of the window, as usual. A previous score that
+// is a mate score gets the full window.
+constexpr int asp_min_depth = 5;
+constexpr int asp_delta = 30;
+constexpr int asp_open_at = 1'000;
+
 // A zero-initialized move has identical from and to squares.
 constexpr Move no_move{};
 
@@ -206,11 +238,23 @@ public:
           see_order_(options.see_order),
           threat_order_(options.threat_order),
           pvs_(options.pvs),
+          lmr_table_(options.lmr_table),
+          iir_(options.iir),
+          aspiration_(options.aspiration),
+          keep_hash_move_(options.keep_hash_move),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
         if (keys_.empty()) {
             keys_.push_back(board.key());
+        }
+        if (lmr_table_) {
+            for (int depth = 0; depth <= lmr_table_max; ++depth) {
+                for (int count = 0; count <= lmr_table_max; ++count) {
+                    lmr_[depth * (lmr_table_max + 1) + count] =
+                        static_cast<std::uint8_t>(lmr_base_reduction(depth, count));
+                }
+            }
         }
         need_prev_ = counter_move_ || cont_plies_ > 0;
         if (cont_plies_ > 0) {
@@ -234,10 +278,13 @@ public:
             can_abort_ = current > 1;
             iter_depth_ = current;
             try {
-                result = search_root(board, root_moves, current,
-                                     current > 1 ? result.move : no_move);
+                // The result is assigned only when the iteration (every re-search of an aspiration
+                // window included) has finished: an abort leaves the last completed iteration.
+                result = iterate(board, root_moves, current, current > 1 ? result.move : no_move,
+                                 current > 1 ? result.score : 0);
             } catch (const AbortSearch&) {
                 pvs_stat_abort();
+                asp_stat_abort();
                 break;
             }
             if (budget_spent()) {
@@ -257,6 +304,8 @@ private:
     int cont_plies_;
     bool see_order_, threat_order_;
     bool pvs_; // principal variation search (issue #89)
+    bool lmr_table_, iir_, aspiration_, keep_hash_move_; // issue #109 stage 4
+    std::array<std::uint8_t, (lmr_table_max + 1) * (lmr_table_max + 1)> lmr_{}; // [depth][moves searched incl. this one]
     bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
     // The depth of the iteration being searched (CheckExt's cap on extended lines).
     int iter_depth_ = 0;
@@ -402,6 +451,13 @@ private:
         order_stats.pvs_aborts_in_research += order_stats.pvs_open_researches != 0;
         order_stats.pvs_open_researches = 0;
     }
+    static void asp_stat_fail(bool low) { ++(low ? order_stats.asp_fail_lows : order_stats.asp_fail_highs); order_stats.asp_open = 1; }
+    static void asp_stat_done() { order_stats.asp_open = 0; }
+    static void asp_stat_abort() { order_stats.asp_aborts_in_research += order_stats.asp_open; order_stats.asp_open = 0; }
+    static void lmr_stat_probe() { ++order_stats.lmr_probes_beating_alpha; }
+    static void lmr_stat_research() { ++order_stats.lmr_researches; }
+    static void keep_stat() { ++order_stats.keep_hash_kept; }
+    static void iir_stat() { ++order_stats.iir_reductions; }
     void line_push(Move move) { line_.push_back(move); }
     void line_pop() { line_.pop_back(); }
     void trace_enter(int ply, int depth, const std::vector<OrderedMove>& list) const {
@@ -424,6 +480,13 @@ private:
     static void pvs_stat_research() {}
     static void pvs_stat_research_done() {}
     static void pvs_stat_abort() {}
+    static void asp_stat_fail(bool) {}
+    static void asp_stat_done() {}
+    static void asp_stat_abort() {}
+    static void lmr_stat_probe() {}
+    static void lmr_stat_research() {}
+    static void keep_stat() {}
+    static void iir_stat() {}
     static void line_push(Move) {}
     static void line_pop() {}
     static void trace_enter(int, int, const std::vector<OrderedMove>&) {}
@@ -555,7 +618,43 @@ private:
         }
     }
 
-    Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move) {
+    // One iteration of the root. Without Aspiration, or before its first depth, the window is open. With
+    // it, the root is searched in a window around the last score; a result at or below its lower bound
+    // (fail low: every move failed, the best score is only an upper bound) or at or above its upper bound
+    // (fail high: the best move is only a lower bound) is not accepted, the side that failed is widened
+    // and the root is searched again, with the move that failed high tried first. The loop ends because
+    // each failure widens the window and a side at 1,000 or more is opened for good.
+    Result iterate(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move, int previous) {
+        if (!aspiration_ || depth < asp_min_depth || previous >= mate_bound || previous <= -mate_bound) {
+            return search_root(board, moves, depth, pv_move, -inf, inf);
+        }
+        int delta = asp_delta;
+        int low = previous - delta;
+        int high = previous + delta;
+        for (;;) {
+            const Result result = search_root(board, moves, depth, pv_move, low, high);
+            if (result.score <= low && low > -inf) {
+                asp_stat_fail(true);
+                if (high < inf) {
+                    high = (low + high) / 2;
+                }
+                low = delta >= asp_open_at || result.score - delta <= -mate_bound ? -inf : std::min(low, result.score) - delta;
+            } else if (result.score >= high && high < inf) {
+                asp_stat_fail(false);
+                high = delta >= asp_open_at || result.score + delta >= mate_bound ? inf : std::max(high, result.score) + delta;
+                pv_move = result.move;
+            } else {
+                asp_stat_done();
+                return result;
+            }
+            delta += delta / 2;
+        }
+    }
+
+    // The root searched in the window (window_low, window_high): `alpha` of a move is the larger of the
+    // window's lower bound and the best score so far; a score at or above window_high ends the loop.
+    Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move,
+                       int window_low, int window_high) {
         int best_score = -inf;
         Move best_move = no_move;
         bool first = true;
@@ -571,25 +670,29 @@ private:
             // The first root move is the principal line (the previous iteration's best move).
             line_push(move);
             int score;
+            const int root_alpha = std::max(window_low, best_score);
             if (pvs_ && !first) {
                 // Pvs at the root: the window of a move after the first is (best, best + 1) from the
                 // root's side; a score above best is searched again with the full window (beta is
                 // open at the root, so "inside the window" is just "above best").
-                score = -negamax(child, depth - 1, -best_score - 1, -best_score, 1, true, false);
+                score = -negamax(child, depth - 1, -root_alpha - 1, -root_alpha, 1, true, false);
                 pvs_stat_scout();
-                if (score > best_score) {
+                if (score > root_alpha) {
                     pvs_stat_research();
-                    score = -negamax(child, depth - 1, -inf, -best_score, 1, true, false);
+                    score = -negamax(child, depth - 1, -window_high, -root_alpha, 1, true, false);
                     pvs_stat_research_done();
                 }
             } else {
-                score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+                score = -negamax(child, depth - 1, -window_high, -root_alpha, 1, true, first);
             }
             line_pop();
             first = false;
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
+                if (best_score >= window_high) {
+                    break; // fail high: the caller widens the window (an open window never gets here)
+                }
             }
         }
         trace_exit(0, false, no_move);
@@ -795,6 +898,14 @@ private:
             }
         }
 
+        // Iir: no table move for this position (none stored, or the entry's search kept none): search one
+        // ply shallower. After the null-move and reverse-futility decisions above, which see the full
+        // depth; the shallower depth is what the reductions and pruning below, the child searches and the
+        // table entry stored at the end use.
+        if (iir_ && tt_move == no_move && depth >= iir_min_depth && !board.in_check()) {
+            --depth;
+            iir_stat();
+        }
         const int original_alpha = alpha;
         int best_score = -inf;
         Move best_move = no_move;
@@ -836,7 +947,18 @@ private:
             int reduction = 0;
             if (use_lmr && index >= lmr_first && quiet && !move.promotion
                 && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
-                reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
+                if (lmr_table_) {
+                    // `index` is the number of moves ahead of this one; the table is by moves searched.
+                    reduction = lmr_[std::min(depth, lmr_table_max) * (lmr_table_max + 1)
+                                     + std::min(static_cast<int>(index) + 1, lmr_table_max)];
+                    reduction -= pv;
+                    const int history = history_[board.turn][history_index(move)];
+                    reduction += history < 0;
+                    reduction -= history >= lmr_good_history;
+                    reduction = std::clamp(reduction, 0, depth - 2);
+                } else {
+                    reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
+                }
             }
             const bool child_pv = pv && index == 0;
             // Pvs: a move after the first searched at a node whose window is wider than one gets a
@@ -850,6 +972,8 @@ private:
                 // Reduced probe with a null window; look again at full depth if it beats alpha.
                 score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
                 if (score > alpha) {
+                    lmr_stat_probe();
+                    lmr_stat_research();
                     if (scout) {
                         // Pvs: the order is reduced null window, full-depth null window, full window.
                         score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
@@ -905,7 +1029,13 @@ private:
             Bound bound = Bound::exact;
             if (best_score <= original_alpha) {
                 bound = Bound::upper;
-                best_move = no_move;
+                // KeepHashMove: the entry being replaced is for this very position (the table is keyed
+                // by the full position, not a hash that can collide), so its move is a legal move here.
+                // The new depth, bound and score are stored as always; only the move is kept.
+                best_move = keep_hash_move_ && old != table_.end() ? old->second.move : no_move;
+                if (best_move != no_move) {
+                    keep_stat();
+                }
             } else if (best_score >= beta) {
                 bound = Bound::lower;
             }
@@ -988,6 +1118,12 @@ private:
 };
 
 } // namespace
+
+int lmr_base_reduction(int depth, int count) {
+    depth = std::clamp(depth, 0, lmr_table_max);
+    count = std::clamp(count, 0, lmr_table_max);
+    return (768 + lmr_ln_fp[depth] * lmr_ln_fp[count] / 2304) / 1024;
+}
 
 const Evaluator& classic_evaluator() {
     static const ClassicEvaluator classic;

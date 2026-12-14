@@ -110,6 +110,19 @@ struct SearchOptions {
     // searched again with the full window at full depth; at the root and at internal nodes. A late-move
     // reduction keeps its reduced null-window probe first; see the comments in search.cpp.
     bool pvs = false;
+    // Reductions and windows, issue #109 stage 4. All off by default; with all off the search is exactly
+    // what it was before they existed. Formulas and constants: search.cpp and core/docs/uci.md.
+    // lmr_table: late-move reductions (with `selective`) from a table that grows with depth and move
+    // number, one ply less on a principal node or for a move with good history, one more for bad history.
+    bool lmr_table = false;
+    // iir: internal iterative reduction: a node of depth >= 4 not in check whose table entry has no move
+    // is searched one ply shallower.
+    bool iir = false;
+    // aspiration: from iteration 5 on the root is searched in a window around the last score,
+    // widened when the score falls outside; an abort still returns the last completed iteration.
+    bool aspiration = false;
+    // keep_hash_move: a node that stores an upper bound keeps the table move already stored for that position.
+    bool keep_hash_move = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
@@ -140,6 +153,19 @@ struct OrderStats {
     // catch in run(); the open count is the number of re-searches entered and not yet left).
     std::uint64_t pvs_aborts_in_research = 0;
     std::uint64_t pvs_open_researches = 0;
+    // Aspiration (issue #109 stage 4): root searches that failed low or high and were repeated with a wider
+    // window; searches that ended by the node budget while such a repeat was open (the root had already failed
+    // once in that iteration), and the flag for it (not reset between searches by the tool, but by order_stats = {}).
+    std::uint64_t asp_fail_lows = 0;
+    std::uint64_t asp_fail_highs = 0;
+    std::uint64_t asp_aborts_in_research = 0;
+    std::uint64_t asp_open = 0;
+    // LmrTable: reduced probes (null window) that scored above alpha, and the full-depth searches made after them.
+    std::uint64_t lmr_probes_beating_alpha = 0;
+    std::uint64_t lmr_researches = 0;
+    // KeepHashMove: upper-bound stores that kept a table move that was already there; Iir: nodes searched shallower.
+    std::uint64_t keep_hash_kept = 0;
+    std::uint64_t iir_reductions = 0;
 };
 extern OrderStats order_stats;
 // With order_trace_on, every main-search node that orders its moves appends "E ply depth prev_piece
@@ -149,6 +175,11 @@ extern OrderStats order_stats;
 extern bool order_trace_on;
 extern std::vector<std::string> order_trace;
 #endif
+
+// The base late-move reduction of LmrTable (before the history, principal-node and depth clamps) for a node
+// of `depth` and a move that is the `count`-th searched (1 = the first); both are clamped to 64. Public so
+// that a test can compare the integer table with the formula in floating point.
+int lmr_base_reduction(int depth, int count);
 
 // History includes the root as the last element. Zero denotes an unset limit.
 Result search(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes,

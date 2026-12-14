@@ -104,6 +104,10 @@ benchmark runs with warm positions and the first move of a game does not.
 | `SeeOrder` | check | false | move ordering: a capture whose static exchange value is negative is searched after the quiet moves (main search only) |
 | `ThreatOrder` | check | false | move ordering: a quiet move of a knight, bishop, rook or queen that is attacked by a cheaper piece, or attacked and undefended, to a square where it is not in the same danger, is ordered ahead of the other quiet moves |
 | `Pvs` | check | false | principal variation search (issue 89, see below): after the first move of a node, later moves are searched with the window (alpha, alpha + 1) first and again with the full window at full depth if that scores inside (alpha, beta) |
+| `LmrTable` | check | false | late-move reductions from a table (issue 109 stage 4, see below); needs `Selective`, replaces its reduction rule |
+| `Iir` | check | false | internal iterative reduction: a node of depth 4 or more, not in check, whose table entry has no move is searched one ply shallower |
+| `Aspiration` | check | false | from iteration 5 on, the root is searched in a window of 30 around the last score, widened and searched again on a fail low or fail high |
+| `KeepHashMove` | check | false | a node that stores an upper bound keeps the table move already stored for that position instead of erasing it (issue 164) |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -258,3 +262,36 @@ search that did not have it. It acts at the root and at every node of the main s
   bounds and mate distances, draw handling, the principal line (the chain of first moves) and the result of the last
   completed iteration when the node budget ends the search in the middle of a scout or a re-search.
 * The measurement build (`-DCORE_ORDER_STATS`, `qs_check --order`) counts the scouts and the re-searches.
+
+### Reductions and windows (issue 109, stage 4)
+
+`LmrTable`, `Iir`, `Aspiration` and `KeepHashMove` are off by default and independent of each other and of every
+earlier option; with all four off the search is, node for node, the search that did not have them. None reads a clock.
+
+* **`LmrTable`** (acts only with `Selective`, where it replaces the rule "reduce by 1, by 2 from the sixth move at depth 4"). The eligible moves are
+  unchanged: depth 3 or more, not in check, the fourth move or later in the order, quiet, not a promotion, not a killer,
+  not giving check. Their reduction is `floor(0.75 + ln(depth) * ln(index + 1) / 2.25)` with `index` counted from 0 (so
+  `index + 1` moves have been searched including this one), depth and `index + 1` clamped to 64. It is an integer table so that every machine
+  has the same one: with `a = round(1024 ln depth)` and `b = round(1024 ln (index + 1))` the reduction is `(768 + a * b / 2304) / 1024` in
+  integer arithmetic (`core/search.cpp`, `lmr_base_reduction`). Examples: (depth 3, 4th move) 1, (4, 7th) 1, (8, 21st) 3, (10, 31st) 4. Then **one less** on a node of the
+  principal chain (a node whose moves are searched after the first; the chain itself never reduces its first move), **one less** for a move whose
+  history score is 4,096 or more, **one more** for a move whose history is negative (only `HistoryMalus` makes a history score negative), and the
+  result is clamped to `0 .. depth - 2`, so the reduced search is at depth 1 at least. The reduced search is the null-window probe of before; a probe that
+  beats alpha is searched again at full depth, with the full window (with `Pvs`: null window, then full window), before its score can raise alpha or cut off.
+* **`Iir`**. After the table probe, the null-move and `Rfp` decisions (which see the full depth), a node of depth 4 or more that is not in check and
+  whose table entry carries no move (no entry, or one stored with no move: a node that failed low, unless `KeepHashMove`) is searched at depth - 1. The shallower depth is the one the reductions, the pruning, the child
+  searches and the stored table entry use. It applies on the principal chain too.
+* **`Aspiration`**. Iterations 1 to 4 search the root with the open window, as before. From iteration 5 the root is searched in
+  `(s - 30, s + 30)`, `s` being the score of the last completed iteration (the open window if `s` is a mate score). A root move that scores at or above the upper
+  bound ends the root search (fail high); if no root move scores above the lower bound the root failed low. Neither result is used: the side that failed is widened by
+  `delta` (30, then times 1.5 after each failure; a side is opened to infinity once `delta` is 1,000 or more or the new bound would be a mate score), a fail low also moves
+  the upper bound to the middle of the window, and the root is searched again at the same depth, with the move that failed high tried first. So the move and score that end an
+  iteration always come from a window that contains the score. The last completed iteration is what an abort returns: a search ended by the node budget in the middle of
+  a re-search reports the previous iteration, as for any other abort. Root moves after the first are searched with the lower bound of the window or the best score so far,
+  whichever is larger.
+* **`KeepHashMove`**. A node that fails low stores an upper bound. The store replaces an entry of the same position at an equal or lower depth, as before, with the
+  new depth, bound and score; the option keeps the move of the replaced entry instead of storing none. The table is keyed by the full position (not a hash), so the entry
+  is for the same position and its move is legal there. The move is an ordering hint only (and is never skipped by `Futility` or `Lmp`, like any table move). A new entry for a position
+  with no entry still stores no move.
+* The measurement build (`-DCORE_ORDER_STATS`, `qs_check --redstats`) counts root fail lows and fail highs, aborts inside a root re-search, reduced probes that beat alpha
+  and the full-depth searches after them, upper-bound stores that kept a move and nodes made shallower by `Iir`; `qs_check --lmrtable` prints the base reduction table.
