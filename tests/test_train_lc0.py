@@ -16,9 +16,112 @@ torch = pytest.importorskip("torch", reason="PyTorch is only installed with the 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import train_lc0 as L  # noqa: E402
+import run_lc0_experiment as experiment  # noqa: E402
 
 from chessbot.nn.features import NUM_FEATURES, PAD  # noqa: E402
 from chessbot.nn.shard_data import RESULT_UNKNOWN  # noqa: E402
+
+
+def r2_fixture(tmp_path, monkeypatch):
+    """Small restart state with successful cached checks and three requested networks."""
+    from types import SimpleNamespace
+
+    grid = {"runs_dirname": "runs", "logs_dirname": "logs", "match": {"nodes": 100},
+            "opponent": {"name": "parent", "weights": "parent.npz"}, "export_check": {"positions": 3}}
+    grid_path = tmp_path / "grid.json"
+    grid_path.write_text(json.dumps(grid))
+    cfg = experiment.R2(SimpleNamespace(grid=grid_path, data_dir=tmp_path, work=tmp_path / "work", smoke=False))
+    rd = cfg.rd("candidate")
+    rd.mkdir()
+    (rd / "weights.npz").write_bytes(b"private weights fixture")
+    (cfg.work / "candidate.bin").write_bytes(b"exact")
+    integer = experiment.int_net(cfg.work, "candidate")
+    integer.write_bytes(b"integer")
+    experiment.jwrite(rd / "export_check.json", {"ok": True, "positions": 3, "float_bit_equal": 3, "cp_equal": 3,
+                                                   "bin_sha256": experiment.sha256(cfg.work / "candidate.bin")})
+    experiment.jwrite(rd / "int_export.json", {"export": "ok", "ok": True, "bin_sha256": experiment.sha256(integer),
+                                                 "parity": {"positions": 3, "sums_equal": 3, "centipawns_equal": 3,
+                                                            "vector_equals_portable": 3}})
+    monkeypatch.setattr(experiment.export, "read_arrays", lambda *args: "arrays")
+    monkeypatch.setattr(experiment.export, "quantise_int", lambda arrays: "quantised")
+    monkeypatch.setattr(experiment.export, "encode_int", lambda quantised: b"reference")
+    (cfg.work / "parent_int.bin").write_bytes(b"reference")
+    (cfg.work / "eval_net_int.bin").write_bytes(b"reference")
+    monkeypatch.setattr(experiment.subprocess, "run", lambda *args, **kwargs: pytest.fail("match was dispatched"))
+    return cfg
+
+
+@pytest.mark.parametrize("failure", ["cached_exact", "cached_integer", "refused", "missing", "replaced", "exact_missing"])
+def test_r2_restart_rejects_invalid_candidate_before_match(tmp_path, monkeypatch, failure):
+    cfg = r2_fixture(tmp_path, monkeypatch)
+    rd = cfg.rd("candidate")
+    exact, integer = rd / "export_check.json", rd / "int_export.json"
+    if failure == "cached_exact":
+        record = experiment.jread(exact)
+        record["ok"] = False
+        experiment.jwrite(exact, record)
+    elif failure == "cached_integer":
+        record = experiment.jread(integer)
+        record["ok"] = False
+        experiment.jwrite(integer, record)
+    elif failure == "refused":
+        experiment.jwrite(integer, {"export": "refused", "ok": False})
+    elif failure == "missing":
+        experiment.int_net(cfg.work, "candidate").unlink()
+    elif failure == "replaced":
+        experiment.int_net(cfg.work, "candidate").write_bytes(b"wrong")
+    else:
+        (cfg.work / "candidate.bin").unlink()
+    with pytest.raises(SystemExit):
+        experiment.play_r2(cfg, experiment.r2_spec(cfg.work, experiment.int_net(cfg.work, "candidate")),
+                           experiment.r2_spec(cfg.work, experiment.int_net(cfg.work, "parent")),
+                           log=cfg.match_log("screening"), seed=1, nodes=100, fixed_pairs=1)
+
+
+@pytest.mark.parametrize("name", ["parent", "eval_net"])
+@pytest.mark.parametrize("failure", ["missing", "replaced"])
+def test_r2_restart_rejects_invalid_reference_before_match(tmp_path, monkeypatch, name, failure):
+    cfg = r2_fixture(tmp_path, monkeypatch)
+    path = experiment.int_net(cfg.work, name)
+    if failure == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"wrong")
+    with pytest.raises(SystemExit):
+        experiment.play_r2(cfg, experiment.r2_spec(cfg.work, experiment.int_net(cfg.work, "candidate")),
+                           experiment.r2_spec(cfg.work, path), log=cfg.match_log("ladder"), seed=1, nodes=100, fixed_pairs=1)
+
+
+def test_r2_qat_refusal_keeps_parent_without_match(tmp_path, monkeypatch):
+    cfg = r2_fixture(tmp_path, monkeypatch)
+    cfg.grid.update({"runs": [{"name": "candidate", "data": "mixed", "lam": 0.7, "epochs": 10}],
+                     "qat": {"name": "qat", "fraction_of_long_schedule": 0.1, "lr": 0.0002, "seed": 1,
+                             "keep_rule": "positive lower bound", "match": {"seed": 2, "fixed_pairs": 1}}})
+    monkeypatch.setattr(experiment, "r2_train_one", lambda *args, **kwargs: cfg.rd("qat").mkdir(exist_ok=True))
+    monkeypatch.setattr(experiment, "r2_export_check", lambda cfg, name: {"export": "refused"})
+    assert experiment.r2_qat(cfg, "candidate")["final"] == "candidate"
+    assert "skipped" in experiment.jread(cfg.rd("qat") / "match_qat.json")
+    assert experiment.r2_qat(cfg, "candidate")["final"] == "candidate"  # restart with cached refusal and skip
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_r2_confirmation_requires_only_logs_of_played_matches(tmp_path, monkeypatch, skipped):
+    cfg = r2_fixture(tmp_path, monkeypatch)
+    cfg.grid.update({"qat": {"name": "qat"}, "opponent": {"name": "parent"},
+                     "confirmation": {"seed": 3, "elo0": 0, "elo1": 10}})
+    cfg.rd("qat").mkdir()
+    experiment.jwrite(cfg.rd("qat") / "match_qat.json", {"skipped": "refused"} if skipped else {"pairs": 1})
+    cfg.match_log("screening").write_text(json.dumps({"population": 10, "opening_ids": [1]}) + "\n")
+    def dispatch(*args, **kwargs):
+        assert kwargs["exclude"] == [cfg.match_log("screening")]
+        raise RuntimeError("reached confirmation match")
+    monkeypatch.setattr(experiment, "play_r2", dispatch)
+    if skipped:
+        with pytest.raises(RuntimeError, match="reached confirmation match"):
+            experiment.r2_confirm(cfg, "candidate")
+    else:
+        with pytest.raises(SystemExit, match="required match log is missing"):
+            experiment.r2_confirm(cfg, "candidate")
 
 
 def test_blended_target():

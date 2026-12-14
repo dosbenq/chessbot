@@ -332,6 +332,10 @@ def play_r2(cfg: R2, a: str, b: str, *, log: Path, seed: int, nodes: int | None 
             nodes_b: int | None = None, fixed_pairs: int | None = None, elo0: float | None = None, elo1: float | None = None,
             max_pairs: int | None = None, exclude: list[Path] = ()) -> tuple[dict, str]:
     """One ``scripts/run_test.py`` match; its record from the private ``log`` and the command with placeholders."""
+    for player in (a, b):
+        for option in player.split("@")[1:]:
+            if option.startswith("EvalFile="):
+                r2_verify_net(cfg, Path(option.removeprefix("EvalFile=")))
     cmd = ["--a", a, "--b", b, "--seed", str(seed)]
     cmd += ["--nodes", str(nodes)] if nodes is not None else ["--nodes-a", str(nodes_a), "--nodes-b", str(nodes_b)]
     if fixed_pairs is not None:
@@ -429,21 +433,52 @@ def r2_export_check(cfg: R2, name: str) -> dict:
     if not exact.exists():  # float-format export checked against the core's exact evaluator: bit for bit
         info = export_and_check(weights, cfg.work / f"{name}.bin", cfg.work)
         jwrite(exact, info)
-        if not info["ok"]:
-            raise SystemExit(f"{name}: the core's exact value differs from core_reference; no match is played")
+    exact_info = jread(exact)
+    count = cfg.grid["export_check"]["positions"]
+    if (exact_info.get("ok") is not True or exact_info.get("positions") != count
+            or exact_info.get("float_bit_equal") != count or exact_info.get("cp_equal") != count):
+        raise SystemExit(f"{name}: the core's exact value differs from core_reference; no match is played")
+    r2_verify_file(cfg.work / f"{name}.bin", exact_info.get("bin_sha256"))
     if not (rd / "int_export.json").exists():
         info = int_export_and_check(cfg, name, weights)
         jwrite(rd / "int_export.json", info)
-        if info["export"] == "ok" and not info["ok"]:
-            raise SystemExit(f"{name}: the integer core differs from core_reference; no match is played")
-    return jread(rd / "int_export.json")
+    info = jread(rd / "int_export.json")
+    if info.get("export") == "refused":
+        return info
+    parity = info.get("parity", {})
+    if (info.get("export") != "ok" or info.get("ok") is not True or parity.get("sums_equal") != count
+            or parity.get("centipawns_equal") != count or parity.get("vector_equals_portable") != count
+            or parity.get("positions") != count):
+        raise SystemExit(f"{name}: the integer core differs from core_reference; no match is played")
+    r2_verify_file(int_net(cfg.work, name), info.get("bin_sha256"))
+    return info
+
+
+def r2_verify_file(path: Path, expected: str | None) -> None:
+    if not expected or not path.is_file() or sha256(path) != expected:
+        raise SystemExit(f"{path.name}: missing or changed export; no match is played")
+
+
+def r2_verify_net(cfg: R2, path: Path) -> None:
+    """Check every EvalFile before a match or throughput measurement can start."""
+    name = path.name.removesuffix("_int.bin")
+    if path.resolve() != int_net(cfg.work, name).resolve():
+        raise SystemExit(f"{path.name}: unexpected EvalFile; no match is played")
+    if name in ("eval_net", cfg.grid["opponent"]["name"]):
+        weights = export.DEFAULT_WEIGHTS if name == "eval_net" else cfg.data / cfg.grid["opponent"]["weights"]
+        data = export.encode_int(export.quantise_int(export.read_arrays(weights, "psq768-v1")))
+        r2_verify_file(path, hashlib.sha256(data).hexdigest())
+    else:
+        info = r2_export_check(cfg, name)
+        if info.get("export") != "ok":
+            raise SystemExit(f"{name}: the integer export was refused; no match is played")
 
 
 def r2_screen_one(cfg: R2, name: str) -> dict:
     rd = cfg.rd(name)
     if (rd / "match_screen.json").exists():
         return jread(rd / "match_screen.json")
-    if jread(rd / "int_export.json")["export"] != "ok":  # out by the declared rule; a missing EvalFile would silently play the classic evaluation
+    if r2_export_check(cfg, name)["export"] != "ok":  # out by the declared rule
         out = {"skipped": "the integer export was refused, so the run is out and no match is played"}
         jwrite(rd / "match_screen.json", out)
         return out
@@ -496,8 +531,18 @@ def r2_qat(cfg: R2, selected: str) -> dict:
     r2_train_one(cfg, {"name": name, "data": entry["data"], "lam": entry["lam"], "epochs": epochs, "lr": q["lr"]}, [], q["seed"],
                  init=cfg.rd(selected) / "weights.npz", qat=True)
     (cfg.rd(name) / "selected_parent.json").write_text(json.dumps({"parent": selected}) + "\n")
-    r2_export_check(cfg, name)
+    exported = r2_export_check(cfg, name)
     path = cfg.rd(name) / "match_qat.json"
+    if exported["export"] != "ok":
+        if path.exists() and "skipped" not in jread(path):
+            raise SystemExit(f"{name}: refused export conflicts with a recorded QAT match")
+        if not path.exists():
+            jwrite(path, {"skipped": "the integer export was refused, so no QAT match is played"})
+        final = {"final": selected, "qat_kept": False, "rule": q["keep_rule"], "qat_vs_parent_interval": None}
+        jwrite(cfg.runs / "final.json", final)
+        return final
+    if path.exists() and "skipped" in jread(path):
+        raise SystemExit(f"{name}: valid export conflicts with a recorded skipped QAT match")
     if not path.exists():
         m = q["match"]
         record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, name)), r2_spec(cfg.work, int_net(cfg.work, selected)),
@@ -519,7 +564,13 @@ def r2_confirm(cfg: R2, final: str) -> dict:
         return jread(path)
     c = cfg.grid["confirmation"]
     opp = cfg.grid["opponent"]["name"]
-    logs = [cfg.match_log("screening"), cfg.match_log("qat")]
+    logs = [cfg.match_log("screening")]
+    qat_record = cfg.rd(cfg.grid["qat"]["name"]) / "match_qat.json"
+    if not qat_record.exists() or "skipped" not in jread(qat_record):
+        logs.append(cfg.match_log("qat"))
+    for log in logs:
+        if not log.exists() or not log.read_text().strip():
+            raise SystemExit(f"{log.name}: required match log is missing; confirmation is not played")
     # run_test.py refuses a sequential test longer than the openings left after the exclusion (its default is 5,000 pairs):
     # the longest possible test is every opening that the screening and fine-tune matches did not play.
     played = {i for log in logs for line in log.read_text().splitlines() for i in json.loads(line).get("opening_ids", [])}
@@ -549,6 +600,7 @@ def r2_speed(cfg: R2, final: str) -> dict:
     path = cfg.runs / "speed.json"
     if path.exists():
         return jread(path)
+    r2_verify_net(cfg, int_net(cfg.work, final))
     s = cfg.grid["ladder"]["speed"]
     rounds = SMOKE["speed_rounds"] if cfg.smoke else s["rounds"]
     count = SMOKE["speed_positions"] if cfg.smoke else s["positions"]
