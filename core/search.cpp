@@ -237,6 +237,7 @@ public:
                 result = search_root(board, root_moves, current,
                                      current > 1 ? result.move : no_move);
             } catch (const AbortSearch&) {
+                pvs_stat_abort();
                 break;
             }
             if (budget_spent()) {
@@ -395,7 +396,12 @@ private:
 #ifdef CORE_ORDER_STATS
     std::vector<Move> line_; // the moves from the root to the node being searched (a pass is no_move)
     static void pvs_stat_scout() { ++order_stats.pvs_scouts; }
-    static void pvs_stat_research() { ++order_stats.pvs_researches; }
+    static void pvs_stat_research() { ++order_stats.pvs_researches; ++order_stats.pvs_open_researches; }
+    static void pvs_stat_research_done() { --order_stats.pvs_open_researches; }
+    static void pvs_stat_abort() {
+        order_stats.pvs_aborts_in_research += order_stats.pvs_open_researches != 0;
+        order_stats.pvs_open_researches = 0;
+    }
     void line_push(Move move) { line_.push_back(move); }
     void line_pop() { line_.pop_back(); }
     void trace_enter(int ply, int depth, const std::vector<OrderedMove>& list) const {
@@ -416,6 +422,8 @@ private:
 #else
     static void pvs_stat_scout() {}
     static void pvs_stat_research() {}
+    static void pvs_stat_research_done() {}
+    static void pvs_stat_abort() {}
     static void line_push(Move) {}
     static void line_pop() {}
     static void trace_enter(int, int, const std::vector<OrderedMove>&) {}
@@ -572,6 +580,7 @@ private:
                 if (score > best_score) {
                     pvs_stat_research();
                     score = -negamax(child, depth - 1, -inf, -best_score, 1, true, false);
+                    pvs_stat_research_done();
                 }
             } else {
                 score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
@@ -848,6 +857,7 @@ private:
                         if (score > alpha && score < beta) {
                             pvs_stat_research();
                             score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                            pvs_stat_research_done();
                         }
                     } else {
                         score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
@@ -859,6 +869,7 @@ private:
                 if (score > alpha && score < beta) {
                     pvs_stat_research();
                     score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                    pvs_stat_research_done();
                 }
             } else {
                 score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, true, child_pv);

@@ -11,8 +11,9 @@
 //                               <cutoff nodes> <first-move cuts> <sum of cutting move indices>";
 //                               needs a tool built with -DCORE_ORDER_STATS
 //   qs_check --pvsstats         as --batch, but the output is "<move> <score> <depth> <nodes> <scouts>
-//                               <re-searches>" (the null-window searches made by Pvs and the ones that were
-//                               searched again with the full window); needs -DCORE_ORDER_STATS
+//                               <re-searches> <aborted in a re-search>" (the null-window searches made
+//                               by Pvs, the ones that were searched again with the full window, and 1 when the node
+//                               budget ended the search inside such a re-search); needs -DCORE_ORDER_STATS
 //   qs_check --trace            as --batch; prints "S <fen>", then the ordering trace of the search
 //                               (search.hpp, order_trace); needs -DCORE_ORDER_STATS
 //   qs_check --speed --nodes N --rounds R --options "<a>;<b>;..."
@@ -162,7 +163,8 @@ void pvs_stats() {
         const Result result = run_search(root, options, depth, nodes);
         std::cout << (root.board.has_legal_move() ? result.move.uci() : std::string("0000")) << ' '
                   << result.score << ' ' << result.depth << ' ' << result.nodes << ' '
-                  << order_stats.pvs_scouts << ' ' << order_stats.pvs_researches << '\n';
+                  << order_stats.pvs_scouts << ' ' << order_stats.pvs_researches << ' '
+                  << order_stats.pvs_aborts_in_research << '\n';
     }
 #else
     throw std::invalid_argument("--pvsstats needs a tool built with -DCORE_ORDER_STATS");

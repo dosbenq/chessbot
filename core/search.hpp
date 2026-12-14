@@ -136,6 +136,10 @@ struct OrderStats {
     // the same null window counts as a scout too.
     std::uint64_t pvs_scouts = 0;
     std::uint64_t pvs_researches = 0;
+    // Searches that ended by the node budget while a full-window re-search was open (counted at the
+    // catch in run(); the open count is the number of re-searches entered and not yet left).
+    std::uint64_t pvs_aborts_in_research = 0;
+    std::uint64_t pvs_open_researches = 0;
 };
 extern OrderStats order_stats;
 // With order_trace_on, every main-search node that orders its moves appends "E ply depth prev_piece
