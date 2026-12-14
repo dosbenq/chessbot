@@ -184,17 +184,29 @@ class Preset:
     player: Player
     lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def __post_init__(self) -> None:
+        # An idle copy taken now, before any game uses the player. Replacements are made
+        # from it, never from a player that may be in the middle of a search (copying
+        # that fails or gives a torn copy once its tables are large).
+        self.template: Player | None
+        try:
+            self.template = copy.deepcopy(self.player)
+        except Exception:
+            self.template = None
+
     def forget_running_call(self) -> None:
         """Stop a call that will never be waited for from blocking later ones.
 
-        The call itself keeps running on its thread. New calls get a copy of the
-        player and a new lock, so they do not share a search with it. A player that
-        cannot be copied keeps its lock instead (two searches must never run in one
-        player): the next game then waits for the old call, and the watchdog reports
-        it if that takes too long.
+        The call itself keeps running on its thread. New calls get a fresh copy of
+        the idle template and a new lock, so they do not share a search with it. A
+        player that could not be copied keeps its lock instead (two searches must
+        never run in one player): the next game then waits for the old call, and the
+        watchdog reports it if that takes too long.
         """
+        if self.template is None:
+            return
         try:
-            player = copy.deepcopy(self.player)
+            player = copy.deepcopy(self.template)
         except Exception:
             return
         self.player = player
@@ -347,6 +359,13 @@ class PlayService:
         if not presets:
             raise ValueError("PlayService needs at least one preset")
         self.presets = {p.id: p for p in presets}
+        for preset in presets:
+            if preset.template is None:
+                print(
+                    f"warning: opponent {preset.label!r} cannot be copied; after a timeout or take back "
+                    "its next game waits for the abandoned search to finish.",
+                    file=sys.stderr,
+                )
         self.default_preset = presets[0].id
         self.games_dir = Path(games_dir) if games_dir is not None else None
         self._rng = rng or random.Random()

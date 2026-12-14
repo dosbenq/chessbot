@@ -805,8 +805,8 @@ def test_takeback_after_a_hung_call_is_not_delayed_by_it():
 
 def test_the_next_call_runs_on_a_copy_not_beside_the_forgotten_one():
     bot = HangOnce()
-    before = HangOnce.copies
     service = make(bot)
+    before = HangOnce.copies  # the idle template was taken when the preset was built
     service.new_game("white", "p")
     service.move("e2e4")
     assert bot.entered.wait(5)
@@ -990,3 +990,70 @@ def test_status_text_is_never_clipped_or_left_to_a_tooltip():
     static = Path(__file__).resolve().parents[1] / "chessbot" / "web" / "static"
     assert "line-clamp" not in (static / "style.css").read_text()
     assert "small.title" not in (static / "js" / "app.js").read_text()
+
+
+# ------------------------------------------- forgetting a call in a real player
+
+
+class NeverReturns:
+    """The first call made by any copy sleeps far longer than any test.
+
+    Like an engine with a big table, it can be copied when idle but not while a call is running.
+    """
+
+    name = "never"
+    hung = False
+
+    def __init__(self):
+        self.calls = 0
+        self.busy = False
+
+    def __getstate__(self):
+        if self.busy:
+            raise RuntimeError("changed size during iteration")
+        return self.__dict__
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.calls += 1
+        if not NeverReturns.hung:
+            NeverReturns.hung = True
+            self.busy = True
+            threading.Event().wait(60)
+        return next(iter(board.legal_moves))
+
+
+def test_a_real_engine_mid_search_is_forgotten_and_the_next_game_is_answered():
+    from chessbot.engine import EnginePlayer
+
+    big = EnginePlayer(nodes=50_000_000, name="big")  # still searching when the watchdog fires
+    service = make(big, opponent_timeout=1.0)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
+    assert len(big._searcher.tt) > 0  # it really was mid-search, with a table to copy
+    preset = service.presets["p"]
+    assert preset.player is not big
+    preset.player.nodes = 200  # the replacement is a normal engine: give it a small budget
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    assert game["ply"] == 2 and not game["status"]["over"]
+
+
+def test_an_opponent_that_never_returns_does_not_spoil_the_next_game():
+    NeverReturns.hung = False
+    service = make(NeverReturns(), opponent_timeout=1.0)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    assert game["ply"] == 2 and not game["status"]["over"]
