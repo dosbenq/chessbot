@@ -7,13 +7,19 @@
 //   qs_check --batch            one search per input line, tab separated fields:
 //                               options, depth, nodes, fen[, moves]; prints
 //                               "<move> <score> <depth> <nodes>"
+//   qs_check --order            as --batch, but the output is "<move> <score> <depth> <nodes>
+//                               <cutoff nodes> <first-move cuts> <sum of cutting move indices>";
+//                               needs a tool built with -DCORE_ORDER_STATS
+//   qs_check --trace            as --batch; prints "S <fen>", then the ordering trace of the search
+//                               (search.hpp, order_trace); needs -DCORE_ORDER_STATS
 //   qs_check --speed --nodes N --rounds R --options "<a>;<b>;..."
 //                               FENs from input. Each round searches every FEN to N nodes
 //                               with every option set, the order of the sets rotating from
 //                               round to round, and prints "round options nodes seconds"
 //
 // "options" is a comma separated list of: selective, see, delta, deltachecks, rfp, futility,
-// lmp, checkext (the last five are issue #109 stage 2), or "-" for none.
+// lmp, checkext (the last five are issue #109 stage 2), malus, counter, conthist, conthist2,
+// seeorder, threat (move ordering, stage 3), or "-" for none.
 // Zero means no limit for depth and nodes. The wall clock is read here, in the tool, to
 // measure throughput; the search itself reads no clock.
 #include "../search.hpp"
@@ -53,6 +59,12 @@ SearchOptions parse_options(const std::string& text) {
         else if (word == "futility") options.futility = true;
         else if (word == "lmp") options.lmp = true;
         else if (word == "checkext") options.check_ext = true;
+        else if (word == "malus") options.history_malus = true;
+        else if (word == "counter") options.counter_move = true;
+        else if (word == "conthist") options.cont_history = 1;
+        else if (word == "conthist2") options.cont_history = 2;
+        else if (word == "seeorder") options.see_order = true;
+        else if (word == "threat") options.threat_order = true;
         else throw std::invalid_argument("unknown option " + word);
     }
     return options;
@@ -110,6 +122,50 @@ void batch() {
     }
 }
 
+void order() {
+#ifdef CORE_ORDER_STATS
+    for (std::string text; std::getline(std::cin, text);) {
+        if (text.empty()) continue;
+        std::istringstream line(text);
+        const SearchOptions options = parse_options(field(line));
+        const auto depth = number(field(line));
+        const auto nodes = number(field(line));
+        const std::string fen = field(line);
+        const Root root = root_of(fen, field(line));
+        order_stats = OrderStats{};
+        const Result result = run_search(root, options, depth, nodes);
+        std::cout << (root.board.has_legal_move() ? result.move.uci() : std::string("0000")) << ' '
+                  << result.score << ' ' << result.depth << ' ' << result.nodes << ' '
+                  << order_stats.cutoff_nodes << ' ' << order_stats.first_move_cuts << ' '
+                  << order_stats.cut_index_sum << '\n';
+    }
+#else
+    throw std::invalid_argument("--order needs a tool built with -DCORE_ORDER_STATS");
+#endif
+}
+
+void trace() {
+#ifdef CORE_ORDER_STATS
+    for (std::string text; std::getline(std::cin, text);) {
+        if (text.empty()) continue;
+        std::istringstream line(text);
+        const SearchOptions options = parse_options(field(line));
+        const auto depth = number(field(line));
+        const auto nodes = number(field(line));
+        const std::string fen = field(line);
+        const Root root = root_of(fen, field(line));
+        order_trace.clear();
+        order_trace_on = true;
+        run_search(root, options, depth, nodes);
+        order_trace_on = false;
+        std::cout << "S " << fen << '\n';
+        for (const std::string& entry : order_trace) std::cout << entry << '\n';
+    }
+#else
+    throw std::invalid_argument("--trace needs a tool built with -DCORE_ORDER_STATS");
+#endif
+}
+
 void exchanges() {
     for (std::string fen; std::getline(std::cin, fen);) {
         if (fen.empty()) continue;
@@ -159,7 +215,7 @@ int main(int argc, char** argv) {
                 if (i + 1 >= argc) throw std::invalid_argument("missing value for " + arg);
                 return argv[++i];
             };
-            if (arg == "--see" || arg == "--batch" || arg == "--speed") mode = arg;
+            if (arg == "--see" || arg == "--batch" || arg == "--speed" || arg == "--order" || arg == "--trace") mode = arg;
             else if (arg == "--nodes") nodes = number(value());
             else if (arg == "--rounds") rounds = number(value());
             else if (arg == "--options") option_sets = value();
@@ -167,8 +223,10 @@ int main(int argc, char** argv) {
         }
         if (mode == "--see") exchanges();
         else if (mode == "--batch") batch();
+        else if (mode == "--order") order();
+        else if (mode == "--trace") trace();
         else if (mode == "--speed") speed(nodes, rounds, option_sets);
-        else throw std::invalid_argument("choose --see, --batch or --speed");
+        else throw std::invalid_argument("choose --see, --batch, --order or --speed");
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "qs_check: " << error.what() << '\n';

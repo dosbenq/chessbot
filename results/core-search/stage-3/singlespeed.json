@@ -1,0 +1,417 @@
+{
+ "nodes_per_search": 20000,
+ "rounds": 16,
+ "positions": 60,
+ "baseline": "selective,see,rfp,futility,checkext",
+ "sets": {
+  "baseline": "",
+  "HistoryMalus": "HistoryMalus",
+  "CounterMove": "CounterMove",
+  "ContHistory": "ContHistory",
+  "SeeOrder": "SeeOrder",
+  "ThreatOrder": "ThreatOrder",
+  "allfive": "HistoryMalus,CounterMove,ContHistory,SeeOrder,ThreatOrder"
+ },
+ "summary": {
+  "baseline": {
+   "median_nodes_per_second": 1713785.666630819,
+   "median_ratio_to_baseline": 1.0,
+   "min_ratio": 1.0,
+   "max_ratio": 1.0
+  },
+  "HistoryMalus": {
+   "median_nodes_per_second": 1685794.0510738366,
+   "median_ratio_to_baseline": 1.0285200706079876,
+   "min_ratio": 0.6769007857435867,
+   "max_ratio": 1.205428522256886
+  },
+  "CounterMove": {
+   "median_nodes_per_second": 1804794.3525986022,
+   "median_ratio_to_baseline": 1.0520110939345013,
+   "min_ratio": 0.7024226465584129,
+   "max_ratio": 1.2154968986219234
+  },
+  "ContHistory": {
+   "median_nodes_per_second": 1666846.6157215182,
+   "median_ratio_to_baseline": 0.9794852154232901,
+   "min_ratio": 0.729822932840363,
+   "max_ratio": 1.1287939207289774
+  },
+  "SeeOrder": {
+   "median_nodes_per_second": 1720682.738180283,
+   "median_ratio_to_baseline": 0.9966968462987593,
+   "min_ratio": 0.7436593589853939,
+   "max_ratio": 1.104106561131395
+  },
+  "ThreatOrder": {
+   "median_nodes_per_second": 1735139.6439718525,
+   "median_ratio_to_baseline": 1.0438986158323134,
+   "min_ratio": 0.6908543408003155,
+   "max_ratio": 1.1804006315364428
+  },
+  "allfive": {
+   "median_nodes_per_second": 1490846.4863060452,
+   "median_ratio_to_baseline": 0.849333340477511,
+   "min_ratio": 0.5947396024557481,
+   "max_ratio": 1.0804427498977218
+  }
+ },
+ "load_average_1min_range": [
+  2.69140625,
+  3.09765625
+ ],
+ "per_round": [
+  {
+   "nps": {
+    "baseline": 1630614.0538495427,
+    "HistoryMalus": 1569016.1163000667,
+    "CounterMove": 1813514.5365254066,
+    "ContHistory": 1618447.7873991,
+    "SeeOrder": 1619750.42642596,
+    "ThreatOrder": 1698277.426133187,
+    "allfive": 1560234.1389092007
+   },
+   "order": [
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive"
+   ],
+   "load_before": 2.8291015625,
+   "load_after": 2.7626953125
+  },
+  {
+   "nps": {
+    "HistoryMalus": 2021701.4217988285,
+    "CounterMove": 1579375.8928942734,
+    "ContHistory": 1670533.156615985,
+    "SeeOrder": 1701089.8118493208,
+    "ThreatOrder": 1883501.996946853,
+    "allfive": 1374373.9848694853,
+    "baseline": 1677164.0827061736
+   },
+   "order": [
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline"
+   ],
+   "load_before": 2.7626953125,
+   "load_after": 3.021484375
+  },
+  {
+   "nps": {
+    "CounterMove": 1807363.311427881,
+    "ContHistory": 1858585.1585624802,
+    "SeeOrder": 1760104.9123951413,
+    "ThreatOrder": 1551270.2069938625,
+    "allfive": 1553021.9474142187,
+    "baseline": 1760180.3229608638,
+    "HistoryMalus": 1947824.6748344982
+   },
+   "order": [
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus"
+   ],
+   "load_before": 3.021484375,
+   "load_after": 2.939453125
+  },
+  {
+   "nps": {
+    "ContHistory": 1528779.2685388187,
+    "SeeOrder": 1654668.7846554138,
+    "ThreatOrder": 1749438.8122110423,
+    "allfive": 1751402.5202250269,
+    "baseline": 1628938.176459497,
+    "HistoryMalus": 1683377.2060135468,
+    "CounterMove": 1805301.8314540535
+   },
+   "order": [
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove"
+   ],
+   "load_before": 2.939453125,
+   "load_after": 2.86376953125
+  },
+  {
+   "nps": {
+    "SeeOrder": 1867233.476020137,
+    "ThreatOrder": 1781293.192567363,
+    "allfive": 1423330.4509079698,
+    "baseline": 1750332.6693882227,
+    "HistoryMalus": 1602898.3947650862,
+    "CounterMove": 2127523.931198017,
+    "ContHistory": 1543368.3265609413
+   },
+   "order": [
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory"
+   ],
+   "load_before": 2.86376953125,
+   "load_after": 2.79443359375
+  },
+  {
+   "nps": {
+    "ThreatOrder": 1525503.7202506305,
+    "allfive": 1313268.8362001104,
+    "baseline": 2208140.8918751543,
+    "HistoryMalus": 1580385.917381841,
+    "CounterMove": 1642628.397093259,
+    "ContHistory": 1663160.0748270515,
+    "SeeOrder": 1942066.0141344506
+   },
+   "order": [
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder"
+   ],
+   "load_before": 2.79443359375,
+   "load_after": 2.73046875
+  },
+  {
+   "nps": {
+    "allfive": 1448055.3151767303,
+    "baseline": 1630806.2948326508,
+    "HistoryMalus": 1688210.8961341267,
+    "CounterMove": 1937750.9626360645,
+    "ContHistory": 1691395.5929708383,
+    "SeeOrder": 1594559.5397250094,
+    "ThreatOrder": 1750506.1861872037
+   },
+   "order": [
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder"
+   ],
+   "load_before": 2.73046875,
+   "load_after": 2.751953125
+  },
+  {
+   "nps": {
+    "baseline": 1785098.1127526124,
+    "HistoryMalus": 2067124.7089469056,
+    "CounterMove": 1611363.8752846688,
+    "ContHistory": 1622805.1019809097,
+    "SeeOrder": 1736698.6374765583,
+    "ThreatOrder": 1989015.7959065863,
+    "allfive": 1409333.5350421995
+   },
+   "order": [
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive"
+   ],
+   "load_before": 2.751953125,
+   "load_after": 2.69140625
+  },
+  {
+   "nps": {
+    "HistoryMalus": 1634967.0415542885,
+    "CounterMove": 1804286.8737431508,
+    "ContHistory": 1845339.0593158058,
+    "SeeOrder": 1742046.9960862645,
+    "ThreatOrder": 1546327.238904654,
+    "allfive": 1504518.9634306887,
+    "baseline": 1788447.522912821
+   },
+   "order": [
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline"
+   ],
+   "load_before": 2.69140625,
+   "load_after": 2.7158203125
+  },
+  {
+   "nps": {
+    "CounterMove": 1922932.856063883,
+    "ContHistory": 1536472.742499485,
+    "SeeOrder": 1678386.4289701858,
+    "ThreatOrder": 1720840.475732663,
+    "allfive": 1755896.7048456618,
+    "baseline": 1625164.0404009195,
+    "HistoryMalus": 1632945.9540351604
+   },
+   "order": [
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus"
+   ],
+   "load_before": 2.7158203125,
+   "load_after": 2.818359375
+  },
+  {
+   "nps": {
+    "ContHistory": 1739177.3802473783,
+    "SeeOrder": 1925549.3055284307,
+    "ThreatOrder": 1567793.6859397253,
+    "allfive": 1399173.7189169684,
+    "baseline": 1743988.6450410103,
+    "HistoryMalus": 1877483.63403924,
+    "CounterMove": 1651899.0918865271
+   },
+   "order": [
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove"
+   ],
+   "load_before": 2.818359375,
+   "load_after": 2.75244140625
+  },
+  {
+   "nps": {
+    "SeeOrder": 1714342.5552812426,
+    "ThreatOrder": 1753384.7333306659,
+    "allfive": 1588504.1731931241,
+    "baseline": 2305279.3386748913,
+    "HistoryMalus": 1560445.39570749,
+    "CounterMove": 1619280.414128445,
+    "ContHistory": 1682445.7279680017
+   },
+   "order": [
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory"
+   ],
+   "load_before": 2.75244140625,
+   "load_after": 2.93212890625
+  },
+  {
+   "nps": {
+    "ThreatOrder": 1993859.8780772558,
+    "allfive": 1394434.4820592056,
+    "baseline": 1689138.2678116593,
+    "HistoryMalus": 1729036.0396494695,
+    "CounterMove": 1885869.779417697,
+    "ContHistory": 1785584.1984165472,
+    "SeeOrder": 1563942.0124581328
+   },
+   "order": [
+    "ThreatOrder",
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder"
+   ],
+   "load_before": 2.93212890625,
+   "load_after": 3.09765625
+  },
+  {
+   "nps": {
+    "allfive": 1490573.6742685316,
+    "baseline": 1738433.065449979,
+    "HistoryMalus": 2010473.8712699085,
+    "CounterMove": 1615144.492264952,
+    "ContHistory": 1601101.914438157,
+    "SeeOrder": 1727022.9210793236,
+    "ThreatOrder": 2042653.7292095206
+   },
+   "order": [
+    "allfive",
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder"
+   ],
+   "load_before": 3.09765625,
+   "load_after": 3.08935546875
+  },
+  {
+   "nps": {
+    "baseline": 1621539.1757239443,
+    "HistoryMalus": 1614046.779911381,
+    "CounterMove": 1746748.6227026253,
+    "ContHistory": 1830383.5637810654,
+    "SeeOrder": 1714165.2144809582,
+    "ThreatOrder": 1562794.6348789805,
+    "allfive": 1491119.2983435588
+   },
+   "order": [
+    "baseline",
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive"
+   ],
+   "load_before": 3.08935546875,
+   "load_after": 3.001953125
+  },
+  {
+   "nps": {
+    "HistoryMalus": 1870170.1898166656,
+    "CounterMove": 1817356.0918618059,
+    "ContHistory": 1583304.235068301,
+    "SeeOrder": 1756522.3368463072,
+    "ThreatOrder": 1714155.2124007537,
+    "allfive": 1686823.9193107467,
+    "baseline": 1638299.3436842752
+   },
+   "order": [
+    "HistoryMalus",
+    "CounterMove",
+    "ContHistory",
+    "SeeOrder",
+    "ThreatOrder",
+    "allfive",
+    "baseline"
+   ],
+   "load_before": 3.001953125,
+   "load_after": 3.00146484375
+  }
+ ]
+}

@@ -86,6 +86,24 @@ struct SearchOptions {
     bool lmp = false;
     // check_ext: search one ply deeper where the side to move is in check.
     bool check_ext = false;
+    // Move ordering, issue #109 stage 3. All off by default; with all off the search is exactly
+    // what it was before they existed. None changes which moves are searched, only their order
+    // (and so what the pruning and reductions that depend on the order do); see search.cpp.
+    // history_malus: a quiet move that causes a cut-off lowers the history of the quiet moves
+    // searched before it at the node, and history uses a bounded update (old information fades).
+    bool history_malus = false;
+    // counter_move: the quiet move that last refuted the opponent's previous move (its piece and
+    // target square) is ordered directly after the killers.
+    bool counter_move = false;
+    // cont_history: a history of (previous move's piece and target, this move's piece and target)
+    // is added to the ordering score of quiet moves. 0 off, 1 one ply back, 2 one and two plies back.
+    int cont_history = 0;
+    // see_order: captures that lose material by static exchange evaluation are searched after the
+    // quiet moves instead of before the killers.
+    bool see_order = false;
+    // threat_order: a quiet move of a piece attacked by a cheaper piece, or attacked and undefended,
+    // to a square where it is not in the same danger, is ordered ahead of the other quiet moves.
+    bool threat_order = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
@@ -96,6 +114,24 @@ struct SearchOptions {
 // is compared twice), so this is at least the number of nodes searched with a stateful
 // evaluator: a test that the check really ran.
 extern std::uint64_t eval_state_checks;
+#endif
+
+#ifdef CORE_ORDER_STATS
+// Measurement builds only (core/tools/qs_check.cpp --order): move ordering quality over the
+// searches since the last reset. A cut-off node is a main-search node that ended with a move
+// raising alpha to beta. Not part of the UCI binary.
+struct OrderStats {
+    std::uint64_t cutoff_nodes = 0;  // nodes with a cut-off by a move
+    std::uint64_t first_move_cuts = 0; // ... where the first move in the order was that move
+    std::uint64_t cut_index_sum = 0; // sum over cut-off nodes of the index of the cutting move (0 = first)
+};
+extern OrderStats order_stats;
+// With order_trace_on, every main-search node that orders its moves appends "E ply depth prev_piece
+// prev_to [line] move:score ..." (the line is the moves from the root, a pass as 0000, the
+// moves in the order they are searched with their ordering scores) and, when it ends, "X ply cut"
+// (the move that raised alpha to beta, or "-"). Tests replay the stream against a model of the ordering.
+extern bool order_trace_on;
+extern std::vector<std::string> order_trace;
 #endif
 
 // History includes the root as the last element. Zero denotes an unset limit.

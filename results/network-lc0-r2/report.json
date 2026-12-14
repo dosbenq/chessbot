@@ -1,0 +1,4851 @@
+{
+  "grid": {
+    "issue": 136,
+    "declared_before_any_training_run": true,
+    "network": "EvalNet, 768 inputs per view, 256 hidden, 1 output (what core/nnue.hpp and core/nnue_int.hpp load); same shape and code path as #107",
+    "runs_dirname": "lc0r2_runs",
+    "logs_dirname": "lc0r2_logs",
+    "seed": 0,
+    "batch_size": 16384,
+    "lr": 0.002,
+    "k": 400.0,
+    "first_layer_mode": "dense",
+    "reading_of_the_issue": {
+      "short_run_epochs": "14: the epochs of mixed-l070 in #107 (the issue says 'same epochs'); more steps than in #107 because there are more rows",
+      "long_run_epochs": "42 = 3 x 14, for all three long runs including the Leela-only one ('as the long run'); the learning rate follows the schedule of train_nn.py (warm-up, cosine to 2%) over all steps, so it is decayed to the end",
+      "fine_tune": "10% of the long schedule = 4.2 epochs, learning rate 2e-4 (a tenth of the main rate), same warm-up and cosine shape over its own steps, fresh Adam state, seed 1 (so it does not replay the data order of the first epochs of its parent), data and blend of the selected run, started from the selected run's weights",
+      "data": "all 100 source files of the conversion (the list below, taken from completed.json when this grid was written); converter settings: results/network-lc0/converter_settings.json (unchanged); Lichess rows as in #107 (15,868,453 train rows)"
+    },
+    "lc0_sources_snapshot": [
+      "training-run1-test80-20240401-0117.tar",
+      "training-run1-test80-20240404-2217.tar",
+      "training-run1-test80-20240408-2017.tar",
+      "training-run1-test80-20240412-1817.tar",
+      "training-run1-test80-20240416-1617.tar",
+      "training-run1-test80-20240420-1717.tar",
+      "training-run1-test80-20240425-0117.tar",
+      "training-run1-test80-20240429-0117.tar",
+      "training-run1-test80-20240502-2317.tar",
+      "training-run1-test80-20240506-2017.tar",
+      "training-run1-test80-20240510-1817.tar",
+      "training-run1-test80-20240514-1617.tar",
+      "training-run1-test80-20240518-1417.tar",
+      "training-run1-test80-20240522-1117.tar",
+      "training-run1-test80-20240526-0917.tar",
+      "training-run1-test80-20240530-0717.tar",
+      "training-run1-test80-20240603-0517.tar",
+      "training-run1-test80-20240607-0817.tar",
+      "training-run1-test80-20240611-0717.tar",
+      "training-run1-test80-20240615-0517.tar",
+      "training-run1-test80-20240619-0317.tar",
+      "training-run1-test80-20240623-0217.tar",
+      "training-run1-test80-20240627-0017.tar",
+      "training-run1-test80-20240630-2217.tar",
+      "training-run1-test80-20240706-0017.tar",
+      "training-run1-test80-20240709-2117.tar",
+      "training-run1-test80-20240713-1917.tar",
+      "training-run1-test80-20240717-1717.tar",
+      "training-run1-test80-20240721-1517.tar",
+      "training-run1-test80-20240725-1217.tar",
+      "training-run1-test80-20240729-1117.tar",
+      "training-run1-test80-20240802-1017.tar",
+      "training-run1-test80-20240806-0817.tar",
+      "training-run1-test80-20240810-0617.tar",
+      "training-run1-test80-20240814-0417.tar",
+      "training-run1-test80-20240818-0417.tar",
+      "training-run1-test80-20240822-0417.tar",
+      "training-run1-test80-20240826-0117.tar",
+      "training-run1-test80-20240829-2317.tar",
+      "training-run1-test80-20240902-2117.tar",
+      "training-run1-test80-20240906-2017.tar",
+      "training-run1-test80-20240910-1717.tar",
+      "training-run1-test80-20240914-1517.tar",
+      "training-run1-test80-20240918-1317.tar",
+      "training-run1-test80-20240922-1117.tar",
+      "training-run1-test80-20240926-0817.tar",
+      "training-run1-test80-20240930-0717.tar",
+      "training-run1-test80-20241004-0617.tar",
+      "training-run1-test80-20241008-0417.tar",
+      "training-run1-test80-20241012-0117.tar",
+      "training-run1-test80-20241015-2317.tar",
+      "training-run1-test80-20241019-2117.tar",
+      "training-run1-test80-20241023-1917.tar",
+      "training-run1-test80-20241027-1617.tar",
+      "training-run1-test80-20241031-1517.tar",
+      "training-run1-test80-20241104-1317.tar",
+      "training-run1-test80-20241122-0717.tar",
+      "training-run1-test80-20241126-0417.tar",
+      "training-run1-test80-20241130-0217.tar",
+      "training-run1-test80-20241204-0717.tar",
+      "training-run1-test80-20241208-0517.tar",
+      "training-run1-test80-20241212-0217.tar",
+      "training-run1-test80-20241216-0017.tar",
+      "training-run1-test80-20241219-2217.tar",
+      "training-run1-test80-20241223-2017.tar",
+      "training-run1-test80-20241227-1717.tar",
+      "training-run1-test80-20241231-1517.tar",
+      "training-run1-test80-20250127-0617.tar",
+      "training-run1-test80-20250131-0417.tar",
+      "training-run1-test80-20250204-0217.tar",
+      "training-run1-test80-20250208-0017.tar",
+      "training-run1-test80-20250212-1317.tar",
+      "training-run1-test80-20250216-1117.tar",
+      "training-run1-test80-20250220-0817.tar",
+      "training-run1-test80-20250224-0617.tar",
+      "training-run1-test80-20250228-0417.tar",
+      "training-run1-test80-20250306-2217.tar",
+      "training-run1-test80-20250310-1917.tar",
+      "training-run1-test80-20250314-1717.tar",
+      "training-run1-test80-20250318-1517.tar",
+      "training-run1-test80-20250322-1317.tar",
+      "training-run1-test80-20250326-1017.tar",
+      "training-run1-test80-20250330-0817.tar",
+      "training-run1-test80-20250403-0617.tar",
+      "training-run1-test80-20250407-0517.tar",
+      "training-run1-test80-20250411-0217.tar",
+      "training-run1-test80-20250415-0017.tar",
+      "training-run1-test80-20250418-2217.tar",
+      "training-run1-test80-20250422-2017.tar",
+      "training-run1-test80-20250426-1717.tar",
+      "training-run1-test80-20250712-1217.tar",
+      "training-run1-test80-20250716-1017.tar",
+      "training-run1-test80-20250720-0917.tar",
+      "training-run1-test80-20250724-0617.tar",
+      "training-run1-test80-20250728-0717.tar",
+      "training-run1-test80-20250801-0517.tar",
+      "training-run1-test80-20250805-0417.tar",
+      "training-run1-test80-20250809-0117.tar",
+      "training-run1-test80-20250812-2317.tar",
+      "training-run1-test80-20250816-2117.tar"
+    ],
+    "converter_settings": "results/network-lc0/converter_settings.json",
+    "runs": [
+      {
+        "name": "r2-mixed-l070",
+        "data": "mixed",
+        "lam": 0.7,
+        "epochs": 14,
+        "role": "candidate: #107's mixed-l070 settings on all 100 files"
+      },
+      {
+        "name": "r2-mixed-l070-long",
+        "data": "mixed",
+        "lam": 0.7,
+        "epochs": 42,
+        "role": "candidate: three times the epochs"
+      },
+      {
+        "name": "r2-mixed-l100-long",
+        "data": "mixed",
+        "lam": 1.0,
+        "epochs": 42,
+        "role": "candidate: settles 0.7 against 1.0"
+      },
+      {
+        "name": "r2-lc0-l070-long",
+        "data": "lc0",
+        "lam": 0.7,
+        "epochs": 42,
+        "role": "candidate: Leela rows only"
+      }
+    ],
+    "qat": {
+      "name": "r2-best-qat",
+      "fraction_of_long_schedule": 0.1,
+      "lr": 0.0002,
+      "seed": 1,
+      "forward": "first layer rounded to 2^-7 and clipped to the int16 range, activations clipped to 0..1 (0..128 at 2^-7), output weights rounded to 2^-12, output bias to 2^-19, straight-through gradients; first-layer values within +-64 and every column projected inside the loader's overflow bound after each step (scripts/train_lc0.py, --qat); the saved weights are the rounded values",
+      "match": {
+        "seed": 1360302,
+        "fixed_pairs": 300,
+        "vs": "the selected run"
+      },
+      "keep_rule": "keep r2-best-qat only if the lower end of its 95% interval against the selected run is above zero; otherwise the selected run stands"
+    },
+    "match": {
+      "format": "integer (scripts/export_net_for_core.py --format int) in the compiled core",
+      "options": "Selective=true QsSee=true",
+      "nodes": 20000,
+      "opening_set": "scripts/run_test.py's 5,120 openings",
+      "workers": 2
+    },
+    "opponent": {
+      "name": "mixed-l070",
+      "note": "the network selected in #107 (pull request 110), unchanged; exported with --format int",
+      "weights": "lc0_runs/mixed-l070/weights.npz",
+      "weights_sha256": "1dc45d5b7a9fd38440bb20815cf21532744382878bd006149683d97cd0014516"
+    },
+    "screening": {
+      "seed": 1360301,
+      "fixed_pairs": 300,
+      "vs": "mixed-l070 of #107",
+      "note": "fixed length: every candidate sees the same 300 openings and none can stop early"
+    },
+    "selection_rule": "Among the four trained runs, take the highest screening Elo (A minus B, 300 fixed pairs). Every run within 10 Elo of the highest is tied; among the tied take the lowest sum of the two validation losses (Leela search-value loss plus Lichess loss, K = 400, final epoch). A run whose integer export is refused, or whose export check fails, is out.",
+    "confirmation": {
+      "seed": 1360303,
+      "elo0": 0.0,
+      "elo1": 10.0,
+      "alpha": 0.025,
+      "beta": 0.025,
+      "vs": "mixed-l070 of #107, integer format",
+      "exclude_logs": "the openings played by the screening and the fine-tune matches are excluded (--exclude-log), so the confirmation uses fresh openings",
+      "ship_rule": "the final network becomes the recommended private network and the teacher candidate for #119 only if the verdict is 'gain'"
+    },
+    "ladder": {
+      "eval_net": {
+        "seed": 1360304,
+        "fixed_pairs": 500,
+        "vs": "eval_net.npz exported with --format int, 20,000 nodes both sides"
+      },
+      "classic": {
+        "seed": 1360305,
+        "fixed_pairs": 300,
+        "vs": "the classic evaluation at equal time",
+        "node_budgets": "classic 20,000 nodes; the network's budget is 20,000 times the measured speed ratio (network nodes per second over classic nodes per second, interleaved UCI measurement, median of the rounds), passed as --nodes-a and --nodes-b"
+      },
+      "speed": {
+        "rounds": 12,
+        "positions": 60,
+        "nodes_per_position": 300000,
+        "position_seed": 20261213
+      }
+    },
+    "export_check": {
+      "positions": 2000,
+      "exact_format": "nnue_check eval against core_reference.CoreNetworkEvaluator, seed 20261213",
+      "integer_format": "the integer driver of tests/test_core_nnue_int.py against core_reference.CoreIntNetworkEvaluator",
+      "rounding_error": "integer minus float network over 2,000 seeded positions (seed 20261213), centipawns, as in #107"
+    }
+  },
+  "runs": {
+    "r2-mixed-l070": {
+      "summary": {
+        "name": "r2-mixed-l070",
+        "data": "mixed",
+        "lam": 0.7,
+        "epochs": 14,
+        "batch_size": 16384,
+        "lr": 0.002,
+        "k": 400.0,
+        "seed": 0,
+        "hidden": 256,
+        "mode": "dense",
+        "parameters": 197377,
+        "device": "mps",
+        "train_seconds": 2155.9,
+        "hours": 0.599,
+        "steps": 79044,
+        "rows_seen": 1295056896,
+        "lc0_sources_used": [
+          "training-run1-test80-20240401-0117.tar",
+          "training-run1-test80-20240404-2217.tar",
+          "training-run1-test80-20240408-2017.tar",
+          "training-run1-test80-20240412-1817.tar",
+          "training-run1-test80-20240416-1617.tar",
+          "training-run1-test80-20240420-1717.tar",
+          "training-run1-test80-20240425-0117.tar",
+          "training-run1-test80-20240429-0117.tar",
+          "training-run1-test80-20240502-2317.tar",
+          "training-run1-test80-20240506-2017.tar",
+          "training-run1-test80-20240510-1817.tar",
+          "training-run1-test80-20240514-1617.tar",
+          "training-run1-test80-20240518-1417.tar",
+          "training-run1-test80-20240522-1117.tar",
+          "training-run1-test80-20240526-0917.tar",
+          "training-run1-test80-20240530-0717.tar",
+          "training-run1-test80-20240603-0517.tar",
+          "training-run1-test80-20240607-0817.tar",
+          "training-run1-test80-20240611-0717.tar",
+          "training-run1-test80-20240615-0517.tar",
+          "training-run1-test80-20240619-0317.tar",
+          "training-run1-test80-20240623-0217.tar",
+          "training-run1-test80-20240627-0017.tar",
+          "training-run1-test80-20240630-2217.tar",
+          "training-run1-test80-20240706-0017.tar",
+          "training-run1-test80-20240709-2117.tar",
+          "training-run1-test80-20240713-1917.tar",
+          "training-run1-test80-20240717-1717.tar",
+          "training-run1-test80-20240721-1517.tar",
+          "training-run1-test80-20240725-1217.tar",
+          "training-run1-test80-20240729-1117.tar",
+          "training-run1-test80-20240802-1017.tar",
+          "training-run1-test80-20240806-0817.tar",
+          "training-run1-test80-20240810-0617.tar",
+          "training-run1-test80-20240814-0417.tar",
+          "training-run1-test80-20240818-0417.tar",
+          "training-run1-test80-20240822-0417.tar",
+          "training-run1-test80-20240826-0117.tar",
+          "training-run1-test80-20240829-2317.tar",
+          "training-run1-test80-20240902-2117.tar",
+          "training-run1-test80-20240906-2017.tar",
+          "training-run1-test80-20240910-1717.tar",
+          "training-run1-test80-20240914-1517.tar",
+          "training-run1-test80-20240918-1317.tar",
+          "training-run1-test80-20240922-1117.tar",
+          "training-run1-test80-20240926-0817.tar",
+          "training-run1-test80-20240930-0717.tar",
+          "training-run1-test80-20241004-0617.tar",
+          "training-run1-test80-20241008-0417.tar",
+          "training-run1-test80-20241012-0117.tar",
+          "training-run1-test80-20241015-2317.tar",
+          "training-run1-test80-20241019-2117.tar",
+          "training-run1-test80-20241023-1917.tar",
+          "training-run1-test80-20241027-1617.tar",
+          "training-run1-test80-20241031-1517.tar",
+          "training-run1-test80-20241104-1317.tar",
+          "training-run1-test80-20241122-0717.tar",
+          "training-run1-test80-20241126-0417.tar",
+          "training-run1-test80-20241130-0217.tar",
+          "training-run1-test80-20241204-0717.tar",
+          "training-run1-test80-20241208-0517.tar",
+          "training-run1-test80-20241212-0217.tar",
+          "training-run1-test80-20241216-0017.tar",
+          "training-run1-test80-20241219-2217.tar",
+          "training-run1-test80-20241223-2017.tar",
+          "training-run1-test80-20241227-1717.tar",
+          "training-run1-test80-20241231-1517.tar",
+          "training-run1-test80-20250127-0617.tar",
+          "training-run1-test80-20250131-0417.tar",
+          "training-run1-test80-20250204-0217.tar",
+          "training-run1-test80-20250208-0017.tar",
+          "training-run1-test80-20250212-1317.tar",
+          "training-run1-test80-20250216-1117.tar",
+          "training-run1-test80-20250220-0817.tar",
+          "training-run1-test80-20250224-0617.tar",
+          "training-run1-test80-20250228-0417.tar",
+          "training-run1-test80-20250306-2217.tar",
+          "training-run1-test80-20250310-1917.tar",
+          "training-run1-test80-20250314-1717.tar",
+          "training-run1-test80-20250318-1517.tar",
+          "training-run1-test80-20250322-1317.tar",
+          "training-run1-test80-20250326-1017.tar",
+          "training-run1-test80-20250330-0817.tar",
+          "training-run1-test80-20250403-0617.tar",
+          "training-run1-test80-20250407-0517.tar",
+          "training-run1-test80-20250411-0217.tar",
+          "training-run1-test80-20250415-0017.tar",
+          "training-run1-test80-20250418-2217.tar",
+          "training-run1-test80-20250422-2017.tar",
+          "training-run1-test80-20250426-1717.tar",
+          "training-run1-test80-20250712-1217.tar",
+          "training-run1-test80-20250716-1017.tar",
+          "training-run1-test80-20250720-0917.tar",
+          "training-run1-test80-20250724-0617.tar",
+          "training-run1-test80-20250728-0717.tar",
+          "training-run1-test80-20250801-0517.tar",
+          "training-run1-test80-20250805-0417.tar",
+          "training-run1-test80-20250809-0117.tar",
+          "training-run1-test80-20250812-2317.tar",
+          "training-run1-test80-20250816-2117.tar"
+        ],
+        "lc0_sources_complete": 100,
+        "lc0_shards_for_validation": 2267,
+        "train_rows": 92511813,
+        "train_rows_lc0": 76643360,
+        "train_rows_lichess": 15868453,
+        "val_rows_lc0": 4261745,
+        "val_rows_lichess": 880086,
+        "final_leela_val": {
+          "search_loss": 0.01249363177267268,
+          "result_loss": 0.07288547739550702,
+          "blend_loss": 0.018468949777284024,
+          "mae_cp": 253.7975781927356,
+          "rmse_cp": 473.3579945960912,
+          "n": 4261745
+        },
+        "final_lichess_val": {
+          "loss": 0.01576203272854869,
+          "mae_cp": 307.84881363866714,
+          "rmse_cp": 581.2381196609427,
+          "n": 880086
+        },
+        "final_train_loss": 0.01768381900496826,
+        "throughput": {
+          "gpu_rows_per_second": 684315,
+          "bench_steps": 50,
+          "batch_size": 16384,
+          "mode": "dense"
+        },
+        "numpy_parity": {
+          "positions": 4096,
+          "max_abs_diff_cp": 0.000946924090385437
+        },
+        "weights_file": "lc0r2_runs/r2-mixed-l070/weights.npz",
+        "qat": null,
+        "init_weights_sha256": null,
+        "weights_sha256": "d8fec0b41390f4984a56cfb708e0b07ef3b1fe1f44ef286dd24714be7f7d23af",
+        "trained_at_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "finished_utc": "2026-12-13 19:07"
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.02208607018606231,
+          "leela_val": {
+            "search_loss": 0.014809422544734647,
+            "result_loss": 0.07531510308032291,
+            "blend_loss": 0.020818890583274203,
+            "mae_cp": 239.65993377565997,
+            "rmse_cp": 404.47126148501616,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01803157134199811,
+            "mae_cp": 284.31994373277155,
+            "rmse_cp": 524.29296694355,
+            "n": 880086
+          },
+          "epoch_seconds": 159.9,
+          "train_rows_per_second": 578548,
+          "elapsed_seconds": 165.4
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.019411862002084578,
+          "leela_val": {
+            "search_loss": 0.014233995966544665,
+            "result_loss": 0.07482948390002814,
+            "blend_loss": 0.020270406486896743,
+            "mae_cp": 230.35687313823328,
+            "rmse_cp": 394.11226234315166,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015681761795131918,
+            "mae_cp": 266.7713757519152,
+            "rmse_cp": 502.3156639999419,
+            "n": 880086
+          },
+          "epoch_seconds": 150.8,
+          "train_rows_per_second": 613327,
+          "elapsed_seconds": 321.4
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.018736615993433542,
+          "leela_val": {
+            "search_loss": 0.013700447470054023,
+            "result_loss": 0.07384187898265192,
+            "blend_loss": 0.019600641124022763,
+            "mae_cp": 236.3864348993194,
+            "rmse_cp": 411.97444793924933,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016285559307867,
+            "mae_cp": 286.98102799044636,
+            "rmse_cp": 529.2547549071189,
+            "n": 880086
+          },
+          "epoch_seconds": 151.1,
+          "train_rows_per_second": 612099,
+          "elapsed_seconds": 477.7
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.01843139426825615,
+          "leela_val": {
+            "search_loss": 0.013923809800235321,
+            "result_loss": 0.07400664528990022,
+            "blend_loss": 0.01980642454282099,
+            "mae_cp": 250.64043912763435,
+            "rmse_cp": 446.7071363195806,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014700843059145107,
+            "mae_cp": 283.58696422849584,
+            "rmse_cp": 545.2931610628556,
+            "n": 880086
+          },
+          "epoch_seconds": 151.6,
+          "train_rows_per_second": 610269,
+          "elapsed_seconds": 634.6
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.01827389983644394,
+          "leela_val": {
+            "search_loss": 0.013145034742562843,
+            "result_loss": 0.0733851594582181,
+            "blend_loss": 0.01907483638389906,
+            "mae_cp": 258.18154117327526,
+            "rmse_cp": 474.84073983654304,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016770049466068693,
+            "mae_cp": 315.3475092206898,
+            "rmse_cp": 591.3692415527679,
+            "n": 880086
+          },
+          "epoch_seconds": 146.5,
+          "train_rows_per_second": 631396,
+          "elapsed_seconds": 786.3
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.0181503485079315,
+          "leela_val": {
+            "search_loss": 0.013062045397542613,
+            "result_loss": 0.07351709477067886,
+            "blend_loss": 0.01905632418482319,
+            "mae_cp": 254.73636252579635,
+            "rmse_cp": 466.9168447293293,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015837168714293706,
+            "mae_cp": 303.49910690546153,
+            "rmse_cp": 572.5524082022656,
+            "n": 880086
+          },
+          "epoch_seconds": 142.2,
+          "train_rows_per_second": 650573,
+          "elapsed_seconds": 933.6
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.01805268793379716,
+          "leela_val": {
+            "search_loss": 0.01293845329585825,
+            "result_loss": 0.07327292012463497,
+            "blend_loss": 0.018896557145017517,
+            "mae_cp": 254.41673583825406,
+            "rmse_cp": 467.20126949240824,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015976381502673727,
+            "mae_cp": 305.6770929204646,
+            "rmse_cp": 575.5810653449582,
+            "n": 880086
+          },
+          "epoch_seconds": 139.5,
+          "train_rows_per_second": 663309,
+          "elapsed_seconds": 1078.2
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.01796401480263613,
+          "leela_val": {
+            "search_loss": 0.012991650671969938,
+            "result_loss": 0.07323690715256892,
+            "blend_loss": 0.018922991637542342,
+            "mae_cp": 254.37804168245637,
+            "rmse_cp": 466.98936526068496,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015392834342747293,
+            "mae_cp": 300.5467749742639,
+            "rmse_cp": 569.6049216223755,
+            "n": 880086
+          },
+          "epoch_seconds": 142.6,
+          "train_rows_per_second": 648551,
+          "elapsed_seconds": 1226.0
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.01788571418873013,
+          "leela_val": {
+            "search_loss": 0.012809088002136544,
+            "result_loss": 0.07314277017583357,
+            "blend_loss": 0.018766956970664044,
+            "mae_cp": 254.0421882644316,
+            "rmse_cp": 468.45041933624856,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015499121084484658,
+            "mae_cp": 302.349048842954,
+            "rmse_cp": 573.5087707395135,
+            "n": 880086
+          },
+          "epoch_seconds": 143.5,
+          "train_rows_per_second": 644776,
+          "elapsed_seconds": 1374.7
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.01782806942406336,
+          "leela_val": {
+            "search_loss": 0.012550226323397582,
+            "result_loss": 0.07306395701196391,
+            "blend_loss": 0.018562109651522128,
+            "mae_cp": 253.483077149149,
+            "rmse_cp": 470.3142195172809,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016491058398363376,
+            "mae_cp": 312.7128916946753,
+            "rmse_cp": 583.0980851506441,
+            "n": 880086
+          },
+          "epoch_seconds": 147.5,
+          "train_rows_per_second": 627226,
+          "elapsed_seconds": 1527.4
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.017772625914035518,
+          "leela_val": {
+            "search_loss": 0.012618632601841638,
+            "result_loss": 0.07296778582958109,
+            "blend_loss": 0.018581142816182082,
+            "mae_cp": 254.62120317645707,
+            "rmse_cp": 473.50141650093695,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01567117444396281,
+            "mae_cp": 306.3829932529321,
+            "rmse_cp": 579.9154364876292,
+            "n": 880086
+          },
+          "epoch_seconds": 145.1,
+          "train_rows_per_second": 637407,
+          "elapsed_seconds": 1677.3
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.017730108863108978,
+          "leela_val": {
+            "search_loss": 0.012883803718938998,
+            "result_loss": 0.07309729423716337,
+            "blend_loss": 0.01880561526238812,
+            "mae_cp": 253.59267318903406,
+            "rmse_cp": 469.00928412547665,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01469403934450369,
+            "mae_cp": 295.56488229559386,
+            "rmse_cp": 567.94498260947,
+            "n": 880086
+          },
+          "epoch_seconds": 146.6,
+          "train_rows_per_second": 631189,
+          "elapsed_seconds": 1829.0
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.017694137470544,
+          "leela_val": {
+            "search_loss": 0.012812597219375686,
+            "result_loss": 0.07301821033352572,
+            "blend_loss": 0.0187320452848872,
+            "mae_cp": 254.82959571871382,
+            "rmse_cp": 472.73247547123214,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014832748364644016,
+            "mae_cp": 298.10392507095895,
+            "rmse_cp": 573.0172283226466,
+            "n": 880086
+          },
+          "epoch_seconds": 158.1,
+          "train_rows_per_second": 585137,
+          "elapsed_seconds": 1992.3
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.01768381900496826,
+          "leela_val": {
+            "search_loss": 0.01249363177267268,
+            "result_loss": 0.07288547739550702,
+            "blend_loss": 0.018468949777284024,
+            "mae_cp": 253.7975781927356,
+            "rmse_cp": 473.3579945960912,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01576203272854869,
+            "mae_cp": 307.84881363866714,
+            "rmse_cp": 581.2381196609427,
+            "n": 880086
+          },
+          "epoch_seconds": 158.6,
+          "train_rows_per_second": 583414,
+          "elapsed_seconds": 2155.9
+        }
+      ],
+      "export_check_exact": {
+        "positions": 2000,
+        "seed": 20261213,
+        "bytes": 789556,
+        "bin_sha256": "cbc80a41975381c59b76df49ccac951dbf1cd34d10b5c305a793b7bd6be2a5cb",
+        "float_bit_equal": 2000,
+        "max_abs_diff_cp": 0.0,
+        "cp_equal": 2000,
+        "cp_range": [
+          -4463,
+          4455
+        ],
+        "ok": true
+      },
+      "export_check_int": {
+        "export": "ok",
+        "bytes": 394804,
+        "bin_sha256": "c0f90d932c2276041c1a238d44ac45a300ba6661d785e26e7b9f1ef03839c65e",
+        "parity": {
+          "positions": 2000,
+          "seed": 10101,
+          "sums_equal": 2000,
+          "centipawns_equal": 2000,
+          "vector_equals_portable": 2000,
+          "cp_range": [
+            -5037,
+            5222
+          ],
+          "past_the_clamp": 0,
+          "includes_a_64_piece_board": true
+        },
+        "quantisation": {
+          "positions": 2000,
+          "seed": 20261213,
+          "largest_abs_difference_cp": 44.68470312636464,
+          "mean_abs_difference_cp": 7.500157035776232,
+          "mean_difference_cp": -0.1877735928569275,
+          "p99_abs_difference_cp": 32.71940292082938,
+          "largest_abs_difference_rounded_cp": 45,
+          "mean_abs_difference_rounded_cp": 7.4955,
+          "share_where_rounded_values_differ": 0.948,
+          "values_past_the_search_clamp": 0
+        },
+        "ok": true
+      },
+      "gpu_context": {
+        "at_start": {
+          "utc": "2026-12-13 18:31",
+          "other_jobs": [
+            {
+              "script": "run_pv_experiment.py",
+              "pcpu": 58.9
+            }
+          ]
+        },
+        "at_end": {
+          "utc": "2026-12-13 19:07",
+          "other_jobs": []
+        },
+        "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"
+      },
+      "screening": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l070_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true' --seed 1360301 --nodes 20000 --fixed-pairs 300 --workers 2 --log screening.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l070_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true",
+        "seed": 1360301,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 296,
+        "draws": 83,
+        "losses": 221,
+        "verdict": "fixed",
+        "score": 0.5625,
+        "elo_a_minus_b": 43.65778777002721,
+        "confidence_sequence_95": [
+          4.866819625364083,
+          82.27545667001502
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "f79ddbabf64474a12225381203355e7290df8c9405a9118805b1971e77262f27",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "games": 600
+      }
+    },
+    "r2-mixed-l070-long": {
+      "summary": {
+        "name": "r2-mixed-l070-long",
+        "data": "mixed",
+        "lam": 0.7,
+        "epochs": 42,
+        "batch_size": 16384,
+        "lr": 0.002,
+        "k": 400.0,
+        "seed": 0,
+        "hidden": 256,
+        "mode": "dense",
+        "parameters": 197377,
+        "device": "mps",
+        "train_seconds": 6840.4,
+        "hours": 1.9,
+        "steps": 237132,
+        "rows_seen": 3885170688,
+        "lc0_sources_used": [
+          "training-run1-test80-20240401-0117.tar",
+          "training-run1-test80-20240404-2217.tar",
+          "training-run1-test80-20240408-2017.tar",
+          "training-run1-test80-20240412-1817.tar",
+          "training-run1-test80-20240416-1617.tar",
+          "training-run1-test80-20240420-1717.tar",
+          "training-run1-test80-20240425-0117.tar",
+          "training-run1-test80-20240429-0117.tar",
+          "training-run1-test80-20240502-2317.tar",
+          "training-run1-test80-20240506-2017.tar",
+          "training-run1-test80-20240510-1817.tar",
+          "training-run1-test80-20240514-1617.tar",
+          "training-run1-test80-20240518-1417.tar",
+          "training-run1-test80-20240522-1117.tar",
+          "training-run1-test80-20240526-0917.tar",
+          "training-run1-test80-20240530-0717.tar",
+          "training-run1-test80-20240603-0517.tar",
+          "training-run1-test80-20240607-0817.tar",
+          "training-run1-test80-20240611-0717.tar",
+          "training-run1-test80-20240615-0517.tar",
+          "training-run1-test80-20240619-0317.tar",
+          "training-run1-test80-20240623-0217.tar",
+          "training-run1-test80-20240627-0017.tar",
+          "training-run1-test80-20240630-2217.tar",
+          "training-run1-test80-20240706-0017.tar",
+          "training-run1-test80-20240709-2117.tar",
+          "training-run1-test80-20240713-1917.tar",
+          "training-run1-test80-20240717-1717.tar",
+          "training-run1-test80-20240721-1517.tar",
+          "training-run1-test80-20240725-1217.tar",
+          "training-run1-test80-20240729-1117.tar",
+          "training-run1-test80-20240802-1017.tar",
+          "training-run1-test80-20240806-0817.tar",
+          "training-run1-test80-20240810-0617.tar",
+          "training-run1-test80-20240814-0417.tar",
+          "training-run1-test80-20240818-0417.tar",
+          "training-run1-test80-20240822-0417.tar",
+          "training-run1-test80-20240826-0117.tar",
+          "training-run1-test80-20240829-2317.tar",
+          "training-run1-test80-20240902-2117.tar",
+          "training-run1-test80-20240906-2017.tar",
+          "training-run1-test80-20240910-1717.tar",
+          "training-run1-test80-20240914-1517.tar",
+          "training-run1-test80-20240918-1317.tar",
+          "training-run1-test80-20240922-1117.tar",
+          "training-run1-test80-20240926-0817.tar",
+          "training-run1-test80-20240930-0717.tar",
+          "training-run1-test80-20241004-0617.tar",
+          "training-run1-test80-20241008-0417.tar",
+          "training-run1-test80-20241012-0117.tar",
+          "training-run1-test80-20241015-2317.tar",
+          "training-run1-test80-20241019-2117.tar",
+          "training-run1-test80-20241023-1917.tar",
+          "training-run1-test80-20241027-1617.tar",
+          "training-run1-test80-20241031-1517.tar",
+          "training-run1-test80-20241104-1317.tar",
+          "training-run1-test80-20241122-0717.tar",
+          "training-run1-test80-20241126-0417.tar",
+          "training-run1-test80-20241130-0217.tar",
+          "training-run1-test80-20241204-0717.tar",
+          "training-run1-test80-20241208-0517.tar",
+          "training-run1-test80-20241212-0217.tar",
+          "training-run1-test80-20241216-0017.tar",
+          "training-run1-test80-20241219-2217.tar",
+          "training-run1-test80-20241223-2017.tar",
+          "training-run1-test80-20241227-1717.tar",
+          "training-run1-test80-20241231-1517.tar",
+          "training-run1-test80-20250127-0617.tar",
+          "training-run1-test80-20250131-0417.tar",
+          "training-run1-test80-20250204-0217.tar",
+          "training-run1-test80-20250208-0017.tar",
+          "training-run1-test80-20250212-1317.tar",
+          "training-run1-test80-20250216-1117.tar",
+          "training-run1-test80-20250220-0817.tar",
+          "training-run1-test80-20250224-0617.tar",
+          "training-run1-test80-20250228-0417.tar",
+          "training-run1-test80-20250306-2217.tar",
+          "training-run1-test80-20250310-1917.tar",
+          "training-run1-test80-20250314-1717.tar",
+          "training-run1-test80-20250318-1517.tar",
+          "training-run1-test80-20250322-1317.tar",
+          "training-run1-test80-20250326-1017.tar",
+          "training-run1-test80-20250330-0817.tar",
+          "training-run1-test80-20250403-0617.tar",
+          "training-run1-test80-20250407-0517.tar",
+          "training-run1-test80-20250411-0217.tar",
+          "training-run1-test80-20250415-0017.tar",
+          "training-run1-test80-20250418-2217.tar",
+          "training-run1-test80-20250422-2017.tar",
+          "training-run1-test80-20250426-1717.tar",
+          "training-run1-test80-20250712-1217.tar",
+          "training-run1-test80-20250716-1017.tar",
+          "training-run1-test80-20250720-0917.tar",
+          "training-run1-test80-20250724-0617.tar",
+          "training-run1-test80-20250728-0717.tar",
+          "training-run1-test80-20250801-0517.tar",
+          "training-run1-test80-20250805-0417.tar",
+          "training-run1-test80-20250809-0117.tar",
+          "training-run1-test80-20250812-2317.tar",
+          "training-run1-test80-20250816-2117.tar"
+        ],
+        "lc0_sources_complete": 100,
+        "lc0_shards_for_validation": 2267,
+        "train_rows": 92511813,
+        "train_rows_lc0": 76643360,
+        "train_rows_lichess": 15868453,
+        "val_rows_lc0": 4261745,
+        "val_rows_lichess": 880086,
+        "final_leela_val": {
+          "search_loss": 0.012148049359703417,
+          "result_loss": 0.07249128420311769,
+          "blend_loss": 0.018108783896285258,
+          "mae_cp": 271.5557536437539,
+          "rmse_cp": 544.6206703028425,
+          "n": 4261745
+        },
+        "final_lichess_val": {
+          "loss": 0.01578700497236119,
+          "mae_cp": 319.5864347347873,
+          "rmse_cp": 623.5868364489652,
+          "n": 880086
+        },
+        "final_train_loss": 0.017345301445350552,
+        "throughput": {
+          "gpu_rows_per_second": 850516,
+          "bench_steps": 50,
+          "batch_size": 16384,
+          "mode": "dense"
+        },
+        "numpy_parity": {
+          "positions": 4096,
+          "max_abs_diff_cp": 0.0010998249053955078
+        },
+        "weights_file": "lc0r2_runs/r2-mixed-l070-long/weights.npz",
+        "qat": null,
+        "init_weights_sha256": null,
+        "weights_sha256": "2cbf2454413ba29d328717a36ab04e748f2ba53dd56ac3e995365224537abe94",
+        "trained_at_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "finished_utc": "2026-12-13 21:05"
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.022088379544059816,
+          "leela_val": {
+            "search_loss": 0.014820934183627782,
+            "result_loss": 0.0753522080806363,
+            "blend_loss": 0.02083808061101184,
+            "mae_cp": 239.66726323372234,
+            "rmse_cp": 404.44399156968683,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01806276384750592,
+            "mae_cp": 284.5637346804744,
+            "rmse_cp": 524.3012523446238,
+            "n": 880086
+          },
+          "epoch_seconds": 148.9,
+          "train_rows_per_second": 621111,
+          "elapsed_seconds": 154.4
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.019409564805714916,
+          "leela_val": {
+            "search_loss": 0.014240788165288095,
+            "result_loss": 0.0748008956645393,
+            "blend_loss": 0.02026658473622589,
+            "mae_cp": 230.26685170188503,
+            "rmse_cp": 394.1787045180168,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01559030403743702,
+            "mae_cp": 266.17456078156,
+            "rmse_cp": 501.2710001529962,
+            "n": 880086
+          },
+          "epoch_seconds": 144.2,
+          "train_rows_per_second": 641665,
+          "elapsed_seconds": 303.5
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.01873823889510411,
+          "leela_val": {
+            "search_loss": 0.013616349062096777,
+            "result_loss": 0.07388823546198574,
+            "blend_loss": 0.01955567916824449,
+            "mae_cp": 238.39405255359014,
+            "rmse_cp": 418.7329927410237,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016427025113703378,
+            "mae_cp": 291.0199775930989,
+            "rmse_cp": 537.4046452387304,
+            "n": 880086
+          },
+          "epoch_seconds": 148.2,
+          "train_rows_per_second": 624275,
+          "elapsed_seconds": 457.0
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.018450836657295404,
+          "leela_val": {
+            "search_loss": 0.01394995978363523,
+            "result_loss": 0.07407801772350678,
+            "blend_loss": 0.019846141513075132,
+            "mae_cp": 251.65966363983532,
+            "rmse_cp": 448.70042379512046,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014716491394766303,
+            "mae_cp": 283.8341514352006,
+            "rmse_cp": 545.8197290885341,
+            "n": 880086
+          },
+          "epoch_seconds": 164.0,
+          "train_rows_per_second": 564165,
+          "elapsed_seconds": 626.2
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.01832169233126882,
+          "leela_val": {
+            "search_loss": 0.013176875499676116,
+            "result_loss": 0.0735289514267096,
+            "blend_loss": 0.019140262488090184,
+            "mae_cp": 257.2723033713303,
+            "rmse_cp": 471.0641892043589,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.0169668111181038,
+            "mae_cp": 315.02103203550564,
+            "rmse_cp": 587.331582864604,
+            "n": 880086
+          },
+          "epoch_seconds": 156.9,
+          "train_rows_per_second": 589530,
+          "elapsed_seconds": 788.3
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.018236051499315748,
+          "leela_val": {
+            "search_loss": 0.013271979521092998,
+            "result_loss": 0.07360111138554101,
+            "blend_loss": 0.019228483508912587,
+            "mae_cp": 255.9602063532661,
+            "rmse_cp": 464.93766188982045,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01587072266810076,
+            "mae_cp": 302.0204366391466,
+            "rmse_cp": 568.2886550308828,
+            "n": 880086
+          },
+          "epoch_seconds": 151.1,
+          "train_rows_per_second": 612336,
+          "elapsed_seconds": 944.5
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.01816491138162319,
+          "leela_val": {
+            "search_loss": 0.013067507848590378,
+            "result_loss": 0.07367954855278641,
+            "blend_loss": 0.01910888448672319,
+            "mae_cp": 257.60095765496294,
+            "rmse_cp": 471.285015205058,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01651329535539975,
+            "mae_cp": 308.0711839524774,
+            "rmse_cp": 574.6785778765252,
+            "n": 880086
+          },
+          "epoch_seconds": 145.1,
+          "train_rows_per_second": 637579,
+          "elapsed_seconds": 1094.5
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.018098411600597355,
+          "leela_val": {
+            "search_loss": 0.013100271646266618,
+            "result_loss": 0.07372705179407603,
+            "blend_loss": 0.019146069749954486,
+            "mae_cp": 257.5777990295055,
+            "rmse_cp": 471.6367526554312,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015977965730342155,
+            "mae_cp": 303.07208954579437,
+            "rmse_cp": 567.6479013237337,
+            "n": 880086
+          },
+          "epoch_seconds": 141.9,
+          "train_rows_per_second": 651770,
+          "elapsed_seconds": 1241.6
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.018037671025999465,
+          "leela_val": {
+            "search_loss": 0.013201499544197927,
+            "result_loss": 0.07335200621232195,
+            "blend_loss": 0.019104415579857176,
+            "mae_cp": 261.74263959070754,
+            "rmse_cp": 479.9512926281277,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015475112581771129,
+            "mae_cp": 301.9665294073534,
+            "rmse_cp": 572.8317865041739,
+            "n": 880086
+          },
+          "epoch_seconds": 152.0,
+          "train_rows_per_second": 608431,
+          "elapsed_seconds": 1398.6
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.017994991820035063,
+          "leela_val": {
+            "search_loss": 0.012820012430275463,
+            "result_loss": 0.0734622746884295,
+            "blend_loss": 0.018870455466702178,
+            "mae_cp": 261.8608018033106,
+            "rmse_cp": 485.86339966542425,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016914351464902114,
+            "mae_cp": 316.381442268142,
+            "rmse_cp": 587.827884175522,
+            "n": 880086
+          },
+          "epoch_seconds": 147.4,
+          "train_rows_per_second": 627639,
+          "elapsed_seconds": 1551.0
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.017946930418105737,
+          "leela_val": {
+            "search_loss": 0.013038649365639763,
+            "result_loss": 0.07321293047638149,
+            "blend_loss": 0.018948697719180868,
+            "mae_cp": 262.83976211622235,
+            "rmse_cp": 484.37564039467986,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015719727188604028,
+            "mae_cp": 305.97805100865145,
+            "rmse_cp": 577.7354198796337,
+            "n": 880086
+          },
+          "epoch_seconds": 147.2,
+          "train_rows_per_second": 628513,
+          "elapsed_seconds": 1703.1
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.017909955015598018,
+          "leela_val": {
+            "search_loss": 0.013292209906409164,
+            "result_loss": 0.07361291348330329,
+            "blend_loss": 0.019246185516090933,
+            "mae_cp": 258.67543102942574,
+            "rmse_cp": 471.92603326957004,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014477458601058412,
+            "mae_cp": 289.819062000759,
+            "rmse_cp": 558.6736283100527,
+            "n": 880086
+          },
+          "epoch_seconds": 149.6,
+          "train_rows_per_second": 618465,
+          "elapsed_seconds": 1857.7
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.017866313689742324,
+          "leela_val": {
+            "search_loss": 0.013358774040386696,
+            "result_loss": 0.0734275736103509,
+            "blend_loss": 0.019237177907661055,
+            "mae_cp": 258.537858670568,
+            "rmse_cp": 467.6510347815415,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014405680087767169,
+            "mae_cp": 287.6323950159416,
+            "rmse_cp": 553.8449434767148,
+            "n": 880086
+          },
+          "epoch_seconds": 141.4,
+          "train_rows_per_second": 654192,
+          "elapsed_seconds": 2004.0
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.017845484875129377,
+          "leela_val": {
+            "search_loss": 0.012709794262043621,
+            "result_loss": 0.07310739028448078,
+            "blend_loss": 0.01868683722792371,
+            "mae_cp": 256.65747535633875,
+            "rmse_cp": 471.76026274942853,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016397026214359307,
+            "mae_cp": 308.7398833750338,
+            "rmse_cp": 571.2353796737849,
+            "n": 880086
+          },
+          "epoch_seconds": 139.4,
+          "train_rows_per_second": 663434,
+          "elapsed_seconds": 2148.3
+        },
+        {
+          "epoch": 15,
+          "train_loss": 0.017809856710727864,
+          "leela_val": {
+            "search_loss": 0.012753310272883504,
+            "result_loss": 0.0731062437266083,
+            "blend_loss": 0.018716954787567096,
+            "mae_cp": 255.6872995172752,
+            "rmse_cp": 469.72369430876194,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015862808048785947,
+            "mae_cp": 303.5475067209341,
+            "rmse_cp": 565.3689764107033,
+            "n": 880086
+          },
+          "epoch_seconds": 137.9,
+          "train_rows_per_second": 670937,
+          "elapsed_seconds": 2291.1
+        },
+        {
+          "epoch": 16,
+          "train_loss": 0.017773332639742186,
+          "leela_val": {
+            "search_loss": 0.012709144013717956,
+            "result_loss": 0.07293219571810933,
+            "blend_loss": 0.01863382400789801,
+            "mae_cp": 258.26865123617205,
+            "rmse_cp": 477.3635530494291,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01617682082236672,
+            "mae_cp": 308.635924216497,
+            "rmse_cp": 573.9505092992728,
+            "n": 880086
+          },
+          "epoch_seconds": 139.7,
+          "train_rows_per_second": 661986,
+          "elapsed_seconds": 2435.7
+        },
+        {
+          "epoch": 17,
+          "train_loss": 0.017745770337182158,
+          "leela_val": {
+            "search_loss": 0.01259836280249092,
+            "result_loss": 0.07314816057786862,
+            "blend_loss": 0.01862106613344806,
+            "mae_cp": 258.2354560602523,
+            "rmse_cp": 480.34376057223454,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016401072449791127,
+            "mae_cp": 309.7591224039469,
+            "rmse_cp": 575.1478407357849,
+            "n": 880086
+          },
+          "epoch_seconds": 140.5,
+          "train_rows_per_second": 658479,
+          "elapsed_seconds": 2581.7
+        },
+        {
+          "epoch": 18,
+          "train_loss": 0.017715901379208594,
+          "leela_val": {
+            "search_loss": 0.012759540566306618,
+            "result_loss": 0.07303416200328834,
+            "blend_loss": 0.018699690915901852,
+            "mae_cp": 259.865549594415,
+            "rmse_cp": 485.9969440183283,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015365894531653903,
+            "mae_cp": 301.4951152501006,
+            "rmse_cp": 574.4812884912996,
+            "n": 880086
+          },
+          "epoch_seconds": 175.4,
+          "train_rows_per_second": 527377,
+          "elapsed_seconds": 2763.0
+        },
+        {
+          "epoch": 19,
+          "train_loss": 0.01769042276888505,
+          "leela_val": {
+            "search_loss": 0.01254218600938275,
+            "result_loss": 0.07300801385574303,
+            "blend_loss": 0.01853969824321264,
+            "mae_cp": 262.7945658409877,
+            "rmse_cp": 501.05468021161823,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01626392258680455,
+            "mae_cp": 313.34927950223044,
+            "rmse_cp": 593.0669955029807,
+            "n": 880086
+          },
+          "epoch_seconds": 180.9,
+          "train_rows_per_second": 511280,
+          "elapsed_seconds": 2949.8
+        },
+        {
+          "epoch": 20,
+          "train_loss": 0.01766592249395659,
+          "leela_val": {
+            "search_loss": 0.012556281768902338,
+            "result_loss": 0.07305039578777756,
+            "blend_loss": 0.01856228011120202,
+            "mae_cp": 265.01996121160465,
+            "rmse_cp": 509.27007903114674,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015806978925346146,
+            "mae_cp": 311.2985890015294,
+            "rmse_cp": 595.4179470436532,
+            "n": 880086
+          },
+          "epoch_seconds": 181.6,
+          "train_rows_per_second": 509499,
+          "elapsed_seconds": 3137.3
+        },
+        {
+          "epoch": 21,
+          "train_loss": 0.017633232038324283,
+          "leela_val": {
+            "search_loss": 0.012539282943260078,
+            "result_loss": 0.07287723522655067,
+            "blend_loss": 0.01849843254656895,
+            "mae_cp": 268.1536283259557,
+            "rmse_cp": 520.5096202364415,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015827385630783702,
+            "mae_cp": 314.3759473505998,
+            "rmse_cp": 606.551988342665,
+            "n": 880086
+          },
+          "epoch_seconds": 181.8,
+          "train_rows_per_second": 508829,
+          "elapsed_seconds": 3325.1
+        },
+        {
+          "epoch": 22,
+          "train_loss": 0.017615892259609266,
+          "leela_val": {
+            "search_loss": 0.012777733832417698,
+            "result_loss": 0.07296478799272428,
+            "blend_loss": 0.018691614365912775,
+            "mae_cp": 267.1695814302592,
+            "rmse_cp": 514.1043402192009,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014712238943081627,
+            "mae_cp": 302.7313807968767,
+            "rmse_cp": 591.9169266135846,
+            "n": 880086
+          },
+          "epoch_seconds": 179.6,
+          "train_rows_per_second": 515033,
+          "elapsed_seconds": 3510.6
+        },
+        {
+          "epoch": 23,
+          "train_loss": 0.017590701474477922,
+          "leela_val": {
+            "search_loss": 0.012376154442970858,
+            "result_loss": 0.0727691204092675,
+            "blend_loss": 0.018351808101503376,
+            "mae_cp": 269.45345495947083,
+            "rmse_cp": 528.5804793670093,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016722927093115757,
+            "mae_cp": 323.8058962419582,
+            "rmse_cp": 617.0228039600428,
+            "n": 880086
+          },
+          "epoch_seconds": 184.5,
+          "train_rows_per_second": 501310,
+          "elapsed_seconds": 3701.6
+        },
+        {
+          "epoch": 24,
+          "train_loss": 0.017571482048615722,
+          "leela_val": {
+            "search_loss": 0.012427103432936463,
+            "result_loss": 0.07280007266333566,
+            "blend_loss": 0.018396758864028813,
+            "mae_cp": 269.3902241188762,
+            "rmse_cp": 528.6669370856195,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015956000838669816,
+            "mae_cp": 317.7723995155019,
+            "rmse_cp": 612.7828885588902,
+            "n": 880086
+          },
+          "epoch_seconds": 154.5,
+          "train_rows_per_second": 598899,
+          "elapsed_seconds": 3861.2
+        },
+        {
+          "epoch": 25,
+          "train_loss": 0.01755047080958519,
+          "leela_val": {
+            "search_loss": 0.012556362499063594,
+            "result_loss": 0.07273663620571008,
+            "blend_loss": 0.018468208779470786,
+            "mae_cp": 271.3053919227922,
+            "rmse_cp": 531.9909116157927,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015335057937297818,
+            "mae_cp": 312.835911490468,
+            "rmse_cp": 611.0709217247781,
+            "n": 880086
+          },
+          "epoch_seconds": 143.1,
+          "train_rows_per_second": 646215,
+          "elapsed_seconds": 4009.2
+        },
+        {
+          "epoch": 26,
+          "train_loss": 0.017537686236142016,
+          "leela_val": {
+            "search_loss": 0.012457188519167646,
+            "result_loss": 0.0727154406907835,
+            "blend_loss": 0.018392428495708532,
+            "mae_cp": 269.69924267377564,
+            "rmse_cp": 530.4914537966458,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015546662929105792,
+            "mae_cp": 314.78775142429265,
+            "rmse_cp": 611.227819913148,
+            "n": 880086
+          },
+          "epoch_seconds": 139.3,
+          "train_rows_per_second": 664131,
+          "elapsed_seconds": 4153.4
+        },
+        {
+          "epoch": 27,
+          "train_loss": 0.017512891379561444,
+          "leela_val": {
+            "search_loss": 0.012351109421597301,
+            "result_loss": 0.0726534268477054,
+            "blend_loss": 0.018299569062519158,
+            "mae_cp": 272.1613869289458,
+            "rmse_cp": 540.1975711578198,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016166338295770067,
+            "mae_cp": 322.2232634083487,
+            "rmse_cp": 621.6418127511495,
+            "n": 880086
+          },
+          "epoch_seconds": 138.5,
+          "train_rows_per_second": 667960,
+          "elapsed_seconds": 4296.8
+        },
+        {
+          "epoch": 28,
+          "train_loss": 0.017491001800742506,
+          "leela_val": {
+            "search_loss": 0.01270996690756305,
+            "result_loss": 0.07296479435153021,
+            "blend_loss": 0.01864417935557749,
+            "mae_cp": 271.582147746991,
+            "rmse_cp": 534.432573968819,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014393262831756019,
+            "mae_cp": 303.4868717375347,
+            "rmse_cp": 605.1076588114744,
+            "n": 880086
+          },
+          "epoch_seconds": 152.7,
+          "train_rows_per_second": 605841,
+          "elapsed_seconds": 4454.8
+        },
+        {
+          "epoch": 29,
+          "train_loss": 0.01747793886115101,
+          "leela_val": {
+            "search_loss": 0.012399095410292965,
+            "result_loss": 0.07276194712837676,
+            "blend_loss": 0.018365715349817287,
+            "mae_cp": 269.50225796592713,
+            "rmse_cp": 532.2464858394242,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015241503792180892,
+            "mae_cp": 310.9431669177785,
+            "rmse_cp": 608.5527033557706,
+            "n": 880086
+          },
+          "epoch_seconds": 150.8,
+          "train_rows_per_second": 613377,
+          "elapsed_seconds": 4610.9
+        },
+        {
+          "epoch": 30,
+          "train_loss": 0.017460390983470738,
+          "leela_val": {
+            "search_loss": 0.012351012591233026,
+            "result_loss": 0.07264970325841577,
+            "blend_loss": 0.01829838412803555,
+            "mae_cp": 271.72751733738176,
+            "rmse_cp": 540.3225243834556,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01542620565976205,
+            "mae_cp": 315.0327888410905,
+            "rmse_cp": 617.0976449170515,
+            "n": 880086
+          },
+          "epoch_seconds": 150.6,
+          "train_rows_per_second": 614127,
+          "elapsed_seconds": 4766.7
+        },
+        {
+          "epoch": 31,
+          "train_loss": 0.017442128272331905,
+          "leela_val": {
+            "search_loss": 0.012612131280427631,
+            "result_loss": 0.07284092734695759,
+            "blend_loss": 0.018538534126120575,
+            "mae_cp": 271.9672795709269,
+            "rmse_cp": 537.4417289433661,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014419764411639797,
+            "mae_cp": 304.73386919005645,
+            "rmse_cp": 609.1567300400624,
+            "n": 880086
+          },
+          "epoch_seconds": 193.5,
+          "train_rows_per_second": 477985,
+          "elapsed_seconds": 4966.9
+        },
+        {
+          "epoch": 32,
+          "train_loss": 0.01742406284982247,
+          "leela_val": {
+            "search_loss": 0.012350204690797098,
+            "result_loss": 0.07268855696258338,
+            "blend_loss": 0.018309474335812582,
+            "mae_cp": 270.72284916448547,
+            "rmse_cp": 538.1302870134191,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015115404998195844,
+            "mae_cp": 312.08241921812186,
+            "rmse_cp": 614.4931722382622,
+            "n": 880086
+          },
+          "epoch_seconds": 203.3,
+          "train_rows_per_second": 455116,
+          "elapsed_seconds": 5177.0
+        },
+        {
+          "epoch": 33,
+          "train_loss": 0.017411255304415597,
+          "leela_val": {
+            "search_loss": 0.012276448231734712,
+            "result_loss": 0.07266439510765571,
+            "blend_loss": 0.01825059640357898,
+            "mae_cp": 269.529636796371,
+            "rmse_cp": 535.4744565083734,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015398863229379625,
+            "mae_cp": 313.43643689366723,
+            "rmse_cp": 612.5206280953965,
+            "n": 880086
+          },
+          "epoch_seconds": 165.7,
+          "train_rows_per_second": 558297,
+          "elapsed_seconds": 5347.8
+        },
+        {
+          "epoch": 34,
+          "train_loss": 0.017404946122150915,
+          "leela_val": {
+            "search_loss": 0.012258532348840046,
+            "result_loss": 0.07258565802389146,
+            "blend_loss": 0.018214434650312868,
+            "mae_cp": 271.7013473940839,
+            "rmse_cp": 542.7180976308243,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015435407405542256,
+            "mae_cp": 315.7690793854237,
+            "rmse_cp": 619.7602984043297,
+            "n": 880086
+          },
+          "epoch_seconds": 146.3,
+          "train_rows_per_second": 632180,
+          "elapsed_seconds": 5499.1
+        },
+        {
+          "epoch": 35,
+          "train_loss": 0.017392642608653388,
+          "leela_val": {
+            "search_loss": 0.012361089041630743,
+            "result_loss": 0.07269035666936016,
+            "blend_loss": 0.018317632835987196,
+            "mae_cp": 271.4705407497398,
+            "rmse_cp": 541.3879391329181,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014890787473024653,
+            "mae_cp": 310.6361753283202,
+            "rmse_cp": 614.5935159126768,
+            "n": 880086
+          },
+          "epoch_seconds": 140.5,
+          "train_rows_per_second": 658417,
+          "elapsed_seconds": 5644.5
+        },
+        {
+          "epoch": 36,
+          "train_loss": 0.017377063563391117,
+          "leela_val": {
+            "search_loss": 0.012389710028908553,
+            "result_loss": 0.07263383089470682,
+            "blend_loss": 0.018320710427343886,
+            "mae_cp": 270.83304283222014,
+            "rmse_cp": 537.9794428524865,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014766221794759705,
+            "mae_cp": 308.57216226596034,
+            "rmse_cp": 611.3667637486294,
+            "n": 880086
+          },
+          "epoch_seconds": 140.7,
+          "train_rows_per_second": 657505,
+          "elapsed_seconds": 5790.1
+        },
+        {
+          "epoch": 37,
+          "train_loss": 0.017369950362397052,
+          "leela_val": {
+            "search_loss": 0.012590957529910712,
+            "result_loss": 0.07279786059372302,
+            "blend_loss": 0.018510793022501387,
+            "mae_cp": 271.7978193204896,
+            "rmse_cp": 538.9737369722926,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014234770089396359,
+            "mae_cp": 303.82616471572095,
+            "rmse_cp": 608.6561291779803,
+            "n": 880086
+          },
+          "epoch_seconds": 140.9,
+          "train_rows_per_second": 656514,
+          "elapsed_seconds": 5936.0
+        },
+        {
+          "epoch": 38,
+          "train_loss": 0.01736072238945091,
+          "leela_val": {
+            "search_loss": 0.01223816348315979,
+            "result_loss": 0.07245904657156924,
+            "blend_loss": 0.018162192609155917,
+            "mae_cp": 272.1355811483911,
+            "rmse_cp": 544.563704376843,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015557744651406049,
+            "mae_cp": 317.64858207038856,
+            "rmse_cp": 622.1981912408054,
+            "n": 880086
+          },
+          "epoch_seconds": 141.4,
+          "train_rows_per_second": 654052,
+          "elapsed_seconds": 6082.4
+        },
+        {
+          "epoch": 39,
+          "train_loss": 0.017357144168282164,
+          "leela_val": {
+            "search_loss": 0.012171463976165404,
+            "result_loss": 0.07252814785165805,
+            "blend_loss": 0.018136233468702877,
+            "mae_cp": 271.35055936594046,
+            "rmse_cp": 543.8414427714332,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015621650052168198,
+            "mae_cp": 317.86643805264487,
+            "rmse_cp": 621.9057562132317,
+            "n": 880086
+          },
+          "epoch_seconds": 145.0,
+          "train_rows_per_second": 638150,
+          "elapsed_seconds": 6233.7
+        },
+        {
+          "epoch": 40,
+          "train_loss": 0.01735315515435084,
+          "leela_val": {
+            "search_loss": 0.012223762045348583,
+            "result_loss": 0.07258777026096709,
+            "blend_loss": 0.01819072866645301,
+            "mae_cp": 270.9547337856911,
+            "rmse_cp": 541.8782817924836,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015241139350812555,
+            "mae_cp": 314.0574648386635,
+            "rmse_cp": 617.6778488699459,
+            "n": 880086
+          },
+          "epoch_seconds": 203.8,
+          "train_rows_per_second": 453951,
+          "elapsed_seconds": 6444.4
+        },
+        {
+          "epoch": 41,
+          "train_loss": 0.017349885027754024,
+          "leela_val": {
+            "search_loss": 0.012306008456001993,
+            "result_loss": 0.07255395988475213,
+            "blend_loss": 0.018238158043910237,
+            "mae_cp": 271.495097460078,
+            "rmse_cp": 542.022515056081,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014974741656883355,
+            "mae_cp": 311.8812922827996,
+            "rmse_cp": 616.6598565599489,
+            "n": 880086
+          },
+          "epoch_seconds": 208.0,
+          "train_rows_per_second": 444804,
+          "elapsed_seconds": 6659.4
+        },
+        {
+          "epoch": 42,
+          "train_loss": 0.017345301445350552,
+          "leela_val": {
+            "search_loss": 0.012148049359703417,
+            "result_loss": 0.07249128420311769,
+            "blend_loss": 0.018108783896285258,
+            "mae_cp": 271.5557536437539,
+            "rmse_cp": 544.6206703028425,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01578700497236119,
+            "mae_cp": 319.5864347347873,
+            "rmse_cp": 623.5868364489652,
+            "n": 880086
+          },
+          "epoch_seconds": 175.6,
+          "train_rows_per_second": 526791,
+          "elapsed_seconds": 6840.4
+        }
+      ],
+      "export_check_exact": {
+        "positions": 2000,
+        "seed": 20261213,
+        "bytes": 789556,
+        "bin_sha256": "37b3fa7da16dcf0882fa8b9eeb97f176fca30713434033b9b82c010e0fe15163",
+        "float_bit_equal": 2000,
+        "max_abs_diff_cp": 0.0,
+        "cp_equal": 2000,
+        "cp_range": [
+          -3876,
+          4605
+        ],
+        "ok": true
+      },
+      "export_check_int": {
+        "export": "ok",
+        "bytes": 394804,
+        "bin_sha256": "154befcd549b4d0c1017e4ddb0736bfdacea99e811fbc99a2ef3a4756bf5c67d",
+        "parity": {
+          "positions": 2000,
+          "seed": 10101,
+          "sums_equal": 2000,
+          "centipawns_equal": 2000,
+          "vector_equals_portable": 2000,
+          "cp_range": [
+            -4760,
+            5805
+          ],
+          "past_the_clamp": 0,
+          "includes_a_64_piece_board": true
+        },
+        "quantisation": {
+          "positions": 2000,
+          "seed": 20261213,
+          "largest_abs_difference_cp": 47.565267336393845,
+          "mean_abs_difference_cp": 6.50290291974472,
+          "mean_difference_cp": 0.9889371234538571,
+          "p99_abs_difference_cp": 31.215122699689314,
+          "largest_abs_difference_rounded_cp": 48,
+          "mean_abs_difference_rounded_cp": 6.505,
+          "share_where_rounded_values_differ": 0.9365,
+          "values_past_the_search_clamp": 0
+        },
+        "ok": true
+      },
+      "gpu_context": {
+        "at_start": {
+          "utc": "2026-12-13 19:11",
+          "other_jobs": []
+        },
+        "at_end": {
+          "utc": "2026-12-13 21:05",
+          "other_jobs": []
+        },
+        "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"
+      },
+      "screening": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true' --seed 1360301 --nodes 20000 --fixed-pairs 300 --workers 2 --log screening.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true",
+        "seed": 1360301,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 332,
+        "draws": 66,
+        "losses": 202,
+        "verdict": "fixed",
+        "score": 0.6083333333333333,
+        "elo_a_minus_b": 76.49000087389534,
+        "confidence_sequence_95": [
+          25.937399931858927,
+          117.47589971559887
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "345fcf50557297b478d6de81707e48957b7860dd5193771db377daa6b77db858",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "games": 600
+      },
+      "confirmation": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true' --seed 1360303 --nodes 20000 --elo0 0.0 --elo1 10.0 --max-pairs 4541 --exclude-log screening.jsonl --exclude-log qat.jsonl --workers 2 --log confirmation.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true",
+        "seed": 1360303,
+        "population": 4541,
+        "pairs": 65,
+        "wins": 76,
+        "draws": 12,
+        "losses": 42,
+        "verdict": "gain",
+        "score": 0.6307692307692307,
+        "elo_a_minus_b": 93.02904600325178,
+        "confidence_sequence_95": [
+          3.284479839318455,
+          745.2629891365051
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "8883c12437651825139dd5d9babce71ffc2074006cd419bd8513a33cd03a0194",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "sequential",
+        "elo0": 0.0,
+        "elo1": 10.0,
+        "alpha": 0.025,
+        "beta": 0.025,
+        "max_pairs": 4541,
+        "excluded_openings": 579,
+        "run_test_commit": "e9b861cfa5891fc38a658cd923050d8460e42903",
+        "games": 130
+      },
+      "ladder_eval_net": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=eval_net_int.bin@Selective=true@QsSee=true' --seed 1360304 --nodes 20000 --fixed-pairs 500 --workers 2 --log ladder.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=eval_net_int.bin@Selective=true@QsSee=true",
+        "seed": 1360304,
+        "population": 5120,
+        "pairs": 500,
+        "wins": 657,
+        "draws": 70,
+        "losses": 273,
+        "verdict": "fixed",
+        "score": 0.692,
+        "elo_a_minus_b": 140.62215118252536,
+        "confidence_sequence_95": [
+          59.73481229001629,
+          170.1067392002626
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "372163b3aaf7c27cfecb4bf938b0c767c052a56585c87fba9abdc516e80653d4",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 500,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 500,
+        "run_test_commit": "e9b861cfa5891fc38a658cd923050d8460e42903",
+        "games": 1000
+      },
+      "ladder_classic": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@Selective=true@QsSee=true' --seed 1360305 --nodes-a 14936 --nodes-b 20000 --fixed-pairs 300 --workers 2 --log ladder.jsonl",
+        "a": "uci:chessbot-core@nodes=14936@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@Selective=true@QsSee=true",
+        "seed": 1360305,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 488,
+        "draws": 18,
+        "losses": 94,
+        "verdict": "fixed",
+        "score": 0.8283333333333334,
+        "elo_a_minus_b": 273.407665611264,
+        "confidence_sequence_95": [
+          207.31140572251735,
+          323.6978524442969
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "6cac90d60dc20e372aadd16c7f1a7526120b9cb2e559d03990df048e0ada2e42",
+        "nodes_a": 14936,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "e9b861cfa5891fc38a658cd923050d8460e42903",
+        "games": 600,
+        "speed_ratio_used": 0.7468201275141394
+      }
+    },
+    "r2-mixed-l100-long": {
+      "summary": {
+        "name": "r2-mixed-l100-long",
+        "data": "mixed",
+        "lam": 1.0,
+        "epochs": 42,
+        "batch_size": 16384,
+        "lr": 0.002,
+        "k": 400.0,
+        "seed": 0,
+        "hidden": 256,
+        "mode": "dense",
+        "parameters": 197377,
+        "device": "mps",
+        "train_seconds": 6956.2,
+        "hours": 1.932,
+        "steps": 237132,
+        "rows_seen": 3885170688,
+        "lc0_sources_used": [
+          "training-run1-test80-20240401-0117.tar",
+          "training-run1-test80-20240404-2217.tar",
+          "training-run1-test80-20240408-2017.tar",
+          "training-run1-test80-20240412-1817.tar",
+          "training-run1-test80-20240416-1617.tar",
+          "training-run1-test80-20240420-1717.tar",
+          "training-run1-test80-20240425-0117.tar",
+          "training-run1-test80-20240429-0117.tar",
+          "training-run1-test80-20240502-2317.tar",
+          "training-run1-test80-20240506-2017.tar",
+          "training-run1-test80-20240510-1817.tar",
+          "training-run1-test80-20240514-1617.tar",
+          "training-run1-test80-20240518-1417.tar",
+          "training-run1-test80-20240522-1117.tar",
+          "training-run1-test80-20240526-0917.tar",
+          "training-run1-test80-20240530-0717.tar",
+          "training-run1-test80-20240603-0517.tar",
+          "training-run1-test80-20240607-0817.tar",
+          "training-run1-test80-20240611-0717.tar",
+          "training-run1-test80-20240615-0517.tar",
+          "training-run1-test80-20240619-0317.tar",
+          "training-run1-test80-20240623-0217.tar",
+          "training-run1-test80-20240627-0017.tar",
+          "training-run1-test80-20240630-2217.tar",
+          "training-run1-test80-20240706-0017.tar",
+          "training-run1-test80-20240709-2117.tar",
+          "training-run1-test80-20240713-1917.tar",
+          "training-run1-test80-20240717-1717.tar",
+          "training-run1-test80-20240721-1517.tar",
+          "training-run1-test80-20240725-1217.tar",
+          "training-run1-test80-20240729-1117.tar",
+          "training-run1-test80-20240802-1017.tar",
+          "training-run1-test80-20240806-0817.tar",
+          "training-run1-test80-20240810-0617.tar",
+          "training-run1-test80-20240814-0417.tar",
+          "training-run1-test80-20240818-0417.tar",
+          "training-run1-test80-20240822-0417.tar",
+          "training-run1-test80-20240826-0117.tar",
+          "training-run1-test80-20240829-2317.tar",
+          "training-run1-test80-20240902-2117.tar",
+          "training-run1-test80-20240906-2017.tar",
+          "training-run1-test80-20240910-1717.tar",
+          "training-run1-test80-20240914-1517.tar",
+          "training-run1-test80-20240918-1317.tar",
+          "training-run1-test80-20240922-1117.tar",
+          "training-run1-test80-20240926-0817.tar",
+          "training-run1-test80-20240930-0717.tar",
+          "training-run1-test80-20241004-0617.tar",
+          "training-run1-test80-20241008-0417.tar",
+          "training-run1-test80-20241012-0117.tar",
+          "training-run1-test80-20241015-2317.tar",
+          "training-run1-test80-20241019-2117.tar",
+          "training-run1-test80-20241023-1917.tar",
+          "training-run1-test80-20241027-1617.tar",
+          "training-run1-test80-20241031-1517.tar",
+          "training-run1-test80-20241104-1317.tar",
+          "training-run1-test80-20241122-0717.tar",
+          "training-run1-test80-20241126-0417.tar",
+          "training-run1-test80-20241130-0217.tar",
+          "training-run1-test80-20241204-0717.tar",
+          "training-run1-test80-20241208-0517.tar",
+          "training-run1-test80-20241212-0217.tar",
+          "training-run1-test80-20241216-0017.tar",
+          "training-run1-test80-20241219-2217.tar",
+          "training-run1-test80-20241223-2017.tar",
+          "training-run1-test80-20241227-1717.tar",
+          "training-run1-test80-20241231-1517.tar",
+          "training-run1-test80-20250127-0617.tar",
+          "training-run1-test80-20250131-0417.tar",
+          "training-run1-test80-20250204-0217.tar",
+          "training-run1-test80-20250208-0017.tar",
+          "training-run1-test80-20250212-1317.tar",
+          "training-run1-test80-20250216-1117.tar",
+          "training-run1-test80-20250220-0817.tar",
+          "training-run1-test80-20250224-0617.tar",
+          "training-run1-test80-20250228-0417.tar",
+          "training-run1-test80-20250306-2217.tar",
+          "training-run1-test80-20250310-1917.tar",
+          "training-run1-test80-20250314-1717.tar",
+          "training-run1-test80-20250318-1517.tar",
+          "training-run1-test80-20250322-1317.tar",
+          "training-run1-test80-20250326-1017.tar",
+          "training-run1-test80-20250330-0817.tar",
+          "training-run1-test80-20250403-0617.tar",
+          "training-run1-test80-20250407-0517.tar",
+          "training-run1-test80-20250411-0217.tar",
+          "training-run1-test80-20250415-0017.tar",
+          "training-run1-test80-20250418-2217.tar",
+          "training-run1-test80-20250422-2017.tar",
+          "training-run1-test80-20250426-1717.tar",
+          "training-run1-test80-20250712-1217.tar",
+          "training-run1-test80-20250716-1017.tar",
+          "training-run1-test80-20250720-0917.tar",
+          "training-run1-test80-20250724-0617.tar",
+          "training-run1-test80-20250728-0717.tar",
+          "training-run1-test80-20250801-0517.tar",
+          "training-run1-test80-20250805-0417.tar",
+          "training-run1-test80-20250809-0117.tar",
+          "training-run1-test80-20250812-2317.tar",
+          "training-run1-test80-20250816-2117.tar"
+        ],
+        "lc0_sources_complete": 100,
+        "lc0_shards_for_validation": 2267,
+        "train_rows": 92511813,
+        "train_rows_lc0": 76643360,
+        "train_rows_lichess": 15868453,
+        "val_rows_lc0": 4261745,
+        "val_rows_lichess": 880086,
+        "final_leela_val": {
+          "search_loss": 0.01198164274279029,
+          "result_loss": 0.07251036469899104,
+          "blend_loss": 0.01198164274279029,
+          "mae_cp": 307.2989089269771,
+          "rmse_cp": 719.8831119615343,
+          "n": 4261745
+        },
+        "final_lichess_val": {
+          "loss": 0.016041962016054484,
+          "mae_cp": 346.6077496971887,
+          "rmse_cp": 769.6324719570238,
+          "n": 880086
+        },
+        "final_train_loss": 0.012391469092644405,
+        "throughput": {
+          "gpu_rows_per_second": 846046,
+          "bench_steps": 50,
+          "batch_size": 16384,
+          "mode": "dense"
+        },
+        "numpy_parity": {
+          "positions": 4096,
+          "max_abs_diff_cp": 0.0015462636947631836
+        },
+        "weights_file": "lc0r2_runs/r2-mixed-l100-long/weights.npz",
+        "qat": null,
+        "init_weights_sha256": null,
+        "weights_sha256": "2e001bbc2856e80fe50a517f0f9bc9cdfdc4f5e78b1323fbeef20e1bb06ddc57",
+        "trained_at_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "finished_utc": "2026-12-13 23:05"
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.017027080291304824,
+          "leela_val": {
+            "search_loss": 0.01464333489032468,
+            "result_loss": 0.07520460009460345,
+            "blend_loss": 0.01464333489032468,
+            "mae_cp": 237.65351813048412,
+            "rmse_cp": 401.2414509328987,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.017930621984536526,
+            "mae_cp": 283.15945714396094,
+            "rmse_cp": 521.5571766154508,
+            "n": 880086
+          },
+          "epoch_seconds": 150.4,
+          "train_rows_per_second": 615051,
+          "elapsed_seconds": 155.5
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.014447469302537886,
+          "leela_val": {
+            "search_loss": 0.014166859954913362,
+            "result_loss": 0.07469513238095019,
+            "blend_loss": 0.014166859954913362,
+            "mae_cp": 230.80970726193144,
+            "rmse_cp": 394.85898820017906,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.0154002658258504,
+            "mae_cp": 262.70202571112367,
+            "rmse_cp": 494.38105307430425,
+            "n": 880086
+          },
+          "epoch_seconds": 139.7,
+          "train_rows_per_second": 661937,
+          "elapsed_seconds": 300.2
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.01375157960627546,
+          "leela_val": {
+            "search_loss": 0.013351142450169785,
+            "result_loss": 0.07409243228799155,
+            "blend_loss": 0.013351142450169785,
+            "mae_cp": 243.28275572124798,
+            "rmse_cp": 439.7763605204977,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01669152857940916,
+            "mae_cp": 293.38390566376466,
+            "rmse_cp": 545.7863904501966,
+            "n": 880086
+          },
+          "epoch_seconds": 139.3,
+          "train_rows_per_second": 664296,
+          "elapsed_seconds": 444.4
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.013487462831903255,
+          "leela_val": {
+            "search_loss": 0.013617974021206647,
+            "result_loss": 0.0740941777694779,
+            "blend_loss": 0.013617974021206647,
+            "mae_cp": 252.6872810682596,
+            "rmse_cp": 478.6010452663237,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014829801382858021,
+            "mae_cp": 283.65529277820576,
+            "rmse_cp": 562.6330082426076,
+            "n": 880086
+          },
+          "epoch_seconds": 139.5,
+          "train_rows_per_second": 662903,
+          "elapsed_seconds": 589.0
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.01335735773727736,
+          "leela_val": {
+            "search_loss": 0.01292952594676588,
+            "result_loss": 0.07361731550992417,
+            "blend_loss": 0.01292952594676588,
+            "mae_cp": 258.53058298302693,
+            "rmse_cp": 514.3740377898318,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.017315230312342167,
+            "mae_cp": 315.9805825794297,
+            "rmse_cp": 613.422842006465,
+            "n": 880086
+          },
+          "epoch_seconds": 143.1,
+          "train_rows_per_second": 646308,
+          "elapsed_seconds": 737.1
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.013254025790693909,
+          "leela_val": {
+            "search_loss": 0.013003001628831912,
+            "result_loss": 0.07358534525255948,
+            "blend_loss": 0.013003001628831912,
+            "mae_cp": 257.7882837605253,
+            "rmse_cp": 512.8213750800292,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01601496169590422,
+            "mae_cp": 301.85293482682374,
+            "rmse_cp": 600.0519544912003,
+            "n": 880086
+          },
+          "epoch_seconds": 146.3,
+          "train_rows_per_second": 632077,
+          "elapsed_seconds": 888.4
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.013176412984406825,
+          "leela_val": {
+            "search_loss": 0.012888839132845666,
+            "result_loss": 0.0735585759506424,
+            "blend_loss": 0.012888839132845666,
+            "mae_cp": 257.50510035355234,
+            "rmse_cp": 516.1625478405509,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016323460377957736,
+            "mae_cp": 305.2953325015964,
+            "rmse_cp": 605.5186878395757,
+            "n": 880086
+          },
+          "epoch_seconds": 139.2,
+          "train_rows_per_second": 664554,
+          "elapsed_seconds": 1032.4
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.01310447830702876,
+          "leela_val": {
+            "search_loss": 0.012935702249415338,
+            "result_loss": 0.07346855843825027,
+            "blend_loss": 0.012935702249415338,
+            "mae_cp": 259.03910906799916,
+            "rmse_cp": 521.8014324271365,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015605776775428409,
+            "mae_cp": 301.17383301177387,
+            "rmse_cp": 604.1531409641955,
+            "n": 880086
+          },
+          "epoch_seconds": 138.8,
+          "train_rows_per_second": 666453,
+          "elapsed_seconds": 1176.1
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.01304400123436739,
+          "leela_val": {
+            "search_loss": 0.012869255953402835,
+            "result_loss": 0.07336130774187624,
+            "blend_loss": 0.012869255953402835,
+            "mae_cp": 262.408225122573,
+            "rmse_cp": 533.8473321311546,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015564696916648984,
+            "mae_cp": 303.2345600316333,
+            "rmse_cp": 616.2410245648883,
+            "n": 880086
+          },
+          "epoch_seconds": 139.4,
+          "train_rows_per_second": 663374,
+          "elapsed_seconds": 1320.5
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.013005285367786652,
+          "leela_val": {
+            "search_loss": 0.012672092915115563,
+            "result_loss": 0.07308159767152374,
+            "blend_loss": 0.012672092915115563,
+            "mae_cp": 271.2525741802947,
+            "rmse_cp": 568.7413884533403,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016425797247970476,
+            "mae_cp": 317.92780251020923,
+            "rmse_cp": 649.6205576835438,
+            "n": 880086
+          },
+          "epoch_seconds": 139.1,
+          "train_rows_per_second": 665220,
+          "elapsed_seconds": 1464.4
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.012964961463747149,
+          "leela_val": {
+            "search_loss": 0.012721778798190801,
+            "result_loss": 0.07324157543628604,
+            "blend_loss": 0.012721778798190801,
+            "mae_cp": 277.8382550604271,
+            "rmse_cp": 592.2787464455145,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01592056770588329,
+            "mae_cp": 318.595466806653,
+            "rmse_cp": 665.4437206654412,
+            "n": 880086
+          },
+          "epoch_seconds": 138.4,
+          "train_rows_per_second": 668365,
+          "elapsed_seconds": 1607.7
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.012930667024532026,
+          "leela_val": {
+            "search_loss": 0.013067754255452993,
+            "result_loss": 0.07371791241765335,
+            "blend_loss": 0.013067754255452993,
+            "mae_cp": 281.25752966214543,
+            "rmse_cp": 601.7994534247198,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014635992884879467,
+            "mae_cp": 309.7049424715312,
+            "rmse_cp": 669.1247709470234,
+            "n": 880086
+          },
+          "epoch_seconds": 140.0,
+          "train_rows_per_second": 660975,
+          "elapsed_seconds": 1752.5
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.0128906552689404,
+          "leela_val": {
+            "search_loss": 0.013042817539206187,
+            "result_loss": 0.07341672195715257,
+            "blend_loss": 0.013042817539206187,
+            "mae_cp": 283.96897378597265,
+            "rmse_cp": 610.6962201710678,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01440044357503663,
+            "mae_cp": 307.9779532909284,
+            "rmse_cp": 671.0198423769173,
+            "n": 880086
+          },
+          "epoch_seconds": 139.2,
+          "train_rows_per_second": 664471,
+          "elapsed_seconds": 1896.7
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.012874395172519123,
+          "leela_val": {
+            "search_loss": 0.012562631096594551,
+            "result_loss": 0.07297917282191442,
+            "blend_loss": 0.012562631096594551,
+            "mae_cp": 287.4075701971845,
+            "rmse_cp": 628.0689168790155,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016174156690080394,
+            "mae_cp": 329.77588099344837,
+            "rmse_cp": 697.5588329668063,
+            "n": 880086
+          },
+          "epoch_seconds": 139.2,
+          "train_rows_per_second": 664438,
+          "elapsed_seconds": 2040.8
+        },
+        {
+          "epoch": 15,
+          "train_loss": 0.0128413425706356,
+          "leela_val": {
+            "search_loss": 0.01255454062329097,
+            "result_loss": 0.0730043901347945,
+            "blend_loss": 0.01255454062329097,
+            "mae_cp": 286.9142871053993,
+            "rmse_cp": 626.8235959223471,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015836910727254655,
+            "mae_cp": 325.4989364675725,
+            "rmse_cp": 691.1272842911116,
+            "n": 880086
+          },
+          "epoch_seconds": 138.8,
+          "train_rows_per_second": 666669,
+          "elapsed_seconds": 2184.4
+        },
+        {
+          "epoch": 16,
+          "train_loss": 0.012805437391377746,
+          "leela_val": {
+            "search_loss": 0.012434926514154229,
+            "result_loss": 0.07290993054532927,
+            "blend_loss": 0.012434926514154229,
+            "mae_cp": 287.9872123097464,
+            "rmse_cp": 633.1166718344829,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016374814882648452,
+            "mae_cp": 332.01910722361225,
+            "rmse_cp": 701.6691937780283,
+            "n": 880086
+          },
+          "epoch_seconds": 141.8,
+          "train_rows_per_second": 652175,
+          "elapsed_seconds": 2331.7
+        },
+        {
+          "epoch": 17,
+          "train_loss": 0.012782180305072867,
+          "leela_val": {
+            "search_loss": 0.012457507609222866,
+            "result_loss": 0.07288396934882652,
+            "blend_loss": 0.012457507609222866,
+            "mae_cp": 289.63303731804695,
+            "rmse_cp": 638.8336529001192,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016185014788937795,
+            "mae_cp": 331.5507314057944,
+            "rmse_cp": 705.560991053766,
+            "n": 880086
+          },
+          "epoch_seconds": 182.5,
+          "train_rows_per_second": 506788,
+          "elapsed_seconds": 2521.6
+        },
+        {
+          "epoch": 18,
+          "train_loss": 0.012757134108183615,
+          "leela_val": {
+            "search_loss": 0.01254695567237346,
+            "result_loss": 0.07301606891611882,
+            "blend_loss": 0.01254695567237346,
+            "mae_cp": 291.9445486238618,
+            "rmse_cp": 644.2398484354836,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015468164269555404,
+            "mae_cp": 325.96173328515624,
+            "rmse_cp": 706.4031185733453,
+            "n": 880086
+          },
+          "epoch_seconds": 208.4,
+          "train_rows_per_second": 443846,
+          "elapsed_seconds": 2736.9
+        },
+        {
+          "epoch": 19,
+          "train_loss": 0.012730947420861423,
+          "leela_val": {
+            "search_loss": 0.01238461467045604,
+            "result_loss": 0.0728967116368621,
+            "blend_loss": 0.01238461467045604,
+            "mae_cp": 290.3310542835153,
+            "rmse_cp": 643.3437389977585,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016275646849405023,
+            "mae_cp": 332.8713228025443,
+            "rmse_cp": 710.5121306910537,
+            "n": 880086
+          },
+          "epoch_seconds": 192.0,
+          "train_rows_per_second": 481728,
+          "elapsed_seconds": 2936.3
+        },
+        {
+          "epoch": 20,
+          "train_loss": 0.012706349852910246,
+          "leela_val": {
+            "search_loss": 0.012401276557257939,
+            "result_loss": 0.07292365500751109,
+            "blend_loss": 0.012401276557257939,
+            "mae_cp": 290.1741509786484,
+            "rmse_cp": 642.3033573453012,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015740697408473257,
+            "mae_cp": 328.6575902809498,
+            "rmse_cp": 706.4716407328492,
+            "n": 880086
+          },
+          "epoch_seconds": 223.9,
+          "train_rows_per_second": 413219,
+          "elapsed_seconds": 3166.9
+        },
+        {
+          "epoch": 21,
+          "train_loss": 0.012671894609949245,
+          "leela_val": {
+            "search_loss": 0.012356735211787066,
+            "result_loss": 0.07276340276145365,
+            "blend_loss": 0.012356735211787066,
+            "mae_cp": 294.7161267127667,
+            "rmse_cp": 659.8142013828955,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015797574569583524,
+            "mae_cp": 332.909290682956,
+            "rmse_cp": 721.9937559408046,
+            "n": 880086
+          },
+          "epoch_seconds": 171.4,
+          "train_rows_per_second": 539803,
+          "elapsed_seconds": 3343.2
+        },
+        {
+          "epoch": 22,
+          "train_loss": 0.01265431294996942,
+          "leela_val": {
+            "search_loss": 0.012494887326690803,
+            "result_loss": 0.07305506369555176,
+            "blend_loss": 0.012494887326690803,
+            "mae_cp": 293.13088174562296,
+            "rmse_cp": 650.2367772976539,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015005395024960629,
+            "mae_cp": 323.93196233095404,
+            "rmse_cp": 707.7874063433993,
+            "n": 880086
+          },
+          "epoch_seconds": 155.4,
+          "train_rows_per_second": 595084,
+          "elapsed_seconds": 3504.8
+        },
+        {
+          "epoch": 23,
+          "train_loss": 0.012628216799210033,
+          "leela_val": {
+            "search_loss": 0.012179732038637786,
+            "result_loss": 0.07276352114408836,
+            "blend_loss": 0.012179732038637786,
+            "mae_cp": 295.53583658219816,
+            "rmse_cp": 667.2218706187087,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.017077026301997228,
+            "mae_cp": 344.62891808300554,
+            "rmse_cp": 731.4495558300233,
+            "n": 880086
+          },
+          "epoch_seconds": 189.2,
+          "train_rows_per_second": 488870,
+          "elapsed_seconds": 3701.0
+        },
+        {
+          "epoch": 24,
+          "train_loss": 0.012610608113390565,
+          "leela_val": {
+            "search_loss": 0.012268075564935567,
+            "result_loss": 0.07265145498771539,
+            "blend_loss": 0.012268075564935567,
+            "mae_cp": 296.7209240141069,
+            "rmse_cp": 668.8639927921987,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015933367712020384,
+            "mae_cp": 335.60657026699664,
+            "rmse_cp": 726.6370283164554,
+            "n": 880086
+          },
+          "epoch_seconds": 236.8,
+          "train_rows_per_second": 390696,
+          "elapsed_seconds": 3945.4
+        },
+        {
+          "epoch": 25,
+          "train_loss": 0.01258828206726139,
+          "leela_val": {
+            "search_loss": 0.012295940623200573,
+            "result_loss": 0.07275503277906598,
+            "blend_loss": 0.012295940623200573,
+            "mae_cp": 296.9376185693888,
+            "rmse_cp": 670.2307922451804,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015475086158905032,
+            "mae_cp": 332.0414754921678,
+            "rmse_cp": 727.1439236269097,
+            "n": 880086
+          },
+          "epoch_seconds": 231.7,
+          "train_rows_per_second": 399232,
+          "elapsed_seconds": 4184.6
+        },
+        {
+          "epoch": 26,
+          "train_loss": 0.012578123054139545,
+          "leela_val": {
+            "search_loss": 0.012226733411348454,
+            "result_loss": 0.0727450079174352,
+            "blend_loss": 0.012226733411348454,
+            "mae_cp": 297.76031247176917,
+            "rmse_cp": 675.8748003801243,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015693860208290368,
+            "mae_cp": 335.67739857241224,
+            "rmse_cp": 732.6241649943486,
+            "n": 880086
+          },
+          "epoch_seconds": 232.1,
+          "train_rows_per_second": 398473,
+          "elapsed_seconds": 4424.2
+        },
+        {
+          "epoch": 27,
+          "train_loss": 0.012554688948585005,
+          "leela_val": {
+            "search_loss": 0.012158071839467278,
+            "result_loss": 0.07260672640566435,
+            "blend_loss": 0.012158071839467278,
+            "mae_cp": 300.20071644654945,
+            "rmse_cp": 686.2854669740485,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016238199718605715,
+            "mae_cp": 342.5390109602925,
+            "rmse_cp": 744.2878486341065,
+            "n": 880086
+          },
+          "epoch_seconds": 199.1,
+          "train_rows_per_second": 464692,
+          "elapsed_seconds": 4628.3
+        },
+        {
+          "epoch": 28,
+          "train_loss": 0.012531084580240713,
+          "leela_val": {
+            "search_loss": 0.012637624631185533,
+            "result_loss": 0.07286242153242076,
+            "blend_loss": 0.012637624631185533,
+            "mae_cp": 302.51844872229566,
+            "rmse_cp": 685.4536865097489,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014203451052342116,
+            "mae_cp": 323.9169342541524,
+            "rmse_cp": 734.4798465089985,
+            "n": 880086
+          },
+          "epoch_seconds": 142.7,
+          "train_rows_per_second": 648029,
+          "elapsed_seconds": 4776.1
+        },
+        {
+          "epoch": 29,
+          "train_loss": 0.012521291767246031,
+          "leela_val": {
+            "search_loss": 0.012253531025347684,
+            "result_loss": 0.07275913101158533,
+            "blend_loss": 0.012253531025347684,
+            "mae_cp": 300.08482203299354,
+            "rmse_cp": 685.3077487989358,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015216972484280833,
+            "mae_cp": 332.4552998229718,
+            "rmse_cp": 737.5031306816234,
+            "n": 880086
+          },
+          "epoch_seconds": 140.6,
+          "train_rows_per_second": 658147,
+          "elapsed_seconds": 4921.5
+        },
+        {
+          "epoch": 30,
+          "train_loss": 0.01250343714628581,
+          "leela_val": {
+            "search_loss": 0.01219014929158445,
+            "result_loss": 0.07260588512060219,
+            "blend_loss": 0.01219014929158445,
+            "mae_cp": 302.79288639395367,
+            "rmse_cp": 695.9924393950338,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015384756747749207,
+            "mae_cp": 336.32111861795323,
+            "rmse_cp": 746.6168890926646,
+            "n": 880086
+          },
+          "epoch_seconds": 137.4,
+          "train_rows_per_second": 673040,
+          "elapsed_seconds": 5064.3
+        },
+        {
+          "epoch": 31,
+          "train_loss": 0.012485413613827821,
+          "leela_val": {
+            "search_loss": 0.012455439383874166,
+            "result_loss": 0.07278112317103784,
+            "blend_loss": 0.012455439383874166,
+            "mae_cp": 303.3301092040936,
+            "rmse_cp": 693.3580816247891,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014355489264130685,
+            "mae_cp": 326.1803755542072,
+            "rmse_cp": 740.0402663451682,
+            "n": 880086
+          },
+          "epoch_seconds": 156.3,
+          "train_rows_per_second": 591675,
+          "elapsed_seconds": 5226.4
+        },
+        {
+          "epoch": 32,
+          "train_loss": 0.012468037350229283,
+          "leela_val": {
+            "search_loss": 0.012184801567126518,
+            "result_loss": 0.07270218875304567,
+            "blend_loss": 0.012184801567126518,
+            "mae_cp": 303.3051738783057,
+            "rmse_cp": 698.8181413666282,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015206966678895584,
+            "mae_cp": 335.17835643334854,
+            "rmse_cp": 748.0268821838919,
+            "n": 880086
+          },
+          "epoch_seconds": 167.7,
+          "train_rows_per_second": 551538,
+          "elapsed_seconds": 5399.7
+        },
+        {
+          "epoch": 33,
+          "train_loss": 0.012455712216060042,
+          "leela_val": {
+            "search_loss": 0.012115650845173357,
+            "result_loss": 0.07268098706191402,
+            "blend_loss": 0.012115650845173357,
+            "mae_cp": 303.1777092628724,
+            "rmse_cp": 700.3992769386675,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015602212670613654,
+            "mae_cp": 338.69569564792533,
+            "rmse_cp": 750.2920581325507,
+            "n": 880086
+          },
+          "epoch_seconds": 165.8,
+          "train_rows_per_second": 557839,
+          "elapsed_seconds": 5571.1
+        },
+        {
+          "epoch": 34,
+          "train_loss": 0.012450875942055907,
+          "leela_val": {
+            "search_loss": 0.012100538409793778,
+            "result_loss": 0.07261148280324066,
+            "blend_loss": 0.012100538409793778,
+            "mae_cp": 305.57522919015565,
+            "rmse_cp": 709.7054900990248,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015465423504022264,
+            "mae_cp": 339.2012439693394,
+            "rmse_cp": 758.0296616503666,
+            "n": 880086
+          },
+          "epoch_seconds": 162.0,
+          "train_rows_per_second": 570988,
+          "elapsed_seconds": 5738.6
+        },
+        {
+          "epoch": 35,
+          "train_loss": 0.01243865891124524,
+          "leela_val": {
+            "search_loss": 0.012215024056466312,
+            "result_loss": 0.07265747977731292,
+            "blend_loss": 0.012215024056466312,
+            "mae_cp": 305.5548226284069,
+            "rmse_cp": 708.5168010187293,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01487594572833294,
+            "mae_cp": 334.31758259988226,
+            "rmse_cp": 754.5125658630124,
+            "n": 880086
+          },
+          "epoch_seconds": 159.6,
+          "train_rows_per_second": 579697,
+          "elapsed_seconds": 5903.7
+        },
+        {
+          "epoch": 36,
+          "train_loss": 0.012421774517928207,
+          "leela_val": {
+            "search_loss": 0.012208890471226027,
+            "result_loss": 0.07264734849519304,
+            "blend_loss": 0.012208890471226027,
+            "mae_cp": 306.4609397969611,
+            "rmse_cp": 711.4974048128247,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01480570275805921,
+            "mae_cp": 334.0339330474522,
+            "rmse_cp": 756.1210827744635,
+            "n": 880086
+          },
+          "epoch_seconds": 158.7,
+          "train_rows_per_second": 583061,
+          "elapsed_seconds": 6067.7
+        },
+        {
+          "epoch": 37,
+          "train_loss": 0.012416593664468623,
+          "leela_val": {
+            "search_loss": 0.012434780934287147,
+            "result_loss": 0.07276738194180188,
+            "blend_loss": 0.012434780934287147,
+            "mae_cp": 307.1119895136851,
+            "rmse_cp": 709.9656043838861,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.014182710038699788,
+            "mae_cp": 328.31612706031,
+            "rmse_cp": 752.4936021281729,
+            "n": 880086
+          },
+          "epoch_seconds": 151.0,
+          "train_rows_per_second": 612458,
+          "elapsed_seconds": 6223.9
+        },
+        {
+          "epoch": 38,
+          "train_loss": 0.012406537349537422,
+          "leela_val": {
+            "search_loss": 0.012022539053139379,
+            "result_loss": 0.07247482372146846,
+            "blend_loss": 0.012022539053139379,
+            "mae_cp": 306.78406060780264,
+            "rmse_cp": 716.8566952826504,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015781127826492686,
+            "mae_cp": 343.7793011137548,
+            "rmse_cp": 765.9535929999803,
+            "n": 880086
+          },
+          "epoch_seconds": 144.3,
+          "train_rows_per_second": 641162,
+          "elapsed_seconds": 6373.1
+        },
+        {
+          "epoch": 39,
+          "train_loss": 0.012403503699037482,
+          "leela_val": {
+            "search_loss": 0.012019873862660391,
+            "result_loss": 0.07251223716683432,
+            "blend_loss": 0.012019873862660391,
+            "mae_cp": 306.8656860042072,
+            "rmse_cp": 717.3392986410746,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015709320532389288,
+            "mae_cp": 343.19663419256756,
+            "rmse_cp": 765.9956224720236,
+            "n": 880086
+          },
+          "epoch_seconds": 141.4,
+          "train_rows_per_second": 654258,
+          "elapsed_seconds": 6519.5
+        },
+        {
+          "epoch": 40,
+          "train_loss": 0.012399936288204592,
+          "leela_val": {
+            "search_loss": 0.012087500009423637,
+            "result_loss": 0.07253954280324001,
+            "blend_loss": 0.012087500009423637,
+            "mae_cp": 306.9725817417513,
+            "rmse_cp": 716.3569616118027,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015245935031657684,
+            "mae_cp": 339.1222403265135,
+            "rmse_cp": 762.7766811646876,
+            "n": 880086
+          },
+          "epoch_seconds": 140.7,
+          "train_rows_per_second": 657627,
+          "elapsed_seconds": 6665.2
+        },
+        {
+          "epoch": 41,
+          "train_loss": 0.012396847234733385,
+          "leela_val": {
+            "search_loss": 0.012124973585069039,
+            "result_loss": 0.07255168949386145,
+            "blend_loss": 0.012124973585069039,
+            "mae_cp": 306.98107981589703,
+            "rmse_cp": 715.9551718228203,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01504794457764639,
+            "mae_cp": 337.4377481291601,
+            "rmse_cp": 761.9802545788478,
+            "n": 880086
+          },
+          "epoch_seconds": 141.2,
+          "train_rows_per_second": 655359,
+          "elapsed_seconds": 6811.3
+        },
+        {
+          "epoch": 42,
+          "train_loss": 0.012391469092644405,
+          "leela_val": {
+            "search_loss": 0.01198164274279029,
+            "result_loss": 0.07251036469899104,
+            "blend_loss": 0.01198164274279029,
+            "mae_cp": 307.2989089269771,
+            "rmse_cp": 719.8831119615343,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.016041962016054484,
+            "mae_cp": 346.6077496971887,
+            "rmse_cp": 769.6324719570238,
+            "n": 880086
+          },
+          "epoch_seconds": 140.0,
+          "train_rows_per_second": 660959,
+          "elapsed_seconds": 6956.2
+        }
+      ],
+      "export_check_exact": {
+        "positions": 2000,
+        "seed": 20261213,
+        "bytes": 789556,
+        "bin_sha256": "53612636912a2409f059f4508f4526f725389b838f2a5413a54cecce4e23c104",
+        "float_bit_equal": 2000,
+        "max_abs_diff_cp": 0.0,
+        "cp_equal": 2000,
+        "cp_range": [
+          -3440,
+          3514
+        ],
+        "ok": true
+      },
+      "export_check_int": {
+        "export": "ok",
+        "bytes": 394804,
+        "bin_sha256": "8a71038f3d23e1c616af9e39b0a3a5616bb572b727c2a52e091b9625ff85cd27",
+        "parity": {
+          "positions": 2000,
+          "seed": 10101,
+          "sums_equal": 2000,
+          "centipawns_equal": 2000,
+          "vector_equals_portable": 2000,
+          "cp_range": [
+            -6943,
+            8354
+          ],
+          "past_the_clamp": 0,
+          "includes_a_64_piece_board": true
+        },
+        "quantisation": {
+          "positions": 2000,
+          "seed": 20261213,
+          "largest_abs_difference_cp": 46.42364614145799,
+          "mean_abs_difference_cp": 7.010818412970529,
+          "mean_difference_cp": -0.4947582359067532,
+          "p99_abs_difference_cp": 27.071830871158912,
+          "largest_abs_difference_rounded_cp": 46,
+          "mean_abs_difference_rounded_cp": 7.021,
+          "share_where_rounded_values_differ": 0.958,
+          "values_past_the_search_clamp": 0
+        },
+        "ok": true
+      },
+      "gpu_context": {
+        "at_start": {
+          "utc": "2026-12-13 21:09",
+          "other_jobs": []
+        },
+        "at_end": {
+          "utc": "2026-12-13 23:05",
+          "other_jobs": []
+        },
+        "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"
+      },
+      "screening": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-mixed-l100-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true' --seed 1360301 --nodes 20000 --fixed-pairs 300 --workers 2 --log screening.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l100-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true",
+        "seed": 1360301,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 312,
+        "draws": 83,
+        "losses": 205,
+        "verdict": "fixed",
+        "score": 0.5891666666666666,
+        "elo_a_minus_b": 62.62899780786771,
+        "confidence_sequence_95": [
+          19.79225848680366,
+          99.75238881635391
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "cdee7c5738481b013d4c40651581deadf7ba5beb30a02e2a2e9ce90ff7bd6fed",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "games": 600
+      }
+    },
+    "r2-lc0-l070-long": {
+      "summary": {
+        "name": "r2-lc0-l070-long",
+        "data": "lc0",
+        "lam": 0.7,
+        "epochs": 42,
+        "batch_size": 16384,
+        "lr": 0.002,
+        "k": 400.0,
+        "seed": 0,
+        "hidden": 256,
+        "mode": "dense",
+        "parameters": 197377,
+        "device": "mps",
+        "train_seconds": 7163.4,
+        "hours": 1.99,
+        "steps": 196434,
+        "rows_seen": 3218374656,
+        "lc0_sources_used": [
+          "training-run1-test80-20240401-0117.tar",
+          "training-run1-test80-20240404-2217.tar",
+          "training-run1-test80-20240408-2017.tar",
+          "training-run1-test80-20240412-1817.tar",
+          "training-run1-test80-20240416-1617.tar",
+          "training-run1-test80-20240420-1717.tar",
+          "training-run1-test80-20240425-0117.tar",
+          "training-run1-test80-20240429-0117.tar",
+          "training-run1-test80-20240502-2317.tar",
+          "training-run1-test80-20240506-2017.tar",
+          "training-run1-test80-20240510-1817.tar",
+          "training-run1-test80-20240514-1617.tar",
+          "training-run1-test80-20240518-1417.tar",
+          "training-run1-test80-20240522-1117.tar",
+          "training-run1-test80-20240526-0917.tar",
+          "training-run1-test80-20240530-0717.tar",
+          "training-run1-test80-20240603-0517.tar",
+          "training-run1-test80-20240607-0817.tar",
+          "training-run1-test80-20240611-0717.tar",
+          "training-run1-test80-20240615-0517.tar",
+          "training-run1-test80-20240619-0317.tar",
+          "training-run1-test80-20240623-0217.tar",
+          "training-run1-test80-20240627-0017.tar",
+          "training-run1-test80-20240630-2217.tar",
+          "training-run1-test80-20240706-0017.tar",
+          "training-run1-test80-20240709-2117.tar",
+          "training-run1-test80-20240713-1917.tar",
+          "training-run1-test80-20240717-1717.tar",
+          "training-run1-test80-20240721-1517.tar",
+          "training-run1-test80-20240725-1217.tar",
+          "training-run1-test80-20240729-1117.tar",
+          "training-run1-test80-20240802-1017.tar",
+          "training-run1-test80-20240806-0817.tar",
+          "training-run1-test80-20240810-0617.tar",
+          "training-run1-test80-20240814-0417.tar",
+          "training-run1-test80-20240818-0417.tar",
+          "training-run1-test80-20240822-0417.tar",
+          "training-run1-test80-20240826-0117.tar",
+          "training-run1-test80-20240829-2317.tar",
+          "training-run1-test80-20240902-2117.tar",
+          "training-run1-test80-20240906-2017.tar",
+          "training-run1-test80-20240910-1717.tar",
+          "training-run1-test80-20240914-1517.tar",
+          "training-run1-test80-20240918-1317.tar",
+          "training-run1-test80-20240922-1117.tar",
+          "training-run1-test80-20240926-0817.tar",
+          "training-run1-test80-20240930-0717.tar",
+          "training-run1-test80-20241004-0617.tar",
+          "training-run1-test80-20241008-0417.tar",
+          "training-run1-test80-20241012-0117.tar",
+          "training-run1-test80-20241015-2317.tar",
+          "training-run1-test80-20241019-2117.tar",
+          "training-run1-test80-20241023-1917.tar",
+          "training-run1-test80-20241027-1617.tar",
+          "training-run1-test80-20241031-1517.tar",
+          "training-run1-test80-20241104-1317.tar",
+          "training-run1-test80-20241122-0717.tar",
+          "training-run1-test80-20241126-0417.tar",
+          "training-run1-test80-20241130-0217.tar",
+          "training-run1-test80-20241204-0717.tar",
+          "training-run1-test80-20241208-0517.tar",
+          "training-run1-test80-20241212-0217.tar",
+          "training-run1-test80-20241216-0017.tar",
+          "training-run1-test80-20241219-2217.tar",
+          "training-run1-test80-20241223-2017.tar",
+          "training-run1-test80-20241227-1717.tar",
+          "training-run1-test80-20241231-1517.tar",
+          "training-run1-test80-20250127-0617.tar",
+          "training-run1-test80-20250131-0417.tar",
+          "training-run1-test80-20250204-0217.tar",
+          "training-run1-test80-20250208-0017.tar",
+          "training-run1-test80-20250212-1317.tar",
+          "training-run1-test80-20250216-1117.tar",
+          "training-run1-test80-20250220-0817.tar",
+          "training-run1-test80-20250224-0617.tar",
+          "training-run1-test80-20250228-0417.tar",
+          "training-run1-test80-20250306-2217.tar",
+          "training-run1-test80-20250310-1917.tar",
+          "training-run1-test80-20250314-1717.tar",
+          "training-run1-test80-20250318-1517.tar",
+          "training-run1-test80-20250322-1317.tar",
+          "training-run1-test80-20250326-1017.tar",
+          "training-run1-test80-20250330-0817.tar",
+          "training-run1-test80-20250403-0617.tar",
+          "training-run1-test80-20250407-0517.tar",
+          "training-run1-test80-20250411-0217.tar",
+          "training-run1-test80-20250415-0017.tar",
+          "training-run1-test80-20250418-2217.tar",
+          "training-run1-test80-20250422-2017.tar",
+          "training-run1-test80-20250426-1717.tar",
+          "training-run1-test80-20250712-1217.tar",
+          "training-run1-test80-20250716-1017.tar",
+          "training-run1-test80-20250720-0917.tar",
+          "training-run1-test80-20250724-0617.tar",
+          "training-run1-test80-20250728-0717.tar",
+          "training-run1-test80-20250801-0517.tar",
+          "training-run1-test80-20250805-0417.tar",
+          "training-run1-test80-20250809-0117.tar",
+          "training-run1-test80-20250812-2317.tar",
+          "training-run1-test80-20250816-2117.tar"
+        ],
+        "lc0_sources_complete": 100,
+        "lc0_shards_for_validation": 2267,
+        "train_rows": 76643360,
+        "train_rows_lc0": 76643360,
+        "train_rows_lichess": 0,
+        "val_rows_lc0": 4261745,
+        "val_rows_lichess": 880086,
+        "final_leela_val": {
+          "search_loss": 0.011948011795179124,
+          "result_loss": 0.07235967527713762,
+          "blend_loss": 0.017929274535476453,
+          "mae_cp": 349.40100181967716,
+          "rmse_cp": 839.5460030213785,
+          "n": 4261745
+        },
+        "final_lichess_val": {
+          "loss": 0.02099069800655934,
+          "mae_cp": 436.0553036862307,
+          "rmse_cp": 926.1517015759642,
+          "n": 880086
+        },
+        "final_train_loss": 0.017538017255005377,
+        "throughput": {
+          "gpu_rows_per_second": 860262,
+          "bench_steps": 50,
+          "batch_size": 16384,
+          "mode": "dense"
+        },
+        "numpy_parity": {
+          "positions": 4096,
+          "max_abs_diff_cp": 0.0017674565315246582
+        },
+        "weights_file": "lc0r2_runs/r2-lc0-l070-long/weights.npz",
+        "qat": null,
+        "init_weights_sha256": null,
+        "weights_sha256": "5269aab30b5881fd632999c7d726987cbdabe9de59de2391b59d636b7ccf140a",
+        "trained_at_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "finished_utc": "2026-12-14 01:08"
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.022928896535531255,
+          "leela_val": {
+            "search_loss": 0.014674062454051898,
+            "result_loss": 0.07513645882951116,
+            "blend_loss": 0.020670545557569985,
+            "mae_cp": 241.89747485331714,
+            "rmse_cp": 411.96223306031,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.022076732937445175,
+            "mae_cp": 320.11362980436,
+            "rmse_cp": 577.3072603713064,
+            "n": 880086
+          },
+          "epoch_seconds": 123.0,
+          "train_rows_per_second": 623117,
+          "elapsed_seconds": 128.1
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.019743207532268114,
+          "leela_val": {
+            "search_loss": 0.01371021325375564,
+            "result_loss": 0.07424207003996501,
+            "blend_loss": 0.019727534459240085,
+            "mae_cp": 250.76907109059786,
+            "rmse_cp": 460.46506337014523,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021401217732556817,
+            "mae_cp": 340.6789972798113,
+            "rmse_cp": 628.0120379959536,
+            "n": 880086
+          },
+          "epoch_seconds": 116.8,
+          "train_rows_per_second": 655894,
+          "elapsed_seconds": 250.0
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.01911185188937804,
+          "leela_val": {
+            "search_loss": 0.013462166036271641,
+            "result_loss": 0.073730130938435,
+            "blend_loss": 0.019400320102118618,
+            "mae_cp": 302.5738734074892,
+            "rmse_cp": 634.7031962361834,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021201134081285804,
+            "mae_cp": 394.5938192403924,
+            "rmse_cp": 788.2787298511041,
+            "n": 880086
+          },
+          "epoch_seconds": 117.7,
+          "train_rows_per_second": 651246,
+          "elapsed_seconds": 372.5
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.018844743149133224,
+          "leela_val": {
+            "search_loss": 0.013230056742466002,
+            "result_loss": 0.07372895238244957,
+            "blend_loss": 0.01923748933698422,
+            "mae_cp": 325.5685661331215,
+            "rmse_cp": 727.1651012913294,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02141980729380158,
+            "mae_cp": 417.83380487815964,
+            "rmse_cp": 864.301558302611,
+            "n": 880086
+          },
+          "epoch_seconds": 117.4,
+          "train_rows_per_second": 652859,
+          "elapsed_seconds": 495.0
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.018701934651327308,
+          "leela_val": {
+            "search_loss": 0.013332171791390582,
+            "result_loss": 0.07358164140564367,
+            "blend_loss": 0.019264776900381683,
+            "mae_cp": 337.5529899724174,
+            "rmse_cp": 766.5916272979117,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021342969252436693,
+            "mae_cp": 428.3277986469504,
+            "rmse_cp": 898.1759306909119,
+            "n": 880086
+          },
+          "epoch_seconds": 116.8,
+          "train_rows_per_second": 656248,
+          "elapsed_seconds": 616.6
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.018593322218853566,
+          "leela_val": {
+            "search_loss": 0.013007702113850179,
+            "result_loss": 0.0734801033624133,
+            "blend_loss": 0.01900718659614443,
+            "mae_cp": 340.32203560396033,
+            "rmse_cp": 784.5291751035388,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02116246376597003,
+            "mae_cp": 431.38689400808556,
+            "rmse_cp": 909.1254117511979,
+            "n": 880086
+          },
+          "epoch_seconds": 117.3,
+          "train_rows_per_second": 653208,
+          "elapsed_seconds": 738.9
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.018500417171443198,
+          "leela_val": {
+            "search_loss": 0.013039224796849212,
+            "result_loss": 0.07368088595002535,
+            "blend_loss": 0.01908948758117812,
+            "mae_cp": 339.6165989811685,
+            "rmse_cp": 780.529481334964,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02124680180957635,
+            "mae_cp": 429.01754942130657,
+            "rmse_cp": 897.2481060530632,
+            "n": 880086
+          },
+          "epoch_seconds": 126.5,
+          "train_rows_per_second": 605697,
+          "elapsed_seconds": 871.3
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.01841892114377873,
+          "leela_val": {
+            "search_loss": 0.012983460731331041,
+            "result_loss": 0.07324385579861506,
+            "blend_loss": 0.01891934342122739,
+            "mae_cp": 341.67273871970286,
+            "rmse_cp": 785.3551995912093,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.0209380695521606,
+            "mae_cp": 427.1342482439216,
+            "rmse_cp": 894.0970637323887,
+            "n": 880086
+          },
+          "epoch_seconds": 148.1,
+          "train_rows_per_second": 517233,
+          "elapsed_seconds": 1025.0
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.018348140851131536,
+          "leela_val": {
+            "search_loss": 0.012863980621676848,
+            "result_loss": 0.073219878538821,
+            "blend_loss": 0.018828514061893793,
+            "mae_cp": 340.3192152216991,
+            "rmse_cp": 778.6866860348047,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021145672970809104,
+            "mae_cp": 429.29935597203,
+            "rmse_cp": 891.0920049664593,
+            "n": 880086
+          },
+          "epoch_seconds": 148.3,
+          "train_rows_per_second": 516707,
+          "elapsed_seconds": 1179.4
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.018286805543375494,
+          "leela_val": {
+            "search_loss": 0.01278366769216457,
+            "result_loss": 0.07310486029963455,
+            "blend_loss": 0.018737789966577267,
+            "mae_cp": 334.74212027584946,
+            "rmse_cp": 757.3332087309656,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.0207949397992737,
+            "mae_cp": 420.79688348638655,
+            "rmse_cp": 867.8491767709335,
+            "n": 880086
+          },
+          "epoch_seconds": 135.6,
+          "train_rows_per_second": 565141,
+          "elapsed_seconds": 1321.2
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.018231961011937574,
+          "leela_val": {
+            "search_loss": 0.012674370148614895,
+            "result_loss": 0.07329800464731555,
+            "blend_loss": 0.01871922455725685,
+            "mae_cp": 332.02045768517354,
+            "rmse_cp": 749.651053241581,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02125617200979684,
+            "mae_cp": 420.85200764470744,
+            "rmse_cp": 860.2912420698126,
+            "n": 880086
+          },
+          "epoch_seconds": 146.9,
+          "train_rows_per_second": 521761,
+          "elapsed_seconds": 1474.5
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.018186807785376746,
+          "leela_val": {
+            "search_loss": 0.01284848370455185,
+            "result_loss": 0.07297707723731986,
+            "blend_loss": 0.018744825695324888,
+            "mae_cp": 330.1821918457111,
+            "rmse_cp": 735.3241626398072,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020702203514681376,
+            "mae_cp": 415.6785961826458,
+            "rmse_cp": 848.3750916997187,
+            "n": 880086
+          },
+          "epoch_seconds": 150.7,
+          "train_rows_per_second": 508523,
+          "elapsed_seconds": 1631.2
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.018144744161818306,
+          "leela_val": {
+            "search_loss": 0.012610454703907552,
+            "result_loss": 0.07309704692759018,
+            "blend_loss": 0.018614196631442093,
+            "mae_cp": 325.5848076902771,
+            "rmse_cp": 725.4927996272776,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02096565516306787,
+            "mae_cp": 412.16496796903937,
+            "rmse_cp": 832.9513756192655,
+            "n": 880086
+          },
+          "epoch_seconds": 145.3,
+          "train_rows_per_second": 527307,
+          "elapsed_seconds": 1782.6
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.018105024656271715,
+          "leela_val": {
+            "search_loss": 0.012761052864722502,
+            "result_loss": 0.07300947528192127,
+            "blend_loss": 0.018693343475085045,
+            "mae_cp": 325.8228202004109,
+            "rmse_cp": 719.6100965080283,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020645107792777142,
+            "mae_cp": 411.67030608372363,
+            "rmse_cp": 828.8547421156006,
+            "n": 880086
+          },
+          "epoch_seconds": 145.9,
+          "train_rows_per_second": 525129,
+          "elapsed_seconds": 1934.7
+        },
+        {
+          "epoch": 15,
+          "train_loss": 0.01806828872194549,
+          "leela_val": {
+            "search_loss": 0.01257613976664627,
+            "result_loss": 0.07303617730079724,
+            "blend_loss": 0.018571915505815755,
+            "mae_cp": 325.67810600469994,
+            "rmse_cp": 726.0991301030267,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021407675730695637,
+            "mae_cp": 412.5670548105526,
+            "rmse_cp": 829.5182120199829,
+            "n": 880086
+          },
+          "epoch_seconds": 143.5,
+          "train_rows_per_second": 533937,
+          "elapsed_seconds": 2083.8
+        },
+        {
+          "epoch": 16,
+          "train_loss": 0.01803298829482207,
+          "leela_val": {
+            "search_loss": 0.01257182197719701,
+            "result_loss": 0.0728550140641549,
+            "blend_loss": 0.01851454382021216,
+            "mae_cp": 326.2268144562849,
+            "rmse_cp": 726.0930031634889,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020599377717618824,
+            "mae_cp": 409.8283667732472,
+            "rmse_cp": 830.3647596658049,
+            "n": 880086
+          },
+          "epoch_seconds": 193.6,
+          "train_rows_per_second": 395906,
+          "elapsed_seconds": 2286.1
+        },
+        {
+          "epoch": 17,
+          "train_loss": 0.018000206530336287,
+          "leela_val": {
+            "search_loss": 0.012468391478491535,
+            "result_loss": 0.07281497284223877,
+            "blend_loss": 0.018430130091474997,
+            "mae_cp": 328.1309309625517,
+            "rmse_cp": 739.3026400413545,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020842369606781503,
+            "mae_cp": 415.24287967312284,
+            "rmse_cp": 845.6789399145721,
+            "n": 880086
+          },
+          "epoch_seconds": 188.0,
+          "train_rows_per_second": 407558,
+          "elapsed_seconds": 2482.6
+        },
+        {
+          "epoch": 18,
+          "train_loss": 0.017970398549521763,
+          "leela_val": {
+            "search_loss": 0.01249588206135846,
+            "result_loss": 0.07272980317822308,
+            "blend_loss": 0.018423822416467908,
+            "mae_cp": 329.60650226609056,
+            "rmse_cp": 743.7867969109084,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020700753516559745,
+            "mae_cp": 416.2776501387364,
+            "rmse_cp": 852.218345153832,
+            "n": 880086
+          },
+          "epoch_seconds": 186.7,
+          "train_rows_per_second": 410412,
+          "elapsed_seconds": 2677.7
+        },
+        {
+          "epoch": 19,
+          "train_loss": 0.017937040950896675,
+          "leela_val": {
+            "search_loss": 0.012426906939209493,
+            "result_loss": 0.07293212831691472,
+            "blend_loss": 0.01843623751780145,
+            "mae_cp": 329.5997723057105,
+            "rmse_cp": 747.8403203244211,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020829795373979255,
+            "mae_cp": 414.123072063412,
+            "rmse_cp": 847.6908791795594,
+            "n": 880086
+          },
+          "epoch_seconds": 184.7,
+          "train_rows_per_second": 414785,
+          "elapsed_seconds": 2870.8
+        },
+        {
+          "epoch": 20,
+          "train_loss": 0.017908895222172667,
+          "leela_val": {
+            "search_loss": 0.01237158812929476,
+            "result_loss": 0.07277411079013564,
+            "blend_loss": 0.018350109077610678,
+            "mae_cp": 330.3024395816737,
+            "rmse_cp": 751.4875185159335,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020633800886628553,
+            "mae_cp": 412.63472887876867,
+            "rmse_cp": 846.3252435194513,
+            "n": 880086
+          },
+          "epoch_seconds": 183.7,
+          "train_rows_per_second": 417109,
+          "elapsed_seconds": 3062.9
+        },
+        {
+          "epoch": 21,
+          "train_loss": 0.01788067445557215,
+          "leela_val": {
+            "search_loss": 0.012323647879425699,
+            "result_loss": 0.0727220896172333,
+            "blend_loss": 0.01830094430288832,
+            "mae_cp": 331.2464176792605,
+            "rmse_cp": 757.5604489071367,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02090417199706726,
+            "mae_cp": 416.8416563835807,
+            "rmse_cp": 855.5199759417221,
+            "n": 880086
+          },
+          "epoch_seconds": 177.6,
+          "train_rows_per_second": 431476,
+          "elapsed_seconds": 3247.7
+        },
+        {
+          "epoch": 22,
+          "train_loss": 0.017853727701614117,
+          "leela_val": {
+            "search_loss": 0.012393404217671775,
+            "result_loss": 0.07261116455502904,
+            "blend_loss": 0.01831649627730123,
+            "mae_cp": 334.52737449683167,
+            "rmse_cp": 766.8782114564565,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020671320246863658,
+            "mae_cp": 418.11970534697747,
+            "rmse_cp": 863.1624623997378,
+            "n": 880086
+          },
+          "epoch_seconds": 162.1,
+          "train_rows_per_second": 472826,
+          "elapsed_seconds": 3416.6
+        },
+        {
+          "epoch": 23,
+          "train_loss": 0.017827666720850538,
+          "leela_val": {
+            "search_loss": 0.012297759266311652,
+            "result_loss": 0.07265313423163998,
+            "blend_loss": 0.018262135566864336,
+            "mae_cp": 333.9577382181477,
+            "rmse_cp": 769.1345611922268,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020689766042750368,
+            "mae_cp": 417.2259051956286,
+            "rmse_cp": 862.5769899976018,
+            "n": 880086
+          },
+          "epoch_seconds": 152.5,
+          "train_rows_per_second": 502600,
+          "elapsed_seconds": 3576.0
+        },
+        {
+          "epoch": 24,
+          "train_loss": 0.017802917271667704,
+          "leela_val": {
+            "search_loss": 0.012327319319166865,
+            "result_loss": 0.07262336140717698,
+            "blend_loss": 0.018273895878571273,
+            "mae_cp": 335.66311270383375,
+            "rmse_cp": 773.4359351721528,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02075223593982399,
+            "mae_cp": 419.8004354119938,
+            "rmse_cp": 868.3218635562017,
+            "n": 880086
+          },
+          "epoch_seconds": 151.9,
+          "train_rows_per_second": 504535,
+          "elapsed_seconds": 3734.7
+        },
+        {
+          "epoch": 25,
+          "train_loss": 0.017778738762849616,
+          "leela_val": {
+            "search_loss": 0.012217286892246984,
+            "result_loss": 0.07258435542106469,
+            "blend_loss": 0.018185171446908857,
+            "mae_cp": 334.88740709498103,
+            "rmse_cp": 775.8383814600365,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020988965679073195,
+            "mae_cp": 422.02575657378935,
+            "rmse_cp": 873.1346794852983,
+            "n": 880086
+          },
+          "epoch_seconds": 151.8,
+          "train_rows_per_second": 504790,
+          "elapsed_seconds": 3893.5
+        },
+        {
+          "epoch": 26,
+          "train_loss": 0.017755044737712476,
+          "leela_val": {
+            "search_loss": 0.012218658175369384,
+            "result_loss": 0.07250922558478833,
+            "blend_loss": 0.018163592463940094,
+            "mae_cp": 337.2422809788009,
+            "rmse_cp": 783.6556728934082,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020779322220978263,
+            "mae_cp": 420.74928813775017,
+            "rmse_cp": 875.3994353081347,
+            "n": 880086
+          },
+          "epoch_seconds": 151.8,
+          "train_rows_per_second": 504801,
+          "elapsed_seconds": 4052.1
+        },
+        {
+          "epoch": 27,
+          "train_loss": 0.017733043958571365,
+          "leela_val": {
+            "search_loss": 0.012191089721297586,
+            "result_loss": 0.07251035649985502,
+            "blend_loss": 0.018144633603502804,
+            "mae_cp": 339.73607619942067,
+            "rmse_cp": 794.2414709432803,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020772421483791784,
+            "mae_cp": 424.50728110661913,
+            "rmse_cp": 886.5421060362094,
+            "n": 880086
+          },
+          "epoch_seconds": 152.6,
+          "train_rows_per_second": 502142,
+          "elapsed_seconds": 4211.5
+        },
+        {
+          "epoch": 28,
+          "train_loss": 0.017712548830735014,
+          "leela_val": {
+            "search_loss": 0.012119804799146454,
+            "result_loss": 0.07264371943585508,
+            "blend_loss": 0.0181347432846816,
+            "mae_cp": 338.93640826703614,
+            "rmse_cp": 793.9870294327826,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02103749415074031,
+            "mae_cp": 425.63287678704125,
+            "rmse_cp": 886.2566857533933,
+            "n": 880086
+          },
+          "epoch_seconds": 150.7,
+          "train_rows_per_second": 508329,
+          "elapsed_seconds": 4370.4
+        },
+        {
+          "epoch": 29,
+          "train_loss": 0.01769115977341328,
+          "leela_val": {
+            "search_loss": 0.01222803521305877,
+            "result_loss": 0.0723949586621531,
+            "blend_loss": 0.018135876301448216,
+            "mae_cp": 343.61490746454797,
+            "rmse_cp": 806.3434097776271,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020671950720028177,
+            "mae_cp": 425.53044475199016,
+            "rmse_cp": 893.9859316536229,
+            "n": 880086
+          },
+          "epoch_seconds": 179.9,
+          "train_rows_per_second": 425974,
+          "elapsed_seconds": 4563.1
+        },
+        {
+          "epoch": 30,
+          "train_loss": 0.017672892944257636,
+          "leela_val": {
+            "search_loss": 0.012071426424057967,
+            "result_loss": 0.07253124259943834,
+            "blend_loss": 0.018067135496911742,
+            "mae_cp": 343.51086585424514,
+            "rmse_cp": 812.40157030725,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021069883729979585,
+            "mae_cp": 429.96824401251695,
+            "rmse_cp": 902.5003865137056,
+            "n": 880086
+          },
+          "epoch_seconds": 184.1,
+          "train_rows_per_second": 416128,
+          "elapsed_seconds": 4756.7
+        },
+        {
+          "epoch": 31,
+          "train_loss": 0.017654518452061785,
+          "leela_val": {
+            "search_loss": 0.01208883109171666,
+            "result_loss": 0.07239834971023941,
+            "blend_loss": 0.018039451040729498,
+            "mae_cp": 344.7071340202194,
+            "rmse_cp": 816.2050335374165,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02070071620553098,
+            "mae_cp": 428.79478596409893,
+            "rmse_cp": 904.4886083650774,
+            "n": 880086
+          },
+          "epoch_seconds": 200.8,
+          "train_rows_per_second": 381549,
+          "elapsed_seconds": 4965.8
+        },
+        {
+          "epoch": 32,
+          "train_loss": 0.017636972639023914,
+          "leela_val": {
+            "search_loss": 0.012086552131117659,
+            "result_loss": 0.07239774596381496,
+            "blend_loss": 0.018037674658525477,
+            "mae_cp": 345.06177361034037,
+            "rmse_cp": 817.9326750851642,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02065760060708911,
+            "mae_cp": 428.75540572171354,
+            "rmse_cp": 905.6509267487113,
+            "n": 880086
+          },
+          "epoch_seconds": 193.9,
+          "train_rows_per_second": 395267,
+          "elapsed_seconds": 5169.5
+        },
+        {
+          "epoch": 33,
+          "train_loss": 0.01762203194530749,
+          "leela_val": {
+            "search_loss": 0.012045217357200518,
+            "result_loss": 0.07239437522380705,
+            "blend_loss": 0.018007728756208704,
+            "mae_cp": 346.4822533375413,
+            "rmse_cp": 824.6811089894437,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020809065005769855,
+            "mae_cp": 431.24513286201574,
+            "rmse_cp": 912.5191651153661,
+            "n": 880086
+          },
+          "epoch_seconds": 202.2,
+          "train_rows_per_second": 379014,
+          "elapsed_seconds": 5381.0
+        },
+        {
+          "epoch": 34,
+          "train_loss": 0.017605621487966377,
+          "leela_val": {
+            "search_loss": 0.012040116140304199,
+            "result_loss": 0.07235149873707354,
+            "blend_loss": 0.01799129511061811,
+            "mae_cp": 346.8686362921761,
+            "rmse_cp": 825.9708211578148,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020861562871567915,
+            "mae_cp": 432.0137304763398,
+            "rmse_cp": 912.9710107828516,
+            "n": 880086
+          },
+          "epoch_seconds": 192.7,
+          "train_rows_per_second": 397572,
+          "elapsed_seconds": 5582.6
+        },
+        {
+          "epoch": 35,
+          "train_loss": 0.01759259099758459,
+          "leela_val": {
+            "search_loss": 0.011982050499430298,
+            "result_loss": 0.07245170534444555,
+            "blend_loss": 0.017980711062539904,
+            "mae_cp": 346.81262103316834,
+            "rmse_cp": 828.2345991361007,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020961792847428405,
+            "mae_cp": 432.66158307256336,
+            "rmse_cp": 915.4604190211312,
+            "n": 880086
+          },
+          "epoch_seconds": 190.8,
+          "train_rows_per_second": 401717,
+          "elapsed_seconds": 5782.2
+        },
+        {
+          "epoch": 36,
+          "train_loss": 0.017580043359625562,
+          "leela_val": {
+            "search_loss": 0.011975491500316732,
+            "result_loss": 0.07240629895879559,
+            "blend_loss": 0.017962497793580272,
+            "mae_cp": 347.3215842336883,
+            "rmse_cp": 830.4613942585988,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.021023690873232134,
+            "mae_cp": 434.2485302572703,
+            "rmse_cp": 918.3384205893601,
+            "n": 880086
+          },
+          "epoch_seconds": 189.7,
+          "train_rows_per_second": 403975,
+          "elapsed_seconds": 5980.9
+        },
+        {
+          "epoch": 37,
+          "train_loss": 0.017568846403443715,
+          "leela_val": {
+            "search_loss": 0.011973941787524577,
+            "result_loss": 0.07238890893142826,
+            "blend_loss": 0.01795619607547823,
+            "mae_cp": 347.8441538618571,
+            "rmse_cp": 832.7880058779435,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020892585535608344,
+            "mae_cp": 433.97268789641015,
+            "rmse_cp": 919.8498412334781,
+            "n": 880086
+          },
+          "epoch_seconds": 197.6,
+          "train_rows_per_second": 387701,
+          "elapsed_seconds": 6187.2
+        },
+        {
+          "epoch": 38,
+          "train_loss": 0.017559823914422474,
+          "leela_val": {
+            "search_loss": 0.011973000442569456,
+            "result_loss": 0.07234714401481299,
+            "blend_loss": 0.01794300787438665,
+            "mae_cp": 348.3755062773582,
+            "rmse_cp": 834.8764946817948,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020898335317714158,
+            "mae_cp": 434.0971109641558,
+            "rmse_cp": 921.4344862606198,
+            "n": 880086
+          },
+          "epoch_seconds": 192.9,
+          "train_rows_per_second": 397317,
+          "elapsed_seconds": 6388.5
+        },
+        {
+          "epoch": 39,
+          "train_loss": 0.01755209338188375,
+          "leela_val": {
+            "search_loss": 0.011956927186601391,
+            "result_loss": 0.07237184142370016,
+            "blend_loss": 0.017939165424477748,
+            "mae_cp": 348.5509294314887,
+            "rmse_cp": 836.1348845887203,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020837102163346822,
+            "mae_cp": 434.06615489849855,
+            "rmse_cp": 922.250870776651,
+            "n": 880086
+          },
+          "epoch_seconds": 185.8,
+          "train_rows_per_second": 412478,
+          "elapsed_seconds": 6582.9
+        },
+        {
+          "epoch": 40,
+          "train_loss": 0.01754586197561705,
+          "leela_val": {
+            "search_loss": 0.0119486411039318,
+            "result_loss": 0.0723630437543272,
+            "blend_loss": 0.01793072591860817,
+            "mae_cp": 348.9427349888367,
+            "rmse_cp": 837.5112638002058,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020884829210760368,
+            "mae_cp": 434.75858268396496,
+            "rmse_cp": 923.5451207681217,
+            "n": 880086
+          },
+          "epoch_seconds": 185.8,
+          "train_rows_per_second": 412405,
+          "elapsed_seconds": 6777.1
+        },
+        {
+          "epoch": 41,
+          "train_loss": 0.01754078386888714,
+          "leela_val": {
+            "search_loss": 0.011949325205022138,
+            "result_loss": 0.07236034011965688,
+            "blend_loss": 0.017930394364702562,
+            "mae_cp": 349.3085870488497,
+            "rmse_cp": 838.8883548281837,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.020932908493703845,
+            "mae_cp": 435.3968134932268,
+            "rmse_cp": 925.2010993167063,
+            "n": 880086
+          },
+          "epoch_seconds": 185.3,
+          "train_rows_per_second": 413584,
+          "elapsed_seconds": 6970.9
+        },
+        {
+          "epoch": 42,
+          "train_loss": 0.017538017255005377,
+          "leela_val": {
+            "search_loss": 0.011948011795179124,
+            "result_loss": 0.07235967527713762,
+            "blend_loss": 0.017929274535476453,
+            "mae_cp": 349.40100181967716,
+            "rmse_cp": 839.5460030213785,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.02099069800655934,
+            "mae_cp": 436.0553036862307,
+            "rmse_cp": 926.1517015759642,
+            "n": 880086
+          },
+          "epoch_seconds": 184.2,
+          "train_rows_per_second": 415997,
+          "elapsed_seconds": 7163.4
+        }
+      ],
+      "export_check_exact": {
+        "positions": 2000,
+        "seed": 20261213,
+        "bytes": 789556,
+        "bin_sha256": "dbcbb425c0f5861d5e9c65b61971956391b5c9090f8e48a4afb9ffe62048edf1",
+        "float_bit_equal": 2000,
+        "max_abs_diff_cp": 0.0,
+        "cp_equal": 2000,
+        "cp_range": [
+          -6937,
+          7633
+        ],
+        "ok": true
+      },
+      "export_check_int": {
+        "export": "refused",
+        "message": "out_weight does not fit at scale 2^12: |value| up to 9.23921, largest allowed 7.99976",
+        "ok": false
+      },
+      "gpu_context": {
+        "at_start": {
+          "utc": "2026-12-13 23:09",
+          "other_jobs": []
+        },
+        "at_end": {
+          "utc": "2026-12-14 01:08",
+          "other_jobs": [
+            {
+              "script": "train_kb_lc0.py",
+              "pcpu": 7.6
+            }
+          ]
+        },
+        "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"
+      },
+      "screening": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-lc0-l070-long_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true' --seed 1360301 --nodes 20000 --fixed-pairs 300 --workers 2 --log screening.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-lc0-l070-long_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=mixed-l070_int.bin@Selective=true@QsSee=true",
+        "seed": 1360301,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 111,
+        "draws": 24,
+        "losses": 465,
+        "verdict": "fixed",
+        "score": 0.205,
+        "elo_a_minus_b": -235.4453070402864,
+        "confidence_sequence_95": [
+          -284.56625165798783,
+          -167.3708193359082
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "6b814d79c32670d59b86112721ff8ac444682d7a52bfa2b67a50b28c3517a277",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "games": 600
+      }
+    },
+    "r2-best-qat": {
+      "summary": {
+        "name": "r2-best-qat",
+        "data": "mixed",
+        "lam": 0.7,
+        "epochs": 4.2,
+        "batch_size": 16384,
+        "lr": 0.0002,
+        "k": 400.0,
+        "seed": 1,
+        "hidden": 256,
+        "mode": "dense",
+        "parameters": 197377,
+        "device": "mps",
+        "train_seconds": 944.3,
+        "hours": 0.262,
+        "steps": 23713,
+        "rows_seen": 388513792,
+        "lc0_sources_used": [
+          "training-run1-test80-20240401-0117.tar",
+          "training-run1-test80-20240404-2217.tar",
+          "training-run1-test80-20240408-2017.tar",
+          "training-run1-test80-20240412-1817.tar",
+          "training-run1-test80-20240416-1617.tar",
+          "training-run1-test80-20240420-1717.tar",
+          "training-run1-test80-20240425-0117.tar",
+          "training-run1-test80-20240429-0117.tar",
+          "training-run1-test80-20240502-2317.tar",
+          "training-run1-test80-20240506-2017.tar",
+          "training-run1-test80-20240510-1817.tar",
+          "training-run1-test80-20240514-1617.tar",
+          "training-run1-test80-20240518-1417.tar",
+          "training-run1-test80-20240522-1117.tar",
+          "training-run1-test80-20240526-0917.tar",
+          "training-run1-test80-20240530-0717.tar",
+          "training-run1-test80-20240603-0517.tar",
+          "training-run1-test80-20240607-0817.tar",
+          "training-run1-test80-20240611-0717.tar",
+          "training-run1-test80-20240615-0517.tar",
+          "training-run1-test80-20240619-0317.tar",
+          "training-run1-test80-20240623-0217.tar",
+          "training-run1-test80-20240627-0017.tar",
+          "training-run1-test80-20240630-2217.tar",
+          "training-run1-test80-20240706-0017.tar",
+          "training-run1-test80-20240709-2117.tar",
+          "training-run1-test80-20240713-1917.tar",
+          "training-run1-test80-20240717-1717.tar",
+          "training-run1-test80-20240721-1517.tar",
+          "training-run1-test80-20240725-1217.tar",
+          "training-run1-test80-20240729-1117.tar",
+          "training-run1-test80-20240802-1017.tar",
+          "training-run1-test80-20240806-0817.tar",
+          "training-run1-test80-20240810-0617.tar",
+          "training-run1-test80-20240814-0417.tar",
+          "training-run1-test80-20240818-0417.tar",
+          "training-run1-test80-20240822-0417.tar",
+          "training-run1-test80-20240826-0117.tar",
+          "training-run1-test80-20240829-2317.tar",
+          "training-run1-test80-20240902-2117.tar",
+          "training-run1-test80-20240906-2017.tar",
+          "training-run1-test80-20240910-1717.tar",
+          "training-run1-test80-20240914-1517.tar",
+          "training-run1-test80-20240918-1317.tar",
+          "training-run1-test80-20240922-1117.tar",
+          "training-run1-test80-20240926-0817.tar",
+          "training-run1-test80-20240930-0717.tar",
+          "training-run1-test80-20241004-0617.tar",
+          "training-run1-test80-20241008-0417.tar",
+          "training-run1-test80-20241012-0117.tar",
+          "training-run1-test80-20241015-2317.tar",
+          "training-run1-test80-20241019-2117.tar",
+          "training-run1-test80-20241023-1917.tar",
+          "training-run1-test80-20241027-1617.tar",
+          "training-run1-test80-20241031-1517.tar",
+          "training-run1-test80-20241104-1317.tar",
+          "training-run1-test80-20241122-0717.tar",
+          "training-run1-test80-20241126-0417.tar",
+          "training-run1-test80-20241130-0217.tar",
+          "training-run1-test80-20241204-0717.tar",
+          "training-run1-test80-20241208-0517.tar",
+          "training-run1-test80-20241212-0217.tar",
+          "training-run1-test80-20241216-0017.tar",
+          "training-run1-test80-20241219-2217.tar",
+          "training-run1-test80-20241223-2017.tar",
+          "training-run1-test80-20241227-1717.tar",
+          "training-run1-test80-20241231-1517.tar",
+          "training-run1-test80-20250127-0617.tar",
+          "training-run1-test80-20250131-0417.tar",
+          "training-run1-test80-20250204-0217.tar",
+          "training-run1-test80-20250208-0017.tar",
+          "training-run1-test80-20250212-1317.tar",
+          "training-run1-test80-20250216-1117.tar",
+          "training-run1-test80-20250220-0817.tar",
+          "training-run1-test80-20250224-0617.tar",
+          "training-run1-test80-20250228-0417.tar",
+          "training-run1-test80-20250306-2217.tar",
+          "training-run1-test80-20250310-1917.tar",
+          "training-run1-test80-20250314-1717.tar",
+          "training-run1-test80-20250318-1517.tar",
+          "training-run1-test80-20250322-1317.tar",
+          "training-run1-test80-20250326-1017.tar",
+          "training-run1-test80-20250330-0817.tar",
+          "training-run1-test80-20250403-0617.tar",
+          "training-run1-test80-20250407-0517.tar",
+          "training-run1-test80-20250411-0217.tar",
+          "training-run1-test80-20250415-0017.tar",
+          "training-run1-test80-20250418-2217.tar",
+          "training-run1-test80-20250422-2017.tar",
+          "training-run1-test80-20250426-1717.tar",
+          "training-run1-test80-20250712-1217.tar",
+          "training-run1-test80-20250716-1017.tar",
+          "training-run1-test80-20250720-0917.tar",
+          "training-run1-test80-20250724-0617.tar",
+          "training-run1-test80-20250728-0717.tar",
+          "training-run1-test80-20250801-0517.tar",
+          "training-run1-test80-20250805-0417.tar",
+          "training-run1-test80-20250809-0117.tar",
+          "training-run1-test80-20250812-2317.tar",
+          "training-run1-test80-20250816-2117.tar"
+        ],
+        "lc0_sources_complete": 100,
+        "lc0_shards_for_validation": 2267,
+        "train_rows": 92511813,
+        "train_rows_lc0": 76643360,
+        "train_rows_lichess": 15868453,
+        "val_rows_lc0": 4261745,
+        "val_rows_lichess": 880086,
+        "final_leela_val": {
+          "search_loss": 0.012223434397221363,
+          "result_loss": 0.07253791670332241,
+          "blend_loss": 0.018175543087798306,
+          "mae_cp": 272.0370672913912,
+          "rmse_cp": 545.738035955053,
+          "n": 4261745
+        },
+        "final_lichess_val": {
+          "loss": 0.015220898256409742,
+          "mae_cp": 314.74863365625635,
+          "rmse_cp": 620.6210217166979,
+          "n": 880086
+        },
+        "final_train_loss": 0.017438506742195284,
+        "throughput": null,
+        "numpy_parity": {
+          "positions": 4096,
+          "max_abs_diff_cp": 0.000244140625
+        },
+        "weights_file": "lc0r2_runs/r2-best-qat/weights.npz",
+        "qat": {
+          "columns_projected": 0,
+          "column_limit": 255.0,
+          "ft_shift": 7,
+          "out_shift": 12
+        },
+        "init_weights_sha256": "2cbf2454413ba29d328717a36ab04e748f2ba53dd56ac3e995365224537abe94",
+        "weights_sha256": "dd7cff68648d67ba7537c2c361b7fe6832301630f1f1f61736f12d405125cc21",
+        "trained_at_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "finished_utc": "2026-12-14 01:28"
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.0173738691091453,
+          "leela_val": {
+            "search_loss": 0.012327162644060639,
+            "result_loss": 0.07264523414567625,
+            "blend_loss": 0.018280347994427914,
+            "mae_cp": 272.4417863017379,
+            "rmse_cp": 544.9297963590487,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015007849577453403,
+            "mae_cp": 311.78738555095754,
+            "rmse_cp": 617.7532621506256,
+            "n": 880086
+          },
+          "epoch_seconds": 213.9,
+          "train_rows_per_second": 432486,
+          "elapsed_seconds": 221.8
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.01737522850887935,
+          "leela_val": {
+            "search_loss": 0.012213185517023844,
+            "result_loss": 0.0725476950645524,
+            "blend_loss": 0.018171302862533868,
+            "mae_cp": 271.8946961646579,
+            "rmse_cp": 544.7216919144961,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015519074336090273,
+            "mae_cp": 316.8130319082453,
+            "rmse_cp": 621.6928545324831,
+            "n": 880086
+          },
+          "epoch_seconds": 207.9,
+          "train_rows_per_second": 444844,
+          "elapsed_seconds": 437.4
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.017355849630563257,
+          "leela_val": {
+            "search_loss": 0.01229025385148908,
+            "result_loss": 0.07257119560008302,
+            "blend_loss": 0.018232300804910485,
+            "mae_cp": 272.45027063444667,
+            "rmse_cp": 546.2394802821705,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.01501775104372568,
+            "mae_cp": 312.7509788816093,
+            "rmse_cp": 619.6904786400872,
+            "n": 880086
+          },
+          "epoch_seconds": 216.0,
+          "train_rows_per_second": 428209,
+          "elapsed_seconds": 661.6
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.01734539333320534,
+          "leela_val": {
+            "search_loss": 0.012253633230800585,
+            "result_loss": 0.0725898850258113,
+            "blend_loss": 0.018212272884547975,
+            "mae_cp": 272.01819866334097,
+            "rmse_cp": 545.6109123897172,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015055192522389592,
+            "mae_cp": 312.9212304252084,
+            "rmse_cp": 619.3125647803625,
+            "n": 880086
+          },
+          "epoch_seconds": 221.3,
+          "train_rows_per_second": 417920,
+          "elapsed_seconds": 891.3
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.017438506742195284,
+          "leela_val": {
+            "search_loss": 0.012223434397221363,
+            "result_loss": 0.07253791670332241,
+            "blend_loss": 0.018175543087798306,
+            "mae_cp": 272.0370672913912,
+            "rmse_cp": 545.738035955053,
+            "n": 4261745
+          },
+          "lichess_val": {
+            "loss": 0.015220898256409742,
+            "mae_cp": 314.74863365625635,
+            "rmse_cp": 620.6210217166979,
+            "n": 880086
+          },
+          "epoch_seconds": 44.7,
+          "train_rows_per_second": 413490,
+          "elapsed_seconds": 944.3
+        }
+      ],
+      "export_check_exact": {
+        "positions": 2000,
+        "seed": 20261213,
+        "bytes": 789556,
+        "bin_sha256": "039e25c6113a748a54354437ac188ce203bdb2b12163f71235714dcdaf312610",
+        "float_bit_equal": 2000,
+        "max_abs_diff_cp": 0.0,
+        "cp_equal": 2000,
+        "cp_range": [
+          -3850,
+          4571
+        ],
+        "ok": true
+      },
+      "export_check_int": {
+        "export": "ok",
+        "bytes": 394804,
+        "bin_sha256": "4713ffb67559abe609ae956897294d192398bf4dc865a2cd263073bef334e950",
+        "parity": {
+          "positions": 2000,
+          "seed": 10101,
+          "sums_equal": 2000,
+          "centipawns_equal": 2000,
+          "vector_equals_portable": 2000,
+          "cp_range": [
+            -4735,
+            5788
+          ],
+          "past_the_clamp": 0,
+          "includes_a_64_piece_board": true
+        },
+        "quantisation": {
+          "positions": 2000,
+          "seed": 20261213,
+          "largest_abs_difference_cp": 0.0,
+          "mean_abs_difference_cp": 0.0,
+          "mean_difference_cp": 0.0,
+          "p99_abs_difference_cp": 0.0,
+          "largest_abs_difference_rounded_cp": 0,
+          "mean_abs_difference_rounded_cp": 0.0,
+          "share_where_rounded_values_differ": 0.0,
+          "values_past_the_search_clamp": 0
+        },
+        "ok": true
+      },
+      "gpu_context": {
+        "at_start": {
+          "utc": "2026-12-14 01:12",
+          "other_jobs": [
+            {
+              "script": "train_kb_lc0.py",
+              "pcpu": 6.0
+            }
+          ]
+        },
+        "at_end": {
+          "utc": "2026-12-14 01:28",
+          "other_jobs": []
+        },
+        "note": "other_jobs: scripts of this repository running at 5% CPU or more (names only)"
+      },
+      "qat_vs_parent": {
+        "command": "uv run python scripts/run_test.py --a 'uci:<core>@EvalFile=r2-best-qat_int.bin@Selective=true@QsSee=true' --b 'uci:<core>@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true' --seed 1360302 --nodes 20000 --fixed-pairs 300 --workers 2 --log qat.jsonl",
+        "a": "uci:chessbot-core@nodes=20000@EvalFile=r2-best-qat_int.bin@Selective=true@QsSee=true",
+        "b": "uci:chessbot-core@nodes=20000@EvalFile=r2-mixed-l070-long_int.bin@Selective=true@QsSee=true",
+        "seed": 1360302,
+        "population": 5120,
+        "pairs": 300,
+        "wins": 256,
+        "draws": 94,
+        "losses": 250,
+        "verdict": "fixed",
+        "score": 0.505,
+        "elo_a_minus_b": 3.474471674037072,
+        "confidence_sequence_95": [
+          -33.86456317672519,
+          40.85183606483793
+        ],
+        "forfeits": {
+          "a": {},
+          "b": {}
+        },
+        "games_sha256": "c5b67fd0b823279979a5111dbcefc13d1ea07a390483394e08d2f94fc125dc2f",
+        "nodes_a": 20000,
+        "nodes_b": 20000,
+        "mode": "fixed",
+        "fixed_pairs": 300,
+        "elo0": null,
+        "elo1": null,
+        "alpha": null,
+        "beta": null,
+        "max_pairs": 300,
+        "run_test_commit": "d4343a8c526c859edc5ba1e7d6901e4aa9893d6b",
+        "games": 600
+      }
+    }
+  },
+  "selection": {
+    "rule": "Among the four trained runs, take the highest screening Elo (A minus B, 300 fixed pairs). Every run within 10 Elo of the highest is tied; among the tied take the lowest sum of the two validation losses (Leela search-value loss plus Lichess loss, K = 400, final epoch). A run whose integer export is refused, or whose export check fails, is out.",
+    "highest_elo": 76.49000087389534,
+    "tied_within_10_elo": [
+      "r2-mixed-l070-long"
+    ],
+    "chosen": "r2-mixed-l070-long",
+    "candidates": [
+      {
+        "name": "r2-mixed-l070",
+        "elo": 43.65778777002721,
+        "interval": [
+          4.866819625364083,
+          82.27545667001502
+        ],
+        "score": 0.5625,
+        "val_loss_sum": 0.02825566450122137,
+        "eligible": true
+      },
+      {
+        "name": "r2-mixed-l070-long",
+        "elo": 76.49000087389534,
+        "interval": [
+          25.937399931858927,
+          117.47589971559887
+        ],
+        "score": 0.6083333333333333,
+        "val_loss_sum": 0.027935054332064606,
+        "eligible": true
+      },
+      {
+        "name": "r2-mixed-l100-long",
+        "elo": 62.62899780786771,
+        "interval": [
+          19.79225848680366,
+          99.75238881635391
+        ],
+        "score": 0.5891666666666666,
+        "val_loss_sum": 0.028023604758844772,
+        "eligible": true
+      },
+      {
+        "name": "r2-lc0-l070-long",
+        "elo": -235.4453070402864,
+        "interval": [
+          -284.56625165798783,
+          -167.3708193359082
+        ],
+        "score": 0.205,
+        "val_loss_sum": 0.032938709801738464,
+        "eligible": false
+      }
+    ]
+  },
+  "final": {
+    "final": "r2-mixed-l070-long",
+    "qat_kept": false,
+    "rule": "keep r2-best-qat only if the lower end of its 95% interval against the selected run is above zero; otherwise the selected run stands",
+    "qat_vs_parent_interval": [
+      -33.86456317672519,
+      40.85183606483793
+    ]
+  },
+  "speed": {
+    "nodes_per_position": 300000,
+    "positions": 60,
+    "rounds": 12,
+    "sets": [
+      "classic",
+      "integer-net"
+    ],
+    "median_nps": {
+      "classic": 4438888.814538393,
+      "integer-net": 3333173.550012987
+    },
+    "median_ratio_integer_net_to_classic": 0.7468201275141394,
+    "min_ratio": 0.5489297572248136,
+    "max_ratio": 0.7688484285578409,
+    "load_average_1min_range": [
+      2.39306640625,
+      2.94189453125
+    ],
+    "per_round": [
+      {
+        "nps": {
+          "classic": 4424327.31879605,
+          "integer-net": 3385986.4413149124
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.94189453125,
+        "load_after": 2.86376953125
+      },
+      {
+        "nps": {
+          "integer-net": 3335067.2332802247,
+          "classic": 4413938.634234914
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.86376953125,
+        "load_after": 2.88427734375
+      },
+      {
+        "nps": {
+          "classic": 4387571.942247133,
+          "integer-net": 3346726.281285004
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.88427734375,
+        "load_after": 2.59375
+      },
+      {
+        "nps": {
+          "integer-net": 3326919.745552135,
+          "classic": 4461962.651650187
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.59375,
+        "load_after": 2.57568359375
+      },
+      {
+        "nps": {
+          "classic": 4554930.517468481,
+          "integer-net": 3323874.653734172
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.57568359375,
+        "load_after": 2.720703125
+      },
+      {
+        "nps": {
+          "integer-net": 3323741.160045394,
+          "classic": 4469341.850467382
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.720703125,
+        "load_after": 2.6767578125
+      },
+      {
+        "nps": {
+          "classic": 4599404.975557987,
+          "integer-net": 3339464.3674002537
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.6767578125,
+        "load_after": 2.62255859375
+      },
+      {
+        "nps": {
+          "integer-net": 3338161.5354129993,
+          "classic": 4677111.342378877
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.62255859375,
+        "load_after": 2.4462890625
+      },
+      {
+        "nps": {
+          "classic": 4453450.3102807375,
+          "integer-net": 3331279.86674575
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.4462890625,
+        "load_after": 2.45703125
+      },
+      {
+        "nps": {
+          "integer-net": 3363052.5717827035,
+          "classic": 4374142.479670425
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.45703125,
+        "load_after": 2.39306640625
+      },
+      {
+        "nps": {
+          "classic": 2944313.9246239667,
+          "integer-net": 2250238.3025747025
+        },
+        "order": [
+          "classic",
+          "integer-net"
+        ],
+        "load_before": 2.39306640625,
+        "load_after": 2.85302734375
+      },
+      {
+        "nps": {
+          "integer-net": 2309818.5252312766,
+          "classic": 4207858.09993043
+        },
+        "order": [
+          "integer-net",
+          "classic"
+        ],
+        "load_before": 2.85302734375,
+        "load_after": 2.8017578125
+      }
+    ]
+  },
+  "generated_utc": "2026-12-14",
+  "report_commit": "f2ac9d1dfa433d29162bfb7e1418d4c963766a00"
+}
