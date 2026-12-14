@@ -1,0 +1,6 @@
+uci:core-final@nodes=14550@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true@SeeOrder=true@Lmp=true vs uci:core-final@nodes=18690@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true@SeeOrder=true after 300 opening pairs (fixed length, no early stop)
+Nodes A 14550, B 18690
+W/D/L 180/99/321
+Relative Elo (A minus B) -83.2  95% confidence sequence [-118.5, -27.3] (by opening pairs, valid at this length)
+Forfeits {"a": {}, "b": {}}
+Game digest 1fa141e2d49ac78d51014789974e0ea7bd827c78f77166e39df67180dcbeb919
