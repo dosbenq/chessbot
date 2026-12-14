@@ -143,25 +143,33 @@ def test_hundred_games_interval_is_roughly_plus_minus_70():
 @pytest.mark.parametrize("wdl", [(100, 0, 0), (0, 0, 100), (1, 0, 0), (0, 0, 1), (200, 0, 0)])
 def test_extreme_scores_are_bounds_not_infinity(wdl):
     est = elo_difference(*wdl)
-    for value in (est.elo, est.low, est.high, est.score):
-        assert math.isfinite(value)
+    assert math.isfinite(est.score)
     assert est.bound in (">", "<")
-    assert abs(est.elo) == ELO_CAP
+    assert est.elo is None  # point estimate is unmeasured for a sweep
     json.dumps(est.to_dict(), allow_nan=False)  # would raise on inf/nan
     text = est.format()
     assert text.startswith(est.bound)
-    # The limit is an honest, finite statement; with only one game it is weak (even negative).
+    # The measured limit is finite while the unmeasured tail stays open (None).
     if est.bound == ">":
-        assert -ELO_CAP < est.low < ELO_CAP
+        assert est.high is None
+        assert est.low is not None and math.isfinite(est.low)
         assert est.games < 10 or est.low > 0
+        assert "+inf)" in est.format_interval()
     else:
-        assert -ELO_CAP < est.high < ELO_CAP
+        assert est.low is None
+        assert est.high is not None and math.isfinite(est.high)
         assert est.games < 10 or est.high < 0
+        assert "(-inf," in est.format_interval()
 
 
-def test_near_extreme_scores_are_clamped_and_flagged():
+def test_near_extreme_scores_stay_finite_and_monotone():
     est = elo_difference(199, 1, 0)
-    assert est.bound == ">" and est.elo == ELO_CAP and math.isfinite(est.high)
+    sweep = elo_difference(200, 0, 0)
+    assert est.bound is None
+    assert est.low is not None and est.elo is not None and est.high is not None
+    assert est.low < est.elo < est.high
+    assert est.high > ELO_CAP
+    assert est.low < sweep.low
 
 
 def test_all_draws_and_no_games_do_not_crash_or_claim_certainty():
@@ -169,7 +177,7 @@ def test_all_draws_and_no_games_do_not_crash_or_claim_certainty():
     assert est.elo == 0
     assert est.high - est.low > 2  # not a zero-width interval
     none = elo_difference(0, 0, 0)
-    assert none.games == 0 and none.low == -ELO_CAP and none.high == ELO_CAP
+    assert none.games == 0 and none.bound == "?" and none.low is None and none.high is None
 
 
 def test_negative_counts_rejected():
