@@ -259,6 +259,11 @@ function receive(state, { force = false, receivedAt = null } = {}) {
     }
   }
   if (S.premove && !S.premove.inflight && game.premove !== S.premove.uci) S.premove = null;
+  if (!S.premove && game.premove && game.thinking) {
+    // Set in another tab, or before a reload: show it, so it can be seen and cancelled.
+    const uci = game.premove;
+    S.premove = { from: sqIndex(uci.slice(0, 2)), to: sqIndex(uci.slice(2, 4)), uci, ply: game.ply, inflight: false };
+  }
   if (over()) S.premove = null;
 
   // Sounds and animation hints for moves that are new to this page.
@@ -286,7 +291,7 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   if (S.viewPly !== null && S.viewPly > h.length) S.viewPly = null;
   if (S.selected >= 0 && !pickable(S.selected)) S.selected = -1;
   render({ hints });
-  if (fresh.length && receivedAt != null && before && fresh.length <= 3) perf.workDone('answerWork', receivedAt, boardEl);
+  if (settings.showPerf && fresh.length && receivedAt != null && before && fresh.length <= 3) perf.workDone('answerWork', receivedAt, boardEl);
 }
 
 function flash(squares) {
@@ -374,7 +379,7 @@ function commit(entry, dragged, t0) {
   const to = sqIndex(entry.to);
   render({ snap: dragged ? new Set([to]) : null, hints: moveHints(entry.uci, entry.san) });
   if (t0 != null) {
-    perf.workDone('dropWork', t0, boardEl);
+    if (settings.showPerf) perf.workDone('dropWork', t0, boardEl); // forces a layout: only when asked
     perf.untilFrame('drop', t0);
   }
   sound.play(sound.forSan(entry.san));
@@ -777,6 +782,7 @@ async function init() {
   presetSelect.value = S.config.presets.some((p) => p.id === settings.preset) ? settings.preset : S.config.default_preset;
   for (const b of $('color').querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === settings.color));
   syncSettings = ui.setupSettings(S.config.classic_pieces);
+  $('start').disabled = false; // usable once the opponents are known
   applySettings();
   const resumed = await resumeSaved();
   if (!resumed) render({ animate: false });

@@ -447,7 +447,7 @@ def test_opponent_illegal_move_is_reported():
 
 def test_opponent_that_never_answers_is_stopped_by_the_watchdog():
     silent = Silent()
-    service = service_for(silent, Scripted(["e7e5"]), timeout=0.3)
+    service = service_for(silent, Scripted(["e7e5"]), timeout=1.0)
     gid = service.new_game("white", "p0")["game"]["id"]
     service.move(gid, "e2e4", ply=0)
     assert wait_until(lambda: service.state(gid)["game"]["status"]["over"], 5)

@@ -53,8 +53,10 @@ export function attachInput(board, ctl) {
       ctl.select(sq);
       root.setPointerCapture(e.pointerId);
       e.preventDefault();
-    } else {
+    } else if (selected >= 0) {
       ctl.select(-1);
+    } else {
+      ctl.cancel(); // a tap on an empty square cancels a pre-move (touch screens have no right button)
     }
   });
 

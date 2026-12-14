@@ -54,36 +54,58 @@ export function drawPlayers({ orientation, human, opponent, thinking, fen }) {
 
 // ------------------------------------------------------------------ move list
 
-let movesKey = null;
+let shown = null; // the moves now in the list, as "san" or "san?" (pending)
+let shownCurrent = -1;
 
-/** ``moves`` is [{san, pending}], ``current`` the ply on the board. */
+function moveButton(m, ply) {
+  return `<button type="button" class="mv${m.pending ? ' pending' : ''}" data-ply="${ply}">${esc(m.san)}</button>`;
+}
+
+/**
+ * ``moves`` is [{san, pending}], ``current`` the ply on the board. A move added
+ * at the end is appended; the list is rebuilt only when earlier moves changed
+ * (a take back, a new game), so a long game costs no more per move than a short one.
+ */
 export function drawMoves(moves, current, onPick) {
-  const key = moves.map((m) => m.san + (m.pending ? '?' : '')).join(' ') + `@${current}`;
-  if (key === movesKey) return;
-  const listChanged = movesKey === null || movesKey.split('@')[0] !== key.split('@')[0];
-  movesKey = key;
   const box = $('moves');
-  if (listChanged) {
+  if (!box.dataset.bound) {
+    box.dataset.bound = '1';
+    box.addEventListener('click', (e) => {
+      const ply = e.target.closest('button.mv')?.dataset.ply;
+      if (ply) onPick(Number(ply));
+    });
+  }
+  const keys = moves.map((m) => m.san + (m.pending ? '?' : ''));
+  const strip = (k) => k.replace(/\?$/, '');
+  const prefix = shown !== null && shown.length <= keys.length && shown.every((k, i) => strip(k) === strip(keys[i]));
+  if (!prefix) {
     let html = '';
     for (let i = 0; i < moves.length; i += 2) {
       html += `<div class="move-row" role="listitem"><span class="num">${i / 2 + 1}.</span>`;
-      for (const j of [i, i + 1]) {
-        if (j < moves.length) {
-          html += `<button type="button" class="mv${moves[j].pending ? ' pending' : ''}" data-ply="${j + 1}">${esc(moves[j].san)}</button>`;
-        }
-      }
+      for (const j of [i, i + 1]) if (j < moves.length) html += moveButton(moves[j], j + 1);
       html += '</div>';
     }
     box.innerHTML = html || '<div class="empty">No moves yet.</div>';
-    if (!box.dataset.bound) {
-      box.dataset.bound = '1';
-      box.addEventListener('click', (e) => {
-        const ply = e.target.closest('button.mv')?.dataset.ply;
-        if (ply) onPick(Number(ply));
-      });
+  } else if (keys.length > shown.length) {
+    box.querySelector('.empty')?.remove();
+    for (let j = shown.length; j < moves.length; j++) {
+      if (j % 2 === 0) {
+        box.insertAdjacentHTML('beforeend', `<div class="move-row" role="listitem"><span class="num">${j / 2 + 1}.</span>${moveButton(moves[j], j + 1)}</div>`);
+      } else {
+        box.lastElementChild.insertAdjacentHTML('beforeend', moveButton(moves[j], j + 1));
+      }
     }
   }
-  for (const el of box.querySelectorAll('.mv.current')) el.classList.remove('current');
+  if (prefix) { // a move confirmed by the server loses its "pending" look
+    for (let j = Math.max(0, shown.length - 2); j < shown.length; j++) {
+      if (shown[j] !== keys[j]) box.querySelector(`.mv[data-ply="${j + 1}"]`)?.classList.toggle('pending', !!moves[j].pending);
+    }
+  }
+  const changed = !prefix || keys.length !== shown.length;
+  shown = keys;
+  if (!changed && current === shownCurrent) return;
+  shownCurrent = current;
+  box.querySelector('.mv.current')?.classList.remove('current');
   const active = box.querySelector(`.mv[data-ply="${current}"]`);
   if (active) {
     active.classList.add('current');

@@ -240,6 +240,8 @@ class GameService:
         self._counter = 0
         self._games: dict[str, Game] = {}
         self._last_game_of: dict[str, str] = {}  # preset id -> game id it last played (for new_game)
+        # One lock per opponent, owned here: calls into a player never overlap.
+        self._player_locks = {p.id: threading.Lock() for p in presets}
         self.server_id = f"{random.getrandbits(48):012x}"  # lets the page notice a restart
 
     # ------------------------------------------------------------------ queries
@@ -530,9 +532,10 @@ class GameService:
         game.think_started = time.monotonic()
         epoch = game.epoch
         board = game.board.copy()
-        worker = threading.Thread(target=self._think, args=(game, epoch, board), daemon=True, name="web2-opponent")
         watchdog = threading.Timer(self.answer_timeout, self._timed_out, args=(game, epoch))
         watchdog.daemon = True
+        worker = threading.Thread(target=self._think, args=(game, epoch, board, watchdog), daemon=True,
+                                  name="web2-opponent")
         worker.start()
         watchdog.start()
 
@@ -549,12 +552,13 @@ class GameService:
                 f"The opponent ({game.preset.label}) did not answer within {self.answer_timeout:g} seconds.",
             )
 
-    def _think(self, game: Game, epoch: int, board: chess.Board) -> None:
+    def _think(self, game: Game, epoch: int, board: chess.Board, watchdog: threading.Timer) -> None:
         preset = game.preset
+        lock = self._player_locks[preset.id]
         move = None
         failure = None
         deadline = game.think_started + self.answer_timeout
-        if not preset.lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        if not lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             return  # the watchdog reports it; a previous call on this opponent is still running
         try:
             with self._lock:
@@ -567,9 +571,10 @@ class GameService:
             move = preset.player.choose_move(board)
         except Exception as exc:  # the opponent is untrusted code
             traceback.print_exc(file=sys.stderr)
-            failure = f"The opponent ({preset.label}) failed: {type(exc).__name__}: {exc}"
+            failure = f"The opponent ({preset.label}) failed: {type(exc).__name__}: {exc}."
         finally:
-            preset.lock.release()
+            lock.release()
+            watchdog.cancel()  # answered (or failed): no timer left sleeping
         with self._lock:
             if not self._current(game, epoch):
                 return

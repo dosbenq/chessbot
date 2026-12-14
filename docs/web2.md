@@ -130,29 +130,48 @@ needs no new dependency.
   * the event stream (pushed moves, the full state on every reconnect), HTTP errors,
     Host and Origin checks, static files, and that the page loads nothing from
     another site.
-* In a real browser (Chromium in the desktop app's browser pane) at desktop width and
-  at 375 x 812 (phone):
-  * whole games against the random built-in, by drag, click, typed moves and the
-    keyboard;
-  * pre-moves played, cancelled, and cancelled with Esc;
-  * take back, resign with confirmation, the fifty-move draw banner, rematch as black;
-  * two tabs on one game;
-  * a server restart in mid-game;
-  * every theme and piece set, light and dark.
+* In a real browser (Chromium, the desktop app's browser pane), at desktop width and at
+  375 x 812 (phone):
+  * whole games against the random built-in, played by mouse drag, click,
+    script-driven pointer events and typed moves; one ended in the fifty-move draw
+    banner;
+  * a move made with the keyboard alone (cursor, Enter, cursor, Enter);
+  * pre-moves: played when legal, cancelled when not (with the message), cancelled
+    with Esc and with a real right-click, and shown again after a reload;
+  * from a set position, en passant (the captured pawn disappears), castling (the
+    rook moves too) and promotion through the picker (and Esc closing it);
+  * take back, resign with confirmation, rematch as black (board flipped);
+  * banners for an opponent that never answers (watchdog) and one that crashes,
+    with take back still available, and an abandoned game reported to the other tab;
+  * two tabs on one game, including a new game in one tab followed by the other;
+  * a server restart with the page open: the page says the game is gone within a
+    second or two;
+  * the compiled core (50,000 nodes) and `engine:nodes=5000,eval=hce` as opponents.
+    Stopping the server also ends the core's process;
+  * every board theme and piece set, light and dark.
 
   The console showed no script errors. The only errors were the failed requests
   expected while the server was restarted.
 * Speed, measured in the page by its own instrumentation (Settings, "Show speed
-  measurements", or `chessbotPerf.summary()` in the console). The measurements come
-  from a scripted run of about 70 moves through pointer events, on a heavily loaded
-  machine (other agents were running engine matches at the same time):
+  measurements", or `chessbotPerf.summary()` in the console). The machine was heavily
+  loaded throughout: load average about 17 to 20, because other agents were running
+  engine matches.
 
-  | | median | 90th percentile |
-  |---|---|---|
-  | drop to the next frame | 4.6 ms | 12.6 ms |
-  | drop, the page's own work (DOM update plus style and layout) | 6.8 ms | 18.9 ms |
-  | engine answer arriving to the next frame | 7.4 ms | 14.5 ms |
-  | engine answer arriving, the page's own work | 7.0 ms | 18.3 ms |
+  | Path | median | 90th percentile | samples |
+  |---|---|---|---|
+  | Your move: real mouse drags, drop to board updated (page work) | 1.6 to 2.3 ms (each) | n/a | 4 |
+  | Your move: drags made with pointer events, page work | 1.5 ms | 1.8 ms | 73 |
+  | Engine answer arrives to board updated, page work | 1.7 ms | 1.9 ms | 78 |
+  | The same, last 20 moves of a 163-ply game | 1.8 ms | 2.0 ms | 20 |
+
+  "Page work" runs from the event (the drop, or the stream message) until the board's
+  DOM is updated and its style and layout are computed. The browser then paints on
+  its next frame, at most one frame later (16.7 ms at 60 Hz). The page also measures
+  "to the next frame". In this pane, though, the browser ran animation frames only
+  once a second, because the pane was not being painted while it was driven, so those
+  figures were not meaningful here. On a visible page the speed panel shows them
+  directly. The cost does not grow with the length of the game: the move list only
+  appends.
 
   Building the legal-move list costs the server about 8 ms per position on the same
   loaded machine, and it is built once per position.
@@ -163,3 +182,6 @@ needs no new dependency.
   score, and a server restart ends them.
 * The sounds were checked to play without errors, but nobody has listened to them in
   this check.
+* On a touch screen, cancel a pre-move by tapping an empty square (there is no right
+  button).
+* Stop the server with Ctrl+C. An engine process it started ends with it.

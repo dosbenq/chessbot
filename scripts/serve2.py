@@ -20,7 +20,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from chessbot.web.game import PresetError, resolve_presets  # noqa: E402
+import chess.engine  # noqa: E402
+
+from chessbot.arena.references import UciPlayer  # noqa: E402
+from chessbot.web.game import Preset, PresetError, resolve_presets  # noqa: E402
 from chessbot.web2.server import run  # noqa: E402
 from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
 
@@ -38,19 +41,18 @@ CORE_PLAYERS = [  # (id shown to the page, node budget, label)
 
 
 def core_presets() -> list:
-    """The compiled core as opponents, if it has been built. Never fatal: it is optional."""
+    """The compiled core as opponents, if it has been built. Never fatal: it is optional.
+
+    The player is built from an argument list, not a ``uci:`` spec string, so a
+    path with spaces works and no local path reaches the page.
+    """
     if not CORE_BINARY.is_file():
         return []
-    presets = []
-    for preset_id, nodes, label in CORE_PLAYERS:
-        try:
-            (preset,) = resolve_presets([f"uci:{CORE_BINARY}@nodes={nodes}"], think_delay=0)
-        except PresetError as exc:
-            print(f"warning: the compiled core is not offered: {exc}", file=sys.stderr)
-            return []
-        preset.id, preset.label = preset_id, label  # the page never sees a local path
-        presets.append(preset)
-    return presets
+    return [
+        Preset(preset_id, label, preset_id,
+               UciPlayer([str(CORE_BINARY)], {}, chess.engine.Limit(nodes=nodes), name=preset_id))
+        for preset_id, nodes, label in CORE_PLAYERS
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:

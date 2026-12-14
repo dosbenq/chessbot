@@ -6,8 +6,8 @@
 //            time from the server building that state to the same frame.
 //   dropWork / answerWork: the same, but stopped as soon as the page has
 //            updated the board (see workDone), without waiting for a frame.
-// A frame is counted at its requestAnimationFrame callback, which runs just
-// before the browser paints the changes made for it.
+// A frame is counted when its requestAnimationFrame callback runs, just before
+// the browser paints the changes made for it.
 
 const LIMIT = 200;
 const samples = { drop: [], answer: [], server: [], dropWork: [], answerWork: [] };
@@ -22,9 +22,12 @@ function record(kind, ms) {
 
 /** Measure from ``start`` (a performance.now() time) to the next frame. */
 export function untilFrame(kind, start, serverMadeAt = null) {
-  requestAnimationFrame((frame) => {
-    record(kind, Math.max(0, frame - start));
-    if (serverMadeAt) record('server', Math.max(0, performance.timeOrigin + frame - serverMadeAt));
+  requestAnimationFrame(() => {
+    // performance.now(), not the callback's argument: that is the frame's start
+    // time, which can be earlier than work done for this very frame.
+    const now = performance.now();
+    record(kind, Math.max(0, now - start));
+    if (serverMadeAt) record('server', Math.max(0, performance.timeOrigin + now - serverMadeAt));
   });
 }
 
