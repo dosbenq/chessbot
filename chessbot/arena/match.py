@@ -39,7 +39,7 @@ import chess.pgn
 
 from chessbot.player import Player
 
-from .elo import EloEstimate, LadderRating, elo_difference, fit_ladder
+from .elo import EloEstimate, LadderRating, fit_ladder, format_interval_bounds, paired_elo_difference
 from .openings import select_openings
 from .references import EngineStartError
 from .spec import build_player
@@ -352,6 +352,32 @@ def count_forfeits(games: Sequence[GameResult], name: str) -> dict[str, int]:
     }
 
 
+def match_elo(games: Sequence[GameResult], name: str) -> EloEstimate:
+    """Head-to-head Elo of ``name`` using each opening as the independent unit.
+
+    Games are grouped by ``opening_index`` so the two colour-reversed games of
+    an opening form one bounded score in ``{0, 1/4, 1/2, 3/4, 1}`` instead of
+    counting correlated games as independent.
+    """
+    wins = draws = losses = 0
+    by_opening: dict[int, list[float]] = {}
+    for g in games:
+        s = g.score_for(name)
+        if s == 1.0:
+            wins += 1
+        elif s == 0.5:
+            draws += 1
+        else:
+            losses += 1
+        by_opening.setdefault(g.opening_index, []).append(s)
+    if by_opening:
+        counts = {len(scores) for scores in by_opening.values()}
+        if len(counts) > 1:
+            raise ValueError(f"unbalanced games per opening for {name!r}: {sorted(counts)}")
+    pair_scores = [sum(scores) / len(scores) for _, scores in sorted(by_opening.items())]
+    return paired_elo_difference(pair_scores, wins=wins, draws=draws, losses=losses)
+
+
 @dataclass(frozen=True)
 class MatchResult:
     a: str
@@ -365,7 +391,7 @@ class MatchResult:
 
     def elo(self) -> EloEstimate:
         """Elo of ``a`` over ``b`` with a 95% interval (relative to this match only)."""
-        return elo_difference(*self.record())
+        return match_elo(self.games, self.a)
 
 
 def play_match(
@@ -483,7 +509,7 @@ def ladder_summary(ladder: LadderResult) -> dict:
         players.append(entry)
     pairs = []
     for a, b, pair_games in ladder.pairs:
-        entry = elo_difference(*tally(pair_games, a)).to_dict()
+        entry = match_elo(pair_games, a).to_dict()
         entry.update({"a": a, "b": b})
         pairs.append(entry)
     return {
@@ -506,8 +532,8 @@ def ladder_markdown(summary: dict) -> str:
         f"Ratings are relative to this ladder only; anchor `{summary['anchor']}` = 0. "
         "They are not Lichess or FIDE ratings.",
         f"{summary['games_per_pair']} games per pair, {summary['total_games']} games in total, "
-        f"ply cap {summary['max_plies']}. Intervals are 95%: about 100 games between two players "
-        "gives roughly +-70 Elo, and the width shrinks only with the square root of the game count.",
+        f"ply cap {summary['max_plies']}. Intervals are 95%: head-to-head intervals use opening pairs as "
+        "the independent unit and depend on the draw rate and pair-score variance.",
         "",
         "| Player | Rating | 95% interval | Score | W/D/L | Games | Illegal moves | Exceptions |",
         "|---|---|---|---|---|---|---|---|",
@@ -524,31 +550,34 @@ def ladder_markdown(summary: dict) -> str:
             f"| {p['name']} | {rating} | {interval} | {p['score'] * 100:.1f}% | "
             f"{p['wins']}/{p['draws']}/{p['losses']} | {p['games']} | {p['illegal_moves']} | {p['exceptions']} |"
         )
-    lines += ["", "## Head to head (Elo of first over second)", "",
-              "| Pair | Elo | 95% interval | W/D/L |", "|---|---|---|---|"]
+    lines += ["", "## Head to head (Elo of first over second, by opening pair)", "",
+              "| Pair | Elo | 95% interval | W/D/L | Openings |", "|---|---|---|---|---|"]
     for p in summary["pairs"]:
+        openings = p.get("openings", "n/a")
         lines.append(
-            f"| {p['a']} vs {p['b']} | {_fmt_rating(p)} | [{p['low']:+.0f}, {p['high']:+.0f}] | "
-            f"{p['wins']}/{p['draws']}/{p['losses']} |"
+            f"| {p['a']} vs {p['b']} | {_fmt_rating(p)} | {_fmt_interval(p)} | "
+            f"{p['wins']}/{p['draws']}/{p['losses']} | {openings} |"
         )
     lines += ["", "## How games ended", ""]
     lines += [f"- {k}: {v}" for k, v in summary["terminations"].items()]
     lines += ["", "A `>` or `<` marks a bound, not a measurement. For head-to-head rows the number is the 95% limit "
-              "(a 100%/0% score cannot give more). For a ladder rating it means the player has no finite rating "
-              "relative to the anchor (it swept, or was swept by, the anchor's group); the number is only a capped "
-              "stand-in and there is no interval.", ""]
+              "(with the unmeasured tail shown as open; intervals use opening pairs as the independent unit). For a "
+              "ladder rating it means the player has no finite rating relative to the anchor (it swept, or was swept "
+              "by, the anchor's group); the number is only a capped stand-in and there is no interval.", ""]
     return "\n".join(lines)
 
 
 def match_markdown(summary: dict) -> str:
     e = summary["elo_a_minus_b"]
     shown = _fmt_rating(e)
+    openings = e.get("openings")
+    unit_note = f" ({openings} openings)" if openings is not None else ""
     lines = [
-        f"{summary['a']} vs {summary['b']}: {summary['games']} games",
+        f"{summary['a']} vs {summary['b']}: {summary['games']} games{unit_note}",
         f"  {summary['a']}: +{summary['a_wins']} ={summary['draws']} -{summary['a_losses']}  "
         f"(score {e['score'] * 100:.1f}%)",
-        f"  Elo({summary['a']} - {summary['b']}) = {shown}   95% interval [{e['low']:+.0f}, {e['high']:+.0f}]",
-        "  (relative to this match only; not an absolute rating. About 100 games gives roughly +-70 Elo;"
+        f"  Elo({summary['a']} - {summary['b']}) = {shown}   95% interval {_fmt_interval(e)}",
+        "  (relative to this match only; not an absolute rating. Intervals use opening pairs as the independent unit;"
         " read the interval, not the point value.)",
         "  forfeits: " + ", ".join(
             f"{n}: {f['illegal_moves']} illegal, {f['exceptions']} exceptions" for n, f in summary["forfeits"].items()
@@ -556,6 +585,11 @@ def match_markdown(summary: dict) -> str:
         "  endings: " + ", ".join(f"{k} {v}" for k, v in summary["terminations"].items()),
     ]
     return "\n".join(lines)
+
+
+def _fmt_interval(entry: dict) -> str:
+    """Format an interval dict, showing unmeasured ends as open."""
+    return format_interval_bounds(entry["low"], entry["high"])
 
 
 def _fmt_rating(entry: dict) -> str:

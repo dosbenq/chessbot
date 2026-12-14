@@ -364,7 +364,8 @@ def test_halfmove_clock_99_move_does_not_end_the_game():
 def test_resigning_before_moving_is_abandoned_not_scored(tmp_path):
     service = make(Scripted(), tmp_path)
     service.new_game("white", "p")
-    assert service.resign()["game"]["status"]["reason"] == "resignation"
+    status = service.resign()["game"]["status"]
+    assert status["over"] and status["reason"] == "abandoned"
     assert not (tmp_path / "games.pgn").exists()
     assert service.score("p")["games"] == 0
 
@@ -736,3 +737,323 @@ def test_premove_targets_follow_geometry_so_recaptures_can_be_premoved():
     gate.release.set()
     wait_until(service, lambda g: g["event"] is not None)
     assert service.state()["game"]["event"]["kind"] == "premove_discarded"  # nothing to capture, so it is dropped
+
+
+# ---------------------------------------------------------------- issue 26
+
+
+class HangOnce:
+    """The first call never returns (until released); later calls play the first legal move.
+
+    Copyable, like a real engine: a copy is a different object that does not hang.
+    """
+
+    name = "hang"
+    copies = 0
+
+    def __init__(self, hangs=True):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.hangs = hangs
+        self.calls = 0
+
+    def __deepcopy__(self, memo):
+        type(self).copies += 1
+        return HangOnce(hangs=False)
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.calls += 1
+        if self.hangs:
+            self.entered.set()
+            self.release.wait(30)
+        return next(iter(board.legal_moves))
+
+
+class HangOnceUncopyable(HangOnce):
+    def __deepcopy__(self, memo):
+        raise TypeError("cannot copy")
+
+
+def test_opponent_that_never_answers_stops_the_game_with_a_message():
+    bot = HangOnce()
+    service = make(bot, opponent_timeout=0.2)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(5)
+    game = service.state()["game"]
+    bot.release.set()
+    assert game["status"]["over"] and game["status"]["reason"] == "opponent_error"
+    assert "did not answer" in game["status"]["text"] and "take back" in game["status"]["text"]
+    assert not game["thinking"] and game["can_takeback"]
+
+
+def test_takeback_after_a_hung_call_is_not_delayed_by_it():
+    bot = HangOnce()
+    service = make(bot)  # the default limit is far away: the hang is still running
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.takeback()
+    service.move("d2d4")
+    assert service.wait_idle(3), "the forgotten call still holds the opponent"
+    assert service.state()["game"]["ply"] == 2
+    bot.release.set()
+
+
+def test_the_next_call_runs_on_a_copy_not_beside_the_forgotten_one():
+    bot = HangOnce()
+    service = make(bot)
+    before = HangOnce.copies  # the idle template was taken when the preset was built
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.takeback()
+    preset = service.presets["p"]
+    assert HangOnce.copies == before + 1 and preset.player is not bot
+    service.move("d2d4")
+    assert service.wait_idle(3)
+    assert bot.calls == 1 and preset.player.calls == 1  # the stale call and the new one are in different players
+    bot.release.set()
+
+
+def test_new_game_after_a_timed_out_call_gets_replies():
+    bot = HangOnce()
+    service = make(bot, opponent_timeout=1.0)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    bot.release.set()
+    assert game["ply"] == 2 and not game["status"]["over"]
+
+
+def test_resign_and_new_game_forget_a_hung_call():
+    bot = HangOnce()
+    service = make(bot)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.resign()
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(3), "the forgotten call still holds the opponent"
+    bot.release.set()
+
+
+def test_an_uncopyable_opponent_is_never_used_twice_at_once_and_the_watchdog_still_reports():
+    bot = HangOnceUncopyable()
+    service = make(bot, opponent_timeout=0.5)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert bot.entered.wait(5)
+    service.takeback()
+    service.move("d2d4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    bot.release.set()
+    assert bot.calls == 1  # the second request never reached the player while the first was running
+    assert game["status"]["reason"] == "opponent_error" and "did not answer" in game["status"]["text"]
+
+
+def test_serve_has_an_opponent_timeout_flag(monkeypatch, tmp_path):
+    from scripts import serve
+
+    seen = []
+    monkeypatch.setattr(serve, "run", lambda service, **kwargs: seen.append(service.opponent_timeout))
+    assert serve.main(["--player", "builtin:random", "--games-dir", str(tmp_path)]) == 0
+    assert serve.main(["--player", "builtin:random", "--games-dir", str(tmp_path), "--opponent-timeout", "12"]) == 0
+    assert serve.main(["--player", "builtin:random", "--games-dir", str(tmp_path), "--opponent-timeout", "0"]) == 0
+    assert seen == [60.0, 12.0, None]
+
+
+# ---------------------------------------------------------------- issue 27
+
+
+def read_games(tmp_path):
+    path = tmp_path / "games.pgn"
+    if not path.exists():
+        return []
+    games = []
+    with path.open() as handle:
+        while (game := chess.pgn.read_game(handle)) is not None:
+            games.append(game)
+    return games
+
+
+@pytest.mark.parametrize("color", ["white", "black"])
+def test_abandoning_a_game_you_have_moved_in_counts_as_a_loss(tmp_path, color):
+    service = make(Scripted(), tmp_path)
+    service.new_game(color, "p")
+    service.wait_idle()
+    legal = service.state()["game"]["legal"]
+    origin = next(iter(legal))
+    play(service, origin + legal[origin][0])
+    service.new_game(color, "p")
+    games = read_games(tmp_path)
+    assert len(games) == 1
+    headers = games[0].headers
+    assert headers["Termination"] == "abandoned"
+    assert headers["Result"] == ("0-1" if color == "white" else "1-0")
+    assert headers["HumanColor"] == color
+    score = service.score("p")
+    assert (score["wins"], score["draws"], score["losses"]) == (0, 0, 1)
+
+
+@pytest.mark.parametrize("color", ["white", "black"])
+def test_abandoning_a_game_with_no_move_of_yours_is_not_counted(tmp_path, color):
+    service = make(Scripted(), tmp_path)
+    service.new_game(color, "p")  # as black the bot has already opened
+    service.wait_idle()
+    service.new_game(color, "p")
+    assert read_games(tmp_path) == [] and service.score("p")["games"] == 0
+
+
+def test_abandoning_after_taking_back_to_the_start_is_not_counted(tmp_path):
+    service = make(Scripted(), tmp_path)
+    service.new_game("white", "p")
+    play(service, "e2e4")
+    service.takeback()
+    service.new_game("white", "p")
+    assert read_games(tmp_path) == []
+
+
+def test_a_stopped_opponent_game_is_not_scored_when_replaced(tmp_path):
+    service = make(Cheating(), tmp_path)
+    service.new_game("white", "p")
+    play(service, "e2e4")
+    service.new_game("white", "p")
+    assert read_games(tmp_path) == []
+
+
+def test_a_finished_game_is_not_saved_twice_when_replaced(tmp_path):
+    service = make(Scripted(), tmp_path)
+    service.new_game("white", "p")
+    play(service, "e2e4")
+    service.resign()
+    service.new_game("white", "p")
+    assert len(read_games(tmp_path)) == 1
+
+
+def test_abandoning_while_the_bot_thinks_counts_and_forgets_its_reply(tmp_path):
+    gate = Gate("e7e5")
+    service = make(gate, tmp_path)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    gate.entered.wait(5)
+    service.new_game("white", "p")
+    gate.release.set()
+    assert [g.headers["Termination"] for g in read_games(tmp_path)] == ["abandoned"]
+    assert service.score("p")["losses"] == 1
+
+
+# ---------------------------------------------------------------- issue 28
+
+
+@pytest.mark.parametrize("color", ["white", "black"])
+def test_resigning_before_your_first_move_does_not_announce_a_winner(tmp_path, color):
+    service = make(Scripted(), tmp_path)
+    service.new_game(color, "p")
+    service.wait_idle()
+    status = service.resign()["game"]["status"]
+    assert status["over"] and status["reason"] == "abandoned"
+    assert status["winner"] is None and status["result"] == "*"
+    assert "wins" not in status["text"] and "abandoned" in status["text"].lower()
+    assert "not" in status["text"] and "score" in status["text"]
+
+
+def test_resigning_after_a_move_still_names_the_winner(tmp_path):
+    service = make(Scripted(), tmp_path)
+    service.new_game("white", "p")
+    play(service, "e2e4")
+    status = service.resign()["game"]["status"]
+    assert status["winner"] == "bot" and "resigned" in status["text"]
+
+
+def test_opponent_error_text_ends_with_what_to_do_next():
+    service = make(Crashing())
+    service.new_game("black", "p")
+    service.wait_idle()
+    text = service.state()["game"]["status"]["text"]
+    assert text.endswith("you can take back your last move or start a new game.")
+
+
+def test_status_text_is_never_clipped_or_left_to_a_tooltip():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "chessbot" / "web" / "static"
+    assert "line-clamp" not in (static / "style.css").read_text()
+    assert "small.title" not in (static / "js" / "app.js").read_text()
+
+
+# ------------------------------------------- forgetting a call in a real player
+
+
+class NeverReturns:
+    """The first call made by any copy sleeps far longer than any test.
+
+    Like an engine with a big table, it can be copied when idle but not while a call is running.
+    """
+
+    name = "never"
+    hung = False
+
+    def __init__(self):
+        self.calls = 0
+        self.busy = False
+
+    def __getstate__(self):
+        if self.busy:
+            raise RuntimeError("changed size during iteration")
+        return self.__dict__
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.calls += 1
+        if not NeverReturns.hung:
+            NeverReturns.hung = True
+            self.busy = True
+            threading.Event().wait(60)
+        return next(iter(board.legal_moves))
+
+
+def test_a_real_engine_mid_search_is_forgotten_and_the_next_game_is_answered():
+    from chessbot.engine import EnginePlayer
+
+    big = EnginePlayer(nodes=50_000_000, name="big")  # still searching when the watchdog fires
+    service = make(big, opponent_timeout=1.0)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
+    assert len(big._searcher.tt) > 0  # it really was mid-search, with a table to copy
+    preset = service.presets["p"]
+    assert preset.player is not big
+    preset.player.nodes = 200  # the replacement is a normal engine: give it a small budget
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    assert game["ply"] == 2 and not game["status"]["over"]
+
+
+def test_an_opponent_that_never_returns_does_not_spoil_the_next_game():
+    NeverReturns.hung = False
+    service = make(NeverReturns(), opponent_timeout=1.0)
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    assert service.state()["game"]["status"]["reason"] == "opponent_error"
+    service.new_game("white", "p")
+    service.move("e2e4")
+    assert service.wait_idle(10)
+    game = service.state()["game"]
+    assert game["ply"] == 2 and not game["status"]["over"]

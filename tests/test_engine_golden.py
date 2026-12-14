@@ -31,7 +31,7 @@ def test_golden_coverage() -> None:
     assert DATA["node_budget"] == 500
     assert Counter(row["category"] for row in POSITIONS) == {
         "opening": 17, "playout": 16, "sparse": 86,
-        "check": 12, "mate": 6, "repetition": 12,
+        "check": 12, "mate": 6, "repetition": 12, "qcheck": 4,
     }
     assert len({(row["start_fen"], tuple(row["moves"])) for row in POSITIONS}) == len(POSITIONS)
     depth_five = [row for row in POSITIONS if "depth_5" in row["results"]]
@@ -68,3 +68,17 @@ def test_default_search_matches_record(row: dict) -> None:
             "depth": result.depth, "nodes": result.nodes,
         }
         assert actual == expected, f"{row['category']} {limit}: {row['start_fen']} {row['moves']}"
+
+
+def test_recorder_invalid_line_reports_start_fen_and_moves() -> None:
+    import importlib.util
+    import random
+
+    path = Path(__file__).parents[1] / "scripts/record_engine_golden.py"
+    spec = importlib.util.spec_from_file_location("record_engine_golden", path)
+    recorder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recorder)
+    invalid = "8/8/8/8/8/8/8/8 w - - 0 1"  # no kings
+    with pytest.raises(AssertionError) as info:
+        recorder._random_line(random.Random(0), invalid, 3)
+    assert info.value.args[0] == (invalid, [])

@@ -2,6 +2,13 @@
 
 Run from the repository root with ``python scripts/record_engine_golden.py``.
 The test reads the generated JSON; it never invokes this script.
+
+Constants of the default search that the records reach (issue #115): the
+"qcheck" positions are found by a seeded search (``_qcheck_positions``) for
+boards where the default search gives a different result when
+``_MAX_QCHECK_PLIES`` is 5 instead of 6, so lowering that constant fails the
+test. No other search constant is pinned by a dedicated search here; they are
+covered only as far as the other categories happen to reach them.
 """
 
 from __future__ import annotations
@@ -15,12 +22,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import chess
 
+import chessbot.engine.search as search_module
 from chessbot.engine.search import Searcher
 
 
 OUTPUT = Path(__file__).resolve().parent.parent / "tests/data/engine_golden.json"
 NODE_BUDGET = 500
 SEED = 54
+QCHECK_SEED = 115
+QCHECK_COUNT = 4
+EXPECTED_ROWS = 149 + QCHECK_COUNT
 
 SPARSE_FENS = (
     "4k3/8/8/8/8/8/3P4/4K2R w K - 0 1",
@@ -58,13 +69,51 @@ def _random_line(rng: random.Random, start_fen: str, plies: int) -> list[str]:
     board = chess.Board(start_fen)
     moves = []
     for _ in range(plies):
-        assert board.is_valid(), (category, start_fen, moves)
+        assert board.is_valid(), (start_fen, moves)
         if board.is_game_over():
             break
         move = rng.choice(sorted(board.legal_moves, key=chess.Move.uci))
         moves.append(move.uci())
         board.push(move)
     return moves
+
+
+def _search_default(board: chess.Board, depth: int) -> tuple:
+    result = Searcher().search(board, depth=depth)
+    return result.move, result.score, result.nodes
+
+
+def _qcheck_positions() -> list[str]:
+    """Seeded search for boards that reach the sixth quiescence check ply.
+
+    Random boards with two kings and 3 to 8 other pieces (mostly queens and
+    rooks, which make long chains of checks). A board qualifies when a depth-2
+    default search differs with ``_MAX_QCHECK_PLIES`` lowered from 6 to 5.
+    """
+    rng = random.Random(QCHECK_SEED)
+    kinds = (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.QUEEN, chess.ROOK)
+    found: list[str] = []
+    original = search_module._MAX_QCHECK_PLIES
+    assert original == 6, original
+    while len(found) < QCHECK_COUNT:
+        board = chess.Board(None)
+        squares = rng.sample(range(64), 2 + rng.randint(3, 8))
+        board.set_piece_at(squares[0], chess.Piece(chess.KING, chess.WHITE))
+        board.set_piece_at(squares[1], chess.Piece(chess.KING, chess.BLACK))
+        for square in squares[2:]:
+            board.set_piece_at(square, chess.Piece(rng.choice(kinds), rng.random() < 0.5))
+        board.turn = rng.random() < 0.5
+        if not board.is_valid() or board.is_game_over():
+            continue
+        with_six = _search_default(board, 2)
+        search_module._MAX_QCHECK_PLIES = 5
+        try:
+            with_five = _search_default(board, 2)
+        finally:
+            search_module._MAX_QCHECK_PLIES = original
+        if with_six != with_five:
+            found.append(board.fen())
+    return found
 
 
 def positions() -> list[dict]:
@@ -113,8 +162,11 @@ def positions() -> list[dict]:
     for i, prelude in enumerate(preludes):
         add("repetition", chess.STARTING_FEN, prelude + cycles[i % 2])
 
+    for fen in _qcheck_positions():
+        add("qcheck", fen, [])
+
     # Each position is unique by its reconstructed board and game history.
-    assert len(rows) == 149, len(rows)
+    assert len(rows) == EXPECTED_ROWS, len(rows)
     assert len({(row["start_fen"], tuple(row["moves"])) for row in rows}) == len(rows)
     return rows
 
