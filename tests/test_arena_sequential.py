@@ -6,14 +6,14 @@ fixed-seed experiment results and average stopping times.
 
 from __future__ import annotations
 
-from itertools import product
+from itertools import product, repeat
 from math import comb, log10
 import random
 from statistics import mean
 
 import pytest
 
-from chessbot.arena.sequential import SequentialTest
+from chessbot.arena.sequential import SequentialTest, fixed_pair_interval
 
 
 @pytest.mark.parametrize("bad_score", [-0.01, 1.01, float("inf"), float("nan")])
@@ -100,6 +100,78 @@ def test_interval_reflects_pair_variance_and_mirrors_when_players_swap():
     assert draw_high - draw_low < (sweep_high - sweep_low) / 3
     low, high = a.interval()
     assert b.interval() == pytest.approx((-high, -low), abs=1e-10)
+
+
+@pytest.mark.parametrize("elo0, elo1", [(0, 20), (-40, 15), (-10, 10)])
+@pytest.mark.parametrize("seed", [6, 19, 42])
+def test_fixed_pair_interval_matches_every_prefix_before_stopping(elo0, elo1, seed):
+    rng = random.Random(seed)
+    test = SequentialTest(elo0, elo1, 0.05, 0.05, 50, 75)
+    scores = []
+    for _ in range(50):
+        for confidence in (0.8, 0.95):
+            assert fixed_pair_interval(iter(scores), 75, confidence, elo0=elo0, elo1=elo1) == (
+                test.interval(confidence)
+            )
+        score = rng.choice((0.0, 0.25, 0.5, 0.75, 1.0))
+        scores.append(score)
+        if test.update(score) != "continue":
+            break
+    assert fixed_pair_interval(scores, 75, elo0=elo0, elo1=elo1) == test.interval()
+
+
+def test_fixed_pair_interval_default_matches_existing_fixed_runner_settings():
+    scores = (0.0, 0.75, 0.5, 1.0, 0.0, 0.5, 0.75) * 10
+    test = SequentialTest(0, 20, 1e-100, 1e-100, len(scores), 100)
+    for score in scores:
+        test.update(score)
+    assert fixed_pair_interval(scores, 100) == test.interval()
+
+
+@pytest.mark.parametrize("score", [0.0, 0.5, 1.0])
+def test_fixed_pair_interval_consumes_long_uniform_samples(score):
+    lower, upper = fixed_pair_interval(repeat(score, 5000), 5120)
+    if score == 0.0:
+        assert lower is None and upper < 0
+    elif score == 1.0:
+        assert lower > 0 and upper is None
+    else:
+        assert lower < 0 < upper
+
+
+@pytest.mark.parametrize(
+    "scores, expected",
+    [
+        ((0.25, 0.5, 0.5, 0.75), (0.0, 0.0)),
+        ((0.0, 0.0), (None, None)),
+        ((1.0, 1.0), (None, None)),
+    ],
+)
+def test_fixed_pair_interval_census(scores, expected):
+    assert fixed_pair_interval(scores, len(scores)) == expected
+
+
+@pytest.mark.parametrize("bad_score", [-0.01, 1.01, float("inf"), float("nan")])
+def test_fixed_pair_interval_rejects_invalid_scores(bad_score):
+    with pytest.raises(ValueError, match="pair_score"):
+        fixed_pair_interval([0.5, bad_score], 3)
+
+
+@pytest.mark.parametrize("population_size", [0, -1, 1.5])
+def test_fixed_pair_interval_requires_a_positive_integer_population(population_size):
+    with pytest.raises(ValueError, match="population_size"):
+        fixed_pair_interval([], population_size)
+
+
+def test_fixed_pair_interval_rejects_more_scores_than_openings():
+    with pytest.raises(ValueError, match="population_size"):
+        fixed_pair_interval([0.5, 0.5], 1)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 1.0, float("nan")])
+def test_fixed_pair_interval_rejects_invalid_confidence(confidence):
+    with pytest.raises(ValueError, match="confidence"):
+        fixed_pair_interval([], 1, confidence)
 
 
 def test_optional_stop_interval_and_verdict_under_exact_correlated_null():

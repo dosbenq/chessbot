@@ -121,7 +121,8 @@ null `elo0`, `elo1`, `alpha`, `beta`.
 **Fresh openings.** `--exclude-log FILE` (repeatable) removes from the seeded
 order every opening that the runs in FILE played, then takes the first N (or the
 first `--max-pairs`) of what is left. The remaining pool is the population of the
-test. The runner stops with an error if a file cannot be read, is empty, has a
+test. The Elo estimate and interval therefore describe the openings that are left.
+The runner stops with an error if a file cannot be read, is empty, has a
 line that is not a run record, or has a row from which the openings cannot be
 told, or if too few openings are left.
 

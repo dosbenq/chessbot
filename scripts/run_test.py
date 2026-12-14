@@ -54,7 +54,10 @@ def with_budget(spec: str, nodes: int) -> str:
     """Apply one explicit budget to both engines. Never override a conflicting limit."""
     if spec == "engine" or spec.startswith("engine:"):
         if spec not in ("engine", f"engine:nodes={nodes}"):
-            raise ValueError("use engine or engine:nodes=N matching --nodes")
+            raise ValueError(
+                "use engine or engine:nodes=N matching the player's node budget "
+                "(--nodes, --nodes-a or --nodes-b)"
+            )
         return f"engine:nodes={nodes}"
     if spec.startswith("uci:"):
         limits = [x for x in spec.split("@")[1:] if x.startswith(("depth=", "nodes="))]
