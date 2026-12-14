@@ -512,9 +512,14 @@ def r2_confirm(cfg: R2, final: str) -> dict:
     c = cfg.grid["confirmation"]
     opp = cfg.grid["opponent"]["name"]
     logs = [cfg.match_log("screening"), cfg.match_log("qat")]
+    # run_test.py refuses a sequential test longer than the openings left after the exclusion (its default is 5,000 pairs):
+    # the longest possible test is every opening that the screening and fine-tune matches did not play.
+    played = {i for log in logs for line in log.read_text().splitlines() for i in json.loads(line).get("opening_ids", [])}
+    pool = json.loads(logs[0].read_text().splitlines()[-1])["population"]
+    longest = pool - len(played)
     record, command = play_r2(cfg, r2_spec(cfg.work, int_net(cfg.work, final)), r2_spec(cfg.work, int_net(cfg.work, opp)),
                               log=cfg.match_log("confirmation"), seed=c["seed"], nodes=cfg.nodes, elo0=c["elo0"], elo1=c["elo1"],
-                              max_pairs=SMOKE["confirm_max_pairs"] if cfg.smoke else None, exclude=logs)
+                              max_pairs=SMOKE["confirm_max_pairs"] if cfg.smoke else longest, exclude=logs)
     out = r2_match_summary(record, command)
     jwrite(path, out)
     print(f"confirmation: {out['wins']}/{out['draws']}/{out['losses']} {out['verdict']} Elo {out['elo_a_minus_b']} {out['confidence_sequence_95']}", flush=True)
