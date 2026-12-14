@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import json
+import random
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from chessbot.arena.elo import elo_to_score, paired_elo_difference
 from chessbot.arena.match import GameResult
 from chessbot.arena.openings_large import get_openings, select_openings
-from chessbot.arena.sequential import SequentialTest
+from chessbot.arena.sequential import SequentialTest, fixed_pair_interval
 from scripts import run_test
 
 ROOT = Path(__file__).resolve().parents[1]
 IDS = {line: i for i, line in enumerate(get_openings())}
+POOL = len(IDS)
+# What the runner used before #149 to make SequentialTest unable to stop; kept to prove old results are reproduced.
+NEVER = sys.float_info.min
 
 # Written by the runner before issue #100 (`engine` against itself, 100 nodes, 5 pairs, seed 31).
 GOLDEN_ROW = {
@@ -70,13 +75,16 @@ def test_default_run_writes_the_same_row_and_output_as_before(tmp_path):
     assert done.stdout == GOLDEN_STDOUT
     (row,) = rows(log)
     assert len(row.pop("commit")) == 40
-    assert row == GOLDEN_ROW  # same keys, same values: no new field on the default path
+    # Same keys and values as before, plus the one field #149 adds: A's score on each pair.
+    scores = row.pop("pair_scores")
+    assert len(scores) == 5 and sum(scores) / 5 == row["score"]
+    assert row == GOLDEN_ROW
 
 
 def test_default_screen_report_has_exactly_the_old_fields():
     report = run_test.screen("engine", "engine", nodes=64, elo0=0, elo1=20, alpha=0.05, beta=0.05,
                              max_pairs=2, seed=6, workers=1, max_plies=40)
-    assert set(report) == set(GOLDEN_ROW) - {"commit", "workers"}
+    assert set(report) == (set(GOLDEN_ROW) - {"commit", "workers"}) | {"pair_scores"}
     assert report["nodes"] == 64 and "mode" not in report and "opening_ids" not in report
     assert "Nodes A" not in run_test.describe(report)
 
@@ -144,27 +152,87 @@ def test_fixed_mode_plays_every_pair_even_when_the_sequential_test_would_stop(mo
     assert len(fixed["opening_ids"]) == 40
 
 
-def test_fixed_mode_reports_the_arena_pair_interval(monkeypatch):
+def test_fixed_mode_keeps_its_old_keys_and_values_and_adds_both_intervals(monkeypatch):
     scores = [1.0, 0.5, 0.0, 1.0, 0.5, 0.5, 0.0]
     fake_games(monkeypatch, scores)
     n = 30
     report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=n, seed=4, workers=1, max_plies=30)
-    # Independent expectation: SequentialTest.interval over the same pair scores, in the same order.
+    # Independent expectation: the object the runner used before #149, fed the same pairs in order.
     order = select_openings(n, 4)
-    reference = SequentialTest(run_test.FIXED_ELO0, run_test.FIXED_ELO1, run_test.NEVER, run_test.NEVER,
-                               n, len(get_openings()))
-    for opening in order:
-        reference.update(scores[IDS[opening] % len(scores)])
+    played = [scores[IDS[o] % len(scores)] for o in order]
+    reference = SequentialTest(0.0, 20.0, NEVER, NEVER, n, POOL)
+    for score in played:
+        reference.update(score)
+    # The old keys mean what they meant: the anytime-valid interval, the estimate, the mean score.
     assert report["confidence_sequence_95"] == list(reference.interval())
     assert report["elo_a_minus_b"] == reference.elo_estimate
     assert report["score"] == reference.mean_score
-    played = [scores[IDS[o] % len(scores)] for o in order]
+    assert report["verdict"] == "fixed" and report["pairs"] == n
+    # The new keys, each from its named function, over opening PAIRS.
+    assert report["anytime_valid_interval_95"] == list(fixed_pair_interval(played, POOL))
+    assert report["anytime_valid_interval_95"] == report["confidence_sequence_95"]
+    fixed = paired_elo_difference(played)
+    assert report["fixed_sample_pair_interval_95"] == [fixed.low, fixed.high]
     assert report["wins"] == 2 * played.count(1.0)
     assert report["draws"] == 2 * played.count(0.5)
     assert report["losses"] == 2 * played.count(0.0)
     assert report["elo0"] is report["elo1"] is report["alpha"] is None
     text = run_test.describe(report)
     assert f"after {n} opening pairs (fixed length, no early stop)" in text and "Verdict" not in text
+    assert "95% fixed-sample interval over opening pairs [" in text
+    assert "95% anytime-valid confidence sequence [" in text
+    # The sequential path never carries the fixed-sample interval.
+    seq = run_test.screen("greedy", "random", nodes=10, elo0=0, elo1=20, alpha=0.025, beta=0.025,
+                          max_pairs=5, seed=4, workers=1, max_plies=30)
+    assert "fixed_sample_pair_interval_95" not in seq and "anytime_valid_interval_95" not in seq
+    assert "fixed-sample" not in run_test.describe(seq)
+
+
+def simulated_pairs(rng: random.Random, n: int, elo: float, draw_rate: float) -> tuple[list[float], tuple[int, int, int]]:
+    win = elo_to_score(elo) - draw_rate / 2
+    wins = draws = losses = 0
+    scores = []
+    for _ in range(n):
+        total = 0.0
+        for _ in range(2):
+            u = rng.random()
+            if u < win:
+                wins, total = wins + 1, total + 1.0
+            elif u < win + draw_rate:
+                draws, total = draws + 1, total + 0.5
+            else:
+                losses += 1
+        scores.append(total / 2)
+    return scores, (wins, draws, losses)
+
+
+@pytest.mark.parametrize("true_elo", [0.0, 20.0])
+@pytest.mark.parametrize("pairs", [300, 500])
+def test_fixed_sample_interval_is_narrower_and_both_contain_the_estimate(true_elo, pairs):
+    rng = random.Random(7 + pairs + int(true_elo))
+    for _ in range(5):
+        scores, (w, d, l) = simulated_pairs(rng, pairs, true_elo, draw_rate=0.5)
+        both = run_test.fixed_length_intervals(scores, POOL, w, d, l)
+        (flo, fhi), (alo, ahi) = both["fixed_sample_pair_interval_95"], both["anytime_valid_interval_95"]
+        estimate = both["elo_a_minus_b"]
+        assert flo <= estimate <= fhi and alo <= estimate <= ahi
+        assert fhi - flo < ahi - alo  # the fixed-sample interval is the narrower of the two
+
+
+def test_a_sweep_gives_an_open_bound_not_a_number():
+    won = run_test.fixed_length_intervals([1.0] * 50, POOL, 100, 0, 0)
+    lost = run_test.fixed_length_intervals([0.0] * 50, POOL, 0, 0, 100)
+    for key in ("fixed_sample_pair_interval_95", "anytime_valid_interval_95"):
+        low, high = won[key]
+        assert low is not None and high is None
+        low, high = lost[key]
+        assert low is None and high is not None
+    assert won["elo_a_minus_b"] is None and lost["elo_a_minus_b"] is None
+    text = run_test.describe({**won, "a": "a", "b": "b", "pairs": 50, "population": POOL, "wins": 100,
+                              "draws": 0, "losses": 0, "forfeits": {}, "games_sha256": "x",
+                              "mode": "fixed", "nodes_a": 1, "nodes_b": 1,
+                              "confidence_sequence_95": won["anytime_valid_interval_95"]})
+    assert "+inf)" in text and "unbounded (sweep)" in text and "inf]" not in text
 
 
 def test_fixed_mode_refuses_sequential_options(tmp_path):
@@ -281,24 +349,80 @@ def test_the_committed_experiment_log_is_usable_for_exclusion():
     assert used and max(used) < len(IDS)
 
 
-def test_fixed_length_beyond_what_the_interval_code_can_report_is_refused_before_any_game(monkeypatch):
+LONG = [1.0, 0.0, 0.5]  # a whole-pool stub: all wins, all losses, all draws
+
+
+@pytest.mark.parametrize("pairs", [1021, 1500, POOL])
+@pytest.mark.parametrize("score", LONG)
+def test_one_sided_and_drawn_matches_run_beyond_1020_pairs_up_to_the_full_census(monkeypatch, pairs, score):
+    fake_games(monkeypatch, [score])
+    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=pairs, seed=2, workers=1, max_plies=30)
+    assert report["pairs"] == pairs and report["verdict"] == "fixed" and len(report["opening_ids"]) == pairs
+    assert report["wins"] == (2 * pairs if score == 1.0 else 0)
+    assert report["losses"] == (2 * pairs if score == 0.0 else 0)
+    fixed_low, fixed_high = report["fixed_sample_pair_interval_95"]
+    if score == 0.5:
+        assert report["elo_a_minus_b"] == 0.0 and fixed_low < 0.0 < fixed_high
+    elif score == 1.0:
+        assert report["elo_a_minus_b"] is None and fixed_low is not None and fixed_high is None
+    else:
+        assert report["elo_a_minus_b"] is None and fixed_low is None and fixed_high is not None
+    text = run_test.describe(json.loads(json.dumps(report)))
+    assert f"after {pairs} opening pairs" in text
+    if pairs == POOL and score != 0.5:
+        assert "census sweep (+inf)" in text if score == 1.0 else "census sweep (-inf)" in text
+    json.dumps(report, allow_nan=False)  # no inf or nan reaches the log
+
+
+def test_the_whole_pool_is_the_limit_and_more_is_refused_before_any_game(monkeypatch):
     played = []
     fake_games(monkeypatch, [1.0])
     inner = run_test._run_task
     monkeypatch.setattr(run_test, "_run_task", lambda task: played.append(task) or inner(task))
-    limit = run_test.fixed_pairs_limit(5000, 5120)
-    assert 900 < limit < 1100  # a sweep of about a thousand pairs reaches the internal stop
-    with pytest.raises(ValueError, match=f"use at most {limit}"):
-        run_test.screen("greedy", "random", nodes=10, fixed_pairs=limit + 1, seed=2, workers=1, max_plies=30)
+    with pytest.raises(ValueError, match="5120"):
+        run_test.screen("greedy", "random", nodes=10, fixed_pairs=POOL + 1, seed=2, workers=1, max_plies=30)
+    # After exclusions the effective pool is smaller, and the limit moves with it.
+    with pytest.raises(ValueError, match="openings are left"):
+        run_test.screen("greedy", "random", nodes=10, fixed_pairs=POOL - 2, seed=2, workers=1, max_plies=30,
+                        exclude={0, 1, 2})
     assert not played
-    # The limit itself runs to the end, even for a sweep, and so does any shorter length.
-    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=limit, seed=2, workers=1, max_plies=30)
-    assert report["pairs"] == limit and report["verdict"] == "fixed"
+    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=POOL - 3, seed=2, workers=1,
+                             max_plies=30, exclude={0, 1, 2})
+    assert report["pairs"] == report["population"] == POOL - 3
+    done = cli("--a", "engine", "--b", "engine", "--nodes", 10, "--fixed-pairs", POOL + 1, "--seed", 1,
+               check=False, log=Path("unused"))
+    assert done.returncode != 0 and "5120" in done.stderr
 
 
-def test_the_limit_is_the_pair_where_a_sweep_stops_the_arena_test():
-    for score in (1.0, 0.0):
-        test = SequentialTest(0.0, 20.0, run_test.NEVER, run_test.NEVER, 5000, 5120)
-        stopped = next(k for k in range(1, 5001) if test.update(score) != "continue")
-        assert stopped >= run_test.fixed_pairs_limit(5000, 5120)
-    assert run_test.fixed_pairs_limit(200, 5120) == 200
+def test_the_runner_no_longer_has_a_sweep_cap():
+    assert not hasattr(run_test, "fixed_pairs_limit") and not hasattr(run_test, "NEVER")
+
+
+# ---------------------------------------------------------------- per-pair scores in the record
+
+def test_the_record_holds_pair_scores_aligned_with_openings_and_the_interval_is_recomputable(tmp_path, monkeypatch):
+    scores = [1.0, 0.5, 0.0, 1.0, 0.5, 0.5, 0.0]
+    fake_games(monkeypatch, scores)
+    log = tmp_path / "log.jsonl"
+    report = run_test.screen("greedy", "random", nodes=10, fixed_pairs=40, seed=5, workers=1, max_plies=30)
+    run_test.append_record(report, log, 1, "0" * 40)
+    seq = run_test.screen("greedy", "random", nodes=10, elo0=0, elo1=20, alpha=0.4, beta=0.4,
+                          max_pairs=40, seed=5, workers=1, max_plies=30, nodes_a=10)
+    run_test.append_record(seq, log, 1, "0" * 40)
+    fixed_row, seq_row = rows(log)
+    for row in (fixed_row, seq_row):
+        assert len(row["pair_scores"]) == row["pairs"] == len(row["opening_ids"])
+        assert row["pair_scores"] == [scores[i % len(scores)] for i in row["opening_ids"]]
+    # Recomputed from the written record, the fixed-sample interval is the one that was printed.
+    again = paired_elo_difference(fixed_row["pair_scores"], fixed_row["wins"], fixed_row["draws"], fixed_row["losses"])
+    assert [again.low, again.high] == fixed_row["fixed_sample_pair_interval_95"]
+    low, high = fixed_row["fixed_sample_pair_interval_95"]
+    assert f"95% fixed-sample interval over opening pairs [{low:+.1f}, {high:+.1f}]" in run_test.describe(fixed_row)
+    assert list(fixed_pair_interval(fixed_row["pair_scores"], fixed_row["population"])) == fixed_row["anytime_valid_interval_95"]
+
+
+def test_logs_with_and_without_pair_scores_both_serve_as_exclusion_logs(tmp_path):
+    old = write_log(tmp_path / "old.jsonl", old_row(3, 4))
+    new = write_log(tmp_path / "new.jsonl", {"opening_ids": [9, 8], "pair_scores": [0.5, 1.0]})
+    assert run_test.opening_ids_from_log(old, IDS) == {IDS[o] for o in select_openings(4, 3)}
+    assert run_test.opening_ids_from_log(new, IDS) == {8, 9}

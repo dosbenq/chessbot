@@ -101,22 +101,35 @@ budget is refused. A row that used these flags records `nodes_a` and `nodes_b`;
 the extended row and the extra `Nodes A .., B ..` output line, even with equal values;
 the games and digest are the same as with `--nodes`.
 
-**Fixed length.** `--fixed-pairs N` plays N opening pairs and never stops early.
-It rejects `--elo0`, `--elo1`, `--alpha`, `--beta` and `--max-pairs`: there is no
-hypothesis test. It reports wins, draws, losses, the Elo estimate (A minus B,
-from the mean pair score) and the 95% interval over opening pairs, taken from
-`SequentialTest.interval()` of `chessbot/arena/sequential.py` after N pairs,
-the same code the screening test uses. That interval is a confidence sequence, so
-it is valid at any stopping time and therefore at N, and it is wider than a
-fixed-sample interval would be. The test object's bets are tuned to fixed
-internal hypotheses (0 and 20 Elo, not recorded as hypotheses); this affects the
-width, not the validity. Exactly: `SequentialTest(0.0, 20.0, sys.float_info.min,
-sys.float_info.min, N, pool_size)`, each pair's score fed to `update()`, then
-`.interval()` at its default 95%. That object cannot be fed after it stops, which a
-sweep (all pairs won or all lost) does after 1,020 pairs, so `--fixed-pairs` above
-that is refused before any game is played (file #121 tracks a proper entry point in
-`sequential.py`). Rows have `mode` `"fixed"`, `verdict` `"fixed"` and
-null `elo0`, `elo1`, `alpha`, `beta`.
+**Fixed length.** `--fixed-pairs N` plays N opening pairs and never stops early. N may be
+anything from 1 to the number of openings left after `--exclude-log` (5,120 without it, the
+whole pool: a census); a larger N is refused before any game is played. It rejects `--elo0`,
+`--elo1`, `--alpha`, `--beta` and `--max-pairs`: there is no hypothesis test. It reports
+wins, draws, losses, the Elo estimate (A minus B, from the mean pair score) and two 95%
+intervals, both over opening pairs (the two colour-reversed games of one opening are one
+observation):
+
+- `fixed_sample_pair_interval_95`, from `paired_elo_difference` in
+  `chessbot/arena/elo.py`. **Quote this one for a `--fixed-pairs` run**: the length was
+  declared before play, which is what it assumes. In simulation it covers the true value
+  about 94 to 96% of the time.
+- `anytime_valid_interval_95`, from `fixed_pair_interval` in
+  `chessbot/arena/sequential.py`. It stays valid however early a test stops, which a run
+  of declared length does not need, so at one fixed length it is about 1.5 times wider and
+  covers more than 95% (about 99.8% in simulation). Quote it only when the length could have
+  been chosen after seeing results. It is also stored under `confidence_sequence_95`, the
+  key that always held it, so older readers still work. Its bets use 0 and 20 Elo as
+  tuning settings, not as hypotheses; that changes the width, not the validity.
+
+A sweep (every pair won, or every pair lost) leaves the unmeasured end open: the interval
+has one number and `null` (`+inf` or `-inf` in the text), and the estimate is `null`.
+Sequential screens report only the anytime-valid interval (`confidence_sequence_95`) and
+never the fixed-sample one, because their length is not fixed in advance. Every row also
+has `pair_scores`: A's mean score on each opening pair played (the two colour-reversed games
+averaged), in play order and aligned with `opening_ids` (for a row without that key, with the
+first `pairs` openings of the seeded order), so either interval can be recomputed from the
+log. Rows written before this key existed simply lack it. Rows have `mode`
+`"fixed"`, `verdict` `"fixed"` and null `elo0`, `elo1`, `alpha`, `beta`.
 
 **Fresh openings.** `--exclude-log FILE` (repeatable) removes from the seeded
 order every opening that the runs in FILE played, then takes the first N (or the
