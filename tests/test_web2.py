@@ -365,7 +365,113 @@ def test_premove_promotion_defaults_to_a_queen_and_keeps_a_chosen_piece():
 # ------------------------------------------------------------ take back, resign, abandon
 
 
-def test_takeback_returns_to_the_players_turn_and_forgets_a_running_think():
+class Turnstile:
+    """Each call blocks until the test lets exactly one call answer; answers are scripted.
+
+    ``entered`` counts calls that have started, ``go`` lets one call answer.
+    """
+
+    def __init__(self, moves):
+        self.name = "turnstile"
+        self.moves = list(moves)
+        self.entered = threading.Semaphore(0)
+        self.go = threading.Semaphore(0)
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.entered.release()
+        assert self.go.acquire(timeout=10)
+        return chess.Move.from_uci(self.moves.pop(0))
+
+
+def watch_late_answers(service):
+    """Record every think that has finished (its answer handled or ignored) and every publication."""
+    finished, published = [], []
+    think, bump = service._think, service._bump
+
+    def tracked_think(*args):
+        try:
+            think(*args)
+        finally:
+            finished.append(args[1])
+
+    service._think = tracked_think
+    service._bump = lambda game: (published.append((game.id, [m.uci() for m in game.board.move_stack])), bump(game))
+    return finished, published
+
+
+def test_late_answer_after_takeback_is_ignored_even_when_it_would_be_legal():
+    # The first think is for 1. e4; its answer ...d7d5 is also legal after the take
+    # back and 1. d4, so only the forgotten-think guard keeps it off the board.
+    bot = Turnstile(["d7d5", "g8f6"])
+    service = service_for(bot)
+    finished, published = watch_late_answers(service)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert bot.entered.acquire(timeout=5)  # first think running (for 1. e4)
+    state = service.takeback(gid)
+    assert ucis(state) == [] and state["game"]["your_turn"]
+    state = service.move(gid, "d2d4", ply=0)  # a second think starts (it waits for the first)
+    before = state["version"]
+    published.clear()
+    bot.go.release()  # the stale answer d7d5 arrives
+    assert wait_until(lambda: len(finished) >= 1)
+    state = service.state(gid)
+    assert ucis(state) == ["d2d4"]
+    assert state["game"]["fen"] == "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1"
+    assert state["game"]["turn"] == "black" and state["game"]["thinking"] and not state["game"]["status"]["over"]
+    assert state["version"] == before and published == []  # nothing was pushed for the stale answer
+    assert bot.entered.acquire(timeout=5)  # the current think now runs
+    bot.go.release()
+    assert service.wait_idle(gid)
+    assert ucis(service.state(gid)) == ["d2d4", "g8f6"]
+
+
+def test_late_answer_for_a_replaced_game_is_ignored_even_when_it_would_be_legal():
+    bot = Turnstile(["e7e5", "c7c5"])
+    service = service_for(bot)
+    finished, published = watch_late_answers(service)
+    old = service.new_game("white", "p0")["game"]["id"]
+    service.move(old, "e2e4", ply=0)
+    assert bot.entered.acquire(timeout=5)  # thinking for the old game
+    new = service.new_game("white", "p0", replaces=old)["game"]["id"]
+    state = service.move(new, "e2e4", ply=0)  # the same position in the new game
+    versions = (service.state(old)["version"], state["version"])
+    published.clear()
+    bot.go.release()  # the old game's answer ...e7e5 arrives: legal in both games
+    assert wait_until(lambda: len(finished) >= 1)
+    old_state, new_state = service.state(old), service.state(new)
+    assert ucis(old_state) == ["e2e4"] and old_state["game"]["status"]["reason"] == "abandoned"
+    assert ucis(new_state) == ["e2e4"] and new_state["game"]["thinking"]
+    assert (old_state["version"], new_state["version"]) == versions and published == []
+    assert bot.entered.acquire(timeout=5)
+    bot.go.release()
+    assert service.wait_idle(new)
+    assert ucis(service.state(new)) == ["e2e4", "c7c5"]
+    assert ucis(service.state(old)) == ["e2e4"]
+
+
+def test_late_answer_after_resign_is_ignored_even_when_it_would_be_legal():
+    bot = Turnstile(["e7e5"])
+    service = service_for(bot)
+    finished, published = watch_late_answers(service)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert bot.entered.acquire(timeout=5)
+    state = service.resign(gid)
+    before = state["version"]
+    published.clear()
+    bot.go.release()  # ...e7e5 is legal on the board as it stands
+    assert wait_until(lambda: len(finished) >= 1)
+    state = service.state(gid)
+    assert ucis(state) == ["e2e4"] and state["game"]["turn"] == "black"
+    assert state["game"]["status"]["reason"] == "resignation" and not state["game"]["thinking"]
+    assert state["version"] == before and published == []
+
+
+def test_takeback_while_thinking_returns_to_the_players_turn():
     gate = Gate(["e7e5"])
     service = service_for(gate)
     gid = service.new_game("white", "p0")["game"]["id"]
@@ -373,9 +479,7 @@ def test_takeback_returns_to_the_players_turn_and_forgets_a_running_think():
     assert gate.entered.wait(5)
     state = service.takeback(gid)
     assert ucis(state) == [] and state["game"]["your_turn"] and not state["game"]["thinking"]
-    gate.release.set()  # the forgotten think finishes; its move must not appear
-    time.sleep(0.1)
-    assert ucis(service.state(gid)) == []
+    gate.open()
     with pytest.raises(GameError) as err:
         service.takeback(gid)
     assert err.value.code == "nothing_to_take_back"
