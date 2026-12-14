@@ -1,0 +1,155 @@
+// Pointer and keyboard input on the board. Turns presses, drags and keys into
+// requests to the controller (select, attempt a move, cancel, draw); it never
+// decides what is legal.
+//
+//   left button : press a piece to select it; drag it, or click a target square
+//   right button: cancel a pre-move or selection; otherwise click a square for a
+//                 circle, drag between squares for an arrow
+//   keyboard    : with the board focused, arrows move a cursor, Enter or Space
+//                 acts like a click, Escape cancels
+
+const DRAG_START_PX = 4;
+
+export function attachInput(board, ctl) {
+  const root = board.root;
+  let press = null; // the left-button press in progress
+  let right = -1; // square where a right-button press started
+  let frame = 0;
+  let lastMove = null;
+  let cursor = -1;
+
+  const squareOf = (e, rect) => board.squareAt(e.clientX, e.clientY, rect || root.getBoundingClientRect());
+
+  root.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  root.addEventListener('pointerdown', (e) => {
+    ctl.userGesture();
+    if (cursor >= 0) {
+      cursor = -1;
+      ctl.setCursor(-1);
+    }
+    const rect = root.getBoundingClientRect();
+    const sq = squareOf(e, rect);
+    if (e.button === 2) {
+      right = sq;
+      return;
+    }
+    if (e.button !== 0 || sq < 0) return;
+    if (ctl.promotionOpen()) return;
+    if (ctl.reviewing()) {
+      ctl.toLive();
+      return;
+    }
+    ctl.clearDrawings();
+    const selected = ctl.selected();
+    // Clicking one of your own pieces selects it (a pre-move onto your own
+    // piece, for a recapture, is made by dragging).
+    if (selected >= 0 && selected !== sq && ctl.targets(selected).has(sq) && !ctl.pickable(sq)) {
+      ctl.attempt(selected, sq, false, e.timeStamp);
+      return;
+    }
+    if (ctl.pickable(sq)) {
+      press = { sq, x: e.clientX, y: e.clientY, rect, dragging: false, wasSelected: selected === sq, id: e.pointerId };
+      ctl.select(sq);
+      root.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    } else {
+      ctl.select(-1);
+    }
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    if (!press.dragging) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_START_PX) return;
+      press.dragging = board.startDrag(press.sq, press.rect);
+      if (!press.dragging) return;
+      ctl.dragging(press.sq);
+    }
+    lastMove = e;
+    if (!frame) {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!press || !lastMove) return;
+        board.dragTo(lastMove.clientX, lastMove.clientY);
+        const over = squareOf(lastMove, press.rect);
+        board.showHover(over >= 0 && ctl.targets(press.sq).has(over) ? over : -1);
+      });
+    }
+  });
+
+  const finish = (e, cancelled) => {
+    if (!press || e.pointerId !== press.id) return;
+    const p = press;
+    press = null;
+    lastMove = null;
+    if (!p.dragging) {
+      if (p.wasSelected && !cancelled) ctl.select(-1); // a second click on the same piece
+      return;
+    }
+    const sq = cancelled ? -1 : squareOf(e, p.rect);
+    if (sq >= 0 && sq !== p.sq && ctl.targets(p.sq).has(sq)) {
+      ctl.attempt(p.sq, sq, true, e.timeStamp);
+    } else {
+      board.cancelDrag(p.sq);
+      ctl.dragging(-1);
+    }
+  };
+  root.addEventListener('pointerup', (e) => {
+    if (e.button === 2) {
+      const sq = squareOf(e);
+      if (ctl.cancel()) {
+        right = -1;
+        return;
+      }
+      if (right >= 0 && sq >= 0) ctl.toggleDrawing(right, sq);
+      right = -1;
+      return;
+    }
+    finish(e, false);
+  });
+  root.addEventListener('pointercancel', (e) => finish(e, true));
+
+  // ------------------------------------------------------------ keyboard
+
+  root.addEventListener('focus', () => {
+    if (!root.matches(':focus-visible')) return; // the cursor is for keyboard focus only
+    if (cursor < 0) cursor = ctl.selected() >= 0 ? ctl.selected() : ctl.defaultCursor();
+    ctl.setCursor(cursor);
+  });
+  root.addEventListener('blur', () => ctl.setCursor(-1));
+
+  root.addEventListener('keydown', (e) => {
+    const flip = board.orientation === 'black' ? -1 : 1;
+    const step = { ArrowUp: 8 * flip, ArrowDown: -8 * flip, ArrowLeft: -1 * flip, ArrowRight: 1 * flip }[e.key];
+    if (step !== undefined) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (cursor < 0) {
+        cursor = ctl.defaultCursor();
+        ctl.setCursor(cursor);
+        return;
+      }
+      const next = cursor + step;
+      const sameRow = Math.abs(step) !== 1 || (next >> 3) === (cursor >> 3);
+      if (next >= 0 && next < 64 && sameRow) cursor = next;
+      ctl.setCursor(cursor);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      ctl.userGesture();
+      if (cursor < 0) return;
+      if (ctl.reviewing()) { ctl.toLive(); return; }
+      const selected = ctl.selected();
+      if (selected >= 0 && selected !== cursor && ctl.targets(selected).has(cursor)) {
+        ctl.attempt(selected, cursor, false, e.timeStamp);
+      } else if (ctl.pickable(cursor)) {
+        ctl.select(selected === cursor ? -1 : cursor);
+      } else {
+        ctl.select(-1);
+      }
+    }
+  });
+}
