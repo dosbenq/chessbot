@@ -788,7 +788,7 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || $('settings').open) return;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || $('settings').open || $('styles').open) return;
   const at = S.viewPly === null ? (S.game ? S.game.history.length + (S.pending ? 1 : 0) : 0) : S.viewPly;
   const keys = {
     ArrowLeft: () => view(at - 1),

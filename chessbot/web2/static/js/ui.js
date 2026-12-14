@@ -213,22 +213,46 @@ function bindRadios(container, key) {
   return sync;
 }
 
-export function setupSettings(classicAvailable) {
-  const dialog = $('settings');
-  $('open-settings').addEventListener('click', () => dialog.showModal());
+/** A small board of ``cols`` columns holding ``pieces`` (FEN letters, '' for an empty square). */
+function miniBoard(pieces, cols, extra = '') {
+  return `<span class="mini" style="--cols:${cols}"${extra}>`
+    + pieces.map((p) => (p ? `<i class="pc ${pieceClass(p)}"></i>` : '<i class="pc empty"></i>')).join('') + '</span>';
+}
+
+// What each picker tile shows: a piece-set tile shows its pieces on the
+// current board colours, a board tile shows the current pieces on its colours,
+// so every tile is a live preview of what choosing it gives.
+const SET_SAMPLE = ['k', 'q', 'n', 'P', 'B', 'R'];
+const THEME_SAMPLE = ['r', '', 'k', '', 'N', 'P'];
+const LIVE_SAMPLE = ['r', 'n', 'b', 'q', 'k', 'p', 'P', 'N', 'B', 'Q', 'K', 'R'];
+
+export function setupStyles(classicAvailable) {
+  const dialog = $('styles');
+  const open = () => { if (!dialog.open) dialog.showModal(); };
+  $('open-styles').addEventListener('click', open);
+  $('settings-styles').addEventListener('click', () => { $('settings').close(); open(); });
+
+  $('style-live').innerHTML = miniBoard(LIVE_SAMPLE, 6);
 
   const themes = $('set-theme');
   themes.innerHTML = Object.entries(THEMES).map(([id, label]) =>
-    `<button type="button" role="radio" data-value="${id}" class="swatch theme-${id}" aria-label="${label}" aria-checked="false"><span class="sw"></span><span>${label}</span></button>`).join('');
+    `<button type="button" role="radio" data-value="${id}" class="swatch theme-${id}" aria-label="${label} board" aria-checked="false">`
+    + `${miniBoard(THEME_SAMPLE, 3)}<span>${label}</span></button>`).join('');
   bindRadios(themes, 'theme');
 
   const sets = $('set-pieces');
   const available = Object.entries(SETS).filter(([, s]) => !s.needsServer || classicAvailable);
   for (const [id] of available) install(id);
   sets.innerHTML = available.map(([id, s]) =>
-    `<button type="button" role="radio" data-value="${id}" class="piece-set preview-${id}" aria-label="${s.label}" aria-checked="false">`
-    + `<span class="preview"><i class="pc wN"></i><i class="pc wQ"></i><i class="pc bK"></i><i class="pc bP"></i></span><span>${s.label}</span></button>`).join('');
+    `<button type="button" role="radio" data-value="${id}" class="piece-set preview-${id}" aria-label="${s.label} pieces" aria-checked="false">`
+    + `${miniBoard(SET_SAMPLE, 3)}<span>${s.label}</span></button>`).join('');
   bindRadios(sets, 'pieces');
+}
+
+export function setupSettings(classicAvailable) {
+  const dialog = $('settings');
+  $('open-settings').addEventListener('click', () => dialog.showModal());
+  setupStyles(classicAvailable);
 
   radios($('set-sound'), Object.entries(PACKS).map(([id, [label]]) => [id, label]), 'sound');
   bindRadios($('set-appearance'), 'appearance');

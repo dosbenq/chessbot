@@ -79,9 +79,17 @@ server prints why. No other network is ever used.
   seventy-five-move rules, resignation, an abandoned game (no winner is announced),
   and an opponent that crashed, returned an illegal move or did not answer in time.
   The full text can always be read in the status card, without hovering.
-* **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and four
-  piece sets:
+* **Look and feel.** Five board themes (Walnut, Ocean, Moss, Slate, Dusk) and six
+  piece sets, chosen with the **Pieces & board** button under the board (also reachable
+  from Settings). It opens a picker in which every choice is a live preview: each piece
+  set is shown on the current board colours, each board on the current pieces, and a
+  strip at the top shows all twelve pieces as they are now. A choice applies to the
+  board at once and is remembered. The sets:
   * Bold and Facet, drawn as SVG for this interface;
+  * Satin (slim pieces with fine outlines and a soft light-to-shade gradient) and
+    Pebble (short, rounded, toy-like pieces in two flat tones with a thick rim), also
+    drawn by hand as SVG for this interface in round two (#173), not traced from or
+    based on any existing set or font;
   * Glyph, the Unicode chess symbols in the browser's own font;
   * Classic, the drawings of the first interface, read from
     `chessbot/web/static/pieces/`, not copied.
@@ -298,7 +306,8 @@ needs no new dependency.
     second or two;
   * the compiled core (50,000 nodes) and `engine:nodes=5000,eval=hce` as opponents.
     Stopping the server also ends the core's process;
-  * every board theme and piece set, light and dark;
+  * every board theme and piece set, light and dark; Satin and Pebble also at 118 px
+    a square and in the 34 px picker tiles;
   * the evaluation bar with the compiled core at 100,000 nodes (about 35 ms a
     position):
     * the value after 1. e4 Nc6 2. Qh5 Nf6 (-0.5) and for an earlier position (+0.3);

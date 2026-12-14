@@ -411,21 +411,29 @@ dialog::backdrop { background: rgba(10, 10, 14, .45); backdrop-filter: blur(2px)
 .settings h2 { margin: 0; font-size: 20px; }
 .settings section { border-top: 1px solid var(--line); padding: 14px 0 6px; margin-top: 10px; }
 .settings h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
-.swatches, .piece-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.swatches, .piece-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .swatch, .piece-set {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border-radius: 12px;
   border: 2px solid var(--line); background: var(--panel-2); cursor: pointer; font-size: 13px; font-weight: 600;
 }
 .swatch[aria-checked="true"], .piece-set[aria-checked="true"] { border-color: var(--focus); }
-.swatch .sw {
-  width: 64px; height: 64px; border-radius: 6px;
-  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 50% 50%;
+/* Small boards in the style picker: real squares and real pieces in the chosen style. */
+.mini {
+  --cell: 34px;
+  display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: var(--cell);
+  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / calc(var(--cell) * 2) calc(var(--cell) * 2);
+  border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08);
 }
-.piece-set .preview {
-  display: grid; grid-template-columns: repeat(2, 30px); grid-template-rows: repeat(2, 30px);
-  background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 60px 60px; border-radius: 6px; overflow: hidden;
-}
-.piece-set .pc { position: relative; width: 30px; height: 30px; transform: none; transition: none; --sq: 30px; }
+.mini .pc { position: relative; width: var(--cell); height: var(--cell); transform: none; transition: none; --sq: var(--cell); }
+.mini .pc.empty { background: none; }
+.mini .pc.empty::before { content: none; }
+.style-live { display: flex; justify-content: center; margin: 14px 0 4px; }
+.style-live .mini { --cell: min(64px, calc((100vw - 70px) / 6)); }
+.swatch, .piece-set { transition: border-color .12s, transform .12s; }
+.swatch:hover, .piece-set:hover { border-color: color-mix(in srgb, var(--focus) 45%, var(--line)); }
+.style-pill { display: inline-flex; align-items: center; gap: 5px; }
+.style-pill + .pill { margin-left: 6px; }
+.style-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .keys p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.8; }
 kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; background: var(--panel-2); color: var(--ink); }
 
