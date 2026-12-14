@@ -454,6 +454,7 @@ class GameService:
             game.epoch += 1  # forget a reply that is being computed
             game.thinking = False
             game.premove = None
+            self._drop_review(game)  # the moves change: a review of them no longer applies
             game.ended = None
             game.ended_text = ""
             while True:
@@ -492,6 +493,10 @@ class GameService:
                 raise GameError("no_review", "This server has no engine for reviews.", 409)
             if not game.over:
                 raise GameError("game_in_progress", "A game can be reviewed once it is over.", 409)
+            if game.stopped_by_opponent:
+                # Stopped by the opponent, it can still be taken back and resumed: not over for good.
+                raise GameError("game_resumable", "This game can still be resumed with a take back, so it "
+                                "cannot be reviewed. Finish it, or start a new game.", 409)
             if game.review is not None and game.review.state in ("running", "done"):
                 return self._snapshot(game)
             boards = []
@@ -513,6 +518,13 @@ class GameService:
         if review is not None and review.state == "running":
             review.cancel.set()
             review.state = "cancelled"
+
+    def _drop_review(self, game: Game) -> None:
+        """The game's moves are changing: stop any review of it and forget it."""
+        self._cancel_review(game)
+        if game.review is not None:
+            game.review.cancel.set()
+            game.review = None
 
     def _review_worker(self, game: Game, review: "Review") -> None:
         """Evaluate each position of the game; stop between positions if cancelled."""
@@ -539,7 +551,7 @@ class GameService:
                             self._bump(game)
                     return
             with self._lock:
-                if review.cancel.is_set() or self._games.get(game.id) is not game:
+                if review.cancel.is_set() or self._games.get(game.id) is not game or game.review is not review:
                     return
                 review.evals[i] = result
                 review.done = i + 1
@@ -550,6 +562,9 @@ class GameService:
     def _review_public(self, game: Game) -> dict | None:
         review = game.review
         if review is None:
+            return None
+        if len(review.boards) != len(game.board.move_stack) + 1 or review.boards[-1].fen() != game.board.fen():
+            self._drop_review(game)  # it describes other moves than the game's: discard, never index
             return None
         if review.cache is not None and review.cache[0] == (review.done, review.state):
             return review.cache[1]

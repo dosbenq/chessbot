@@ -41,7 +41,9 @@ nothing is written into the repository. It passes that file as `EvalFile`, toget
 with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
 CheckExt=true`. The presets then read "Compiled core · neural · 50,000 nodes". If the
 export fails, the core runs with its classic evaluation, the labels say so, and the
-server prints why. No other network is ever used.
+server prints why. No other network is ever used. The temporary folder is removed
+when the server stops, whether by Ctrl+C, SIGTERM or a normal exit; a test checks
+SIGTERM.
 
 ## What it does
 
@@ -125,7 +127,14 @@ server prints why. No other network is ever used.
   * **What it covers.** Every position of the game is analysed once, in order, and
     the progress is pushed on the event stream. A game is reviewed only once; asking
     again shows the same review. The review stops if the game is replaced (new game,
-    rematch) or forgotten. A game still in progress cannot be reviewed.
+    rematch) or forgotten.
+  * **Which games.** Only a game that is over for good can be reviewed: ended by
+    checkmate, a draw, resignation or abandonment. A game still in progress cannot be
+    reviewed. Neither can a game the opponent stopped (an error, a timeout or an
+    illegal move), because it can still be resumed with a take back; finish it
+    first. As a safeguard, anything that changes a game's moves (a take back) cancels
+    and discards any review of it. A review that does not match the game's moves is
+    discarded rather than shown.
   * **What it shows.**
     * a graph of the bar's value over the whole game; click it to go to a move;
     * the evaluation bar, forced on with the review's values;

@@ -207,8 +207,20 @@ def build_reviewer(args: argparse.Namespace):
     return PythonAnalyzer(args.review_nodes or PYTHON_REVIEW_NODES)
 
 
+def stop_on_sigterm() -> None:
+    """Make SIGTERM stop the server like Ctrl+C does, so the clean-up registered for exit
+    (the engine processes and the temporary network folder) runs either way."""
+    import signal
+
+    def _stop(signum, frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _stop)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    stop_on_sigterm()
     try:
         presets = build_presets(args)
     except PresetError as exc:
