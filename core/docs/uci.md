@@ -103,6 +103,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `ContHistory` | check | false | move ordering: a history indexed by the previous move's piece and target and this move's piece and target (one ply back) is added to the ordering score of quiet moves |
 | `SeeOrder` | check | false | move ordering: a capture whose static exchange value is negative is searched after the quiet moves (main search only) |
 | `ThreatOrder` | check | false | move ordering: a quiet move of a knight, bishop, rook or queen that is attacked by a cheaper piece, or attacked and undefended, to a square where it is not in the same danger, is ordered ahead of the other quiet moves |
+| `Pvs` | check | false | principal variation search (issue 89, see below): after the first move of a node, later moves are searched with the window (alpha, alpha + 1) first and again with the full window at full depth if that scores inside (alpha, beta) |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -112,7 +113,7 @@ Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` op
 `Rfp`, `Futility`, `Lmp`, `CheckExt` and `QsDeltaChecks` are off by default and independent of each
 other; with all of them off the search is, node for node, the search that did not have them.
 
-* **Principal node.** The search has no null-window principal variation search, so "window wider
+* **Principal node.** Without `Pvs` the search has no null-window principal variation search, so "window wider
   than one" holds nearly everywhere and says nothing. A node is principal here when it lies on the
   chain of first moves from the root: the first root move (the previous iteration's best move) and,
   below it, each node's first move, all searched with the full window. Nothing on that chain is pruned.
@@ -239,3 +240,21 @@ read. Therefore:
   down inside one search can overrun it. `MoveOverhead` and `SpeedPercent` are
   the margin; the 50-game table in `results/core-uci-v1/` shows how well it
   held under load.
+
+### Principal variation search (issue 89)
+
+`Pvs` is off by default and independent of every other option; with it off the search is, node for node, the
+search that did not have it. It acts at the root and at every node of the main search (not in the capture search).
+
+* The first move searched at a node gets the node's window. Each later move is first searched with the null window
+  (alpha, alpha + 1) at full depth; if that scores above alpha and below beta it is searched again with (alpha, beta),
+  also at full depth. A score of beta or more is a cut-off as before and a score of alpha or less is a fail low.
+  At the root beta is open, so every scout that beats the best score so far is searched again. A node that already has a
+  null window (beta = alpha + 1) scouts nothing.
+* **Late-move reductions.** The reduced null-window probe (alpha, alpha + 1) stays the first search of a reduced move; if it beats alpha the move is
+  searched at full depth with the null window and only a score inside (alpha, beta) is searched with the full window.
+  Without `Pvs` a probe that beats alpha goes straight to the full window.
+* **What it keeps.** The tie rule (only a strictly higher score replaces the best move), transposition-table
+  bounds and mate distances, draw handling, the principal line (the chain of first moves) and the result of the last
+  completed iteration when the node budget ends the search in the middle of a scout or a re-search.
+* The measurement build (`-DCORE_ORDER_STATS`, `qs_check --order`) counts the scouts and the re-searches.

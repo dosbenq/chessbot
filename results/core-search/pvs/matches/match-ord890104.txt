@@ -1,0 +1,5 @@
+uci:core-pvs@nodes=20000@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true@SeeOrder=true@Pvs=true vs uci:core-pvs@nodes=20000@EvalFile=net-int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@CounterMove=true@SeeOrder=true after 1800 opening pairs
+W/D/L 1407/755/1438  Verdict inconclusive
+Relative Elo (A minus B) -3.0  95% confidence sequence [-13.8, +11.0]
+Forfeits {"a": {}, "b": {}}
+Game digest 9d6f132529cb967f64554a3af29593ab8dbbf725d0aca112e6929a27dc4f30fe
