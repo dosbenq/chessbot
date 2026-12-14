@@ -1,0 +1,650 @@
+"""Tests for the second play interface: the game service (no HTTP) and the HTTP and event-stream layer."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import random
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import chess
+import pytest
+
+from chessbot.web.game import Preset
+from chessbot.web2.server import CLASSIC_PIECES, serve_in_thread
+from chessbot.web2.service import GameError, GameService, describe_move, premove_geometry
+
+
+# ------------------------------------------------------------ test opponents
+
+
+class Scripted:
+    """Plays a fixed list of UCI moves; falls back to the first legal move. Records what it was shown."""
+
+    def __init__(self, moves=(), name="scripted"):
+        self.name = name
+        self.moves = list(moves)
+        self.seen: list[str] = []
+        self.new_games = 0
+
+    def new_game(self):
+        self.new_games += 1
+
+    def choose_move(self, board):
+        self.seen.append(" ".join(m.uci() for m in board.move_stack))
+        while self.moves:
+            move = chess.Move.from_uci(self.moves.pop(0))
+            if move in board.legal_moves:
+                return move
+        return next(iter(board.legal_moves))
+
+
+class Gate:
+    """Blocks inside choose_move until released, so tests can act while the opponent thinks."""
+
+    def __init__(self, moves=()):
+        self.name = "gate"
+        self.moves = list(moves)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.seen: list[str] = []
+        self.free = False
+
+    def open(self):
+        """Answer every later call at once."""
+        self.free = True
+        self.release.set()
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.seen.append(" ".join(m.uci() for m in board.move_stack))
+        self.entered.set()
+        if not self.free:
+            assert self.release.wait(10)
+            self.release.clear()
+            self.entered.clear()
+        while self.moves:
+            move = chess.Move.from_uci(self.moves.pop(0))
+            if move in board.legal_moves:
+                return move
+        return next(iter(board.legal_moves))
+
+
+class Crashing:
+    name = "crash"
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        raise RuntimeError("boom")
+
+
+class Cheating:
+    name = "cheat"
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        return chess.Move.from_uci("a1a8")
+
+
+class Silent:
+    """Never answers (until the test lets it go, so the thread ends)."""
+
+    name = "silent"
+
+    def __init__(self):
+        self.release = threading.Event()
+        self.calls = 0
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        self.calls += 1
+        self.release.wait(20)
+        return next(iter(board.legal_moves))
+
+
+def service_for(*players, timeout=30.0) -> GameService:
+    presets = [Preset(f"p{i}", f"Opponent {i}", f"p{i}", player) for i, player in enumerate(players)]
+    return GameService(presets, answer_timeout=timeout, rng=random.Random(1))
+
+
+def wait_until(predicate, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def ucis(state):
+    return [m["uci"] for m in state["game"]["history"]]
+
+
+# ------------------------------------------------------------ legal-move payload
+
+
+def test_payload_describes_every_legal_move_like_python_chess():
+    service = service_for(Scripted())
+    state = service.new_game("white", "p0")
+    legal = state["game"]["legal"]
+    board = chess.Board()
+    assert sorted(m["uci"] for m in legal) == sorted(m.uci() for m in board.legal_moves)
+    for entry in legal:
+        move = chess.Move.from_uci(entry["uci"])
+        assert entry["san"] == board.san(move)
+        after = board.copy()
+        after.push(move)
+        assert entry["fen"] == after.fen()
+        assert entry["check"] is False and entry["capture"] is None and entry["rook"] is None
+
+
+@pytest.mark.parametrize(
+    "fen, uci, capture, rook, promotion",
+    [
+        ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1g1", None, ["h1", "f1"], None),
+        ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1c1", None, ["a1", "d1"], None),
+        ("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", "e8g8", None, ["h8", "f8"], None),
+        ("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3", "e5f6", "f5", None, None),
+        ("rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 3", "d4e3", "e4", None, None),
+        ("1n5k/P7/8/8/8/8/8/7K w - - 0 1", "a7a8n", None, None, "n"),
+        ("1n5k/P7/8/8/8/8/8/7K w - - 0 1", "a7b8q", "b8", None, "q"),
+    ],
+)
+def test_special_moves_carry_what_the_page_needs(fen, uci, capture, rook, promotion):
+    board = chess.Board(fen)
+    entry = describe_move(board, chess.Move.from_uci(uci))
+    assert board.fen() == fen  # unchanged
+    after = chess.Board(fen)
+    after.push_uci(uci)
+    assert entry["fen"] == after.fen()
+    assert entry["capture"] == capture
+    assert entry["rook"] == rook
+    assert entry["promotion"] == promotion
+    assert entry["check"] == after.is_check()
+
+
+def test_check_flag_and_promotions_listed_once_per_piece():
+    board = chess.Board("7k/P7/8/8/8/8/8/K7 w - - 0 1")
+    entries = [describe_move(board, m) for m in board.legal_moves if m.from_square == chess.A7]
+    assert sorted(e["promotion"] for e in entries) == ["b", "n", "q", "r"]
+    assert {e["uci"]: e["check"] for e in entries}["a7a8q"] is True
+    assert {e["uci"]: e["san"] for e in entries}["a7a8q"] == "a8=Q+"
+
+
+def test_premove_geometry_comes_from_python_chess():
+    table = premove_geometry()
+    assert set(table) == set("PNBRQKpnbrqk")
+    assert sorted(table["N"][chess.G1]) == sorted([chess.E2, chess.F3, chess.H3])
+    assert sorted(table["P"][chess.E2]) == sorted([chess.D3, chess.E3, chess.F3, chess.E4])
+    assert sorted(table["p"][chess.E7]) == sorted([chess.D6, chess.E6, chess.F6, chess.E5])
+    assert chess.G1 in table["K"][chess.E1] and chess.C1 in table["K"][chess.E1]
+    assert len(table["Q"][chess.D4]) == 27  # unblocked on an empty board
+
+
+# ------------------------------------------------------------ a full game
+
+
+def test_full_short_game_ends_in_checkmate_for_the_opponent():
+    bot = Scripted(["e7e5", "d8h4"])
+    service = service_for(bot)
+    state = service.new_game("white", "p0")
+    gid = state["game"]["id"]
+    state = service.move(gid, "f2f3", ply=0)
+    assert state["game"]["thinking"] and state["game"]["legal"] == []
+    assert service.wait_idle(gid)
+    state = service.move(gid, "g2g4", ply=2)
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    assert ucis(state) == ["f2f3", "e7e5", "g2g4", "d8h4"]
+    assert [m["san"] for m in state["game"]["history"]] == ["f3", "e5", "g4", "Qh4#"]
+    status = state["game"]["status"]
+    assert status["over"] and status["result"] == "0-1" and status["winner"] == "bot" and status["reason"] == "checkmate"
+    assert state["game"]["check"] == "e1" and state["game"]["last"] == ["d8", "h4"]
+    assert state["game"]["can_takeback"] is False
+    with pytest.raises(GameError) as err:
+        service.move(gid, "a2a3")
+    assert err.value.code == "game_over"
+
+
+def test_human_as_black_waits_for_the_first_opponent_move():
+    bot = Scripted(["d2d4"])
+    service = service_for(bot)
+    gid = service.new_game("black", "p0")["game"]["id"]
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    assert ucis(state) == ["d2d4"] and state["game"]["your_turn"] and state["game"]["human"] == "black"
+    assert bot.new_games == 1
+
+
+def test_illegal_and_stale_and_promotion_required_moves_are_refused():
+    service = service_for(Scripted())
+    gid = service.new_game("white", "p0")["game"]["id"]
+    for uci, code in [("e2e5", "illegal_move"), ("zz", "bad_request"), ("e2e2", "bad_request"), ("e7e8k", "bad_request")]:
+        with pytest.raises(GameError) as err:
+            service.move(gid, uci)
+        assert err.value.code == code
+    with pytest.raises(GameError) as err:
+        service.move(gid, "e2e4", ply=3)
+    assert err.value.code == "stale_position"
+
+    promo = GameService([Preset("p", "P", "p", Scripted())], rng=random.Random(1))
+    gid = promo.new_game("white", "p")["game"]["id"]
+    game = promo._games[gid]
+    game.board = chess.Board("7k/P7/8/8/8/8/8/K7 w - - 0 1")
+    with pytest.raises(GameError) as err:
+        promo.move(gid, "a7a8")
+    assert err.value.code == "promotion_required"
+    state = promo.move(gid, "a7a8n")
+    assert state["game"]["history"][-1]["san"].startswith("a8=N")
+
+
+# ------------------------------------------------------------ pre-moves
+
+
+def test_engine_move_then_premove_are_applied_in_order():
+    gate = Gate(["e7e5", "b8c6"])
+    service = service_for(gate)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate.entered.wait(5)
+    state = service.premove(gid, "g1f3", ply=1)
+    assert state["game"]["premove"] == "g1f3" and state["game"]["thinking"]
+    version = state["version"]
+    published = []  # every position the service publishes from now on
+    bump = service._bump
+    service._bump = lambda game: (published.append([m.uci() for m in game.board.move_stack]), bump(game))
+    gate.release.set()
+    # The opponent is asked again only after both moves are on the board, in order.
+    assert wait_until(lambda: len(gate.seen) == 2)
+    assert gate.seen == ["e2e4", "e2e4 e7e5 g1f3"]
+    state = service.state(gid)
+    assert ucis(state)[:3] == ["e2e4", "e7e5", "g1f3"]
+    assert state["game"]["notice"]["kind"] == "premove_played" and state["game"]["notice"]["uci"] == "g1f3"
+    assert state["game"]["premove"] is None
+    assert state["version"] > version
+    # The engine move and the pre-move were published together: no version shows only the engine move.
+    assert published[0] == ["e2e4", "e7e5", "g1f3"]
+    gate.open()
+    assert service.wait_idle(gid)
+
+
+def test_premove_that_became_illegal_is_cancelled_with_a_notice():
+    gate2 = Gate(["e7e5"])
+    service = service_for(gate2)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate2.entered.wait(5)
+    service.premove(gid, "e4e5", ply=1)  # blocked by the reply ...e5
+    gate2.release.set()
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    assert ucis(state) == ["e2e4", "e7e5"]
+    assert state["game"]["notice"] == {"seq": 1, "kind": "premove_cancelled", "uci": "e4e5"}
+    assert state["game"]["your_turn"]
+
+
+def test_replacing_a_premove_keeps_only_the_last_and_clearing_removes_it():
+    gate = Gate(["e7e5"])
+    service = service_for(gate)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate.entered.wait(5)
+    service.premove(gid, "g1f3", ply=1)
+    state = service.premove(gid, None, ply=1)
+    assert state["game"]["premove"] is None
+    gate.release.set()
+    assert service.wait_idle(gid)
+    assert ucis(service.state(gid)) == ["e2e4", "e7e5"]
+
+
+def test_premove_arriving_after_the_engine_answered_is_played_at_once():
+    service = service_for(Scripted(["e7e5", "b8c6"]))
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)  # the reply came before the pre-move request
+    state = service.premove(gid, "g1f3", ply=1)
+    assert ucis(state)[:3] == ["e2e4", "e7e5", "g1f3"]
+    assert state["game"]["notice"]["kind"] == "premove_played"
+    assert service.wait_idle(gid)
+    # ... and one that is illegal by then is reported, not played.
+    service2 = service_for(Scripted(["e7e5"]))
+    gid = service2.new_game("white", "p0")["game"]["id"]
+    service2.move(gid, "e2e4", ply=0)
+    assert service2.wait_idle(gid)
+    state = service2.premove(gid, "e4e5", ply=1)
+    assert ucis(state) == ["e2e4", "e7e5"] and state["game"]["your_turn"]
+    assert state["game"]["notice"]["kind"] == "premove_cancelled"
+
+
+def test_premoves_are_checked_for_geometry_and_ownership():
+    gate = Gate(["e7e5"])
+    service = service_for(gate)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate.entered.wait(5)
+    for uci in ["g1g3", "e7e6", "a1a1", "e1g1x"]:
+        with pytest.raises(GameError):
+            service.premove(gid, uci, ply=1)
+    with pytest.raises(GameError) as err:
+        service.premove(gid, "g1f3", ply=0)  # a position that is gone
+    assert err.value.code == "stale_position"
+    # Through own pieces is allowed: the position will have changed when it is played.
+    assert service.premove(gid, "d1h5", ply=1)["game"]["premove"] == "d1h5"
+    gate.open()
+    assert service.wait_idle(gid)
+
+
+def test_premove_promotion_defaults_to_a_queen_and_keeps_a_chosen_piece():
+    gate = Gate(["h8g8", "g8h8"])
+    service = service_for(gate)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    game = service._games[gid]
+    game.board = chess.Board("7k/P7/8/8/8/8/8/K7 w - - 0 1")
+    service.move(gid, "a1b1")
+    assert gate.entered.wait(5)
+    assert service.premove(gid, "a7a8", ply=1)["game"]["premove"] == "a7a8q"
+    assert service.premove(gid, "a7a8n", ply=1)["game"]["premove"] == "a7a8n"
+    gate.release.set()
+    assert wait_until(lambda: len(game.board.move_stack) >= 3)
+    assert game.board.move_stack[2].uci() == "a7a8n"
+    gate.open()
+    assert service.wait_idle(gid)
+
+
+# ------------------------------------------------------------ take back, resign, abandon
+
+
+def test_takeback_returns_to_the_players_turn_and_forgets_a_running_think():
+    gate = Gate(["e7e5"])
+    service = service_for(gate)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate.entered.wait(5)
+    state = service.takeback(gid)
+    assert ucis(state) == [] and state["game"]["your_turn"] and not state["game"]["thinking"]
+    gate.release.set()  # the forgotten think finishes; its move must not appear
+    time.sleep(0.1)
+    assert ucis(service.state(gid)) == []
+    with pytest.raises(GameError) as err:
+        service.takeback(gid)
+    assert err.value.code == "nothing_to_take_back"
+
+
+def test_takeback_after_a_full_move_removes_both_plies():
+    service = service_for(Scripted(["e7e5", "g8f6"]))
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    state = service.takeback(gid)
+    assert ucis(state) == ["e2e4", "e7e5"] and state["game"]["your_turn"]
+
+
+def test_resign_after_moving_is_a_loss_and_before_moving_is_abandoned():
+    service = service_for(Scripted(["e7e5"]))
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    status = service.resign(gid)["game"]["status"]
+    assert status["over"] and status["result"] == "0-1" and status["winner"] == "bot" and status["reason"] == "resignation"
+    with pytest.raises(GameError):
+        service.resign(gid)
+
+    gid = service.new_game("white", "p0")["game"]["id"]
+    status = service.resign(gid)["game"]["status"]
+    assert status["reason"] == "abandoned" and status["winner"] is None and status["result"] == "*"
+    assert "abandoned" in status["text"]
+
+
+def test_a_new_game_abandons_the_one_it_replaces():
+    service = service_for(Scripted(["e7e5"]))
+    old = service.new_game("white", "p0")["game"]["id"]
+    service.move(old, "e2e4", ply=0)
+    assert service.wait_idle(old)
+    new = service.new_game("black", "p0", replaces=old)["game"]["id"]
+    assert new != old
+    status = service.state(old)["game"]["status"]
+    assert status["reason"] == "abandoned" and status["winner"] is None and "new game" in status["text"]
+
+
+# ------------------------------------------------------------ opponents that fail
+
+
+def test_opponent_error_stops_the_game_and_take_back_recovers():
+    service = service_for(Crashing())
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    status = state["game"]["status"]
+    assert status["over"] and status["reason"] == "opponent_error" and status["winner"] is None
+    assert "boom" in status["text"] and "take back" in status["text"]
+    assert state["game"]["can_takeback"]
+    state = service.takeback(gid)
+    assert not state["game"]["status"]["over"] and state["game"]["your_turn"]
+
+
+def test_opponent_illegal_move_is_reported():
+    service = service_for(Cheating())
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    status = service.state(gid)["game"]["status"]
+    assert status["reason"] == "opponent_illegal" and "illegal" in status["text"]
+
+
+def test_opponent_that_never_answers_is_stopped_by_the_watchdog():
+    silent = Silent()
+    service = service_for(silent, Scripted(["e7e5"]), timeout=0.3)
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert wait_until(lambda: service.state(gid)["game"]["status"]["over"], 5)
+    state = service.state(gid)
+    status = state["game"]["status"]
+    assert status["reason"] == "opponent_timeout" and "did not answer" in status["text"]
+    assert not state["game"]["thinking"] and state["game"]["can_takeback"]
+    # A second game on the stuck opponent also ends with a message instead of hanging.
+    second = service.new_game("white", "p0")["game"]["id"]
+    service.move(second, "d2d4", ply=0)
+    assert wait_until(lambda: service.state(second)["game"]["status"]["over"], 5)
+    assert service.state(second)["game"]["status"]["reason"] == "opponent_timeout"
+    # Other opponents are not affected.
+    other = service.new_game("white", "p1")["game"]["id"]
+    service.move(other, "e2e4", ply=0)
+    assert service.wait_idle(other)
+    assert ucis(service.state(other)) == ["e2e4", "e7e5"]
+    silent.release.set()  # the abandoned call finally returns; its move is ignored
+    time.sleep(0.1)
+    assert ucis(service.state(gid)) == ["e2e4"]
+
+
+# ------------------------------------------------------------ concurrent games
+
+
+def test_concurrent_games_are_independent():
+    service = service_for(Scripted(), Scripted())
+    games = [service.new_game("white", f"p{i % 2}")["game"]["id"] for i in range(6)]
+    errors = []
+
+    def play(gid, first):
+        try:
+            service.move(gid, first, ply=0)
+            assert service.wait_idle(gid)
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+
+    openings = ["e2e4", "d2d4", "c2c4", "g1f3", "b2b3", "f2f4"]
+    threads = [threading.Thread(target=play, args=(g, m)) for g, m in zip(games, openings)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert not errors
+    for gid, first in zip(games, openings):
+        state = service.state(gid)
+        assert ucis(state)[0] == first and len(ucis(state)) == 2 and state["game"]["your_turn"]
+    assert len({service.state(g)["version"] for g in games}) == len(games)
+
+
+def test_unknown_game_is_reported():
+    service = service_for(Scripted())
+    with pytest.raises(GameError) as err:
+        service.state("nope")
+    assert err.value.code == "no_game" and err.value.status == 404
+
+
+# ------------------------------------------------------------ HTTP and the event stream
+
+
+@pytest.fixture
+def server():
+    gate = Gate(["e7e5", "g8f6", "b8c6"])
+    service = service_for(gate, Scripted())
+    srv, _ = serve_in_thread(service)
+    yield srv, service, gate
+    gate.open()
+    srv.shutdown()
+    srv.server_close()
+
+
+def call(srv, method, path, body=None, headers=None):
+    port = srv.server_address[1]
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read(), dict(response.headers)
+    except urllib.error.HTTPError as err:
+        return err.code, err.read(), dict(err.headers)
+
+
+def read_events(port, gid, count, timeout=10.0):
+    """Open the event stream and collect ``count`` state events."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    conn.request("GET", f"/api/games/{gid}/events")
+    response = conn.getresponse()
+    assert response.status == 200 and response.getheader("Content-Type").startswith("text/event-stream")
+    events = []
+    buffer = b""
+    while len(events) < count:
+        chunk = response.fp.readline()
+        if not chunk:
+            break
+        buffer += chunk
+        if chunk == b"\n":
+            fields = dict(line.split(": ", 1) for line in buffer.decode().splitlines() if ": " in line)
+            if fields.get("event") == "state":
+                events.append((int(fields["id"]), json.loads(fields["data"])))
+            buffer = b""
+    conn.close()
+    return events
+
+
+def test_http_game_with_event_stream_push(server):
+    srv, service, gate = server
+    status, body, _ = call(srv, "GET", "/api/config")
+    config = json.loads(body)
+    assert status == 200 and [p["id"] for p in config["presets"]] == ["p0", "p1"]
+    assert "premove_geometry" in config and config["classic_pieces"] in (True, False)
+
+    status, body, _ = call(srv, "POST", "/api/games", {"color": "white", "preset": "p0"})
+    state = json.loads(body)
+    gid = state["game"]["id"]
+    assert status == 200 and len(state["game"]["legal"]) == 20
+
+    collected = []
+    reader = threading.Thread(target=lambda: collected.extend(read_events(srv.server_address[1], gid, 3)))
+    reader.start()
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/move", {"uci": "e2e4", "ply": 0})
+    assert status == 200 and json.loads(body)["game"]["thinking"]
+    assert gate.entered.wait(5)
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/premove", {"uci": "g1f3", "ply": 1})
+    assert status == 200 and json.loads(body)["game"]["premove"] == "g1f3"
+    gate.release.set()
+    reader.join(10)
+    assert len(collected) == 3
+    versions = [v for v, _ in collected]
+    assert versions == sorted(versions)
+    last = collected[-1][1]["game"]
+    # The stream may coalesce versions, but its last event holds both moves at once.
+    assert [m["uci"] for m in last["history"]][:3] == ["e2e4", "e7e5", "g1f3"] or last["premove"] == "g1f3"
+    assert wait_until(lambda: len(service.state(gid)["game"]["history"]) >= 3)
+    gate.release.set()
+
+
+def test_event_stream_sends_the_current_state_on_every_connect(server):
+    srv, service, gate = server
+    gid = service.new_game("white", "p1")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    for _ in range(2):  # a reconnect gets the full state again
+        ((version, state),) = read_events(srv.server_address[1], gid, 1)
+        assert version == service.state(gid)["version"]
+        assert [m["uci"] for m in state["game"]["history"]] == ucis(service.state(gid))
+
+
+def test_http_errors_carry_the_true_state(server):
+    srv, service, _ = server
+    gid = service.new_game("white", "p1")["game"]["id"]
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/move", {"uci": "e2e5", "ply": 0})
+    payload = json.loads(body)
+    assert status == 422 and payload["error"]["code"] == "illegal_move" and payload["state"]["game"]["id"] == gid
+    status, body, _ = call(srv, "GET", "/api/games/unknown-1")
+    assert status == 404 and json.loads(body)["error"]["code"] == "no_game"
+    status, _, _ = call(srv, "GET", "/api/games/unknown-1/events")
+    assert status == 404
+    status, _, _ = call(srv, "POST", f"/api/games/{gid}/move", {"uci": 5})
+    assert status == 400
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/resign", {})
+    assert status == 200 and json.loads(body)["game"]["status"]["reason"] == "abandoned"
+    status, body, _ = call(srv, "POST", f"/api/games/{gid}/takeback", {})
+    assert status == 409
+
+
+def test_http_refuses_foreign_host_and_origin(server):
+    srv, _, _ = server
+    status, _, _ = call(srv, "GET", "/api/config", headers={"Host": "evil.example:80"})
+    assert status == 403
+    status, _, _ = call(srv, "POST", "/api/games", {"color": "white"}, headers={"Origin": "http://evil.example"})
+    assert status == 403
+
+
+def test_static_files_and_classic_pieces(server):
+    srv, _, _ = server
+    status, body, headers = call(srv, "GET", "/")
+    assert status == 200 and b"<!doctype html>" in body.lower() and headers["Content-Type"].startswith("text/html")
+    status, _, headers = call(srv, "GET", "/js/main.js")
+    assert status == 200 and "javascript" in headers["Content-Type"]
+    status, _, _ = call(srv, "GET", "/js/main.js", headers={"If-None-Match": headers["ETag"]})
+    assert status == 304
+    for name in sorted(CLASSIC_PIECES)[:2]:
+        status, body, headers = call(srv, "GET", f"/pieces/classic/{name}")
+        assert status == 200 and body.lstrip().startswith(b"<svg") and headers["Content-Type"].startswith("image/svg+xml")
+    for path in ["/pieces/classic/NOTICE.md", "/../server.py", "/%2e%2e/server.py", "/pieces/classic/../../game.py"]:
+        status, _, _ = call(srv, "GET", path)
+        assert status == 404
+
+
+def test_page_loads_nothing_from_other_sites():
+    from chessbot.web2.server import STATIC_DIR
+
+    for path in STATIC_DIR.rglob("*"):
+        if path.suffix in (".html", ".css", ".js"):
+            text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")  # a namespace, not a fetch
+            assert "http://" not in text and "https://" not in text and "//cdn" not in text, path

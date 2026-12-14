@@ -1,0 +1,88 @@
+"""Start the second (richer) play interface. See docs/web2.md.
+
+    uv run python scripts/serve2.py                       # built-in and engine opponents
+    uv run python scripts/serve2.py --player builtin      # built-in opponents only
+    uv run python scripts/serve2.py --player engine:depth=3 --player engine:nodes=5000
+
+``--player`` may be repeated; each value becomes one opponent in the page (the
+first is the default). ``builtin`` offers three small built-in opponents; any
+other value is an arena player spec. A spec that cannot be resolved stops the
+server rather than being replaced by another opponent. When the compiled core
+has been built (``sh core/build.sh``) and ``--player`` is not given, it is
+offered too. The server only listens on 127.0.0.1 and runs beside the first
+interface (default port 8766, the first interface uses 8765).
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from chessbot.web.game import PresetError, resolve_presets  # noqa: E402
+from chessbot.web2.server import run  # noqa: E402
+from chessbot.web2.service import DEFAULT_ANSWER_TIMEOUT, GameService  # noqa: E402
+
+DEFAULT_PLAYERS = [
+    ("builtin", None),
+    ("engine:nodes=5000,eval=hce", "Engine · hand-written · 5,000 nodes"),
+    ("engine:nodes=2500,eval=nn", "Engine · neural · 2,500 nodes"),
+    ("engine:nodes=5000,eval=nn", "Engine · neural · 5,000 nodes"),
+]
+CORE_BINARY = ROOT / "core" / "chessbot-core"
+CORE_PLAYERS = [  # (id shown to the page, node budget, label)
+    ("core:nodes=50000", 50_000, "Compiled core · 50,000 nodes"),
+    ("core:nodes=400000", 400_000, "Compiled core · 400,000 nodes"),
+]
+
+
+def core_presets() -> list:
+    """The compiled core as opponents, if it has been built. Never fatal: it is optional."""
+    if not CORE_BINARY.is_file():
+        return []
+    presets = []
+    for preset_id, nodes, label in CORE_PLAYERS:
+        try:
+            (preset,) = resolve_presets([f"uci:{CORE_BINARY}@nodes={nodes}"], think_delay=0)
+        except PresetError as exc:
+            print(f"warning: the compiled core is not offered: {exc}", file=sys.stderr)
+            return []
+        preset.id, preset.label = preset_id, label  # the page never sees a local path
+        presets.append(preset)
+    return presets
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--player", action="append", metavar="SPEC",
+                        help="opponent: builtin, builtin:<random|greedy|lookahead>, or an arena spec; repeatable")
+    parser.add_argument("--port", type=int, default=8766, help="port on 127.0.0.1 (default 8766; 0 picks a free one)")
+    parser.add_argument("--think-delay", type=float, default=None, metavar="SECONDS",
+                        help="make every opponent take at least this long per move (default: 0.5 for builtin, 0 otherwise)")
+    parser.add_argument("--answer-timeout", type=float, default=DEFAULT_ANSWER_TIMEOUT, metavar="SECONDS",
+                        help=f"stop the game if the opponent has not answered after this long (default {DEFAULT_ANSWER_TIMEOUT:g})")
+    parser.add_argument("--open", action="store_true", help="open the page in the default browser")
+    parser.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    args = parser.parse_args(argv)
+    if args.answer_timeout <= 0:
+        parser.error("--answer-timeout must be positive")
+    try:
+        specs = args.player if args.player is not None else [spec for spec, _ in DEFAULT_PLAYERS]
+        presets = resolve_presets(specs, think_delay=args.think_delay)
+        if args.player is None:
+            labels = dict(DEFAULT_PLAYERS)
+            for preset in presets:
+                if labels.get(preset.id) is not None:
+                    preset.label = labels[preset.id]
+            presets += core_presets()
+    except PresetError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    service = GameService(presets, answer_timeout=args.answer_timeout)
+    run(service, port=args.port, open_browser=args.open)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
