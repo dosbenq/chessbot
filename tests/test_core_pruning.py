@@ -2,6 +2,8 @@
 QsDeltaChecks of issue #109, stage 2, through core/tools/qs_check.cpp and the UCI binary.
 Tests skip when no C++ compiler is present.
 
+The guards of the pruning rules (mate bound, principal line, the count of quiet moves, the spared
+attacked piece) are tested as properties, by comparing two searches (see "Issues 129 and 138" below).
 Besides the behaviour tests, ``test_results_over_a_seeded_set_are_frozen`` records a digest of
 every move, score, depth and node count of each option over a seeded set (positions in check,
 near mate, thrown on the board, and ordinary ones): the search is deterministic, so any change
@@ -217,56 +219,136 @@ def test_rfp_depth_ceiling(tool, fen, depth, expected):
     assert _one(tool, "selective,see,rfp", fen, depth) == expected
 
 
-# Issue 129: tests that name the guards, so that regenerating the digest cannot hide a broken one.
-# Each row (option, position, depth, move, score, depth, nodes) was found by a seeded search over
-# the proved mates and over seeded and thrown-on-the-board positions as one where removing the named
-# guard changes the row; the rows were recorded from the guarded search.
-#   mate bound: with a mate score as alpha or beta no pruning may happen (mutation: drop
-#   `not_mate_bound(alpha)` / `not_mate_bound(beta)` from `prunable`);
-#   principal line: nothing on the chain of first moves is pruned (mutation: drop `!pv`; for `Rfp`
-#   and `Futility` that guard is redundant, the chain has an open bound, so only `Lmp` shows it);
-#   Lmp count: counted per node (mutation: `static int quiet_seen`) and quiet moves only (mutation:
-#   captures counted too).
-MATE_BOUND_ROWS = [
-    ("rfp", "5k2/8/P7/7Q/3P4/1R6/8/5K2 w - - 11 48", 5, ("b3b7", 29997, 5, 17989)),
-    ("futility", "5k2/8/P3P3/8/3K4/8/6Q1/8 w - - 2 54", 5, ("g2b7", 29995, 5, 6055)),
-    ("lmp", "5k2/8/P3P3/8/3K4/8/6Q1/8 w - - 2 54", 5, ("g2b7", 29995, 5, 6693)),
-    ("lmp", "8/7p/8/8/6k1/8/4r3/7K b - - 11 55", 3, ("g4g3", 29997, 3, 584)),
-]
-PRINCIPAL_LINE_ROWS = [
-    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 4, ("d2d3", -448, 4, 255)),
-    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 5, ("d2d3", -447, 5, 559)),
-]
-LMP_COUNT_ROWS = [  # the count restarts at every node
-    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 4, ("d2d3", -448, 4, 255)),
-    ("lmp", "8/5b2/3k4/8/1p6/8/3K4/8 w - - 0 42", 5, ("d2d3", -447, 5, 559)),
-]
-LMP_CAPTURES_ROWS = [  # captures do not count toward the limit
-    ("lmp", "8/8/2p5/7K/1N3k2/8/8/8 w - - 3 44", 3, ("h5h4", 139, 3, 261)),
-    ("lmp", "1r4k1/p7/6K1/1r2PP2/4b3/8/8/8 b - - 2 37", 3, ("b5e5", 1392, 3, 655)),
-    ("lmp", "1r4k1/p7/6K1/1r2PP2/4b3/8/8/8 b - - 2 37", 4, ("b5e5", 1427, 4, 2083)),
-]
+# Issues 129 and 138: tests that name the guards. Each states a property by comparing two searches
+# (the option on and the same search with it off), never a stored move, score or node count, so a
+# deliberate change of a margin or of `lmp_base` does not break them (a change of the shape of the
+# rules, such as the depth ceilings, may need other positions). Positions are inputs, found by seeded
+# searches as ones where a mutation of the named guard breaks the property while the guarded search
+# keeps it. Mutations (each one fails a test below): drop `not_mate_bound(alpha)` / `not_mate_bound(beta)`
+# from `prunable`, or widen `not_mate_bound` to the whole mate range; drop `!pv`, or allow pruning on
+# the principal line at depth 1; make `quiet_seen` static, count captures, or compare `index` to the
+# limit; exempt a quiet move by the attacks on its destination square instead of its origin.
+BASE = "selective,see"
 
 
-@pytest.mark.parametrize("option, fen, depth, expected", MATE_BOUND_ROWS + PRINCIPAL_LINE_ROWS + LMP_COUNT_ROWS
-                         + LMP_CAPTURES_ROWS)
-def test_the_named_guards_of_the_pruning_options(tool, option, fen, depth, expected):
-    assert _one(tool, f"selective,see,{option}", fen, depth) == expected
+def _compare(tool, option, fen, depth):
+    """The row of the search with `option` on and the row of the same search with it off."""
+    return _one(tool, f"{BASE},{option}", fen, depth), _one(tool, BASE, fen, depth)
 
 
-# Issue 128: Lmp spares a quiet move of an attacked piece (the other side attacks the square it
-# stands on). Rows from the search with the exemption; each differs from the search without it,
-# from one that spares only unattacked pieces, and from one that asks about its own side's attackers.
-LMP_ATTACKED_ROWS = [
-    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 4, ("g5g6", 359, 4, 759)),
-    ("lmp", "4k3/8/3R4/6P1/5n2/8/8/6K1 w - - 0 45", 5, ("g5g6", 364, 5, 1366)),
-    ("lmp", "8/4k3/8/8/2Q5/3P4/2K3n1/8 b - - 0 44", 5, ("g2e3", -129, 5, 767)),
+# Mate bound: no pruning when alpha or beta is a mate score. After the root's first move scores a
+# mate, every other root move is searched against that bound, so nothing below it may be pruned.
+# With a mate in one the first move of every later iteration is that mate (it is the hash move) and
+# the first iteration has no node deep enough to prune; so the search with the option on is the
+# search with it off, node for node. The same holds where every move of the side to move is mated
+# in one (the root's first move already puts the bound at -mate).
+MATE_IN_ONE = [
+    "8/8/4P1rQ/8/8/5k1K/8/1R5N b - - 0 1",
+    "k2n1B2/8/8/b4P1n/Q5R1/8/1R6/2KN4 w - - 0 1",
+    "3k4/P5R1/4R1r1/6p1/n3K2R/r7/8/1N2Q3 w - - 0 1",
+]
+MATED_IN_ONE = [
+    "5n2/P7/K7/p7/8/3Q4/R7/4k3 b - - 0 1",
+    "8/6R1/8/8/1R6/1Q3K1p/6P1/k7 b - - 0 1",
+    "4Q3/7k/2K5/8/1N6/1p6/3R2R1/3N4 b - - 0 1",
 ]
 
 
-@pytest.mark.parametrize("option, fen, depth, expected", LMP_ATTACKED_ROWS)
-def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece(tool, option, fen, depth, expected):
-    assert _one(tool, f"selective,see,{option}", fen, depth) == expected
+@pytest.mark.parametrize("option", ["lmp", "rfp", "futility"])
+@pytest.mark.parametrize("fen", MATE_IN_ONE + MATED_IN_ONE)
+def test_nothing_is_pruned_against_a_mate_bound(tool, option, fen):
+    on, off = _compare(tool, option, fen, 4)
+    assert abs(off[1]) > 29_000  # the position is the kind it says
+    assert on == off
+
+
+# A pruned search must also keep the shortest mate (and the move) of the unpruned one. Each position
+# was found by a seeded search over thrown-on-the-board positions with a proved mate as one where
+# dropping the guard of that option loses it: Rfp prunes only against a finite beta, so for it the
+# alpha guard is the one that counts; Futility only against a finite alpha, so for it the beta guard.
+RFP_KEEPS_THE_MATE = [
+    "8/8/1P3R2/7p/8/2R5/4K1k1/8 b - - 0 1",
+    "1r6/1R6/kq6/4N3/K6r/R7/7P/6R1 w - - 0 1",
+    "N2r4/2K3P1/5k2/7P/8/q7/8/1qn5 w - - 0 1",
+]
+FUTILITY_KEEPS_THE_MATE = [
+    "8/8/2r2P2/8/1P3n2/2k5/n5Rp/2K5 w - - 0 1",
+    "5k2/8/P3P3/8/3K4/8/6Q1/8 w - - 2 54",
+    "3k4/8/1P6/2K3N1/6R1/8/8/2Q5 b - - 0 1",
+]
+
+
+@pytest.mark.parametrize("option, fen, depth", [("rfp", f, 4) for f in RFP_KEEPS_THE_MATE]
+                         + [("futility", f, 5) for f in FUTILITY_KEEPS_THE_MATE[:2]]
+                         + [("futility", FUTILITY_KEEPS_THE_MATE[2], 6)])
+def test_a_pruned_search_keeps_the_mate_of_the_unpruned_one(tool, option, fen, depth):
+    on, off = _compare(tool, option, fen, depth)
+    assert abs(off[1]) > 29_000
+    assert on[:2] == off[:2]
+
+
+# Principal line: nothing on the chain of first moves from the root is pruned. Rfp and Futility never
+# prune there anyway (the chain has an open bound), so only Lmp shows it: on these positions the
+# search with Lmp finds what the search without it finds, and pruning the chain would not.
+PRINCIPAL_LINE = [
+    ("3k4/8/8/8/2QB4/7p/1K6/8 b - - 0 1", 2),
+    ("8/2R5/8/8/3R3k/5K2/8/8 b - - 0 1", 2),
+    ("br3b1r/2p1pk2/pp5p/8/1P5P/BR4P1/PR6/4K3 b - - 2 30", 2),
+    ("6k1/8/8/8/1R1K4/4R3/8/8 w - - 0 1", 3),
+]
+
+
+@pytest.mark.parametrize("fen, depth", PRINCIPAL_LINE)
+def test_the_principal_line_is_not_pruned(tool, fen, depth):
+    on, off = _compare(tool, "lmp", fen, depth)
+    assert on[:2] == off[:2]
+
+
+# Lmp counts the quiet moves of one node, restarting at every node, and only quiet moves.
+LMP_PER_NODE = [
+    ("2b5/p2p4/p7/P1p1kP1R/P7/2PP4/4K3/1rB5 w - - 0 30", 2),
+    ("1nbqkb1r/r1ppn1p1/p6p/5p2/2NP4/5P1P/PP2P1P1/R2QKBNR b KQk - 0 9", 2),
+    ("rnb1kb2/pp3pp1/3p4/1p1n4/8/2P5/PP1N1PPN/R1Q1K2R w KQq - 0 14", 2),
+]
+LMP_QUIET_ONLY = [
+    ("rnb2knr/pp1p1pp1/3Qpq2/2P4p/1b6/2P3PN/P3PP1P/RNB1KB1R b KQ - 2 7", 2),
+    ("rn2kbnr/1p2pppp/p1p5/q1B5/2PP2b1/8/PP2PPPP/RN1QKBNR w KQkq - 1 7", 2),
+    ("4k1nr/r4pp1/n2pp2p/p7/4P3/5P2/4qNK1/2B5 w - - 8 32", 3),
+    ("1r6/6kP/2nK4/1Bn2P2/6P1/4P1P1/7r/8 w - - 0 1", 3),
+]
+
+
+@pytest.mark.parametrize("fen, depth", LMP_PER_NODE + LMP_QUIET_ONLY)
+def test_lmp_counts_the_quiet_moves_of_one_node(tool, fen, depth):
+    on, off = _compare(tool, "lmp", fen, depth)
+    assert on[:2] == off[:2]
+
+
+def test_lmp_count_does_not_outlive_a_search(tool):
+    """Searches are independent: a batch gives the same rows whatever the order of its lines."""
+    lines = [f"{BASE},lmp\t3\t0\t{fen}\t" for fen in stage._playout_fens(10, 30)]
+    assert _rows(tool, lines) == _rows(tool, lines[::-1])[::-1]
+
+
+# Lmp spares a quiet move of an attacked piece (the other side attacks the square it stands on,
+# not the square it moves to); where the search without Lmp finds the answer the search with it must.
+LMP_ATTACKED = [
+    ("4kb1r/5p1p/6p1/2p5/5B2/8/nP2N1KP/7R w - - 0 27", 2),
+    ("rnbqkb2/pp2p2p/3p2rn/2p2p2/2P5/2N1PP2/PP1P2PP/R1BQKB1R w KQq - 0 8", 2),
+    ("5b1r/4p1p1/1pk4p/3R1p2/p3n3/P6P/8/4B1KR w - - 2 33", 2),
+]
+
+
+@pytest.mark.parametrize("fen, depth", LMP_ATTACKED)
+def test_lmp_does_not_skip_a_quiet_move_of_an_attacked_piece(tool, fen, depth):
+    on, off = _compare(tool, "lmp", fen, depth)
+    assert on[:2] == off[:2]
+
+
+def test_the_guard_positions_are_distinct():
+    fens = (MATE_IN_ONE + MATED_IN_ONE + RFP_KEEPS_THE_MATE + FUTILITY_KEEPS_THE_MATE
+            + [f for f, _ in PRINCIPAL_LINE + LMP_PER_NODE + LMP_QUIET_ONLY + LMP_ATTACKED])
+    assert len(fens) == len(set(fens))
 
 
 def test_results_over_a_seeded_set_are_frozen(tool):
