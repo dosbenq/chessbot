@@ -1,0 +1,133 @@
+{
+ "searches": 14700,
+ "differing_output_lines": 0,
+ "searches_starting_in_check": 3633,
+ "configurations": [
+  {
+   "evaluation": "classic",
+   "options": "match",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "match",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "stage2",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "stage2",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "ordered",
+   "selective": true,
+   "searches": 2630,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "classic",
+   "options": "ordered",
+   "selective": false,
+   "searches": 870,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "match",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "match",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "stage2",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "stage2",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "ordered",
+   "selective": true,
+   "searches": 528,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "int",
+   "options": "ordered",
+   "selective": false,
+   "searches": 172,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "match",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "match",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "stage2",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "stage2",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "ordered",
+   "selective": true,
+   "searches": 550,
+   "differing_lines": 0
+  },
+  {
+   "evaluation": "float",
+   "options": "ordered",
+   "selective": false,
+   "searches": 150,
+   "differing_lines": 0
+  }
+ ]
+}
