@@ -118,10 +118,10 @@ the new network on a different opening order.
 ## Deviations and disclosures
 
 1. **A match was played for a run whose integer export was refused.** The driver did not stop `r2-lc0-l070-long` before its screening
-   match; `r2-lc0-l070-long_int.bin` did not exist, the engine (which leaves the previous evaluator in place when an `EvalFile` cannot be read, `core/docs/uci.md`) played its classic evaluation, and the match was 111/24/465 games
+   match; `r2-lc0-l070-long_int.bin` did not exist, the engine (which leaves the previous evaluator in place when an `EvalFile` cannot be read, `core/docs/uci.md`) played its classic evaluation (checked afterwards: with an unreadable `EvalFile` the core's search output on a test position equals the one with no network and differs from the one with `mixed-l070`), and the match was 111/24/465 games
    (-235 Elo) against `mixed-l070`. That is a result for the classic evaluation, not for the network, and it is **not** used (the run is
    out by the declared rule regardless: its integer export is refused). The raw match stays in `report.json` under that run's
-   `screening`, marked there by the `export_check_int` entry. The driver now skips the match for such a run (`e9b861c`), after the
+   `screening`, and `selection.candidates` there still lists -235 for it with `eligible: false`; `export_check_int` says why. The driver now skips the match for such a run (`e9b861c`), after the
    fact. The Leela-only arm therefore has no valid integer-format measurement; issue 144 asks for one.
 2. **One restart.** The first launch ended with exit code 1 at the confirmation, **before any game was played in it**:
    `run_test.py` refused `--max-pairs` 5,000 because only 4,541 openings remain after the exclusion. The driver was changed to pass
@@ -130,11 +130,27 @@ the new network on a different opening order.
    (what `trained_at_commit` says); later commits changed only the driver and the report.
 3. **Reading of the issue**: "same epochs" is 14; "3 times the epochs" is 42 for all three long runs, including the Leela-only one;
    "10% of the long schedule at a low learning rate" is 4.2 epochs at one tenth of the main rate (declared in `grid.json` before training).
-4. The selection effect: the winner was picked as the best of three valid candidates on the screening openings; the confirmation uses
+4. **`--exclude-log` and `--max-pairs 4541` in the confirmation** are not in the issue's command (`--elo0 0 --elo1 10`); the exclusion
+   was added so that the confirmation plays fresh openings (declared in `grid.json` before any training), and `--max-pairs` is the
+   longest test that exclusion leaves. The test stopped long before that.
+5. **A rehearsal** (`--smoke`: one epoch on a few shards, 3-pair matches at 300 nodes with the declared seeds, throwaway networks) was
+   run before the grid to find driver faults; its folders in the private data folder (`lc0r2smoke_*`) are left in place and nothing of it is reported.
+6. **`r2-best-qat` has no bench figure** (the GPU-side throughput measurement is off for it); its mean epoch throughput is 427k rows/s.
+7. **The last-epoch Lichess loss is noisy**: in the three mixed runs it rises 5 to 6% over the previous epoch (for example 0.01497 to
+   0.01579 for `r2-mixed-l070-long`) and the table reports that final value. The tie-break that uses it was not needed.
+8. The selection effect: the winner was picked as the best of three valid candidates on the screening openings; the confirmation uses
    other openings but the same pool of 5,120.
-5. The quantisation-aware fine-tune's forward pass is the integer format's arithmetic written in float (a unit test checks that it
+9. The quantisation-aware fine-tune's forward pass is the integer format's arithmetic written in float (a unit test checks that it
    equals the rounded float network and that the QAT-trained network exports with a smaller rounding error than the same network
    without it); the final centipawn rounding of the integer format (nearest) is not modelled.
+
+## Does the Leela proportion need its own arm?
+
+The Leela share is 82.8% here against 67.4% in round 1 (the files tripled in number from 41 to 100 while the Lichess rows did not
+change). My view is that it is worth one, but not as another run of this grid: the Lichess validation loss of the mixed runs (0.0158) is above
+round 1's 0.0140, so the share of Lichess rows changed what the network learns about them, and whether that matters for strength is
+a hypothesis these runs cannot test. A match of `r2-mixed-l070-long` against a run with the Lichess rows repeated 2 to 3 times per epoch (same Leela rows, same
+schedule) would settle it, and the Leela-only arm (issue 144) is its limit. Not added here (the issue's table is fixed).
 
 ## Provenance
 
