@@ -1108,3 +1108,107 @@ def test_http_review(server):
     gid = service.new_game("white", "p1")["game"]["id"]
     status, body, _ = call(srv, "POST", f"/api/games/{gid}/review", {})
     assert status == 409 and json.loads(body)["error"]["code"] == "no_review"  # this server has no reviewer
+
+
+class FailsOnce:
+    """Raises on its first call, then plays scripted moves: a game it stops can be resumed."""
+
+    name = "fails-once"
+
+    def __init__(self, moves):
+        self.moves = list(moves)
+        self.failed = False
+
+    def new_game(self):
+        pass
+
+    def choose_move(self, board):
+        if not self.failed:
+            self.failed = True
+            raise RuntimeError("first call fails")
+        return chess.Move.from_uci(self.moves.pop(0))
+
+
+def test_a_game_the_opponent_stopped_is_not_reviewed_and_can_be_finished_after_a_take_back():
+    service = analysis_service(None, FailsOnce(["e7e5", "g8f6"]), reviewer=PythonAnalyzer(200))
+    gid = service.new_game("white", "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    assert service.state(gid)["game"]["status"]["reason"] == "opponent_error"
+    with pytest.raises(GameError) as err:  # it can still be resumed, so it is not over for good
+        service.start_review(gid)
+    assert err.value.code == "game_resumable"
+    service.takeback(gid)
+    service.move(gid, "e2e4", ply=0)
+    assert service.wait_idle(gid)
+    service.move(gid, "g1f3", ply=2)
+    assert service.wait_idle(gid)
+    service.resign(gid)
+    state = service.state(gid)  # must not fail
+    assert ucis(state) == ["e2e4", "e7e5", "g1f3", "g8f6"] and state["game"]["review"] is None
+    service.start_review(gid)
+    service._games[gid].review.thread.join(60)
+    review = service.state(gid)["game"]["review"]
+    assert review["state"] == "done" and len(review["positions"]) == 5 and len(review["moves"]) == 4
+    service.close()
+
+
+def test_a_change_to_the_moves_cancels_and_drops_a_review_in_progress():
+    # Should a review ever exist for a game whose moves then change, the change drops it.
+    gated = FakeAnalyzer(gated=True)
+    service = analysis_service(None, Scripted(["f2f3", "g2g4"]), reviewer=gated)
+    gid = finished_game(service)
+    service.start_review(gid)
+    game = service._games[gid]
+    review = game.review
+    assert gated.entered.acquire(timeout=5)  # the review is analysing the first position
+    game.ended = "opponent_error"  # as if the game could be resumed
+    service.takeback(gid)
+    assert game.review is None and review.cancel.is_set()
+    gated.go.release()
+    review.thread.join(10)
+    assert not review.thread.is_alive() and len(gated.calls) == 1
+    assert service.state(gid)["game"]["review"] is None
+    service.close()
+
+
+def test_a_review_that_does_not_match_the_moves_is_discarded_not_indexed():
+    service = analysis_service(None, Scripted(["f2f3", "g2g4"]), reviewer=PythonAnalyzer(200))
+    gid = finished_game(service)
+    service.start_review(gid)
+    game = service._games[gid]
+    game.review.thread.join(60)
+    game.review.boards.pop()  # a review one position short of the game
+    game.review.evals.pop()
+    game.review.cache = None
+    assert service.state(gid)["game"]["review"] is None  # discarded, no IndexError
+    service.close()
+
+
+def test_the_temporary_network_folder_is_removed_on_sigterm(tmp_path):
+    import os
+    import signal
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    serve2 = load_launcher()
+    if not serve2.CORE_BINARY.is_file():
+        pytest.skip("the compiled core is not built, so no network is exported")
+    env = dict(os.environ, TMPDIR=str(tmp_path))  # the launcher's temporary folder goes here, and only here
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(serve2.__file__)), "--port", "0", "--player", "builtin:greedy", "--no-eval"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
+    )
+    try:
+        for line in proc.stdout:
+            if line.startswith("chessbot play interface 2:"):
+                break
+        assert list(tmp_path.glob("chessbot-web2-net-*")), "the network was not exported"
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0
+    assert not list(tmp_path.glob("chessbot-web2-net-*"))
