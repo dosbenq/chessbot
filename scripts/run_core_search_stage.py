@@ -734,10 +734,10 @@ STAGE1_POSITIONS = REPO_ROOT / "results" / "core-search" / "stage-1" / "position
 UCI_OPTION = {"selective": "Selective", "see": "QsSee", "delta": "QsDelta", "deltachecks": "QsDeltaChecks",
               "rfp": "Rfp", "futility": "Futility", "lmp": "Lmp", "checkext": "CheckExt",
               "malus": "HistoryMalus", "counter": "CounterMove", "conthist": "ContHistory",
-              "seeorder": "SeeOrder", "threat": "ThreatOrder"}
+              "seeorder": "SeeOrder", "threat": "ThreatOrder", "pvs": "Pvs"}
 # Every option added since the engine's first search, switched off explicitly by the identity check.
 OFF_OPTIONS = ["Rfp", "Futility", "Lmp", "CheckExt", "QsDeltaChecks", "HistoryMalus", "CounterMove",
-               "ContHistory", "SeeOrder", "ThreatOrder"]
+               "ContHistory", "SeeOrder", "ThreatOrder", "Pvs"]
 # Baseline of the stage 3 measurements (the product decision after stage 2b).
 STAGE3_BASE = "selective,see,rfp,futility,checkext"
 

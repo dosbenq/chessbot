@@ -104,6 +104,12 @@ struct SearchOptions {
     // threat_order: a quiet move of a piece attacked by a cheaper piece, or attacked and undefended,
     // to a square where it is not in the same danger, is ordered ahead of the other quiet moves.
     bool threat_order = false;
+    // Principal variation search, issue #89. Off by default; with it off the search is exactly what
+    // it was before it existed. After the first move searched at a node, each later move is first
+    // searched with the null window (alpha, alpha + 1) and, when that scores inside (alpha, beta),
+    // searched again with the full window at full depth; at the root and at internal nodes. A late-move
+    // reduction keeps its reduced null-window probe first; see the comments in search.cpp.
+    bool pvs = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
@@ -124,6 +130,12 @@ struct OrderStats {
     std::uint64_t cutoff_nodes = 0;  // nodes with a cut-off by a move
     std::uint64_t first_move_cuts = 0; // ... where the first move in the order was that move
     std::uint64_t cut_index_sum = 0; // sum over cut-off nodes of the index of the cutting move (0 = first)
+    // Pvs (issue #89): null-window searches at full depth made by the option (after the first move of a
+    // node whose window is wider than one), and how many of them scored inside the window and were
+    // searched again with the full window. A reduced probe that is searched again at full depth with
+    // the same null window counts as a scout too.
+    std::uint64_t pvs_scouts = 0;
+    std::uint64_t pvs_researches = 0;
 };
 extern OrderStats order_stats;
 // With order_trace_on, every main-search node that orders its moves appends "E ply depth prev_piece
