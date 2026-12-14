@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "opponent_scale": "Stockfish UCI_Elo",
+  "opponent_version": "Stockfish 19",
+  "subject_spec": "uci:chessbot-core@nodes=5000",
+  "opponent_profile": "uci:stockfish@nodes=100000@UCI_LimitStrength=true@Threads=1@Hash=16",
+  "levels": [
+    {
+      "level": 1400,
+      "games": 100,
+      "score_95": {
+        "estimate": 0.775,
+        "low": 0.691,
+        "high": 0.859,
+        "method": "opening-pair t interval, Hoeffding for zero variance"
+      },
+      "rating_on_opponent_scale_95": {
+        "estimate": 1614.8,
+        "low": 1539.8,
+        "high": 1713.9
+      }
+    },
+    {
+      "level": 1600,
+      "games": 200,
+      "score_95": {
+        "estimate": 0.3725,
+        "low": 0.3029,
+        "high": 0.4421,
+        "method": "opening-pair t interval, Hoeffding for zero variance"
+      },
+      "rating_on_opponent_scale_95": {
+        "estimate": 1509.4,
+        "low": 1455.2,
+        "high": 1559.6
+      }
+    },
+    {
+      "level": 1900,
+      "games": 100,
+      "score_95": {
+        "estimate": 0.185,
+        "low": 0.1107,
+        "high": 0.2593,
+        "method": "opening-pair t interval, Hoeffding for zero variance"
+      },
+      "rating_on_opponent_scale_95": {
+        "estimate": 1642.4,
+        "low": 1538.0,
+        "high": 1717.7
+      }
+    }
+  ],
+  "strongest_level_beaten": 1400,
+  "weakest_level_lost_to": 1600,
+  "crossing_50_95": {
+    "estimate": 1536.6,
+    "low": 1510.4,
+    "high": 1567.4,
+    "method": "opening-aligned weighted bootstrap, linear interpolation",
+    "samples": 2000,
+    "ambiguous": 0,
+    "unbracketed_low": 0,
+    "unbracketed_high": 0
+  }
+}
