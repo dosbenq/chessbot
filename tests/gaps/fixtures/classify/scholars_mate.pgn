@@ -1,0 +1,10 @@
+[Event "Hand-made test game"]
+[Site "-"]
+[Date "2026.01.01"]
+[White "First Player"]
+[Black "Second Player"]
+[Result "1-0"]
+[TimeControl "300+0"]
+
+1. e4 {[%clk 0:04:58]} e5 {[%clk 0:04:57]} 2. Bc4 {[%clk 0:04:55]} Nc6 {[%clk 0:04:51]}
+3. Qh5 {[%clk 0:04:50]} Nf6 {[%clk 0:04:40]} 4. Qxf7# {[%clk 0:04:47]} 1-0

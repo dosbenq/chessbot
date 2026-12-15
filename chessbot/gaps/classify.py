@@ -5,19 +5,20 @@ that also held are kept in ``Gap.also``):
 
 1. ``time_trouble``: the player had less than 10% of the starting time left on
    the clock after the move (``%clk`` and ``TimeControl`` from the PGN).
-2. ``threw_away_win``: the player's expected score was at least 0.85 before the
-   move and either fell below 0.70 with it, or the player did not win the game.
-3. ``hung_piece``: the move left a piece en prise (the engine's reply takes it at
+2. ``hung_piece``: the move left a piece en prise (the engine's reply takes it at
    once and wins at least two pawns of material by exchange), or the engine's
    best move was a capture that wins at least two pawns by exchange.
-4. ``missed_tactic``: the engine's best move mates in one, or mates in two along
+3. ``missed_tactic``: the engine's best move mates in one, or mates in two along
    its own line checked on the board, or creates a fork, pin, skewer or
    discovered attack and its line wins material; or the move played allowed the
    opponent such a tactic and the punishing line wins material with it.
-5. ``king_safety``: the punishing line mates on the board, or the move weakened
-   the king (a pawn of the king's shelter moved, the king stepped out without
-   castling, or castling was given up) and the punishing line then checks the
-   king or captures next to it.
+4. ``king_safety``: the punishing line mates on the board, or the move weakened
+   the king (a pawn of the king's shelter moved, or the king stepped out without
+   castling) and the punishing line then checks the king or captures next to it.
+5. ``threw_away_win``: the player's expected score was at least 0.85 before the
+   move and either fell below 0.70 with it, or the player did not win the game.
+   Coming after the concrete causes, it names the winning positions that were
+   spoiled without a hung piece, tactic or king attack to show for it.
 6. ``opening_trouble``: the move was made within the first 12 full moves.
 7. ``other``: none of the above was verified.
 
@@ -37,7 +38,7 @@ from chessbot.gaps.analyse import MoveRecord
 from chessbot.web2.explain import Fact, Line, exchange_gain, explain_move
 
 #: The gap types in order of precedence; "other" is last and only used when no other holds.
-GAP_TYPES = ("time_trouble", "threw_away_win", "hung_piece", "missed_tactic", "king_safety",
+GAP_TYPES = ("time_trouble", "hung_piece", "missed_tactic", "king_safety", "threw_away_win",
              "opening_trouble", "other")
 #: Less than this share of the starting time left after the move is time trouble.
 TIME_TROUBLE_SHARE = 0.10
@@ -96,7 +97,11 @@ def _context(record: MoveRecord) -> _Context:
     better = Line.from_ucis(board, record.best_line)
     reply = Line.from_ucis(after, record.reply_line)
     label = record.severity if record.severity in ("mistake", "blunder") else "mistake"
-    explanation = explain_move(board, move, label, record.before, record.after, record.best_line, record.reply_line)
+    try:
+        explanation = explain_move(board, move, label, record.before, record.after, record.best_line,
+                                   record.reply_line)
+    except Exception:  # facts that cannot be built are not stated: the move is labelled from what remains
+        explanation = None
     facts = explanation.facts if explanation is not None else []
     played = [f for f in facts if f.side == "played"]
     better_facts = [f for f in facts if f.side == "better"]
@@ -236,8 +241,8 @@ def _opening_trouble(c: _Context) -> str | None:
     return f"{c.record.san} on move {c.record.move_number} cost {c.record.drop:.2f} of the expected score{extra}."
 
 
-RULES = (("time_trouble", _time_trouble), ("threw_away_win", _threw_away_win), ("hung_piece", _hung_piece),
-         ("missed_tactic", _missed_tactic), ("king_safety", _king_safety), ("opening_trouble", _opening_trouble))
+RULES = (("time_trouble", _time_trouble), ("hung_piece", _hung_piece), ("missed_tactic", _missed_tactic),
+         ("king_safety", _king_safety), ("threw_away_win", _threw_away_win), ("opening_trouble", _opening_trouble))
 
 
 def classify_move(record: MoveRecord) -> Gap:
