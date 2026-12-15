@@ -130,6 +130,8 @@ struct Engine {
     // Deeper selective search: check options (0 or 1) and the fixed table's size in MB (0: the
     // reference table).
     std::int64_t lmr_log = 0, null_dynamic = 0, qs_tt = 0, hash_mb = 0;
+    // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
+    std::int64_t endgame_scale = 0;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -162,6 +164,7 @@ struct Engine {
             {Option::Check, "NullDynamic", &null_dynamic, 0, 0, 1},
             {Option::Spin, "Hash", &hash_mb, 0, 0, 4096},
             {Option::Check, "QsTt", &qs_tt, 0, 0, 1},
+            {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -187,6 +190,7 @@ struct Engine {
         options.null_dynamic = null_dynamic != 0;
         options.hash_mb = static_cast<int>(hash_mb);
         options.qs_tt = qs_tt != 0;
+        options.endgame_scale = endgame_scale != 0;
         options.evaluator = network.get();
         return options;
     }

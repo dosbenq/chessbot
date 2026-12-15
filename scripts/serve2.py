@@ -41,7 +41,8 @@ CORE_BINARY = ROOT / "core" / "chessbot-core"
 SHIPPED_NETWORK = ROOT / "chessbot" / "nn" / "weights" / "eval_net.npz"
 #: The core's recorded baseline options, used with the shipped network.
 CORE_BASELINE_OPTIONS = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True,
-                         "LmrLog": True, "NullDynamic": True, "Hash": 64, "Pvs": True, "SeeOrder": True}
+                         "LmrLog": True, "NullDynamic": True, "Hash": 64, "Pvs": True, "SeeOrder": True,
+                         "EndgameScale": True}
 CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
 PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
 CORE_REVIEW_NODES = 200_000  # game review, compiled core

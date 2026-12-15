@@ -126,6 +126,9 @@ struct SearchOptions {
     int hash_mb = 0;
     // qs_tt (needs hash_mb > 0): the capture search probes and stores the fixed table too.
     bool qs_tt = false;
+    // EndgameScale: the static evaluation is scaled towards 0 where the side it favours cannot or
+    // can hardly win (core/endgame_scale.hpp). Off by default; with it off nothing changes.
+    bool endgame_scale = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

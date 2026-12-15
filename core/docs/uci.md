@@ -108,6 +108,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `NullDynamic` | check | false | with `Selective`: the null move's reduction grows with depth and with the margin of the static evaluation over beta |
 | `Hash` | spin 0..4096 | 0 | 0: the reference transposition table (wiped when it holds 500,000 entries); above 0, a fixed table of that many MB, never wiped during a search |
 | `QsTt` | check | false | with `Hash` above 0: the capture search probes and stores the table too |
+| `EndgameScale` | check | false | the static evaluation (classic or network, where the search takes it) is scaled towards 0 when the side it favours cannot or can hardly win: no pawns and a small material edge, lone minor, two knights, wrong-coloured bishop with rook pawns, king and rook pawn against a king in the corner, opposite-coloured bishops (half), one pawn against a piece, and a mild pull as the halfmove clock rises; rules in `core/endgame_scale.hpp` |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).

@@ -37,6 +37,8 @@ BASELINE_OPTIONS: dict[str, object] = {
     # Deeper selective search: log-table reductions, depth-dependent null move, a fixed 64 MB table,
     # principal variation search and losing captures ordered after quiet moves.
     "LmrLog": True, "NullDynamic": True, "Hash": 64, "Pvs": True, "SeeOrder": True,
+    # Endgame scale factor: draws and hard-to-win endgames scored towards 0.
+    "EndgameScale": True,
 }
 START_TIMEOUT_S = 60.0
 _EOF = object()
