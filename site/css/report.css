@@ -542,5 +542,10 @@
     scrollbar-width: none;
   }
   .gallery .gallery-list::-webkit-scrollbar { display: none; }
+  .gallery .gallery-list:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: var(--focus-offset);
+    border-radius: var(--radius-md);
+  }
   .pos { scroll-snap-align: start; }
 }

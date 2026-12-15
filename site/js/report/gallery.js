@@ -154,5 +154,16 @@ export function buildGallery(listEl, positions) {
     marks.set(list);
     boards.push({ board, marks });
   }
+  // On a phone the list scrolls sideways and nothing inside it can take focus
+  // (the boards are inert), so the list itself becomes a focusable scroller
+  // while, and only while, it overflows. Keyboard users then scroll it with the
+  // arrow keys; on a wide screen it stays out of the tab order.
+  listEl.setAttribute('aria-label', 'Positions, scroll sideways');
+  const syncScroller = () => {
+    if (listEl.scrollWidth > listEl.clientWidth + 1) listEl.tabIndex = 0;
+    else listEl.removeAttribute('tabindex');
+  };
+  syncScroller();
+  new ResizeObserver(syncScroller).observe(listEl);
   return boards;
 }

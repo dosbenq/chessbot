@@ -134,7 +134,21 @@ test('390 px: nothing overflows the page sideways', { skip }, async () => {
   // The positions scroll sideways inside their own strip instead.
   const strip = await page.$eval('.gallery-list', (l) => ({ scroll: l.scrollWidth, client: l.clientWidth }));
   assert.ok(strip.scroll > strip.client);
+  // ...and that strip can be reached and scrolled from the keyboard.
+  const focus = await page.$eval('.gallery-list', (l) => ({ tab: l.tabIndex, label: l.getAttribute('aria-label') }));
+  assert.equal(focus.tab, 0);
+  assert.ok(focus.label);
+  await page.focus('.gallery-list');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.gallery-list').scrollLeft > 0);
   assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('wide screen: the positions list is not a tab stop', { skip }, async () => {
+  const { ctx, page } = await open('?open=all');
+  await page.waitForSelector('.pos .cb-board');
+  assert.equal(await page.$eval('.gallery-list', (l) => l.hasAttribute('tabindex')), false);
   await ctx.close();
 });
 
