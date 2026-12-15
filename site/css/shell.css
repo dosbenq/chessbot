@@ -314,7 +314,7 @@
   grid-template-columns: var(--space-4) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
-  min-height: var(--space-12);
+  min-height: var(--space-10);
   border-top: var(--border-width) solid var(--divider);
   font-size: var(--text-md);
   color: var(--ink-subtle);
@@ -346,7 +346,7 @@
 .step[data-state="done"] { color: var(--ink-muted); }
 .step[data-state="failed"] { color: var(--danger); }
 
-.findings { margin-top: var(--space-10); }
+.findings { margin-top: var(--space-8); }
 
 .findings-head {
   display: flex;
@@ -363,7 +363,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1) var(--space-4);
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0 var(--space-3);
   border-top: var(--border-width) solid var(--divider);
   animation: gf-arrive var(--dur-panel) var(--ease-enter) both;
 }
@@ -580,6 +580,7 @@
   .entry-row { flex-direction: column; }
   .entry-go { width: 100%; height: var(--target-comfort); }
   .actions .btn { height: var(--target-comfort); flex: 1 1 0; }
+  .caption-reset { height: var(--control-height); }
   .result { grid-template-columns: var(--space-6) minmax(0, 1fr); }
   .result-count { grid-row: auto; grid-column: 2; line-height: var(--leading-sm); }
   .outcome-title-row { align-items: flex-start; }

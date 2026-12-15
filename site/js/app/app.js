@@ -225,7 +225,13 @@ function setBusy(on) {
 let runs = 0;
 
 async function start(username, adapterOptions = ui.adapterOptions) {
+  // Answer the press in this frame; the adapter loads while the label already says so.
+  const token = {};
+  ui.run = token;
+  setBusy(true);
+  setState('submitting');
   const adapter = await createAdapter(adapterOptions);
+  if (ui.run !== token) return null;
   const run = {
     id: ++runs,
     username,
@@ -241,8 +247,6 @@ async function start(username, adapterOptions = ui.adapterOptions) {
     finished: false,
   };
   ui.run = run;
-  setBusy(true);
-  setState('submitting');
   const now = () => (adapter.now ? adapter.now() : performance.now());
   run.now = now;
   adapter
