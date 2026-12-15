@@ -40,6 +40,9 @@ mkdir -p "$out"
 
 # The defining flags of core/build.sh (-std=c++17 -O3 -DNDEBUG -ffp-contract=off) and then
 # what WebAssembly needs:
+#   -msimd128            128-bit SIMD (every current browser and Node 16+): the compiler
+#                        vectorises the network's integer sums, about twice the speed. Integer
+#                        arithmetic, so the results are the same (the parity test checks).
 #   -fwasm-exceptions    the search stops at its node limit by throwing; native exceptions keep
 #                        that fast (Emscripten's default would abort on any throw).
 #   STACK_SIZE=8MB       the native default stack; the search recurses (Emscripten's is 64 KB).
@@ -50,7 +53,7 @@ mkdir -p "$out"
 #                        EvalFile, exactly as the native engine reads a file.
 # shellcheck disable=SC2086
 em++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra -Wpedantic \
-    -fwasm-exceptions \
+    -msimd128 -fwasm-exceptions \
     ${CORE_WASM_EXTRA_FLAGS:-} \
     $sources "$core/wasm/wasm_api.cpp" \
     -sSTACK_SIZE=8MB -sINITIAL_MEMORY=32MB -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2GB \
