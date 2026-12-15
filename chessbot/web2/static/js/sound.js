@@ -27,7 +27,16 @@ export function unlock() {
     }
   }
   if (ctx.state === 'suspended') ctx.resume();
+  if (!warmed) { // a silent blip on the first gesture: the output is running before the first move
+    warmed = true;
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    src.connect(master);
+    src.start();
+  }
 }
+
+let warmed = false;
 
 onChange((key, value) => {
   if (key === 'volume' && master) master.gain.setTargetAtTime(value, ctx.currentTime, 0.01);

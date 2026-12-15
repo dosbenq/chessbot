@@ -148,6 +148,16 @@ SIGTERM.
     player's clock does not run (it is not the player's move): the player loses no time,
     and the opponent gets no free time. Queued pre-moves are played the instant the held
     reply is applied. The page sends the setting with each new game, move and pre-move.
+* **Smoothness pass (#176).** The speed panel gains the browser's own Event Timing
+  (pointer-down, pointer-up and key press to next paint; median, p90 and worst of the
+  last 50; only inputs of 16 ms or more are reported by the API) and the count and worst
+  of long animation frames (long tasks where unsupported). Changes: the audio output is
+  warmed with a silent blip on the first gesture; a server answer that only confirms the
+  move already drawn leaves the board and its marks alone; piece images are decoded at
+  load; no transition is longer than 50 ms outside the glide; the speed panel does no work
+  while hidden. Already so: the move list is updated incrementally, no transition is on
+  `all`, the board has `touch-action: none` and the document-level listeners are not
+  blocking. Before and after numbers: see the pull request.
 * **Pre-move promotion (decision).** A pre-move promotion does not open the picker,
   because the opponent's reply could arrive while it is open. It promotes to the
   piece chosen under Settings, "Pre-moves promote to" (a queen by default). The

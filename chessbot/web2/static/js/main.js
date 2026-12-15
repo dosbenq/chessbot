@@ -377,6 +377,7 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   if (S.game && game.id !== S.game.id) return; // a late answer about another game
   if (!force && state.version <= S.version) return;
   const before = S.game;
+  const hadPending = !!S.pending;
   S.game = game;
   S.version = state.version;
   S.gone = false;
@@ -419,7 +420,7 @@ function receive(state, { force = false, receivedAt = null } = {}) {
       announce(`Pre-move ${name} dropped.`);
     }
   }
-  syncQueue();
+  const queueChanged = syncQueue();
 
   // Sounds and animation hints for moves that are new to this page.
   const h = game.history;
@@ -470,6 +471,9 @@ function receive(state, { force = false, receivedAt = null } = {}) {
       S.stepTimer = 0;
       board.setPosition(liveFen(), { hints: moveHints(b.uci, b.san), kind: 'step' });
     }, first);
+  } else if (hadPending && !S.pending && !fresh.length && !queueChanged && !S.note && S.viewPly === null) {
+    // The server only confirms what is already drawn: the board and its marks are left alone.
+    renderPanels();
   } else {
     render({ hints, kind: fresh.length ? 'opponent' : 'view' });
   }
@@ -1079,6 +1083,7 @@ window.addEventListener('online', () => S.stream && S.stream.poke());
 
 let perfFrame = 0;
 perf.onUpdate(() => {
+  if (!settings.showPerf) return; // the panel is hidden: nothing to draw
   if (!perfFrame) perfFrame = requestAnimationFrame(() => { perfFrame = 0; ui.drawPerf(); });
 });
 

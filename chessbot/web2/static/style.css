@@ -349,7 +349,7 @@ svg.drawings .ring { fill: none; stroke: rgba(30, 140, 70, .75); stroke-width: .
 
 button.primary, button.danger, .row button, .typed button, .banner-actions button {
   border: 1px solid var(--line); background: var(--panel-2); padding: 8px 14px; border-radius: 10px; cursor: pointer; font-weight: 600;
-  transition: background .15s, border-color .15s, transform .05s;
+  transition: background 50ms, border-color 50ms, transform 50ms;
 }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: default; }
@@ -436,7 +436,7 @@ dialog::backdrop { background: rgba(10, 10, 14, .45); backdrop-filter: blur(2px)
 .mini .pc.empty::before { content: none; }
 .style-live { display: flex; justify-content: center; margin: 14px 0 4px; }
 .style-live .mini { --cell: min(64px, calc((100vw - 70px) / 6)); }
-.swatch, .piece-set { transition: border-color .12s, transform .12s; }
+.swatch, .piece-set { transition: border-color 50ms, transform 50ms; }
 .swatch:hover, .piece-set:hover { border-color: color-mix(in srgb, var(--focus) 45%, var(--line)); }
 .style-pill { display: inline-flex; align-items: center; gap: 5px; }
 .style-pill + .pill { margin-left: 6px; }
@@ -454,7 +454,7 @@ kbd { font: 600 12px var(--mono); border: 1px solid var(--line); border-bottom-w
   flex: none; margin-left: 8px; min-width: 76px; padding: 4px 10px; border-radius: 8px; text-align: right;
   font: 700 19px/1.2 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
   background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line);
-  transition: background .15s, color .15s;
+  transition: background 50ms, color 50ms;
 }
 .clock.running { background: var(--panel); color: var(--ink); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .clock.low { color: var(--bad); }

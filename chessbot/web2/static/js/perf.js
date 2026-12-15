@@ -14,6 +14,13 @@
 //   dragDropped: frames missed while a piece was held and dragged.
 //   evaluation: the server's time for the evaluation bar's last value (its own
 //               thread and engine, so it never sits on the move path).
+//   Pointer down / up / key press (the browser's own Event Timing API): from the
+//               input to the next paint, as the browser measures it. The API only
+//               reports events that took 16 ms or longer, so the count n is the
+//               number of slow ones; no entries means every input was painted in
+//               under a frame (or the browser has no Event Timing).
+//   Long frames : long animation frames (or, in browsers without them, long tasks,
+//               50 ms or more) seen since the page loaded; worst and count.
 // A frame is counted when its requestAnimationFrame callback runs, just before
 // the browser paints what was changed for it; performance.now() is read inside
 // the callback (its argument is the frame's start, which can be earlier).
@@ -21,14 +28,15 @@
 const LIMIT = 200;
 const samples = {
   move: [], drag: [], click: [], typed: [], thinking: [], delivery: [], drawing: [], dropped: [], evaluation: [],
-  lift: [], dragDropped: [], dragFrames: [],
+  lift: [], dragDropped: [], dragFrames: [], evDown: [], evUp: [], evKey: [], longFrames: [],
 };
+const LIMITS = { evDown: 50, evUp: 50, evKey: 50, longFrames: 50 }; // the last 50 of each
 const listeners = new Set();
 
 function record(kind, value) {
   const list = samples[kind];
   list.push(value);
-  if (list.length > LIMIT) list.shift();
+  if (list.length > (LIMITS[kind] || LIMIT)) list.shift();
   for (const fn of listeners) fn();
 }
 
@@ -127,6 +135,25 @@ export function summary() {
 
 export function onUpdate(fn) {
   listeners.add(fn);
+}
+
+// The browser's own measures, where they exist.
+const KINDS = { pointerdown: 'evDown', pointerup: 'evUp', keydown: 'evKey', keyup: 'evKey' };
+function observe(type, options, handle) {
+  try {
+    if (!(PerformanceObserver.supportedEntryTypes || []).includes(type)) return false;
+    new PerformanceObserver((list) => list.getEntries().forEach(handle)).observe({ type, ...options });
+    return true;
+  } catch {
+    return false;
+  }
+}
+observe('event', { durationThreshold: 16 }, (e) => {
+  const kind = KINDS[e.name];
+  if (kind) record(kind, e.duration); // start of the input to the next paint
+});
+if (!observe('long-animation-frame', {}, (e) => record('longFrames', e.duration))) {
+  observe('longtask', {}, (e) => record('longFrames', e.duration));
 }
 
 // For checking by hand from the browser console.
