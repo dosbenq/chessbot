@@ -113,10 +113,11 @@ def test_since_skips_older_months_and_games():
 
 
 def test_unknown_user_raises_clear_error():
-    fetch = FakeFetch({})
+    url = "https://api.chess.com/pub/player/no_such_player/games/archives"
+    fetch = FakeFetch({}, errors={url: [Response(404, fixture("not-found.json"))]})
     with pytest.raises(UserNotFound):
         import_games("no_such_player", fetch=fetch, now=NOW)
-    assert fetch.calls == ["https://api.chess.com/pub/player/no_such_player/games/archives"]
+    assert fetch.calls == [url]
 
 
 def test_empty_archives_give_no_games():
