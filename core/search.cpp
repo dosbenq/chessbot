@@ -3,6 +3,7 @@
 #include "see.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,7 @@ std::uint64_t eval_state_checks = 0;
 #endif
 #ifdef CORE_ORDER_STATS
 OrderStats order_stats;
+bool search_stats_to_stderr = false;
 bool order_trace_on = false;
 std::vector<std::string> order_trace;
 #endif
@@ -79,6 +81,24 @@ constexpr int lmr_first = 3;
 constexpr int lmr_deep_first = 6;
 constexpr int lmr_deep_min_depth = 4;
 
+// LmrLog: the reduction of the n-th move (n from 1) at depth d is lmr_base + ln d * ln n / lmr_divisor
+// (rounded down), less one for a killer, less one on the principal line and, with the bounded history
+// of HistoryMalus, less (more) one per lmr_history_step of good (bad) history, then capped so the
+// reduced search keeps at least one ply. Quiet moves and captures that lose material by static
+// exchange are reduced; never a capture that does not lose material, a promotion, a move that gives
+// check, or any move at a node in check. The first move (the first two on the principal line) is
+// never reduced. A reduced probe that beats alpha is searched at full depth with the null window,
+// and only then, if inside (alpha, beta), with the full window.
+constexpr double lmr_base = 0.75;
+constexpr double lmr_divisor = 2.25;
+constexpr int lmr_history_step = 8192;
+// NullDynamic: the pass is searched to depth - (null_dyn_base + depth / null_dyn_div +
+// min(null_dyn_eval_max, (eval - beta) / null_dyn_eval_step)) instead of depth - 3.
+constexpr int null_dyn_base = 3;
+constexpr int null_dyn_div = 3;
+constexpr int null_dyn_eval_step = 200;
+constexpr int null_dyn_eval_max = 3;
+
 constexpr std::array<int, 7> order_value{0, 1, 3, 3, 5, 9, 100};
 constexpr int tt_move_score = 10'000'000;
 constexpr int capture_base = 1'000'000;
@@ -135,6 +155,147 @@ struct KeyHash {
 };
 
 enum class Bound { exact, lower, upper };
+
+// ------------------------------------------------------------------ the fixed table (Hash > 0)
+// A 64-bit hash of every field of the key. The table keeps the whole hash in each entry as its
+// check, so two positions share an entry only if their 64-bit hashes are equal (the table move is
+// only ever compared with the legal moves of the node, so even then nothing illegal is played).
+std::uint64_t key_hash64(const Key& key) {
+    // One multiply per field, then a full avalanche of the result.
+    std::uint64_t hash = 0x9e3779b97f4a7c15ULL;
+    const auto mix = [&hash](std::uint64_t field) {
+        hash = (hash ^ field) * 0xbf58476d1ce4e5b9ULL;
+        hash ^= hash >> 29;
+    };
+    for (int piece = PAWN; piece <= KING; ++piece) {
+        mix(key.pieces[piece]);
+    }
+    mix(key.white);
+    mix(key.rights);
+    mix(static_cast<std::uint64_t>(2 * (key.ep + 1) + key.turn));
+    hash = (hash ^ (hash >> 32)) * 0x94d049bb133111ebULL;
+    return hash ^ (hash >> 29);
+}
+
+// One entry, 16 bytes. depth 0 is a capture-search result, 1 and up the main search.
+struct TtEntry {
+    std::uint64_t check;
+    std::int16_t score;
+    std::int16_t eval; // tt_no_eval when unknown
+    std::uint16_t move; // from | to << 6 | promotion << 12; 0 for none
+    std::int8_t depth;
+    std::uint8_t bound; // 0 empty, 1 exact, 2 lower, 3 upper
+};
+static_assert(sizeof(TtEntry) == 16, "a table entry is 16 bytes");
+constexpr int tt_bucket_size = 4;
+struct TtBucket {
+    TtEntry entries[tt_bucket_size];
+};
+constexpr std::int16_t tt_no_eval = std::numeric_limits<std::int16_t>::min();
+
+class FixedTable {
+public:
+    explicit FixedTable(int megabytes) {
+        const std::size_t bytes = static_cast<std::size_t>(megabytes) << 20;
+        count_ = std::max<std::size_t>(1, bytes / sizeof(TtBucket));
+        // calloc: the zeroed pages are mapped on first use, so an unused table costs nothing.
+        buckets_.reset(static_cast<TtBucket*>(std::calloc(count_, sizeof(TtBucket))));
+        if (!buckets_) {
+            throw std::bad_alloc();
+        }
+    }
+
+    // The entry for `hash`, or null.
+    const TtEntry* probe(std::uint64_t hash) const {
+        const TtBucket& bucket = buckets_[index(hash)];
+        for (const TtEntry& entry : bucket.entries) {
+            if (entry.check == hash && used(entry)) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
+
+    // Replacement: the entry of the same position if there is one (see below; its move and evaluation
+    // are kept when the new result has none);
+    // otherwise an empty entry, otherwise the shallowest of the bucket (the first on ties).
+    void store(std::uint64_t hash, int depth, Bound bound, int score, int eval, Move move) {
+        TtBucket& bucket = buckets_[index(hash)];
+        TtEntry* target = nullptr;
+        for (TtEntry& entry : bucket.entries) {
+            if (used(entry) && entry.check == hash) {
+                target = &entry;
+                break;
+            }
+        }
+        if (target) {
+            // A capture-search result never replaces a main-search one; otherwise the old entry
+            // stays only when it is deeper by more than two plies and the new result is a bound.
+            if ((depth == 0 && target->depth > 0) || (bound != Bound::exact && target->depth > depth + 2)) {
+                return;
+            }
+            if (move == Move{} && target->move) {
+                move = decode(target->move);
+            }
+            if (eval == tt_no_eval) {
+                eval = target->eval;
+            }
+        } else {
+            for (TtEntry& entry : bucket.entries) {
+                if (!used(entry)) {
+                    target = &entry;
+                    break;
+                }
+                if (!target || entry.depth < target->depth) {
+                    target = &entry;
+                }
+            }
+        }
+        target->check = hash;
+        target->score = static_cast<std::int16_t>(score);
+        target->eval = static_cast<std::int16_t>(eval);
+        target->move = encode(move);
+        target->depth = static_cast<std::int8_t>(std::min(depth, 127));
+        target->bound = static_cast<std::uint8_t>(bound == Bound::exact ? 1 : bound == Bound::lower ? 2 : 3);
+    }
+
+    std::size_t capacity() const { return count_ * tt_bucket_size; }
+    // The number of entries in use (measurement builds: a table that is never wiped stays full).
+    std::size_t filled() const {
+        std::size_t total = 0;
+        for (std::size_t i = 0; i < count_; ++i) {
+            for (const TtEntry& entry : buckets_[i].entries) {
+                total += used(entry);
+            }
+        }
+        return total;
+    }
+
+    static Bound bound_of(const TtEntry& entry) {
+        return entry.bound == 1 ? Bound::exact : entry.bound == 2 ? Bound::lower : Bound::upper;
+    }
+    static Move decode(std::uint16_t packed) {
+        if (!packed) return Move{};
+        return Move{packed & 63, (packed >> 6) & 63, (packed >> 12) & 7};
+    }
+    static std::uint16_t encode(Move move) {
+        if (move == Move{}) return 0;
+        return static_cast<std::uint16_t>(move.from | move.to << 6 | move.promotion << 12);
+    }
+
+private:
+    struct Free {
+        void operator()(TtBucket* pointer) const { std::free(pointer); }
+    };
+    std::unique_ptr<TtBucket[], Free> buckets_;
+    std::size_t count_;
+
+    static bool used(const TtEntry& entry) { return entry.bound != 0; }
+    std::size_t index(std::uint64_t hash) const {
+        __extension__ typedef unsigned __int128 wide;
+        return static_cast<std::size_t>((static_cast<wide>(hash) * count_) >> 64);
+    }
+};
 
 struct Entry {
     int depth;
@@ -206,6 +367,9 @@ public:
           see_order_(options.see_order),
           threat_order_(options.threat_order),
           pvs_(options.pvs),
+          lmr_log_(options.selective && options.lmr_log),
+          null_dynamic_(options.null_dynamic),
+          qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
@@ -213,6 +377,17 @@ public:
             keys_.push_back(board.key());
         }
         need_prev_ = counter_move_ || cont_plies_ > 0;
+        if (options.hash_mb > 0) {
+            fixed_ = std::make_unique<FixedTable>(options.hash_mb);
+        }
+        if (lmr_log_) {
+            for (int d = 1; d < 64; ++d) {
+                for (int n = 1; n < 64; ++n) {
+                    lmr_table_[d][n] = static_cast<std::int8_t>(
+                        lmr_base + std::log(static_cast<double>(d)) * std::log(static_cast<double>(n)) / lmr_divisor);
+                }
+            }
+        }
         if (cont_plies_ > 0) {
             cont_[0].assign(2 * cont_size, 0);
             if (cont_plies_ > 1) {
@@ -245,6 +420,10 @@ public:
             }
         }
         result.nodes = nodes_;
+#ifdef CORE_ORDER_STATS
+        order_stats.tt_capacity = fixed_ ? fixed_->capacity() : 0;
+        order_stats.tt_filled = fixed_ ? fixed_->filled() : 0;
+#endif
         return result;
     }
 
@@ -257,6 +436,9 @@ private:
     int cont_plies_;
     bool see_order_, threat_order_;
     bool pvs_; // principal variation search (issue #89)
+    bool lmr_log_, null_dynamic_, qs_tt_;
+    std::unique_ptr<FixedTable> fixed_; // Hash > 0
+    std::array<std::array<std::int8_t, 64>, 64> lmr_table_{}; // [depth][move number], LmrLog
     bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
     // The depth of the iteration being searched (CheckExt's cap on extended lines).
     int iter_depth_ = 0;
@@ -394,6 +576,7 @@ private:
     }
 
 #ifdef CORE_ORDER_STATS
+#define CORE_STAT(field) (++order_stats.field)
     std::vector<Move> line_; // the moves from the root to the node being searched (a pass is no_move)
     static void pvs_stat_scout() { ++order_stats.pvs_scouts; }
     static void pvs_stat_research() { ++order_stats.pvs_researches; ++order_stats.pvs_open_researches; }
@@ -420,6 +603,7 @@ private:
         order_trace.push_back("X " + std::to_string(ply) + ' ' + (cut ? move.uci() : std::string("-")));
     }
 #else
+#define CORE_STAT(field) ((void)0)
     static void pvs_stat_scout() {}
     static void pvs_stat_research() {}
     static void pvs_stat_research_done() {}
@@ -688,6 +872,7 @@ private:
     int negamax(const Board& board, int depth, int alpha, int beta, int ply, bool allow_null = true,
                 bool pv = false) {
         visit_node();
+        CORE_STAT(main_nodes);
         check_state(board, ply);
 
         // Path-dependent draws are checked before either the table or the
@@ -717,7 +902,31 @@ private:
         }
 
         Move tt_move = no_move;
-        if (const auto found = table_.find(key); found != table_.end()) {
+        std::uint64_t hash = 0;
+        int tt_eval = tt_no_eval;
+        if (fixed_) {
+            hash = key_hash64(key);
+            CORE_STAT(tt_probes);
+            if (const TtEntry* entry = fixed_->probe(hash)) {
+                CORE_STAT(tt_hits);
+                tt_move = FixedTable::decode(entry->move);
+                tt_eval = entry->eval;
+                if (entry->depth >= depth) {
+                    int score = entry->score;
+                    if (score > mate_bound) {
+                        score -= ply;
+                    } else if (score < -mate_bound) {
+                        score += ply;
+                    }
+                    const Bound bound = FixedTable::bound_of(*entry);
+                    if (bound == Bound::exact || (bound == Bound::lower && score >= beta)
+                        || (bound == Bound::upper && score <= alpha)) {
+                        return score;
+                    }
+                }
+            }
+        } else if (const auto found = (CORE_STAT(tt_probes), table_.find(key)); found != table_.end()) {
+            CORE_STAT(tt_hits);
             const Entry& entry = found->second;
             tt_move = entry.move;
             if (entry.depth >= depth) {
@@ -749,7 +958,7 @@ private:
         int eval = 0;
         const auto node_eval = [&]() {
             if (!have_eval) {
-                eval = static_eval(board);
+                eval = tt_eval != tt_no_eval ? tt_eval : static_eval(board);
                 have_eval = true;
             }
             return eval;
@@ -783,12 +992,19 @@ private:
                 prev_[ply + 1] = PrevMove{};
             }
             line_push(no_move);
-            const int score = -negamax(passed, depth - 1 - null_reduction, -beta, -beta + 1,
+            int null_depth = depth - 1 - null_reduction;
+            if (null_dynamic_) {
+                null_depth = depth - (null_dyn_base + depth / null_dyn_div
+                                      + std::min(null_dyn_eval_max, (eval - beta) / null_dyn_eval_step));
+            }
+            CORE_STAT(null_tries);
+            const int score = -negamax(passed, null_depth, -beta, -beta + 1,
                                        ply + 1, false);
             line_pop();
             rep_floor_ = saved_floor;
             keys_.pop_back();
             if (score >= beta) {
+                CORE_STAT(null_cuts);
                 // A mate found after a pass is not claimed at this distance.
                 // Nothing is stored for a node cut off by the null move.
                 return score > mate_bound ? beta : score;
@@ -834,7 +1050,24 @@ private:
             const Board child = make(board, move);
             const StatePop pop(state_.get()); // covers the reduced probe and the re-search
             int reduction = 0;
-            if (use_lmr && index >= lmr_first && quiet && !move.promotion
+            if (lmr_log_) {
+                if (use_lmr && index >= (pv ? 2u : 1u) && !move.promotion
+                    && (quiet || see(board, move) < 0) && !child.in_check()) {
+                    int r = lmr_table_[std::min(depth, 63)][std::min<std::size_t>(index + 1, 63)];
+                    if (quiet) {
+                        if (move == killers_[ply][0] || move == killers_[ply][1]) {
+                            --r;
+                        }
+                        if (history_malus_) {
+                            r -= history_[board.turn][history_index(move)] / lmr_history_step;
+                        }
+                    }
+                    if (pv) {
+                        --r;
+                    }
+                    reduction = std::clamp(r, 0, depth - 2);
+                }
+            } else if (use_lmr && index >= lmr_first && quiet && !move.promotion
                 && move != killers_[ply][0] && move != killers_[ply][1] && !child.in_check()) {
                 reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
             }
@@ -848,9 +1081,11 @@ private:
             line_push(move);
             if (reduction) {
                 // Reduced probe with a null window; look again at full depth if it beats alpha.
+                CORE_STAT(lmr_reduced);
                 score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
                 if (score > alpha) {
-                    if (scout) {
+                    CORE_STAT(lmr_researched);
+                    if (scout || (lmr_log_ && beta - alpha > 1)) {
                         // Pvs: the order is reduced null window, full-depth null window, full window.
                         score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
                         pvs_stat_scout();
@@ -900,6 +1135,23 @@ private:
         keys_.pop_back();
         trace_exit(ply, alpha >= beta, best_move);
 
+        if (fixed_) {
+            Bound bound = Bound::exact;
+            if (best_score <= original_alpha) {
+                bound = Bound::upper;
+                best_move = no_move;
+            } else if (best_score >= beta) {
+                bound = Bound::lower;
+            }
+            int stored = best_score;
+            if (stored > mate_bound) {
+                stored += ply;
+            } else if (stored < -mate_bound) {
+                stored -= ply;
+            }
+            fixed_->store(hash, depth, bound, stored, have_eval ? eval : tt_no_eval, best_move);
+            return best_score;
+        }
         const auto old = table_.find(key);
         if (old == table_.end() || depth >= old->second.depth) {
             Bound bound = Bound::exact;
@@ -923,11 +1175,41 @@ private:
         return best_score;
     }
 
+    // A mate score relative to the root (`ply` from it) as the table keeps it: relative to the node.
+    static int to_table(int score, int ply) {
+        return score > mate_bound ? score + ply : score < -mate_bound ? score - ply : score;
+    }
+    static int from_table(int score, int ply) {
+        return score > mate_bound ? score - ply : score < -mate_bound ? score + ply : score;
+    }
+
     int quiesce(const Board& board, int alpha, int beta, int ply, int checks, bool horizon) {
         check_state(board, ply);
+        CORE_STAT(q_nodes);
         const bool in_check = board.in_check();
+        // QsTt: any entry for the position (a capture-search result is depth 0) may end the node.
+        std::uint64_t hash = 0;
+        Move tt_move = no_move;
+        int tt_eval = tt_no_eval;
+        const int original_alpha = alpha;
+        if (qs_tt_) {
+            hash = key_hash64(board.key());
+            CORE_STAT(tt_probes);
+            if (const TtEntry* entry = fixed_->probe(hash)) {
+                CORE_STAT(tt_hits);
+                tt_move = FixedTable::decode(entry->move);
+                tt_eval = entry->eval;
+                const int score = from_table(entry->score, ply);
+                const Bound bound = FixedTable::bound_of(*entry);
+                if (bound == Bound::exact || (bound == Bound::lower && score >= beta)
+                    || (bound == Bound::upper && score <= alpha)) {
+                    return score;
+                }
+            }
+        }
         std::vector<Move> moves;
         int best_score;
+        int stand_eval = tt_no_eval;
         if (in_check && checks < max_qcheck_plies) {
             // Standing pat is unavailable in check, so search every evasion.
             moves = board.legal_moves();
@@ -942,8 +1224,15 @@ private:
             if (!in_check && (horizon || checks > 0) && !board.has_legal_move()) {
                 return 0;
             }
-            best_score = static_eval(board);
-            if (ply >= max_ply || best_score >= beta) {
+            best_score = tt_eval != tt_no_eval ? tt_eval : static_eval(board);
+            stand_eval = best_score;
+            if (ply >= max_ply) {
+                return best_score;
+            }
+            if (best_score >= beta) {
+                if (qs_tt_) {
+                    fixed_->store(hash, 0, Bound::lower, to_table(best_score, ply), stand_eval, no_move);
+                }
                 return best_score;
             }
             alpha = std::max(alpha, best_score);
@@ -954,7 +1243,8 @@ private:
         // Only the stand-pat branch prunes: never while in check (evasions or not).
         const bool prune = (qs_see_ || qs_delta_) && !in_check;
         const int stand_pat = best_score;
-        for (const OrderedMove& ordered : order_moves(board, moves, no_move, -1)) {
+        Move best_move = no_move;
+        for (const OrderedMove& ordered : order_moves(board, moves, tt_move, -1)) {
             const Move move = ordered.move;
             if (prune && board.is_capture(move)) {
                 // A pruned move costs no node.
@@ -975,6 +1265,7 @@ private:
             const int score = -quiesce(child, -beta, -alpha, ply + 1, checks, false);
             if (score > best_score) {
                 best_score = score;
+                best_move = move;
                 if (score > alpha) {
                     alpha = score;
                     if (alpha >= beta) {
@@ -982,6 +1273,12 @@ private:
                     }
                 }
             }
+        }
+        if (qs_tt_) {
+            const Bound bound = best_score >= beta ? Bound::lower
+                : best_score > original_alpha ? Bound::exact : Bound::upper;
+            fixed_->store(hash, 0, bound, to_table(best_score, ply), stand_eval,
+                          bound == Bound::upper ? no_move : best_move);
         }
         return best_score;
     }
@@ -996,7 +1293,32 @@ const Evaluator& classic_evaluator() {
 
 Result search(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes,
               const SearchOptions& options) {
+#ifdef CORE_ORDER_STATS
+    // Measurement builds: with search_stats_to_stderr set (the UCI binary built with
+    // CORE_EXTRA_FLAGS=-DCORE_ORDER_STATS sets it), each search prints its own counters to standard error.
+    const OrderStats before = order_stats;
+    const Result result = Search(board, history, nodes, options).run(board, depth);
+    if (search_stats_to_stderr) {
+        const OrderStats& a = order_stats;
+        std::fprintf(stderr,
+                     "stats depth %d nodes %llu main %llu q %llu cutnodes %llu firstcuts %llu ttprobes %llu "
+                     "tthits %llu lmr %llu lmrre %llu nulltries %llu nullcuts %llu\n",
+                     result.depth, static_cast<unsigned long long>(result.nodes),
+                     static_cast<unsigned long long>(a.main_nodes - before.main_nodes),
+                     static_cast<unsigned long long>(a.q_nodes - before.q_nodes),
+                     static_cast<unsigned long long>(a.cutoff_nodes - before.cutoff_nodes),
+                     static_cast<unsigned long long>(a.first_move_cuts - before.first_move_cuts),
+                     static_cast<unsigned long long>(a.tt_probes - before.tt_probes),
+                     static_cast<unsigned long long>(a.tt_hits - before.tt_hits),
+                     static_cast<unsigned long long>(a.lmr_reduced - before.lmr_reduced),
+                     static_cast<unsigned long long>(a.lmr_researched - before.lmr_researched),
+                     static_cast<unsigned long long>(a.null_tries - before.null_tries),
+                     static_cast<unsigned long long>(a.null_cuts - before.null_cuts));
+    }
+    return result;
+#else
     return Search(board, history, nodes, options).run(board, depth);
+#endif
 }
 
 } // namespace core

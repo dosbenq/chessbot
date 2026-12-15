@@ -104,6 +104,10 @@ benchmark runs with warm positions and the first move of a game does not.
 | `SeeOrder` | check | false | move ordering: a capture whose static exchange value is negative is searched after the quiet moves (main search only) |
 | `ThreatOrder` | check | false | move ordering: a quiet move of a knight, bishop, rook or queen that is attacked by a cheaper piece, or attacked and undefended, to a square where it is not in the same danger, is ordered ahead of the other quiet moves |
 | `Pvs` | check | false | principal variation search (issue 89, see below): after the first move of a node, later moves are searched with the window (alpha, alpha + 1) first and again with the full window at full depth if that scores inside (alpha, beta) |
+| `LmrLog` | check | false | with `Selective`: late-move reductions from a log table instead of 1 or 2 plies (see "Deeper selective search") |
+| `NullDynamic` | check | false | with `Selective`: the null move's reduction grows with depth and with the margin of the static evaluation over beta |
+| `Hash` | spin 0..4096 | 0 | 0: the reference transposition table (wiped when it holds 500,000 entries); above 0, a fixed table of that many MB, never wiped during a search |
+| `QsTt` | check | false | with `Hash` above 0: the capture search probes and stores the table too |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -173,6 +177,38 @@ order among them), below every quiet move. Ties keep the generator's order.
 The tables are per search (a new `go` starts them empty), so the same position and limits give the same move,
 score and node count. Measurement builds (`-DCORE_ORDER_STATS`, `core/tools/qs_check.cpp --order` and `--trace`)
 count first-move cut-offs and print the ordering of every node; the UCI binary has none of that.
+
+### Deeper selective search
+
+`LmrLog`, `NullDynamic`, `Hash` and `QsTt` are off by default (`Hash` 0); with all of them off the search is,
+node for node, the search that did not have them. `LmrLog` and `NullDynamic` act only with `Selective`, `QsTt`
+only with `Hash` above 0.
+
+* **`LmrLog`.** The n-th move (from 1) at depth d is reduced by `0.75 + ln d * ln n / 2.25` plies (rounded
+  down), one less for a killer, one less on the principal line and, with `HistoryMalus`, one less (more) per
+  8,192 of good (bad) history; then capped so the reduced search keeps at least one ply. Quiet moves and
+  captures that lose material by static exchange are reduced; never another capture, a promotion, a move that
+  gives check, a move at a node in check, the first move of a node or the first two on the principal line.
+  A reduced null-window probe that beats alpha is searched again at full depth with the null window, and only
+  then, if it lands inside (alpha, beta), with the full window.
+* **`NullDynamic`.** The pass is searched to `depth - (3 + depth / 3 + min(3, (eval - beta) / 200))` instead
+  of `depth - 3`. The rest is as before: depth at least 3, not in check, not after a pass, beta not a mate
+  score, static evaluation at least beta, and the side to move has a piece other than pawns and king.
+* **`Hash`.** Buckets of four 16-byte entries (a 64-bit hash of the key as its check, score, static
+  evaluation, move, depth, bound). Replacement: the entry of the same position (kept if a capture-search result
+  would replace a main-search one, or if it is more than two plies deeper and the new result is a bound),
+  otherwise an empty entry, otherwise the shallowest. The table is allocated empty at every `go`, so the same
+  position and limits give the same move, score and node count. Unlike the reference table, two positions
+  share an entry when their 64-bit hashes are equal; the table move is only compared with the node's legal
+  moves, so nothing illegal can be played. A stored static evaluation is reused instead of evaluating again.
+* **`QsTt`.** The capture search looks the position up (any entry may end the node, as its bound allows),
+  reuses a stored evaluation for standing pat, tries the table move first, and stores its result at depth 0.
+
+Measured on eight middlegame positions with the shipped integer network and the other baseline options, the
+fixed table alone ran about 10% faster than the reference table, and `QsTt` cost about 17% of the speed for
+about half a ply at a fixed node count, so the Lichess baseline leaves `QsTt` off. Measurement builds (`-DCORE_ORDER_STATS`) count table probes and hits,
+reductions and their re-searches, null moves and their cut-offs; `qs_check --ttstats` prints the table's use,
+and a UCI binary built that way prints its counters to standard error after every search.
 
 ### The network and selective search
 
