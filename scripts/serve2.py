@@ -40,7 +40,9 @@ LEFT_OUT = {"builtin:random"}
 CORE_BINARY = ROOT / "core" / "chessbot-core"
 SHIPPED_NETWORK = ROOT / "chessbot" / "nn" / "weights" / "eval_net.npz"
 #: The core's recorded baseline options, used with the shipped network.
-CORE_BASELINE_OPTIONS = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True}
+CORE_BASELINE_OPTIONS = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True,
+                         "LmrLog": True, "NullDynamic": True, "Hash": 64, "Pvs": True, "SeeOrder": True,
+                         "EndgameScale": True}
 CORE_EVAL_NODES = 100_000  # evaluation bar, compiled core
 PYTHON_EVAL_NODES = 4_000  # evaluation bar, Python engine (much slower per node)
 CORE_REVIEW_NODES = 200_000  # game review, compiled core
@@ -91,7 +93,7 @@ class CoreSetup:
         """The engine and evaluation of the ladder's engine levels, for their details tooltip."""
         if self.kind == "neural":
             return ("Compiled core with the shipped network (chessbot/nn/weights/eval_net.npz, integer format) "
-                    "and the baseline options Selective, QsSee, Rfp, Futility, CheckExt")
+                    "and the baseline options " + ", ".join(CORE_BASELINE_OPTIONS))
         return "Compiled core with its classic evaluation (the shipped network could not be exported)"
 
     def label(self, nodes: int) -> str:

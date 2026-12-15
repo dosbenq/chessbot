@@ -32,7 +32,14 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE_BINARY = ROOT / "core" / "chessbot-core"
 SHIPPED_NETWORK = ROOT / "chessbot" / "nn" / "weights" / "eval_net.npz"
 #: The core's recorded baseline options (the same set scripts/serve2.py uses).
-BASELINE_OPTIONS: dict[str, object] = {"Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True}
+BASELINE_OPTIONS: dict[str, object] = {
+    "Selective": True, "QsSee": True, "Rfp": True, "Futility": True, "CheckExt": True,
+    # Deeper selective search: log-table reductions, depth-dependent null move, a fixed 64 MB table,
+    # principal variation search and losing captures ordered after quiet moves.
+    "LmrLog": True, "NullDynamic": True, "Hash": 64, "Pvs": True, "SeeOrder": True,
+    # Endgame scale factor: draws and hard-to-win endgames scored towards 0.
+    "EndgameScale": True,
+}
 START_TIMEOUT_S = 60.0
 _EOF = object()
 

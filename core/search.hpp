@@ -110,6 +110,25 @@ struct SearchOptions {
     // searched again with the full window at full depth; at the root and at internal nodes. A late-move
     // reduction keeps its reduced null-window probe first; see the comments in search.cpp.
     bool pvs = false;
+    // Deeper selective search. All off by default; with all off (and hash_mb 0) the search is exactly
+    // what it was before they existed. See the comments in search.cpp for the formulas.
+    // lmr_log (needs selective): late-move reductions from a log(depth) * log(move number) table,
+    // adjusted by killers, history and the principal line, with a full-depth null-window search
+    // before any full-window re-search. Replaces the 1-or-2-ply rule of selective.
+    bool lmr_log = false;
+    // null_dynamic (needs selective): the null move's reduction grows with depth and with how far the
+    // static evaluation is above beta, instead of the fixed 2 plies.
+    bool null_dynamic = false;
+    // hash_mb: 0 keeps the unbounded-key table of the reference (wiped when it holds 500,000 entries).
+    // Above 0, a fixed table of that many megabytes (buckets of four 16-byte entries, depth-preferred
+    // replacement, never wiped during a search, verified by a 64-bit hash of the key). Still empty at
+    // the start of every search, so the same position and limits give the same result.
+    int hash_mb = 0;
+    // qs_tt (needs hash_mb > 0): the capture search probes and stores the fixed table too.
+    bool qs_tt = false;
+    // EndgameScale: the static evaluation is scaled towards 0 where the side it favours cannot or
+    // can hardly win (core/endgame_scale.hpp). Off by default; with it off nothing changes.
+    bool endgame_scale = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
@@ -140,8 +159,24 @@ struct OrderStats {
     // catch in run(); the open count is the number of re-searches entered and not yet left).
     std::uint64_t pvs_aborts_in_research = 0;
     std::uint64_t pvs_open_researches = 0;
+    // Search statistics (measurement only): main-search nodes, capture-search nodes, table probes
+    // and hits (an entry for the position was found), late-move reductions and those whose reduced
+    // probe beat alpha (searched again), null moves tried and those that cut.
+    std::uint64_t main_nodes = 0;
+    std::uint64_t q_nodes = 0;
+    std::uint64_t tt_probes = 0;
+    std::uint64_t tt_hits = 0;
+    std::uint64_t lmr_reduced = 0;
+    std::uint64_t lmr_researched = 0;
+    std::uint64_t null_tries = 0;
+    std::uint64_t null_cuts = 0;
+    // The fixed table (Hash > 0) at the end of the last search: entries, and entries in use.
+    std::uint64_t tt_capacity = 0;
+    std::uint64_t tt_filled = 0;
 };
 extern OrderStats order_stats;
+// When set, every search prints its counters to standard error (the measurement UCI binary sets it).
+extern bool search_stats_to_stderr;
 // With order_trace_on, every main-search node that orders its moves appends "E ply depth prev_piece
 // prev_to [line] move:score ..." (the line is the moves from the root, a pass as 0000, the
 // moves in the order they are searched with their ordering scores) and, when it ends, "X ply cut"

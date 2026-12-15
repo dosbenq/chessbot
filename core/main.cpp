@@ -127,6 +127,11 @@ struct Engine {
     std::int64_t history_malus = 0, counter_move = 0, cont_history = 0, see_order = 0, threat_order = 0;
     // Principal variation search (issue #89): a check option (0 or 1).
     std::int64_t pvs = 0;
+    // Deeper selective search: check options (0 or 1) and the fixed table's size in MB (0: the
+    // reference table).
+    std::int64_t lmr_log = 0, null_dynamic = 0, qs_tt = 0, hash_mb = 0;
+    // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
+    std::int64_t endgame_scale = 0;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -155,6 +160,11 @@ struct Engine {
             {Option::Check, "SeeOrder", &see_order, 0, 0, 1},
             {Option::Check, "ThreatOrder", &threat_order, 0, 0, 1},
             {Option::Check, "Pvs", &pvs, 0, 0, 1},
+            {Option::Check, "LmrLog", &lmr_log, 0, 0, 1},
+            {Option::Check, "NullDynamic", &null_dynamic, 0, 0, 1},
+            {Option::Spin, "Hash", &hash_mb, 0, 0, 4096},
+            {Option::Check, "QsTt", &qs_tt, 0, 0, 1},
+            {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -176,6 +186,11 @@ struct Engine {
         options.see_order = see_order != 0;
         options.threat_order = threat_order != 0;
         options.pvs = pvs != 0;
+        options.lmr_log = lmr_log != 0;
+        options.null_dynamic = null_dynamic != 0;
+        options.hash_mb = static_cast<int>(hash_mb);
+        options.qs_tt = qs_tt != 0;
+        options.endgame_scale = endgame_scale != 0;
         options.evaluator = network.get();
         return options;
     }
@@ -422,6 +437,9 @@ void budget(const Engine& engine, std::istream& args) {
 } // namespace
 
 int main() {
+#ifdef CORE_ORDER_STATS
+    core::search_stats_to_stderr = true;  // measurement builds only: per-search counters on stderr
+#endif
     Engine engine;
     // `engine.current` is empty after a rejected `position`: nothing is playable
     // until a valid one arrives.

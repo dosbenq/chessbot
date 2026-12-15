@@ -85,7 +85,7 @@ repository's own exporter, `scripts/export_net_for_core.py`, calling its functio
 in-process, and writes into a temporary folder that is removed when the server exits;
 nothing is written into the repository. It passes that file as `EvalFile`, together
 with the recorded baseline options `Selective=true QsSee=true Rfp=true Futility=true
-CheckExt=true`. If the export fails, the core runs with its classic evaluation, the
+CheckExt=true LmrLog=true NullDynamic=true Hash=64 Pvs=true SeeOrder=true EndgameScale=true`. If the export fails, the core runs with its classic evaluation, the
 levels' exact settings say so, and the server prints why. No other network is ever used. The temporary folder is removed
 when the server stops, whether by Ctrl+C, SIGTERM or a normal exit; a test checks
 SIGTERM.

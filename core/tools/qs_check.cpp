@@ -14,6 +14,9 @@
 //                               <re-searches> <aborted in a re-search>" (the null-window searches made
 //                               by Pvs, the ones that were searched again with the full window, and 1 when the node
 //                               budget ended the search inside such a re-search); needs -DCORE_ORDER_STATS
+//   qs_check --ttstats          as --batch, but the output is "<move> <score> <depth> <nodes> <table probes>
+//                               <hits> <entries in use> <entries>" (the fixed table, options hash or hash1);
+//                               needs -DCORE_ORDER_STATS
 //   qs_check --trace            as --batch; prints "S <fen>", then the ordering trace of the search
 //                               (search.hpp, order_trace); needs -DCORE_ORDER_STATS
 //   qs_check --speed --nodes N --rounds R --options "<a>;<b>;..."
@@ -23,7 +26,8 @@
 //
 // "options" is a comma separated list of: selective, see, delta, deltachecks, rfp, futility,
 // lmp, checkext (the last five are issue #109 stage 2), malus, counter, conthist, conthist2,
-// seeorder, threat (move ordering, stage 3), pvs (principal variation search, issue 89), or "-" for none.
+// seeorder, threat (move ordering, stage 3), pvs (principal variation search, issue 89), lmrlog, nulldyn,
+// hash or hash1 (the fixed table of 64 MB or 1 MB), qstt (deeper selective search), or "-" for none.
 // Zero means no limit for depth and nodes. The wall clock is read here, in the tool, to
 // measure throughput; the search itself reads no clock.
 #include "../search.hpp"
@@ -70,6 +74,11 @@ SearchOptions parse_options(const std::string& text) {
         else if (word == "seeorder") options.see_order = true;
         else if (word == "threat") options.threat_order = true;
         else if (word == "pvs") options.pvs = true;
+        else if (word == "lmrlog") options.lmr_log = true;
+        else if (word == "nulldyn") options.null_dynamic = true;
+        else if (word == "hash") options.hash_mb = 64;
+        else if (word == "hash1") options.hash_mb = 1;
+        else if (word == "qstt") options.qs_tt = true;
         else throw std::invalid_argument("unknown option " + word);
     }
     return options;
@@ -171,6 +180,28 @@ void pvs_stats() {
 #endif
 }
 
+void tt_stats() {
+#ifdef CORE_ORDER_STATS
+    for (std::string text; std::getline(std::cin, text);) {
+        if (text.empty()) continue;
+        std::istringstream line(text);
+        const SearchOptions options = parse_options(field(line));
+        const auto depth = number(field(line));
+        const auto nodes = number(field(line));
+        const std::string fen = field(line);
+        const Root root = root_of(fen, field(line));
+        order_stats = OrderStats{};
+        const Result result = run_search(root, options, depth, nodes);
+        std::cout << (root.board.has_legal_move() ? result.move.uci() : std::string("0000")) << ' '
+                  << result.score << ' ' << result.depth << ' ' << result.nodes << ' '
+                  << order_stats.tt_probes << ' ' << order_stats.tt_hits << ' '
+                  << order_stats.tt_filled << ' ' << order_stats.tt_capacity << '\n';
+    }
+#else
+    throw std::invalid_argument("--ttstats needs a tool built with -DCORE_ORDER_STATS");
+#endif
+}
+
 void trace() {
 #ifdef CORE_ORDER_STATS
     for (std::string text; std::getline(std::cin, text);) {
@@ -242,7 +273,7 @@ int main(int argc, char** argv) {
                 if (i + 1 >= argc) throw std::invalid_argument("missing value for " + arg);
                 return argv[++i];
             };
-            if (arg == "--see" || arg == "--batch" || arg == "--speed" || arg == "--order" || arg == "--trace" || arg == "--pvsstats") mode = arg;
+            if (arg == "--see" || arg == "--batch" || arg == "--speed" || arg == "--order" || arg == "--trace" || arg == "--pvsstats" || arg == "--ttstats") mode = arg;
             else if (arg == "--nodes") nodes = number(value());
             else if (arg == "--rounds") rounds = number(value());
             else if (arg == "--options") option_sets = value();
@@ -253,6 +284,7 @@ int main(int argc, char** argv) {
         else if (mode == "--order") order();
         else if (mode == "--trace") trace();
         else if (mode == "--pvsstats") pvs_stats();
+        else if (mode == "--ttstats") tt_stats();
         else if (mode == "--speed") speed(nodes, rounds, option_sets);
         else throw std::invalid_argument("choose --see, --batch, --order or --speed");
         return 0;
