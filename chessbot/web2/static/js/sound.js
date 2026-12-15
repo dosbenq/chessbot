@@ -1,6 +1,6 @@
 // Sounds, synthesised in the page with Web Audio: no audio files at all.
 // Three sound packs, each with the same events: move, capture, castle, check,
-// promote, win, loss, draw, cancel (a pre-move that could not be played),
+// promote, win, loss, draw, tick (a pre-move queued), cancel (the queue was dropped),
 // illegal (a move the server refused), start and lowtime (your clock is getting low).
 
 import { settings, onChange } from './settings.js';
@@ -27,7 +27,16 @@ export function unlock() {
     }
   }
   if (ctx.state === 'suspended') ctx.resume();
+  if (!warmed) { // a silent blip on the first gesture: the output is running before the first move
+    warmed = true;
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    src.connect(master);
+    src.start();
+  }
 }
+
+let warmed = false;
 
 onChange((key, value) => {
   if (key === 'volume' && master) master.gain.setTargetAtTime(value, ctx.currentTime, 0.01);
@@ -77,6 +86,7 @@ const wood = {
   win: (t) => chord([392, 494, 587, 784], t, 0.09, 0.5, { type: 'triangle', gain: 0.12 }),
   loss: (t) => chord([440, 349, 294, 220], t, 0.12, 0.55, { type: 'triangle', gain: 0.12 }),
   draw: (t) => chord([392, 392 * 1.25], t, 0.14, 0.45, { type: 'triangle', gain: 0.1 }),
+  tick: (t) => tone(760, t, 0.03, { gain: 0.05 }),
   cancel: (t) => tone(330, t, 0.18, { type: 'square', gain: 0.05, to: 150 }),
   illegal: (t) => tone(120, t, 0.12, { type: 'square', gain: 0.06 }),
   start: (t) => chord([523, 784], t, 0.07, 0.2, { type: 'triangle', gain: 0.08 }),
@@ -92,6 +102,7 @@ const glass = {
   win: (t) => chord([784, 988, 1175, 1568], t, 0.1, 0.7, { gain: 0.1 }),
   loss: (t) => chord([880, 698, 587, 440], t, 0.13, 0.7, { gain: 0.1 }),
   draw: (t) => chord([880, 1108], t, 0.15, 0.6, { gain: 0.09 }),
+  tick: (t) => tone(1500, t, 0.03, { gain: 0.04 }),
   cancel: (t) => tone(660, t, 0.2, { gain: 0.08, to: 330 }),
   illegal: (t) => tone(330, t, 0.1, { gain: 0.08, type: 'triangle' }),
   start: (t) => chord([1046, 1568], t, 0.08, 0.3, { gain: 0.08 }),
@@ -107,6 +118,7 @@ const synth = {
   win: (t) => chord([262, 330, 392, 523, 659], t, 0.07, 0.35, { type: 'square', gain: 0.05 }),
   loss: (t) => tone(392, t, 0.8, { type: 'sawtooth', gain: 0.06, to: 98 }),
   draw: (t) => chord([330, 330], t, 0.18, 0.25, { type: 'square', gain: 0.05 }),
+  tick: (t) => tone(900, t, 0.025, { type: 'square', gain: 0.025 }),
   cancel: (t) => { tone(500, t, 0.07, { type: 'square', gain: 0.05 }); tone(250, t + 0.08, 0.12, { type: 'square', gain: 0.05 }); },
   illegal: (t) => tone(90, t, 0.15, { type: 'sawtooth', gain: 0.07 }),
   start: (t) => chord([392, 523, 784], t, 0.06, 0.15, { type: 'triangle', gain: 0.1 }),

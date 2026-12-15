@@ -9,7 +9,7 @@ Binds to 127.0.0.1. API (JSON unless stated):
     GET  /api/games/<id>/events              server-sent events: the state now,
                                              then again on every change
     POST /api/games/<id>/move     {uci, ply}
-    POST /api/games/<id>/premove  {uci | null, ply}
+    POST /api/games/<id>/premove  {uci | null, ply, qlen, clear: all | last}
     POST /api/games/<id>/takeback {}
     POST /api/games/<id>/resign   {}
     POST /api/games/<id>/analysis {on, ply | null}   evaluation bar on or off,
@@ -246,7 +246,7 @@ class Web2Handler(BaseHTTPRequestHandler):
                     raise GameError("bad_request", str(exc)) from None
                 state = service.new_game(self._str(data, "color", "random"), self._str(data, "preset", None),
                                          self._str(data, "replaces", None), self._bool(data, "analysis"),
-                                         time_control=control)
+                                         time_control=control, reply_delay_ms=self._int(data, "reply_delay_ms"))
                 self._send_json(state)
                 return
             match = GAME_PATH.match(path)
@@ -255,9 +255,12 @@ class Web2Handler(BaseHTTPRequestHandler):
                 return
             game_id, action = match.groups()
             if action == "move":
-                state = service.move(game_id, self._str(data, "uci"), self._int(data, "ply"))
+                state = service.move(game_id, self._str(data, "uci"), self._int(data, "ply"),
+                                     self._int(data, "reply_delay_ms"))
             elif action == "premove":
-                state = service.premove(game_id, self._str(data, "uci", None), self._int(data, "ply"))
+                state = service.premove(game_id, self._str(data, "uci", None), self._int(data, "ply"),
+                                        self._int(data, "qlen"), self._str(data, "clear", "all"),
+                                        self._int(data, "reply_delay_ms"))
             elif action == "review":
                 state = service.start_review(game_id)
             elif action == "analysis":

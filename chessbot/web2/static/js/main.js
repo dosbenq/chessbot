@@ -31,7 +31,9 @@ const S = {
   game: null, // state.game from the server
   version: -1,
   pending: null, // { uci, ply, entry }: a move drawn but not yet confirmed
-  premove: null, // { from, to, uci, ply, inflight }
+  queue: [], // the pre-moves in order: { from, to, uci }; the server holds the truth, this is what is drawn
+  queuePly: -1, // the ply the queue belongs to
+  busy: 0, // queue commands sent and not yet answered (while > 0 the local queue is kept)
   selected: -1,
   viewPly: null, // null: the live position; otherwise the ply being reviewed
   cursor: -1,
@@ -72,16 +74,60 @@ function historyFen(ply) {
   return ply === 0 ? START_FEN : S.game.history[ply - 1].fen;
 }
 
+/**
+ * The pieces as they will stand once the queued pre-moves are played, and the squares where a
+ * queued pre-move takes a piece. Only pieces are moved (and a castling rook): the page never
+ * decides whether a pre-move is legal; the server does that when its turn comes.
+ */
+let plannedKey = '';
+let plannedValue = null;
+function planned() {
+  const fen = liveFen();
+  const key = `${fen}|${S.queue.map((q) => q.uci).join(',')}`;
+  if (key === plannedKey) return plannedValue;
+  const map = new Map(placement(fen));
+  const caps = new Set();
+  for (const q of S.queue) {
+    const piece = map.get(q.from);
+    if (!piece || colorOf(piece) !== human()) continue; // the server drops it when its turn comes
+    map.delete(q.from);
+    if ((piece === 'K' || piece === 'k') && Math.abs(q.to - q.from) === 2) {
+      const rank = q.from & 56;
+      const kingside = q.to > q.from;
+      const rook = map.get(rank + (kingside ? 7 : 0));
+      if (rook) {
+        map.delete(rank + (kingside ? 7 : 0));
+        map.set(rank + (kingside ? 5 : 3), rook);
+      }
+    }
+    const target = map.get(q.to);
+    if (target && colorOf(target) !== human()) caps.add(q.to);
+    const promo = q.uci[4];
+    map.set(q.to, promo ? (human() === 'white' ? promo.toUpperCase() : promo) : piece);
+  }
+  plannedKey = key;
+  plannedValue = { map, caps };
+  return plannedValue;
+}
+
+/** The pieces the player sees and can pick up: the planned position while pre-moves are queued. */
+const shownPlacement = () => (S.queue.length ? planned().map : placement(liveFen()));
+
 function targets(sq) {
   if (S.viewPly !== null || sq < 0) return new Set();
   if (myTurn()) return new Set(S.legalFrom.get(sq)?.keys() || []);
   if (!premoveTime()) return new Set();
-  const fen = liveFen();
-  const p = placement(fen).get(sq);
+  const shown = shownPlacement();
+  const p = shown.get(sq);
   if (!p || colorOf(p) !== human()) return new Set();
-  const out = new Set(S.config.premove_geometry[p][sq]);
+  if (S.queue.length >= (S.config.premove_max || 10)) return new Set();
+  const out = new Set(S.config.premove_geometry[p][sq]); // a fixed table: movement patterns on an empty board
+  for (const to of [...out]) {
+    const there = shown.get(to);
+    if (there && colorOf(there) === human()) out.delete(to); // never onto your own piece
+  }
   if (p === 'K' || p === 'k') {
-    const rights = castling(fen);
+    const rights = castling(liveFen());
     const home = human() === 'white' ? 4 : 60;
     if (sq === home) {
       if (!rights.includes(human() === 'white' ? 'K' : 'k')) out.delete(home + 2);
@@ -93,7 +139,7 @@ function targets(sq) {
 
 function pickable(sq) {
   if (S.viewPly !== null || sq < 0 || !(myTurn() || premoveTime())) return false;
-  const p = placement(liveFen()).get(sq);
+  const p = shownPlacement().get(sq);
   return !!p && colorOf(p) === human();
 }
 
@@ -123,7 +169,7 @@ function render(opts = {}) {
     S.stepTimer = 0;
   }
   const live = S.viewPly === null;
-  const fen = live ? liveFen() : historyFen(S.viewPly);
+  const fen = live ? (S.queue.length ? planned().map : liveFen()) : historyFen(S.viewPly);
   const ms = board.setPosition(fen, {
     animate: opts.animate !== false, snap: opts.snap || null, hints: opts.hints || null, kind: opts.kind || 'view',
   });
@@ -153,14 +199,21 @@ function renderMarks() {
   if (last) for (const sq of last) marks.push([sq, 'last']);
   if (check >= 0) marks.push([check, 'check']);
   for (const sq of S.flashSquares) marks.push([sq, 'flash']);
-  if (live && S.premove) {
-    marks.push([S.premove.from, 'pre']);
-    marks.push([S.premove.to, 'pre']);
+  if (live && S.queue.length) {
+    // Every queued pre-move tints its two squares; a destination carries its place in the queue.
+    const order = new Map();
+    S.queue.forEach((q, i) => {
+      if (!order.has(q.from)) order.set(q.from, []);
+      if (!order.has(q.to)) order.set(q.to, []);
+      order.get(q.to).push(i + 1);
+    });
+    for (const [sq, numbers] of order) marks.push([sq, 'pre', numbers.join(',')]);
+    for (const sq of planned().caps) marks.push([sq, 'pre-cap']);
   }
   if (live && S.selected >= 0) {
     marks.push([S.selected, 'sel']);
     if (settings.hints) {
-      const occupied = placement(liveFen());
+      const occupied = shownPlacement();
       const kind = myTurn() ? '' : ' pre-hint';
       for (const sq of targets(S.selected)) marks.push([sq, (occupied.has(sq) ? 'cap' : 'dot') + kind]);
     }
@@ -211,10 +264,11 @@ function renderPanels() {
     line = game.check ? 'Your move: you are in check.' : 'Your move.';
   } else if (game && premoveTime()) {
     line = `${game.opponent} is thinking…`;
-    detail = S.premove
-      ? `Pre-move ${S.premove.uci.slice(0, 2)}–${S.premove.uci.slice(2, 4)}${S.premove.uci[4] ? `=${S.premove.uci[4].toUpperCase()}` : ''} is waiting. Right-click or Esc cancels it.`
+    detail = S.queue.length
+      ? `${S.queue.length === 1 ? '1 pre-move is' : `${S.queue.length} pre-moves are`} queued: ${S.queue.map((q) => `${sqName(q.from)}–${sqName(q.to)}${q.uci[4] ? `=${q.uci[4].toUpperCase()}` : ''}`).join(', ')}. `
+        + 'Right-click or Esc clears them all, Backspace removes the last.'
       : S.note || 'You can pre-move now.';
-    tone = S.premove ? 'pre' : '';
+    tone = S.queue.length ? 'pre' : '';
   }
   ui.drawStatus(line, detail, tone);
   clocks.update(game ? game.clock : null, {
@@ -224,6 +278,7 @@ function renderPanels() {
   const live = game && !over() && !S.gone;
   $('takeback').disabled = !(game && game.can_takeback && !S.pending && !S.gone);
   $('resign').disabled = !live;
+  $('pm-bar').hidden = !S.queue.length;
   if (!live) resetResign();
   const total = moves.length;
   const at = S.viewPly === null ? total : S.viewPly;
@@ -322,6 +377,7 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   if (S.game && game.id !== S.game.id) return; // a late answer about another game
   if (!force && state.version <= S.version) return;
   const before = S.game;
+  const hadPending = !!S.pending;
   S.game = game;
   S.version = state.version;
   S.gone = false;
@@ -350,26 +406,21 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   if (game.history.length > S.heardPly && !S.pending) S.note = ''; // new moves replace an old message
 
   // Pre-move outcome, reported once per notice.
+  const hadQueue = S.queue.length > 0;
   const notice = game.notice;
   if (notice && notice.seq > S.noticeSeq) {
     S.noticeSeq = notice.seq;
     if (notice.kind === 'premove_cancelled') {
-      S.premove = null;
-      S.note = `Pre-move ${notice.uci.slice(0, 2)}–${notice.uci.slice(2, 4)} was cancelled: it was not legal after the reply.`;
+      const name = `${notice.uci.slice(0, 2)}–${notice.uci.slice(2, 4)}`;
+      const more = (notice.dropped || 1) - 1;
+      S.note = `Pre-move ${name} was dropped: it was not legal after the reply.`
+        + (more > 0 ? ` The ${more === 1 ? 'pre-move' : `${more} pre-moves`} queued after it ${more === 1 ? 'was' : 'were'} dropped too.` : '');
       flash([sqIndex(notice.uci.slice(0, 2)), sqIndex(notice.uci.slice(2, 4))]);
       sound.play('cancel');
-      announce('Pre-move cancelled.');
-    } else if (notice.kind === 'premove_played') {
-      S.premove = null;
+      announce(`Pre-move ${name} dropped.`);
     }
   }
-  if (S.premove && !S.premove.inflight && game.premove !== S.premove.uci) S.premove = null;
-  if (!S.premove && game.premove && game.thinking) {
-    // Set in another tab, or before a reload: show it, so it can be seen and cancelled.
-    const uci = game.premove;
-    S.premove = { from: sqIndex(uci.slice(0, 2)), to: sqIndex(uci.slice(2, 4)), uci, ply: game.ply, inflight: false };
-  }
-  if (over()) S.premove = null;
+  const queueChanged = syncQueue();
 
   // Sounds and animation hints for moves that are new to this page.
   const h = game.history;
@@ -378,7 +429,7 @@ function receive(state, { force = false, receivedAt = null } = {}) {
   const fresh = h.slice(S.heardPly);
   // Two new moves at once (the reply and your pre-move) are shown one after the
   // other: each glides for STEP_MS, so both are seen, in order, within ~200 ms.
-  const stepped = fresh.length === 2 && S.viewPly === null && !S.pending;
+  const stepped = fresh.length === 2 && S.viewPly === null && !S.pending && !hadQueue;
   if (fresh.length && fresh.length <= 3) {
     // Each sound plays as its piece lands (the glide times are in BoardView.glideMs).
     let at = 0;
@@ -420,10 +471,38 @@ function receive(state, { force = false, receivedAt = null } = {}) {
       S.stepTimer = 0;
       board.setPosition(liveFen(), { hints: moveHints(b.uci, b.san), kind: 'step' });
     }, first);
+  } else if (hadPending && !S.pending && !fresh.length && !queueChanged && !S.note && S.viewPly === null) {
+    // The server only confirms what is already drawn: the board and its marks are left alone.
+    renderPanels();
   } else {
     render({ hints, kind: fresh.length ? 'opponent' : 'view' });
   }
 }
+
+/**
+ * Make the drawn queue match the server's. While a queue command of ours is still on its way the
+ * local queue stands (it already includes what we just did); when the position has moved on, or
+ * nothing is on its way, the server's queue is the truth.
+ */
+function syncQueue() {
+  const ply = livePly();
+  const game = S.game;
+  let next = S.queue;
+  if (!game || over() || S.gone || !(game.thinking || S.pending)) {
+    next = [];
+    S.busy = 0;
+  } else if (S.busy === 0 || S.queuePly !== ply) {
+    next = (game.premoves || []).map(queueEntry);
+    if (S.queuePly !== ply) S.busy = 0;
+  }
+  S.queuePly = ply;
+  const key = (list) => list.map((q) => q.uci).join(',');
+  const changed = key(next) !== key(S.queue);
+  S.queue = next;
+  return changed;
+}
+
+const queueEntry = (uci) => ({ from: sqIndex(uci.slice(0, 2)), to: sqIndex(uci.slice(2, 4)), uci });
 
 function flash(squares) {
   S.flashSquares = squares;
@@ -432,8 +511,10 @@ function flash(squares) {
 
 function commandDone(res, gameId, kind) {
   if (!S.game || S.game.id !== gameId) return;
+  if (kind === 'premove') S.busy = Math.max(0, S.busy - 1);
   if (res.ok) {
     receive(res.data);
+    if (kind === 'premove' && S.busy === 0 && syncQueue()) render({ animate: false });
     return;
   }
   if (res.status === 404) {
@@ -442,17 +523,17 @@ function commandDone(res, gameId, kind) {
   }
   const message = res.data?.error?.message || 'The server could not be reached.';
   if (kind === 'move') S.pending = null;
-  if (kind === 'premove') S.premove = null;
   S.note = message;
   sound.play('illegal');
   if (res.data?.state) receive(res.data.state, { force: true });
-  else render();
+  if (kind === 'premove') syncQueue();
+  render({ animate: false });
 }
 
 function gameGone() {
   S.gone = true;
   S.pending = null;
-  S.premove = null;
+  S.queue = [];
   if (S.stream) S.stream.stop();
   S.stream = null;
   setLink('gone');
@@ -517,7 +598,7 @@ function commit(entry, dragged, t0, how = null) {
   S.heardPly = ply + 1;
   announce(`You played ${entry.san}.`);
   const id = S.game.id;
-  net.command(`/api/games/${encodeURIComponent(id)}/move`, { uci: entry.uci, ply }).then((res) => commandDone(res, id, 'move'));
+  net.command(`/api/games/${encodeURIComponent(id)}/move`, { uci: entry.uci, ply, reply_delay_ms: settings.replyDelay }).then((res) => commandDone(res, id, 'move'));
 }
 
 function askPromotion(from, to, entries) {
@@ -545,22 +626,58 @@ function askPromotion(from, to, entries) {
 }
 
 function setPremove(from, to, dragged) {
-  const p = placement(liveFen()).get(from);
+  if (S.queue.length >= (S.config.premove_max || 10)) {
+    S.note = 'The queue is full: at most 10 pre-moves.';
+    sound.play('illegal');
+    refuse(from);
+    return;
+  }
+  const p = shownPlacement().get(from);
   const lastRank = human() === 'white' ? to >= 56 : to < 8;
   const promo = (p === 'P' || p === 'p') && lastRank ? settings.premovePromotion : '';
   const uci = sqName(from) + sqName(to) + promo;
   const ply = livePly();
-  S.premove = { from, to, uci, ply, inflight: true };
+  const qlen = S.queue.length;
+  S.queue = [...S.queue, queueEntry(uci)];
+  S.queuePly = ply;
+  S.busy++;
   S.selected = -1;
   S.dragFrom = -1;
-  if (dragged) board.cancelDrag(from);
-  render();
-  announce(`Pre-move ${sqName(from)} to ${sqName(to)} set.`);
+  render({ snap: dragged ? new Set([to]) : null, hints: [[from, to]], kind: 'player' });
+  sound.play('tick');
+  announce(`Pre-move ${S.queue.length}: ${sqName(from)} to ${sqName(to)}.`);
   const id = S.game.id;
-  net.command(`/api/games/${encodeURIComponent(id)}/premove`, { uci, ply }).then((res) => {
-    if (S.premove && S.premove.uci === uci) S.premove.inflight = false;
-    commandDone(res, id, 'premove');
-  });
+  net.command(`/api/games/${encodeURIComponent(id)}/premove`, { uci, ply, qlen, reply_delay_ms: settings.replyDelay })
+    .then((res) => commandDone(res, id, 'premove'));
+}
+
+/** Drop the whole queue (Esc, right-click, a take back). */
+function clearQueue(quiet = false) {
+  if (!S.queue.length) return false;
+  S.queue = [];
+  S.busy++;
+  if (!quiet) sound.play('cancel');
+  announce('Pre-moves cancelled.');
+  const id = S.game.id;
+  net.command(`/api/games/${encodeURIComponent(id)}/premove`, { uci: null, ply: livePly(), clear: 'all' })
+    .then((res) => commandDone(res, id, 'premove'));
+  render({ animate: false });
+  return true;
+}
+
+/** Remove only the newest pre-move (Backspace, the button). */
+function undoLastPremove() {
+  if (!S.queue.length) return false;
+  const qlen = S.queue.length;
+  S.queue = S.queue.slice(0, -1);
+  S.busy++;
+  sound.play('tick');
+  announce('Last pre-move removed.');
+  const id = S.game.id;
+  net.command(`/api/games/${encodeURIComponent(id)}/premove`, { uci: null, ply: livePly(), clear: 'last', qlen })
+    .then((res) => commandDone(res, id, 'premove'));
+  render({ animate: false });
+  return true;
 }
 
 function cancel() {
@@ -568,17 +685,7 @@ function cancel() {
     S.closePromo();
     return true;
   }
-  if (S.premove) {
-    S.premove = null;
-    sound.play('cancel');
-    announce('Pre-move cancelled.');
-    const id = S.game.id;
-    net.command(`/api/games/${encodeURIComponent(id)}/premove`, { uci: null, ply: livePly() }).then((res) => {
-      if (res.ok) receive(res.data);
-    });
-    render();
-    return true;
-  }
+  if (clearQueue()) return true;
   if (S.selected >= 0) {
     select(-1);
     return true;
@@ -623,7 +730,8 @@ function resign() {
 
 function takeback() {
   if (!S.game || !S.game.can_takeback || S.pending) return;
-  S.premove = null;
+  S.queue = []; // the server drops the queue with the take back
+  S.busy = 0;
   S.viewPly = null;
   const id = S.game.id;
   net.command(`/api/games/${encodeURIComponent(id)}/takeback`, {}).then((res) => {
@@ -714,7 +822,7 @@ async function startGame(color, preset, time = chosenTime()) {
   clearTimeout(startTimer);
   sound.unlock();
   const replaces = S.game ? S.game.id : null; // a live game is abandoned; a review in progress stops
-  const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn(), time });
+  const res = await net.command('/api/games', { color, preset, replaces, analysis: barOn(), time, reply_delay_ms: settings.replyDelay });
   if (!res.ok) {
     S.note = res.data?.error?.message || 'Could not start a game.';
     renderPanels();
@@ -729,7 +837,7 @@ function loadGame(state) {
   if (S.closePromo) S.closePromo();
   const game = state.game;
   Object.assign(S, {
-    game: null, version: -1, pending: null, premove: null, selected: -1, viewPly: null,
+    game: null, version: -1, pending: null, queue: [], queuePly: -1, busy: 0, selected: -1, viewPly: null,
     arrows: [], circles: [], note: '', gone: false,
     noticeSeq: game.notice ? game.notice.seq : 0,
     heardPly: game.history.length,
@@ -803,7 +911,7 @@ onChange((key) => {
 
 attachInput(board, {
   userGesture: () => sound.unlock(),
-  stamp: () => S.version * 2 + (S.pending ? 1 : 0),
+  stamp: () => S.version * 32 + S.queue.length * 2 + (S.pending ? 1 : 0),
   reviewing: () => S.viewPly !== null,
   toLive: () => view(null),
   promotionOpen: () => !!S.closePromo,
@@ -855,6 +963,7 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || $('settings').open || $('styles').open) return;
   const at = S.viewPly === null ? (S.game ? S.game.history.length + (S.pending ? 1 : 0) : 0) : S.viewPly;
   const keys = {
+    Backspace: () => undoLastPremove(),
     ArrowLeft: () => view(at - 1),
     ArrowRight: () => view(at + 1),
     ArrowUp: () => view(0),
@@ -882,6 +991,8 @@ $('nav-last').addEventListener('click', () => view(null));
 $('flip').addEventListener('click', flip);
 $('eval-toggle').addEventListener('click', () => set('evalBar', !settings.evalBar));
 $('takeback').addEventListener('click', takeback);
+$('pm-last').addEventListener('click', undoLastPremove);
+$('pm-clear').addEventListener('click', () => clearQueue());
 $('resign').addEventListener('click', resign);
 $('mute').addEventListener('click', () => { sound.unlock(); set('muted', !settings.muted); });
 
@@ -972,6 +1083,7 @@ window.addEventListener('online', () => S.stream && S.stream.poke());
 
 let perfFrame = 0;
 perf.onUpdate(() => {
+  if (!settings.showPerf) return; // the panel is hidden: nothing to draw
   if (!perfFrame) perfFrame = requestAnimationFrame(() => { perfFrame = 0; ui.drawPerf(); });
 });
 

@@ -44,6 +44,8 @@ from chessbot.web2.analysis import LABELS, classify, move_loss, spell_line
 from chessbot.web2.explain import FLAGGED, Voice, explain_move, summarise
 from chessbot.web2.clock import MAX_BASE_MS, MAX_INC_MS, MIN_BASE_MS, PRESET_CONTROLS, GameClock, TimeControl, node_budget
 
+MAX_PREMOVES = 10  # queued pre-moves per game
+REPLY_DELAYS_MS = (0, 500, 1000)  # "Opponent replies after": the choices the page offers
 PROMOTION_LETTERS = {"q": chess.QUEEN, "r": chess.ROOK, "b": chess.BISHOP, "n": chess.KNIGHT}
 DEFAULT_ANSWER_TIMEOUT = 120.0
 IDLE_ABANDON_SECONDS = 2 * 3600.0  # a live game nobody has looked at for this long is abandoned
@@ -190,7 +192,8 @@ class Game:
     epoch: int = 0  # bumped whenever a running think must be forgotten
     think_started: float = 0.0
     think_ms: float | None = None  # how long the opponent took for its last answer
-    premove: chess.Move | None = None
+    premoves: list[chess.Move] = field(default_factory=list)  # the queue, played in order
+    reply_delay_ms: int = 0  # how long the opponent's computed reply is held back (see _think)
     ended: str | None = None  # resign, abandoned, opponent_error, opponent_timeout, opponent_illegal
     ended_text: str = ""
     notice: dict | None = None
@@ -319,6 +322,8 @@ class GameService:
             "colors": ["white", "black", "random"],
             "answer_timeout": self.answer_timeout,
             "premove_geometry": _geometry(),
+            "premove_max": MAX_PREMOVES,
+            "reply_delays_ms": list(REPLY_DELAYS_MS),
             "analysis": self.analyzer.description if self.analyzer is not None else None,
             "review": self.reviewer.description if self.reviewer is not None else None,
             "time_controls": [c.public() for c in PRESET_CONTROLS],
@@ -404,7 +409,8 @@ class GameService:
     # ----------------------------------------------------------------- commands
 
     def new_game(self, color: str = "random", preset_id: str | None = None, replaces: str | None = None,
-                 analysis: bool = False, time_control: TimeControl | None = None) -> dict:
+                 analysis: bool = False, time_control: TimeControl | None = None,
+                 reply_delay_ms=None) -> dict:
         preset = self._preset(preset_id or self.default_preset)
         if color not in ("white", "black", "random"):
             raise GameError("bad_request", f"color must be white, black or random, not {color!r}")
@@ -425,13 +431,15 @@ class GameService:
                 analysis=bool(analysis) and self.analyzer is not None,
                 clock=GameClock(time_control) if time_control is not None else None,
             )
+            self._set_delay(game, reply_delay_ms)
             self._games[game.id] = game
             self._after_change(game)
             return self._snapshot(game)
 
-    def move(self, game_id: str, uci, ply: int | None = None) -> dict:
+    def move(self, game_id: str, uci, ply: int | None = None, reply_delay_ms=None) -> dict:
         with self._lock:
             game = self._get(game_id)
+            self._set_delay(game, reply_delay_ms)
             now = self._now()
             self._check_flag(game, now)
             self._require_live(game)
@@ -439,27 +447,39 @@ class GameService:
                 raise GameError("not_your_turn", "It is not your turn.", 409)
             self._check_ply(game, ply)
             move = self._legal_move(game, uci)
-            game.premove = None
+            game.premoves.clear()
             if self._timed_push(game, move, now):
                 self._after_change(game)
             return self._snapshot(game)
 
-    def premove(self, game_id: str, uci, ply: int | None = None) -> dict:
-        """Set (or with ``uci=None`` clear) the pre-move for the position at ``ply``.
+    def premove(self, game_id: str, uci, ply: int | None = None, qlen: int | None = None,
+                clear: str = "all", reply_delay_ms=None) -> dict:
+        """Append a pre-move to the queue, or (with ``uci=None``) clear it: all of it, or with
+        ``clear="last"`` only the newest entry.
 
-        ``ply`` is the ply count of the position in which the player entered the
-        pre-move (the opponent to move). If the opponent has already answered
-        when the request arrives, the pre-move is played at once if it is legal,
-        and dropped with a notice if not: exactly what would have happened had
-        the request come a moment earlier.
+        ``ply`` is the ply count of the position the player saw when entering the pre-move and
+        ``qlen`` the length of the queue they saw. A request made against anything else is rejected
+        as stale (409), so a late request can never land in the wrong place in the queue. The one
+        exception: with an empty queue, if the opponent has already answered when the request
+        arrives, the pre-move is played at once if it is legal and dropped with a notice if not,
+        exactly what would have happened had the request come a moment earlier.
         """
         with self._lock:
             game = self._get(game_id)
             now = self._now()
             self._check_flag(game, now)
+            self._set_delay(game, reply_delay_ms)
             if uci is None:
-                if game.premove is not None:
-                    game.premove = None
+                if clear not in ("all", "last"):
+                    raise GameError("bad_request", "clear must be 'all' or 'last'.")
+                if clear == "last":
+                    if qlen is not None and qlen != len(game.premoves):
+                        raise GameError("stale_position", "The queue changed; nothing was removed.", 409)
+                    if game.premoves:
+                        game.premoves.pop()
+                        self._bump(game)
+                elif game.premoves:
+                    game.premoves.clear()
                     self._bump(game)
                 return self._snapshot(game)
             self._require_live(game)
@@ -467,14 +487,19 @@ class GameService:
             current = len(game.board.move_stack)
             if ply is None:
                 ply = current
-            if game.thinking and ply == current:
+            if qlen is None:
+                qlen = len(game.premoves)
+            if game.thinking and ply == current and qlen == len(game.premoves):
+                if len(game.premoves) >= MAX_PREMOVES:
+                    raise GameError("queue_full", f"At most {MAX_PREMOVES} pre-moves can be queued.", 409)
                 self._check_geometry(game, move)
-                if move.promotion is None and self._promotes(game, move):
+                if move.promotion is None and self._promotes_planned(game, move):
                     move = chess.Move(move.from_square, move.to_square, chess.QUEEN)
-                game.premove = move
+                game.premoves.append(move)
                 self._bump(game)
                 return self._snapshot(game)
-            if not game.thinking and game.board.turn == game.human and current == ply + 1:
+            if (not game.thinking and game.board.turn == game.human and current == ply + 1
+                    and qlen == 0 and not game.premoves):
                 # The opponent answered while the request was on its way.
                 if move.promotion is None and self._promotes(game, move):
                     move = chess.Move(move.from_square, move.to_square, chess.QUEEN)
@@ -488,6 +513,14 @@ class GameService:
                 return self._snapshot(game)
             raise GameError("stale_position", "The position changed; the pre-move was not kept.", 409)
 
+    @staticmethod
+    def _set_delay(game: Game, value) -> None:
+        if value is None:
+            return
+        if isinstance(value, bool) or value not in REPLY_DELAYS_MS:
+            raise GameError("bad_request", f"reply_delay_ms must be one of {list(REPLY_DELAYS_MS)}.")
+        game.reply_delay_ms = int(value)
+
     def takeback(self, game_id: str) -> dict:
         with self._lock:
             game = self._get(game_id)
@@ -498,7 +531,7 @@ class GameService:
                 raise GameError("nothing_to_take_back", "You have not moved yet.", 409)
             game.epoch += 1  # forget a reply that is being computed
             game.thinking = False
-            game.premove = None
+            game.premoves.clear()
             self._drop_review(game)  # the moves change: a review of them no longer applies
             game.ended = None
             game.ended_text = ""
@@ -798,18 +831,48 @@ class GameService:
             and chess.square_rank(move.to_square) == last
         )
 
+    @staticmethod
+    def _planned(game: Game) -> dict[int, chess.Piece]:
+        """The pieces as they will stand once the queued pre-moves have been played (only moves
+        and castling rooks are followed; legality is for the server's turn-by-turn check)."""
+        pieces = dict(game.board.piece_map())
+        for queued in game.premoves:
+            piece = pieces.pop(queued.from_square, None)
+            if piece is None:
+                continue
+            if piece.piece_type == chess.KING and abs(queued.to_square - queued.from_square) == 2:
+                rank = chess.square_rank(queued.from_square)
+                kingside = queued.to_square > queued.from_square
+                rook = pieces.pop(chess.square(7 if kingside else 0, rank), None)
+                if rook is not None:
+                    pieces[chess.square(5 if kingside else 3, rank)] = rook
+            if queued.promotion is not None:
+                piece = chess.Piece(queued.promotion, piece.color)
+            pieces[queued.to_square] = piece
+        return pieces
+
+    def _promotes_planned(self, game: Game, move: chess.Move) -> bool:
+        piece = self._planned(game).get(move.from_square)
+        last = 7 if game.human == chess.WHITE else 0
+        return (piece is not None and piece.piece_type == chess.PAWN and piece.color == game.human
+                and chess.square_rank(move.to_square) == last)
+
     def _check_geometry(self, game: Game, move: chess.Move) -> None:
-        piece = game.board.piece_at(move.from_square)
+        pieces = self._planned(game)
+        piece = pieces.get(move.from_square)
         if piece is None or piece.color != game.human:
             raise GameError("illegal_premove", "Pre-move a piece of your own.", 422)
         if move.to_square not in _geometry()[piece.symbol()][move.from_square]:
             raise GameError("illegal_premove", f"{move.uci()} cannot be pre-moved.", 422)
+        target = pieces.get(move.to_square)
+        if target is not None and target.color == game.human:
+            raise GameError("illegal_premove", "That square is held by your own piece.", 422)
         if piece.piece_type == chess.KING and abs(move.to_square - move.from_square) == 2:
             kingside = move.to_square > move.from_square
             has_right = (game.board.has_kingside_castling_rights if kingside else game.board.has_queenside_castling_rights)
             if not has_right(game.human):
                 raise GameError("illegal_premove", "You can no longer castle on that side.", 422)
-        if move.promotion is not None and not self._promotes(game, move):
+        if move.promotion is not None and not self._promotes_planned(game, move):
             raise GameError("illegal_premove", f"{move.uci()} is not a promotion.", 422)
 
     def _bump(self, game: Game) -> None:
@@ -895,9 +958,11 @@ class GameService:
         return result.public() if result is not None else None
 
     @staticmethod
-    def _notify(game: Game, kind: str, move: chess.Move) -> None:
+    def _notify(game: Game, kind: str, move: chess.Move, dropped: int | None = None) -> None:
         game.notice_seq += 1
         game.notice = {"seq": game.notice_seq, "kind": kind, "uci": move.uci()}
+        if dropped is not None:
+            game.notice["dropped"] = dropped  # this move and the ones queued after it
 
     def _after_change(self, game: Game) -> None:
         """Called after the position changed: run the right clock, start the opponent if it is its turn."""
@@ -999,7 +1064,7 @@ class GameService:
                 game.flag_timer = None
         game.epoch += 1
         game.thinking = False
-        game.premove = None
+        game.premoves.clear()
         game.ended = kind
         game.ended_text = text
         self._bump(game)
@@ -1094,7 +1159,6 @@ class GameService:
         with self._lock:
             if not self._current(game, epoch):
                 return
-            game.thinking = False
             game.think_ms = round((time.monotonic() - game.think_started) * 1000, 1)
             if failure is not None:
                 self._stop(game, "opponent_error", failure)
@@ -1102,19 +1166,41 @@ class GameService:
             if not (isinstance(move, chess.Move) and game.board.is_legal(move)):
                 self._stop(game, "opponent_illegal", f"The opponent ({preset.label}) returned an illegal move: {move!r}.")
                 return
+            if game.reply_delay_ms > 0:
+                # Hold the finished reply back. The opponent is still "thinking" as far as the page
+                # and the clocks go, so its clock keeps running and the player's stays stopped.
+                timer = threading.Timer(game.reply_delay_ms / 1000.0, self._deliver, args=(game, epoch, move))
+                timer.daemon = True
+                timer.start()
+                return
+            self._deliver(game, epoch, move)
+
+    def _deliver(self, game: Game, epoch: int, move: chess.Move) -> None:
+        """Apply the opponent's finished reply, then play the queued pre-moves one after another:
+        each is played at once if legal (costing no time) and the opponent answers it in turn; the
+        first illegal one is dropped together with everything queued after it."""
+        with self._lock:
+            if not self._current(game, epoch):
+                return  # forgotten (take back, new game, resign, flag) while the reply was held
+            game.thinking = False
             now = self._now()
             if not self._timed_push(game, move, now):
                 return  # the bot's own time ran out first: it lost on time
-            if game.premove is not None and outcome(game.board) is None:
-                premove, game.premove = game.premove, None
-                if game.board.is_legal(premove):
-                    # A pre-move costs no time: it is played the instant the reply arrives.
-                    if not self._timed_push(game, premove, now):
-                        return
-                    self._notify(game, "premove_played", premove)
+            if game.premoves:
+                if outcome(game.board) is not None:
+                    game.premoves.clear()
                 else:
-                    self._notify(game, "premove_cancelled", premove)
-            game.premove = None
+                    premove = game.premoves.pop(0)
+                    if game.board.is_legal(premove):
+                        # A pre-move costs no time: it is played the instant the reply arrives.
+                        if not self._timed_push(game, premove, now):
+                            return
+                        self._notify(game, "premove_played", premove)
+                        if outcome(game.board) is not None:
+                            game.premoves.clear()
+                    else:
+                        self._notify(game, "premove_cancelled", premove, dropped=1 + len(game.premoves))
+                        game.premoves.clear()
             self._after_change(game)
 
     # ----------------------------------------------------------------- snapshot
@@ -1203,7 +1289,10 @@ class GameService:
                 "think_nodes": game.think_nodes,
                 "clock": game.clock.public(self._now(), made_at) if game.clock is not None else None,
                 "legal": self._legal(game) if your_turn else [],
-                "premove": game.premove.uci() if game.premove is not None else None,
+                "premoves": [m.uci() for m in game.premoves],
+                "premove": game.premoves[0].uci() if game.premoves else None,
+                "premove_max": MAX_PREMOVES,
+                "reply_delay_ms": game.reply_delay_ms,
                 "notice": game.notice,
                 "last": [chess.square_name(last.from_square), chess.square_name(last.to_square)] if last else None,
                 "check": chess.square_name(king) if king is not None and board.is_check() else None,

@@ -273,11 +273,11 @@ export function setupSettings(classicAvailable) {
     box.checked = settings[key];
     box.addEventListener('change', () => set(key, box.checked));
   }
-  const selects = { 'set-animation': 'animation', 'set-premove-promo': 'premovePromotion' };
+  const selects = { 'set-animation': 'animation', 'set-premove-promo': 'premovePromotion', 'set-reply-delay': 'replyDelay' };
   for (const [id, key] of Object.entries(selects)) {
     const box = $(id);
     box.value = settings[key];
-    box.addEventListener('change', () => set(key, box.value));
+    box.addEventListener('change', () => set(key, typeof settings[key] === 'number' ? Number(box.value) : box.value));
   }
   return () => { // re-sync controls after a change from elsewhere (another tab, the mute key)
     $('set-muted').checked = settings.muted;
@@ -301,7 +301,7 @@ export function drawPerf() {
   if (panel.hidden) return;
   const s = summary();
   const med = (st) => (st ? fmt(st.median) : '\u2013');
-  const row = (label, st, note = '') => `<tr><th>${label}</th><td>${st ? `${fmt(st.median)} <small>median of ${st.n}, p90 ${fmt(st.p90)}${note}</small>` : '\u2013'}</td></tr>`;
+  const row = (label, st, note = '') => `<tr><th>${label}</th><td>${st ? `${fmt(st.median)} <small>median of ${st.n}, p90 ${fmt(st.p90)}, worst ${fmt(st.max)}${note}</small>` : '\u2013'}</td></tr>`;
   const kinds = ['drag', 'click', 'typed'].filter((k) => s[k]).map((k) => `${k} ${med(s[k])}`).join(', ');
   const last = (st) => (st ? `${st.last.toFixed(0)} ms` : '\u2013');
   const reply = s.thinking || s.drawing
@@ -315,5 +315,9 @@ export function drawPerf() {
     + `<tr><th>Dropped frames</th><td>${dropped}</td></tr>`
     + row('Pick-up to screen', s.lift)
     + `<tr><th>Dropped frames while dragging</th><td>${s.dragDropped ? `${s.dragDropped.last} <small>in the last drag (${s.dragFrames.last} frames); ${s.dragDropped.max} at most in ${s.dragDropped.n}</small>` : '–'}</td></tr>`
+    + row('Pointer-down to paint (browser)', s.evDown, '; only inputs of 16 ms or more are reported')
+    + row('Pointer-up to paint (browser)', s.evUp)
+    + row('Key press to paint (browser)', s.evKey)
+    + `<tr><th>Long frames or tasks</th><td>${s.longFrames ? `${s.longFrames.n} <small>worst ${fmt(s.longFrames.max)}</small>` : '0 <small>none seen (or not supported)</small>'}</td></tr>`
     + `<tr><th>Last evaluation (bar)</th><td>${s.evaluation ? `${last(s.evaluation)} <small>on the server, in its own thread: not on the move path</small>` : '\u2013'}</td></tr>`;
 }

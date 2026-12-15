@@ -206,7 +206,12 @@ export function install(id) {
   style.dataset.pieces = id;
   style.textContent = cssFor(id);
   document.head.appendChild(style);
-  if (SETS[id].url) for (const [c, t] of CODES) new Image().src = SETS[id].url(`${c}${t.toUpperCase()}`); // fetch before first use
+  if (SETS[id].url) for (const [c, t] of CODES) {
+    // Fetch and decode before first use, so the first pick-up or glide does not wait to rasterise.
+    const img = new Image();
+    img.src = SETS[id].url(`${c}${t.toUpperCase()}`);
+    if (img.decode) img.decode().catch(() => {});
+  }
 }
 
 /** Piece letter as in FEN (K, n, ...) to the class used on the board, e.g. "wK" or "bN". */

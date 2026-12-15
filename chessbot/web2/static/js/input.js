@@ -3,7 +3,7 @@
 // decides what is legal.
 //
 //   left button : press a piece to select it; drag it, or click a target square
-//   right button: cancel a pre-move or selection; otherwise click a square for a
+//   right button: clear the pre-move queue or selection; otherwise click a square for a
 //                 circle, drag between squares for an arrow
 //   keyboard    : with the board focused, arrows move a cursor, Enter or Space
 //                 acts like a click, Escape cancels
@@ -83,9 +83,9 @@ export function attachInput(board, ctl) {
       e.preventDefault();
     } else if (selected >= 0) {
       ctl.select(-1);
-    } else {
-      ctl.cancel(); // a tap on an empty square cancels a pre-move (touch screens have no right button)
     }
+    // A tap on an empty square does nothing: with a queue of pre-moves one stray tap must not lose
+    // it. Touch screens clear it with the button under the board.
   });
 
   // The newest position the browser has for this pointer: the last coalesced
