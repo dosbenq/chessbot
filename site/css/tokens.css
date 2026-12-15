@@ -1,0 +1,406 @@
+/*
+ * Design tokens, stage 1 of #179 (story CB-1).
+ *
+ * Every colour, size, duration and curve the site uses is defined here, once.
+ * Later stories use these custom properties and add no raw values of their own.
+ * The rules for using them are in docs/site/design.md.
+ *
+ * Themes
+ *   UI:     light is the default. Dark applies with [data-theme="dark"] on <html>,
+ *           or with the system preference when <html> has no data-theme.
+ *   Board:  "stone" is the default. [data-board="tide"] on any ancestor switches
+ *           a board to the alternative theme. Each board theme has a dimmed
+ *           variant that the dark UI uses automatically.
+ *   Motion: full by default. prefers-reduced-motion, or [data-motion="reduce"]
+ *           on <html>, applies the reduced set.
+ *
+ * Board geometry tokens without a unit are fractions of one square's side.
+ */
+
+/* ------------------------------------------------------------------ fonts */
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+  src: url("../assets/fonts/instrument-sans/instrument-sans-latin-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+  src: url("../assets/fonts/instrument-sans/instrument-sans-latin-ext-var.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../assets/fonts/jetbrains-mono/jetbrains-mono-latin-var.woff2") format("woff2");
+}
+
+/* ------------------------------------------------- theme-independent tokens */
+
+:root {
+  /* Type */
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 12px;   --leading-xs: 16px;
+  --text-sm: 14px;   --leading-sm: 20px;
+  --text-md: 16px;   --leading-md: 24px;
+  --text-lg: 18px;   --leading-lg: 28px;
+  --text-xl: 22px;   --leading-xl: 28px;
+  --text-2xl: 28px;  --leading-2xl: 36px;
+  --text-3xl: 36px;  --leading-3xl: 40px;
+  --text-4xl: 48px;  --leading-4xl: 52px;
+  --text-5xl: 64px;  --leading-5xl: 64px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --tracking-normal: 0;
+  --tracking-tight: -0.015em;   /* 22 px and up */
+  --tracking-display: -0.03em;  /* 36 px and up */
+  --tracking-caps: 0.08em;      /* 12 px upper-case labels only */
+  --stretch-display: 88%;       /* display sizes only (36 px and up) */
+
+  /* Space: a 4 px grid. The number is the multiple of 4 px. */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  /* Radii */
+  --radius-xs: 4px;     /* tags, kbd, small chips */
+  --radius-sm: 6px;     /* buttons, inputs, the board's outer corners */
+  --radius-md: 10px;    /* cards, popovers, menus */
+  --radius-lg: 16px;    /* panels, sheets, dialogs */
+  --radius-pill: 999px; /* segmented controls, toggles, avatars */
+  --radius-board: 6px;
+
+  /* Sizes */
+  --border-width: 1px;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --target-min: 44px;        /* every pointer target, desktop and phone */
+  --target-comfort: 48px;    /* primary actions on touch screens */
+  --control-height-sm: 32px; /* dense desktop toolbars only, never on touch */
+  --control-height: 40px;
+  --control-height-lg: 48px;
+  --content-max: 1200px;
+  --prose-max: 68ch;
+  --board-max: 720px;
+
+  /* Layers. Board layers are inside the board's own stacking context. */
+  --z-board-squares: 0;
+  --z-board-highlight: 1;
+  --z-board-pieces: 2;
+  --z-board-hints: 3;     /* legal-move dots and capture rings */
+  --z-board-marks: 4;     /* arrows and square rings */
+  --z-board-drag: 10;     /* the piece in the hand: always above everything on the board */
+  --z-board-overlay: 20;  /* promotion picker */
+  --z-header: 100;
+  --z-popover: 200;
+  --z-dialog: 300;
+  --z-toast: 400;
+
+  /* Motion: durations */
+  --dur-instant: 0ms;      /* lift a piece, show a drag preview, commit an arrow */
+  --dur-press: 60ms;       /* button press-down */
+  --dur-hover: 90ms;       /* hover in and out, colour changes */
+  --dur-fade-in: 90ms;     /* a mark or hint appearing */
+  --dur-snap: 140ms;       /* an illegal drop gliding back */
+  --dur-fade: 160ms;       /* marks clearing */
+  --dur-move: 180ms;       /* a piece moving between squares */
+  --dur-panel: 240ms;      /* panels, sheets, dialogs entering */
+  --dur-panel-exit: 180ms; /* ...and leaving: exits are faster than entries */
+  --dur-page: 320ms;       /* view-to-view cross-fade */
+
+  /* Motion: curves */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);   /* general UI: hover, colour, size */
+  --ease-move: cubic-bezier(0.22, 1, 0.36, 1);   /* piece moves: fast start, long settle */
+  --ease-snap: cubic-bezier(0.25, 1, 0.5, 1);    /* snap-back: firm, no overshoot */
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);   /* panels and things arriving */
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);       /* fades and things leaving */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* view changes, both ends visible */
+
+  /* Board geometry, as fractions of one square's side */
+  --arrow-width: 0.17;          /* body thickness */
+  --arrow-head-length: 0.42;    /* tip to base of head */
+  --arrow-head-width: 0.5;      /* across the head's base */
+  --arrow-tip-inset: 0.08;      /* tip stops this far before the target square's centre */
+  --arrow-corner: 0.03;         /* rounding of the head's three corners */
+  --arrow-opacity: 0.85;        /* applied once per arrow, to the whole group */
+  --arrow-preview-opacity: 0.5; /* while it is being drawn */
+  --ring-width: 0.07;
+  --ring-radius: 0.44;          /* to the stroke's centre line */
+  --dot-size: 0.3;              /* legal move to an empty square: diameter */
+  --capture-ring-width: 0.09;   /* legal capture: ring inside the square's edge */
+  --ghost-opacity: 0.3;         /* the piece left behind on its square while dragging */
+  --touch-lift: 0.6;            /* under a finger the dragged piece sits this much higher */
+  --drag-threshold: 4px;        /* less movement than this between down and up is a click */
+  --coord-size: 0.2;            /* coordinate label height */
+}
+
+/* ------------------------------------------------------- light UI (default) */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --surface: #f4f4f1;         /* the page */
+  --surface-raised: #ffffff;   /* cards, panels, menus */
+  --surface-sunken: #eaeae6; /* wells, code, inactive tracks */
+  --surface-hover: rgb(26 26 24 / 0.05);
+  --surface-pressed: rgb(26 26 24 / 0.09);
+  --surface-inverse: #1a1a18;
+  --scrim: rgb(18 18 17 / 0.4);
+
+  /* Ink (text and icons) */
+  --ink: #1a1a18;
+  --ink-muted: #55554f;  /* secondary text */
+  --ink-subtle: #696963; /* captions, placeholders, metadata */
+  --ink-inverse: #f4f4f1;
+
+  /* Lines */
+  --border: #dcdcd7;
+  --border-strong: #b9b9b3;
+  --divider: #e1e1dc;
+
+  /* Accent: "signal", one loud colour used in small doses */
+  --accent: #c2410c;          /* fills: primary button, active control, progress */
+  --accent-hover: #ad3a0b;
+  --accent-ink: #b23b0a;      /* accent used as text or icon on a surface */
+  --on-accent: #ffffff;       /* text on an accent fill */
+  --accent-soft: #fbe9df;     /* tinted backgrounds, selected list rows */
+
+  /* Status */
+  --success: #22714a;
+  --success-soft: #e2f1e8;
+  --danger: #be2238;
+  --danger-soft: #fae3e6;
+  --warning: #8a5a00;
+  --warning-soft: #f7ecd4;
+
+  /* Focus */
+  --focus: #c2410c;
+
+  /* Elevation: subtle; a border always does most of the work */
+  --shadow-1: 0 1px 0 rgb(26 26 24 / 0.04), 0 1px 2px rgb(26 26 24 / 0.06);
+  --shadow-2: 0 1px 2px rgb(26 26 24 / 0.06), 0 4px 12px rgb(26 26 24 / 0.08);
+  --shadow-3: 0 2px 4px rgb(26 26 24 / 0.06), 0 12px 32px rgb(26 26 24 / 0.14);
+  --shadow-board: 0 1px 2px rgb(26 26 24 / 0.1), 0 8px 24px rgb(26 26 24 / 0.1);
+  --piece-shadow: rgb(0 0 0 / 0.26); /* contact shadow under a lifted piece */
+
+  /* Annotation arrows and rings (identical in both UI themes and both boards) */
+  --mark-green: #147a3a; /* no modifier: the idea, a good move */
+  --mark-red: #e0352b;   /* Shift: a threat, a mistake */
+  --mark-blue: #2563eb;  /* Alt (Option): a plan, an alternative */
+  --mark-violet: #7c3aed;/* Ctrl: a note; violet, not yellow, because yellow is the last move */
+
+  /* Board highlights (translucent, laid over the square colour) */
+  --hl-last-move: rgb(245 196 0 / 0.45);
+  --hl-selected: rgb(245 196 0 / 0.62);
+  --hl-check: rgb(225 29 72 / 0.85); /* centre of a radial glow, fading to transparent */
+  --hl-hint: rgb(20 20 19 / 0.22);   /* legal-move dots and capture rings */
+  --hl-hover: rgb(255 255 255 / 0.55); /* inset outline of the square under a dragged piece */
+
+}
+
+/* Board themes in the light UI. Stone is the default. */
+:root,
+[data-board="stone"] {
+  --board-light: #e8e4db;
+  --board-dark: #a89d88;
+  --board-coord-on-light: #5e5444;
+  --board-coord-on-dark: #221e17;
+}
+
+[data-board="tide"] {
+  --board-light: #dde6e4;
+  --board-dark: #7a9c99;
+  --board-coord-on-light: #3a5552;
+  --board-coord-on-dark: #0f201f;
+}
+
+/* ------------------------------------------------------------------ dark UI */
+/* The same block appears twice: once for the explicit choice, once for the
+   system preference when no choice was made. Keep the two identical. */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface: #121211;
+  --surface-raised: #1b1b19;
+  --surface-sunken: #0c0c0b;
+  --surface-hover: rgb(255 255 255 / 0.05);
+  --surface-pressed: rgb(255 255 255 / 0.09);
+  --surface-inverse: #ededea;
+  --scrim: rgb(0 0 0 / 0.6);
+
+  --ink: #ededea;
+  --ink-muted: #ababa4;
+  --ink-subtle: #8d8d86;
+  --ink-inverse: #121211;
+
+  --border: #2a2a27;
+  --border-strong: #3c3c38;
+  --divider: #222220;
+
+  --accent: #ff7a33;
+  --accent-hover: #ff8c4d;
+  --accent-ink: #ff8a4c;
+  --on-accent: #1c0b02;
+  --accent-soft: #3a1d0f;
+
+  --success: #5bc48a;
+  --success-soft: #14291d;
+  --danger: #ff6b7a;
+  --danger-soft: #3a1519;
+  --warning: #e8b54a;
+  --warning-soft: #2f2410;
+
+  --focus: #ff7a33;
+
+  /* In the dark, depth comes from a lighter hairline on top, then shadow. */
+  --shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 4px 12px rgb(0 0 0 / 0.45);
+  --shadow-3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 12px 32px rgb(0 0 0 / 0.6);
+  --shadow-board: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.45);
+  --piece-shadow: rgb(0 0 0 / 0.36);
+
+  /* Boards are dimmed by about 10% lightness so they do not glare in the dark. */
+  --board-light: #cfcac0;
+  --board-dark: #958a75;
+  --board-coord-on-light: #4f4639;
+  --board-coord-on-dark: #1a1712;
+}
+
+:root[data-theme="dark"] [data-board="stone"] {
+  --board-light: #cfcac0;
+  --board-dark: #958a75;
+  --board-coord-on-light: #4f4639;
+  --board-coord-on-dark: #1a1712;
+}
+
+:root[data-theme="dark"] [data-board="tide"],
+:root[data-theme="dark"][data-board="tide"] {
+  --board-light: #c6d1cf;
+  --board-dark: #6a8a87;
+  --board-coord-on-light: #2f4644;
+  --board-coord-on-dark: #0a1716;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --surface: #121211;
+    --surface-raised: #1b1b19;
+    --surface-sunken: #0c0c0b;
+    --surface-hover: rgb(255 255 255 / 0.05);
+    --surface-pressed: rgb(255 255 255 / 0.09);
+    --surface-inverse: #ededea;
+    --scrim: rgb(0 0 0 / 0.6);
+
+    --ink: #ededea;
+    --ink-muted: #ababa4;
+    --ink-subtle: #8d8d86;
+    --ink-inverse: #121211;
+
+    --border: #2a2a27;
+    --border-strong: #3c3c38;
+    --divider: #222220;
+
+    --accent: #ff7a33;
+    --accent-hover: #ff8c4d;
+    --accent-ink: #ff8a4c;
+    --on-accent: #1c0b02;
+    --accent-soft: #3a1d0f;
+
+    --success: #5bc48a;
+    --success-soft: #14291d;
+    --danger: #ff6b7a;
+    --danger-soft: #3a1519;
+    --warning: #e8b54a;
+    --warning-soft: #2f2410;
+
+    --focus: #ff7a33;
+
+    /* In the dark, depth comes from a lighter hairline on top, then shadow. */
+    --shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 4px 12px rgb(0 0 0 / 0.45);
+    --shadow-3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 12px 32px rgb(0 0 0 / 0.6);
+    --shadow-board: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.45);
+    --piece-shadow: rgb(0 0 0 / 0.36);
+
+    /* Boards are dimmed by about 10% lightness so they do not glare in the dark. */
+    --board-light: #cfcac0;
+    --board-dark: #958a75;
+    --board-coord-on-light: #4f4639;
+    --board-coord-on-dark: #1a1712;
+  }
+
+  :root:not([data-theme]) [data-board="stone"] {
+    --board-light: #cfcac0;
+    --board-dark: #958a75;
+    --board-coord-on-light: #4f4639;
+    --board-coord-on-dark: #1a1712;
+  }
+
+  :root:not([data-theme]) [data-board="tide"],
+  :root:not([data-theme])[data-board="tide"] {
+    --board-light: #c6d1cf;
+    --board-dark: #6a8a87;
+    --board-coord-on-light: #2f4644;
+    --board-coord-on-dark: #0a1716;
+  }
+}
+
+/* ---------------------------------------------------------- reduced motion */
+/* Nothing travels: moves, snap-backs and panels land at once. Fades stay,
+   shortened, because a change of opacity does not move anything. */
+
+:root[data-motion="reduce"] {
+  --dur-snap: 0ms;
+  --dur-move: 0ms;
+  --dur-panel: 0ms;
+  --dur-panel-exit: 0ms;
+  --dur-page: 100ms;
+  --dur-fade: 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --dur-snap: 0ms;
+    --dur-move: 0ms;
+    --dur-panel: 0ms;
+    --dur-panel-exit: 0ms;
+    --dur-page: 100ms;
+    --dur-fade: 100ms;
+  }
+}
