@@ -1,0 +1,73 @@
+{
+ "games": [
+  {
+   "url": "https://www.chess.com/game/live/2001",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.02\"]\n[Round \"-\"]\n[White \"opponent_three\"]\n[Black \"Sample_Player\"]\n[Result \"1-0\"]\n[WhiteElo \"1250\"]\n[BlackElo \"1190\"]\n[TimeControl \"60\"]\n[EndTime \"21:15:00 GMT+0000\"]\n[Termination \"opponent_three won on time\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0\n",
+   "time_control": "60",
+   "end_time": 1793654100,
+   "rated": true,
+   "time_class": "bullet",
+   "rules": "chess",
+   "white": {
+    "rating": 1250,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/opponent_three",
+    "username": "opponent_three",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1190,
+    "result": "timeout",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  },
+  {
+   "url": "https://www.chess.com/game/live/2002",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.10\"]\n[Round \"-\"]\n[White \"Sample_Player\"]\n[Black \"opponent_one\"]\n[Result \"1-0\"]\n[WhiteElo \"1200\"]\n[BlackElo \"1180\"]\n[TimeControl \"180+2\"]\n[EndTime \"12:00:00 GMT+0000\"]\n[Termination \"Sample_Player won by resignation\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Ke3 Nf6 1-0\n",
+   "time_control": "180+2",
+   "end_time": 1794312000,
+   "rated": true,
+   "time_class": "blitz",
+   "rules": "chess",
+   "white": {
+    "rating": 1200,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1180,
+    "result": "resigned",
+    "@id": "https://api.chess.com/pub/player/opponent_one",
+    "username": "opponent_one",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  },
+  {
+   "url": "https://www.chess.com/game/live/2003",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.15\"]\n[Round \"-\"]\n[White \"Sample_Player\"]\n[Black \"Opponent_Two\"]\n[Result \"1-0\"]\n[WhiteElo \"1300\"]\n[BlackElo \"1290\"]\n[TimeControl \"300\"]\n[EndTime \"08:00:00 GMT+0000\"]\n[Termination \"Sample_Player won by checkmate\"]\n\n1. e4 e5 1-0\n",
+   "time_control": "300",
+   "end_time": 1794729600,
+   "rated": false,
+   "time_class": "blitz",
+   "rules": "chess960",
+   "white": {
+    "rating": 1300,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1290,
+    "result": "checkmated",
+    "@id": "https://api.chess.com/pub/player/opponent_two",
+    "username": "Opponent_Two",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  }
+ ]
+}

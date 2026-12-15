@@ -1,0 +1,50 @@
+{
+ "games": [
+  {
+   "url": "https://www.chess.com/game/live/1001",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.10.03\"]\n[Round \"-\"]\n[White \"Sample_Player\"]\n[Black \"opponent_one\"]\n[Result \"1-0\"]\n[WhiteElo \"1210\"]\n[BlackElo \"1195\"]\n[TimeControl \"180+2\"]\n[EndTime \"18:00:00 GMT+0000\"]\n[Termination \"Sample_Player won by checkmate\"]\n\n1. e4 {[%clk 0:03:01]} 1... e5 {[%clk 0:03:00]} 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n",
+   "time_control": "180+2",
+   "end_time": 1791050400,
+   "rated": true,
+   "time_class": "blitz",
+   "rules": "chess",
+   "white": {
+    "rating": 1210,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1195,
+    "result": "checkmated",
+    "@id": "https://api.chess.com/pub/player/opponent_one",
+    "username": "opponent_one",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  },
+  {
+   "url": "https://www.chess.com/game/live/1002",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.10.20\"]\n[Round \"-\"]\n[White \"Opponent_Two\"]\n[Black \"Sample_Player\"]\n[Result \"1/2-1/2\"]\n[WhiteElo \"1230\"]\n[BlackElo \"1205\"]\n[TimeControl \"600\"]\n[EndTime \"09:30:00 GMT+0000\"]\n[Termination \"Game drawn by repetition\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1/2-1/2\n",
+   "time_control": "600",
+   "end_time": 1792488600,
+   "rated": true,
+   "time_class": "rapid",
+   "rules": "chess",
+   "white": {
+    "rating": 1230,
+    "result": "repetition",
+    "@id": "https://api.chess.com/pub/player/opponent_two",
+    "username": "Opponent_Two",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1205,
+    "result": "repetition",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  }
+ ]
+}
