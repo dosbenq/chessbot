@@ -17,6 +17,9 @@
 
 .built:focus { outline: none; }
 
+/* While the script fills in numbers and links, nothing transitions (see built.js). */
+.b-settling *, .b-settling *::before { transition: none !important; }
+
 .skip {
   position: absolute;
   left: var(--space-4);
@@ -514,7 +517,7 @@
 .step-block {
   height: calc(var(--unit) * (var(--i) + 2));
   border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-  background: color-mix(in srgb, var(--ink) calc(8% + var(--i) * 6%), var(--surface-raised));
+  background: color-mix(in srgb, var(--ink) calc(5% + var(--i) * 2.5%), var(--surface-sunken));
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -525,7 +528,6 @@
   color: var(--ink-muted);
 }
 
-.step-b:nth-child(n + 6) .step-block { color: var(--surface-raised); }
 
 .step-name {
   font-size: var(--text-xs);
@@ -558,6 +560,9 @@
 }
 
 .end-actions { margin-top: var(--space-8); }
+
+/* Links that look like buttons carry no underline. */
+a.btn, a.btn:hover { text-decoration: none; }
 
 /* ------------------------------------------------------- narrower windows */
 
@@ -614,6 +619,7 @@
   }
   .v-label { grid-area: name; }
   .v-track { grid-area: track; }
+  .v-grid { top: 0; bottom: 0; }
   .v-value { display: contents; }
   .v-elo { grid-area: elo; align-self: center; }
   .v-tag { grid-area: tag; justify-self: end; }

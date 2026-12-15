@@ -192,6 +192,6 @@ export const ENGINE = {
 
 /** The nine levels of the play page, weakest first, and the neighbour matches. */
 export const LADDER = {
-  src: file('docs/web2.md'), pr: 174, games: 24,
+  src: file('docs/web2.md'), pr: 174, games: 24, gamesTop: 12,
   levels: ['Sprout', 'Pip', 'Bramble', 'Finch', 'Quill', 'Harbor', 'Atlas', 'Vega', 'Titan'],
 };

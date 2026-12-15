@@ -105,8 +105,16 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
     // Days: a hairline at each midnight, the date below the plot.
     for (let t = t0; t <= t1; t += 24 * HOUR) {
       const xx = Math.round(x(t)) + 0.5;
-      el('line', { class: 'tl-day-line', x1: xx, x2: xx, y1: top, y2: bottom }, svg);
-      if (t + 12 * HOUR < t1) {
+      if (narrow) {
+        // Names sit above each lane here, so the day lines skip them.
+        laneTop.forEach((lt, k) => {
+          const end = k + 1 < laneTop.length ? laneTop[k + 1] : bottom;
+          el('line', { class: 'tl-day-line', x1: xx, x2: xx, y1: lt + 26, y2: end }, svg);
+        });
+      } else {
+        el('line', { class: 'tl-day-line', x1: xx, x2: xx, y1: top, y2: bottom }, svg);
+      }
+      if (x(t1) - x(t) > 64) {
         const lab = el('text', { class: 'tl-day', x: xx + 6, y: bottom + 18 }, svg);
         lab.textContent = narrow ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : dayName(t);
       }
@@ -125,7 +133,7 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
         : el('text', { class: 'tl-note', x: 0, y: ty + 16 }, svg);
       const n = el('tspan', { class: 'n' }, note);
       n.textContent = String(counts[lane.id]);
-      note.append(` merged · ${lane.note}`);
+      note.append(narrow ? ' merged' : ` merged · ${lane.note}`);
     });
 
     // Milestones (wide screens only): a dashed leader up to a label, labels staggered.
@@ -167,6 +175,9 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
       nodes[m.i] = a;
     }
 
+    // Layer for the lit dot, above every other mark; it never takes the pointer.
+    state.top = el('g', { class: 'tl-top', 'aria-hidden': 'true', 'pointer-events': 'none' }, svg);
+
     state.nodes = nodes;
     state.pos = pos;
     state.svg = svg;
@@ -183,12 +194,18 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
     if (i === state.hot && !force) return;
     if (state.hot >= 0 && state.nodes[state.hot]) state.nodes[state.hot].classList.remove('is-hot', 'is-current');
     state.hot = i;
-    if (i < 0) { tip.hidden = true; return; }
+    if (i < 0) { tip.hidden = true; if (state.top) state.top.replaceChildren(); return; }
     const node = state.nodes[i];
     node.classList.add('is-hot');
     if (document.activeElement === node) node.classList.add('is-current');
-    // Raise the dot so its ring is never under a neighbour.
-    node.parentNode.append(node);
+    // The lit dot is drawn again on a layer above all the others, so its ring is
+    // never under a neighbour. (Moving the link itself would drop its focus.)
+    state.top.replaceChildren();
+    const lit = node.cloneNode(true);
+    lit.removeAttribute('href');
+    lit.removeAttribute('tabindex');
+    lit.removeAttribute('aria-label');
+    state.top.append(lit);
     showTip(items[i], state.pos[i]);
   }
 
@@ -290,6 +307,7 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
     node.setAttribute('tabindex', '0');
     node.focus();
     node.classList.add('is-current');
+    setHot(i, true);
   }
 
   // Keyboard focus that arrives by Tab also shows the ring; a mouse click does not.
@@ -298,6 +316,7 @@ export function drawTimeline({ plot, tip, list, lanes, counts, merged, milestone
       state.keyboard = true;
       state.svg.classList.add('is-keyboard');
       state.nodes[state.current].classList.add('is-current');
+      setHot(state.current, true);
     }
   });
   plot.addEventListener('pointerdown', () => {

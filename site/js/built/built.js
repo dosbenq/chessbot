@@ -59,6 +59,11 @@ function lookup(path) {
   return v;
 }
 
+// Links get their address here, after first paint; that must not start their
+// hover transition, because nothing animates on page load.
+root.classList.add('b-settling');
+requestAnimationFrame(() => requestAnimationFrame(() => root.classList.toggle('b-settling', false)));
+
 for (const el of $$('[data-fact]')) {
   const v = lookup(el.dataset.fact);
   el.textContent = typeof v === 'number' ? num(v) : String(v);
