@@ -110,13 +110,44 @@ SIGTERM.
   click-click still moves). Under a finger the piece is drawn 0.6 of a square higher
   so it stays visible; the square it lands on is the one under the piece, which is
   also the one highlighted while you drag. Pre-moves are dragged the same way.
-* **Pre-moves.** While the opponent thinks you can drag or click a move for later; it
-  is shown in its own colour. The server plays it the instant the opponent's move
-  arrives, if it is legal then. If it is not, it is dropped with a sound, a flash and
-  a message. Right-click or Esc cancels it. You can only queue one pre-move at a time.
-  A pre-move may go through or onto your own pieces (a recapture), because the
-  position will have changed when it is played. Make one onto your own piece by
-  dragging; clicking your own piece selects it.
+* **Pre-moves (a queue, #176).** Whenever it is not your turn you can queue up to 10
+  pre-moves, one after another. Each is entered on the board as it will look after the
+  earlier ones: the piece is drawn on its destination square (so the next pre-move can
+  start from there), the from and to squares of every queued pre-move are tinted in the
+  pre-move colour, the destination carries its place in the queue (1, 2, 3, ...), and a
+  piece a queued pre-move would take is hidden under the capturer with a red ring on the
+  square. The server owns the queue. After each opponent move it plays the first queued
+  pre-move if it is legal then (costing no clock time), the opponent answers, then it
+  plays the next, and so on. The first one that is not legal is dropped together with
+  everything queued after it, with the cancel sound, a flash and a message that says
+  which move was dropped and how many went with it.
+  * **Cancel.** Right-click on the board or Esc clears the whole queue (one cancel
+    sound); Backspace or the "Undo last pre-move" button removes only the newest (a
+    soft tick); "Clear pre-moves" clears all. A take back, a new game, a resignation
+    and the end of the game clear it. On a touch screen use the buttons: a tap on an
+    empty square no longer cancels, so one stray tap cannot lose a queue.
+  * **What may be entered.** A move is accepted for entry if the piece could make it by
+    its movement pattern alone, from a static table the server sends once with the
+    configuration (piece and square to squares, on an empty board; pawns: push, double
+    step and both diagonals; kings: their steps and the two-square castling moves from
+    the start square). Nothing in the table depends on the position, and the page has no
+    move generator. Never onto your own piece (planned position). The server checks the
+    same table, and decides legality only when the pre-move's turn comes.
+  * **Stale requests.** Every request carries the ply and the queue length it was made
+    against; the server rejects (409) a request made against anything else, so a late
+    request can never land in the wrong place. The one exception is an empty queue and an
+    opponent that answered while the request was on its way: the pre-move is then played
+    at once if legal, dropped with a notice if not.
+  * **Reload and reconnect.** The queue lives on the server and is in the game state, so
+    a reloaded page draws it again.
+  * **Opponent replies after (setting).** No delay (default), half a second or one
+    second. It only delays when the opponent's already computed reply is applied and
+    shown (the opponent is still "thinking" until then, so pre-moves can be entered); it
+    never changes the move or the engine's node budget. Clock rule: the delay is charged
+    to the opponent, whose clock keeps running until its reply is applied, and the
+    player's clock does not run (it is not the player's move): the player loses no time,
+    and the opponent gets no free time. Queued pre-moves are played the instant the held
+    reply is applied. The page sends the setting with each new game, move and pre-move.
 * **Pre-move promotion (decision).** A pre-move promotion does not open the picker,
   because the opponent's reply could arrive while it is open. It promotes to the
   piece chosen under Settings, "Pre-moves promote to" (a queen by default). The
@@ -231,7 +262,7 @@ SIGTERM.
     and landed by about 45 ms. The opponent's pawn move glided for 63 ms.
   * Move sounds play as the piece lands: at once for a dropped piece, at the end of
     the glide otherwise.
-  * A reply that arrives together with your pre-move is shown as two steps, one after
+  * A reply that arrives together with your pre-move is shown as two steps (when no pre-move was drawn yet; a queued pre-move is already on the board, so only the reply moves), one after
     the other, so both are seen in order.
   * Instant turns all of it off, and is the default when the system asks for reduced
     motion.
@@ -569,6 +600,5 @@ needs no new dependency.
   score, and a server restart ends them.
 * The sounds were checked to play without errors, but nobody has listened to them in
   this check.
-* On a touch screen, cancel a pre-move by tapping an empty square (there is no right
-  button).
+* On a touch screen, clear pre-moves with the buttons (there is no right button).
 * Stop the server with Ctrl+C. An engine process it started ends with it.
