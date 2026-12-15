@@ -273,11 +273,11 @@ export function setupSettings(classicAvailable) {
     box.checked = settings[key];
     box.addEventListener('change', () => set(key, box.checked));
   }
-  const selects = { 'set-animation': 'animation', 'set-premove-promo': 'premovePromotion' };
+  const selects = { 'set-animation': 'animation', 'set-premove-promo': 'premovePromotion', 'set-reply-delay': 'replyDelay' };
   for (const [id, key] of Object.entries(selects)) {
     const box = $(id);
     box.value = settings[key];
-    box.addEventListener('change', () => set(key, box.value));
+    box.addEventListener('change', () => set(key, typeof settings[key] === 'number' ? Number(box.value) : box.value));
   }
   return () => { // re-sync controls after a change from elsewhere (another tab, the mute key)
     $('set-muted').checked = settings.muted;

@@ -15,6 +15,7 @@ export const DEFAULTS = {
   animation: reducedMotion ? 'instant' : 'fast', // instant | fast | normal | slow
   autoQueen: false,
   premovePromotion: 'q',
+  replyDelay: 0, // ms the opponent's reply is held back (0, 500 or 1000); the server holds it
   showPerf: false,
   evalBar: true, // the evaluation bar (the server analyses only while it is on)
   color: 'white',

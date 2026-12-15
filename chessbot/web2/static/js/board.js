@@ -49,6 +49,9 @@ export class BoardView {
     this.hover.className = 'mk hover';
     this.hover.hidden = true;
     root.querySelector('.overlay-marks').appendChild(this.hover);
+    this.badgeLayer = document.createElement('div');
+    this.badgeLayer.className = 'badges';
+    root.querySelector('.overlay-marks').appendChild(this.badgeLayer);
     this.dragEl = null;
     this.marksKey = '';
     new ResizeObserver((entries) => {
@@ -319,14 +322,20 @@ export class BoardView {
 
   // ------------------------------------------------------------ marks
 
-  /** ``marks`` is a list of [square, class]; rebuilt only when it changes. */
+  /** ``marks`` is a list of [square, class, label?]; rebuilt only when it changes. */
   setMarks(marks) {
-    const key = marks.map(([sq, cls]) => `${sq}:${cls}`).join(',');
+    const key = marks.map(([sq, cls, label]) => `${sq}:${cls}:${label || ''}`).join(',');
     if (key === this.marksKey) return;
     this.marksKey = key;
     let html = '';
-    for (const [sq, cls] of marks) html += `<i class="mk ${cls}" style="transform:${this.place(sq)}"></i>`;
+    let badges = '';
+    for (const [sq, cls, label] of marks) {
+      html += `<i class="mk ${cls}" style="transform:${this.place(sq)}"></i>`;
+      // A label (the place in the pre-move queue) is drawn above the pieces.
+      if (label) badges += `<i class="mk badge" style="transform:${this.place(sq)}" data-n="${label}"></i>`;
+    }
     this.marksLayer.innerHTML = html;
+    this.badgeLayer.innerHTML = badges;
   }
 
   /** Arrows and circles the player drew with the right button. */

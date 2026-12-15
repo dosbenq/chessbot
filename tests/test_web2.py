@@ -259,7 +259,7 @@ def test_engine_move_then_premove_are_applied_in_order():
     service.move(gid, "e2e4", ply=0)
     assert gate.entered.wait(5)
     state = service.premove(gid, "g1f3", ply=1)
-    assert state["game"]["premove"] == "g1f3" and state["game"]["thinking"]
+    assert state["game"]["premoves"] == ["g1f3"] and state["game"]["thinking"]
     version = state["version"]
     published = []  # every position the service publishes from now on
     bump = service._bump
@@ -271,7 +271,7 @@ def test_engine_move_then_premove_are_applied_in_order():
     state = service.state(gid)
     assert ucis(state)[:3] == ["e2e4", "e7e5", "g1f3"]
     assert state["game"]["notice"]["kind"] == "premove_played" and state["game"]["notice"]["uci"] == "g1f3"
-    assert state["game"]["premove"] is None
+    assert state["game"]["premoves"] == []
     assert state["version"] > version
     # The engine move and the pre-move were published together: no version shows only the engine move.
     assert published[0] == ["e2e4", "e7e5", "g1f3"]
@@ -290,11 +290,11 @@ def test_premove_that_became_illegal_is_cancelled_with_a_notice():
     assert service.wait_idle(gid)
     state = service.state(gid)
     assert ucis(state) == ["e2e4", "e7e5"]
-    assert state["game"]["notice"] == {"seq": 1, "kind": "premove_cancelled", "uci": "e4e5"}
+    assert state["game"]["notice"] == {"seq": 1, "kind": "premove_cancelled", "uci": "e4e5", "dropped": 1}
     assert state["game"]["your_turn"]
 
 
-def test_replacing_a_premove_keeps_only_the_last_and_clearing_removes_it():
+def test_clearing_removes_the_queue():
     gate = Gate(["e7e5"])
     service = service_for(gate)
     gid = service.new_game("white", "p0")["game"]["id"]
@@ -302,7 +302,7 @@ def test_replacing_a_premove_keeps_only_the_last_and_clearing_removes_it():
     assert gate.entered.wait(5)
     service.premove(gid, "g1f3", ply=1)
     state = service.premove(gid, None, ply=1)
-    assert state["game"]["premove"] is None
+    assert state["game"]["premoves"] == [] and state["game"]["premove"] is None
     gate.release.set()
     assert service.wait_idle(gid)
     assert ucis(service.state(gid)) == ["e2e4", "e7e5"]
@@ -340,7 +340,7 @@ def test_premoves_are_checked_for_geometry_and_ownership():
         service.premove(gid, "g1f3", ply=0)  # a position that is gone
     assert err.value.code == "stale_position"
     # Through own pieces is allowed: the position will have changed when it is played.
-    assert service.premove(gid, "d1h5", ply=1)["game"]["premove"] == "d1h5"
+    assert service.premove(gid, "d1h5", ply=1)["game"]["premoves"] == ["d1h5"]
     gate.open()
     assert service.wait_idle(gid)
 
@@ -353,8 +353,9 @@ def test_premove_promotion_defaults_to_a_queen_and_keeps_a_chosen_piece():
     game.board = chess.Board("7k/P7/8/8/8/8/8/K7 w - - 0 1")
     service.move(gid, "a1b1")
     assert gate.entered.wait(5)
-    assert service.premove(gid, "a7a8", ply=1)["game"]["premove"] == "a7a8q"
-    assert service.premove(gid, "a7a8n", ply=1)["game"]["premove"] == "a7a8n"
+    assert service.premove(gid, "a7a8", ply=1)["game"]["premoves"] == ["a7a8q"]
+    service.premove(gid, None, ply=1)
+    assert service.premove(gid, "a7a8n", ply=1)["game"]["premoves"] == ["a7a8n"]
     gate.release.set()
     assert wait_until(lambda: len(game.board.move_stack) >= 3)
     assert game.board.move_stack[2].uci() == "a7a8n"
@@ -679,7 +680,7 @@ def test_http_game_with_event_stream_push(server):
     assert status == 200 and json.loads(body)["game"]["thinking"]
     assert gate.entered.wait(5)
     status, body, _ = call(srv, "POST", f"/api/games/{gid}/premove", {"uci": "g1f3", "ply": 1})
-    assert status == 200 and json.loads(body)["game"]["premove"] == "g1f3"
+    assert status == 200 and json.loads(body)["game"]["premoves"] == ["g1f3"]
     gate.release.set()
     reader.join(10)
     assert len(collected) == 3
@@ -1941,3 +1942,140 @@ def test_launcher_builds_the_ladder_without_the_compiled_core(tmp_path):
         assert len(state["history"]) == 2 and state["opponent"] == "Bramble"
         assert (state["think_nodes"] is None) == (control is None)
     service.close()
+
+
+# ------------------------------------------------------------ the pre-move queue (issue 176)
+
+
+def _queue_game(gate, color="white"):
+    service = service_for(gate)
+    gid = service.new_game(color, "p0")["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    assert gate.entered.wait(5)
+    return service, gid
+
+
+def test_queued_premoves_are_played_one_after_the_other_across_opponent_moves():
+    gate = Gate(["e7e5", "b8c6", "g8f6"])
+    service, gid = _queue_game(gate)
+    for uci in ["g1f3", "b1c3", "f1c4"]:
+        qlen = len(service.state(gid)["game"]["premoves"])
+        service.premove(gid, uci, ply=1, qlen=qlen)
+    assert service.state(gid)["game"]["premoves"] == ["g1f3", "b1c3", "f1c4"]
+    gate.open()
+    assert wait_until(lambda: len(gate.seen) == 4)
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    assert ucis(state)[:7] == ["e2e4", "e7e5", "g1f3", "b8c6", "b1c3", "g8f6", "f1c4"]
+    assert state["game"]["premoves"] == [] and state["game"]["your_turn"]
+    # The opponent was asked after each pre-move, never before the earlier ones were on the board.
+    assert gate.seen[1] == "e2e4 e7e5 g1f3" and gate.seen[2] == "e2e4 e7e5 g1f3 b8c6 b1c3"
+
+
+def test_an_illegal_premove_in_the_middle_drops_everything_after_it():
+    gate = Gate(["e7e5", "b8c6"])
+    service, gid = _queue_game(gate)
+    for uci in ["g1f3", "e4e5", "d2d4"]:
+        service.premove(gid, uci, ply=1)
+    gate.open()
+    assert wait_until(lambda: len(gate.seen) >= 2)
+    gate.release.set()
+    assert service.wait_idle(gid)
+    state = service.state(gid)
+    assert ucis(state) == ["e2e4", "e7e5", "g1f3", "b8c6"]
+    assert state["game"]["premoves"] == [] and state["game"]["your_turn"]
+    assert state["game"]["notice"]["kind"] == "premove_cancelled"
+    assert state["game"]["notice"]["uci"] == "e4e5" and state["game"]["notice"]["dropped"] == 2
+
+
+def test_cancel_last_cancel_all_and_stale_requests():
+    gate = Gate(["e7e5"])
+    service, gid = _queue_game(gate)
+    service.premove(gid, "g1f3", ply=1, qlen=0)
+    service.premove(gid, "f3g5", ply=1, qlen=1)  # starts from where the earlier pre-move ends
+    with pytest.raises(GameError) as err:
+        service.premove(gid, "b1c3", ply=1, qlen=0)  # made against a queue that is gone
+    assert err.value.code == "stale_position"
+    with pytest.raises(GameError):
+        service.premove(gid, "f3g5", ply=1, qlen=2)  # the knight has moved on to g5; f3 is empty
+    state = service.premove(gid, None, ply=1, qlen=2, clear="last")
+    assert state["game"]["premoves"] == ["g1f3"]
+    with pytest.raises(GameError) as err:
+        service.premove(gid, None, ply=1, qlen=2, clear="last")
+    assert err.value.code == "stale_position"
+    assert service.premove(gid, None, ply=1)["game"]["premoves"] == []
+    gate.open()
+    assert service.wait_idle(gid)
+
+
+def test_the_queue_is_limited_and_entry_follows_the_planned_position():
+    gate = Gate(["e7e5"])
+    service, gid = _queue_game(gate)
+    with pytest.raises(GameError):
+        service.premove(gid, "f3g5", ply=1, qlen=0)  # no knight on f3 yet
+    for i, uci in enumerate(["g1f3", "f3g1"] * 5):
+        service.premove(gid, uci, ply=1, qlen=i)
+    with pytest.raises(GameError) as err:
+        service.premove(gid, "g1f3", ply=1, qlen=10)
+    assert err.value.code == "queue_full"
+    gate.open()
+    assert service.wait_idle(gid)
+
+
+def test_the_queue_is_in_the_state_after_a_reload_and_cleared_by_takeback_resign_and_new_game():
+    gate = Gate(["e7e5"])
+    service, gid = _queue_game(gate)
+    service.premove(gid, "g1f3", ply=1)
+    service.premove(gid, "b1c3", ply=1)
+    assert service.state(gid)["game"]["premoves"] == ["g1f3", "b1c3"]  # what a reloaded page is sent
+    assert service._json(service._games[gid])  # and the stream carries the same snapshot
+    assert service.takeback(gid)["game"]["premoves"] == []
+    gate.open()
+    assert service.wait_idle(gid)
+    service.move(gid, "d2d4")
+    # (the opponent is free now: queue while it answers is not possible, so check resign and new game directly)
+    game = service._games[gid]
+    game.premoves.append(chess.Move.from_uci("g1f3"))
+    assert service.resign(gid)["game"]["premoves"] == []
+    gate.open()
+
+
+def test_a_new_game_clears_the_queue_of_the_game_it_replaces():
+    gate = Gate(["e7e5"])
+    service, gid = _queue_game(gate)
+    service.premove(gid, "g1f3", ply=1)
+    old = service._games[gid]
+    new = service.new_game("white", "p0", replaces=gid)["game"]
+    assert old.premoves == [] and new["premoves"] == []
+    gate.open()
+
+
+def test_the_premove_table_does_not_depend_on_the_position():
+    import inspect
+
+    assert not inspect.signature(premove_geometry).parameters
+    one = GameService([Preset("p0", "Bot", "p0", Scripted())], rng=random.Random(1))
+    two = GameService([Preset("p0", "Bot", "p0", Scripted())], rng=random.Random(2))
+    gid = two.new_game("white", "p0")["game"]["id"]
+    two.move(gid, "e2e4", ply=0)
+    assert one.config()["premove_geometry"] == two.config()["premove_geometry"] == premove_geometry()
+
+
+def test_reply_delay_holds_the_reply_and_charges_the_bot_not_the_player():
+    clock = FakeTime()
+    bot = BudgetBot(["e7e5", "b8c6"])
+    service = clock_service(bot, clock)
+    gid = service.new_game("white", "p0", time_control=TimeControl(60_000), reply_delay_ms=500)["game"]["id"]
+    service.move(gid, "e2e4", ply=0)
+    clock.advance(1)
+    assert wait_until(lambda: service._games[gid].think_ms is not None)
+    state = service.state(gid)
+    assert state["game"]["thinking"] and ucis(state) == ["e2e4"]  # held back, still the opponent's turn
+    service.premove(gid, "g1f3", ply=1)
+    clock.advance(0.5)  # the hold ends: the reply and the pre-move land together
+    assert wait_until(lambda: len(service._games[gid].board.move_stack) >= 3, timeout=5)
+    white, black, running = times(service, gid)
+    assert white == 60_000 and black == 60_000 - 1_500 and running == "black"
+    with pytest.raises(GameError):
+        service.premove(gid, None, reply_delay_ms=250)  # only the offered delays are accepted
+    service.premove(gid, None, reply_delay_ms=0)

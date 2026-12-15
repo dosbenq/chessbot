@@ -119,6 +119,10 @@
           <button type="button" id="takeback" title="Take back your last move">Take back</button>
           <button type="button" id="resign" class="danger" title="Resign the game">Resign</button>
         </div>
+        <div class="row" id="pm-bar" hidden>
+          <button type="button" id="pm-last" title="Remove the newest pre-move (Backspace)">Undo last pre-move</button>
+          <button type="button" id="pm-clear" title="Clear all pre-moves (Esc, or right-click the board)">Clear pre-moves</button>
+        </div>
         <form id="typed" class="typed" autocomplete="off">
           <label for="typed-move" class="sr-only">Type a move</label>
           <input id="typed-move" type="text" inputmode="text" spellcheck="false" placeholder="Type a move: Nf3, e2e4, O-O" aria-describedby="typed-help">
@@ -185,13 +189,16 @@
         <label class="field inline"><span>Pre-moves promote to</span>
           <select id="set-premove-promo"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
         </label>
+        <label class="field inline"><span>Opponent replies after</span>
+          <select id="set-reply-delay"><option value="0">No delay</option><option value="500">Half a second</option><option value="1000">One second</option></select>
+        </label>
         <label class="check"><input type="checkbox" id="set-evalbar"> Show the evaluation bar (our engine's opinion; the opponent never sees it)</label>
         <label class="check"><input type="checkbox" id="set-perf"> Show speed measurements</label>
       </section>
       <section class="keys"><h3>Keys</h3>
         <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> step through moves, <kbd>Home</kbd> <kbd>End</kbd> first and latest,
-        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>E</kbd> evaluation bar, <kbd>Esc</kbd> cancel a pre-move. On the focused board, arrows move a cursor and
-        <kbd>Enter</kbd> picks up or puts down a piece. Right-click cancels a pre-move; otherwise right-drag draws arrows.</p>
+        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>E</kbd> evaluation bar, <kbd>Esc</kbd> clear the pre-moves, <kbd>Backspace</kbd> remove the last one. On the focused board, arrows move a cursor and
+        <kbd>Enter</kbd> picks up or puts down a piece. Right-click clears the pre-moves; otherwise right-drag draws arrows.</p>
       </section>
     </form>
   </dialog>
