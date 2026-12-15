@@ -163,6 +163,9 @@
   --ghost-opacity: 0.3;         /* the piece left behind on its square while dragging */
   --touch-lift: 0.6;            /* under a finger the dragged piece sits this much higher */
   --drag-threshold: 4px;        /* less movement than this between down and up is a click */
+  --touch-hold: 300ms;          /* press and hold this long before a touch drag draws an arrow */
+  --shadow-width: 0.62;         /* contact shadow under a lifted piece: ellipse width */
+  --shadow-height: 0.16;        /* ...and height */
   --coord-size: 0.2;            /* coordinate label height */
 }
 
@@ -172,8 +175,8 @@
   color-scheme: light;
 
   /* Surfaces */
-  --surface: #f4f4f1;         /* the page */
-  --surface-raised: #ffffff;   /* cards, panels, menus */
+  --surface: #f4f4f1;        /* the page */
+  --surface-raised: #ffffff; /* cards, panels, menus */
   --surface-sunken: #eaeae6; /* wells, code, inactive tracks */
   --surface-hover: rgb(26 26 24 / 0.05);
   --surface-pressed: rgb(26 26 24 / 0.09);
@@ -223,11 +226,11 @@
   --mark-violet: #7c3aed;/* Ctrl: a note; violet, not yellow, because yellow is the last move */
 
   /* Board highlights (translucent, laid over the square colour) */
-  --hl-last-move: rgb(245 196 0 / 0.45);
-  --hl-selected: rgb(245 196 0 / 0.62);
+  --hl-last-move: rgb(255 217 90 / 0.5);
+  --hl-selected: rgb(255 207 64 / 0.68);
   --hl-check: rgb(225 29 72 / 0.85); /* centre of a radial glow, fading to transparent */
   --hl-hint: rgb(20 20 19 / 0.22);   /* legal-move dots and capture rings */
-  --hl-hover: rgb(255 255 255 / 0.55); /* inset outline of the square under a dragged piece */
+  --hl-hover: rgb(26 26 24 / 0.3);  /* inset outline of the square under a dragged piece */
 
 }
 
