@@ -66,12 +66,12 @@ export const GAPS = {
 export const UNITS = {
   games: {
     theirs: 'of 100 games',
-    yours: (n, total) => `In ${n} of your ${total} games`,
+    yours: (n, total) => `Showed up in ${n} of your ${total} games`,
     axis: 'games in 100',
   },
   wins: {
     theirs: 'of 100 games in which they were winning',
-    yours: (n, total) => `In ${n} of the ${total} games in which you were winning`,
+    yours: (n, total) => `Showed up in ${n} of the ${total} games in which you were winning`,
     axis: 'won positions in 100',
   },
 };

@@ -6,8 +6,9 @@
 // database, story CB-7) later.
 //
 // The positions are not made up. Each one is a real, legal position from a
-// game played out by this repository's engine (a deliberately weak side
-// against a stronger one), and each record and label below is what
+// game played out by this repository's engine, one side handicapped (a very
+// small node budget on some or all of its moves) so that it makes the kind of
+// mistakes the report is about. Each record and label below is what
 // chessbot/gaps/analyse.py and chessbot/gaps/classify.py (#181) returned for
 // it, with the compiled core at 60,000 nodes per position: the ``record`` is
 // MoveRecord.public() (the evaluation objects left out) and the ``gap`` is
@@ -33,7 +34,7 @@ export const SAMPLE = {
 
   player: { username: 'sample_player', site: 'chesscom', rating: 1462, band: 1450, nextBand: 1600 },
   games: { analysed: 100, from: '14 September', to: '12 December 2026' },
-  engine: { nodes: 200000, threshold: 0.15 },
+  engine: { nodes: 60000, threshold: 0.15 },
 
   gaps: {
     hung_piece: { measured: 100, games: 41 },
@@ -289,6 +290,64 @@ export const SAMPLE = {
       "game": {
         "index": 47
       },
+      "previous": "b6e6",
+      "record": {
+        "ply": 36,
+        "move_number": 19,
+        "color": "white",
+        "fen": "r1b1n1k1/pp2p1b1/4q1p1/nNppN3/P2PP3/6R1/1PP3PP/2BQ2K1 w - - 3 19",
+        "move": "e5g6",
+        "san": "Nxg6",
+        "best": "g3g6",
+        "best_line": [
+          "g3g6",
+          "d5e4",
+          "g6e6",
+          "c8e6"
+        ],
+        "reply_line": [
+          "e6e4",
+          "g6e5",
+          "c8f5",
+          "c1h6"
+        ],
+        "expected_before": 0.9447,
+        "expected_after": 0.728,
+        "drop": 0.2167,
+        "severity": "mistake",
+        "endgame_guard": false,
+        "clock": null,
+        "initial_clock": null,
+        "result": "win"
+      },
+      "gap": {
+        "label": "missed_tactic",
+        "reason": "Nxg6 missed a pin: 19. Rxg6 dxe4 20. Rxe6 Bxe6 wins 4 pawns of material.",
+        "also": [],
+        "facts": [
+          {
+            "kind": "wins_material",
+            "side": "better",
+            "gain": 4,
+            "takes": "g6",
+            "taken": "pawn"
+          },
+          {
+            "kind": "pin",
+            "side": "better",
+            "piece": "rook",
+            "square": "g6",
+            "pinned": "g7",
+            "behind": "g8",
+            "absolute": true
+          }
+        ]
+      }
+    },
+    {
+      "game": {
+        "index": 70
+      },
       "previous": "e8c8",
       "record": {
         "ply": 32,
@@ -348,67 +407,6 @@ export const SAMPLE = {
     },
     {
       "game": {
-        "index": 70
-      },
-      "previous": "h8e5",
-      "record": {
-        "ply": 42,
-        "move_number": 22,
-        "color": "white",
-        "fen": "2r1k1r1/1p1qpp2/p1bp3N/P1p1b1p1/4PnP1/2NPB2P/1PP4K/R3QR2 w - - 1 22",
-        "move": "e1f2",
-        "san": "Qf2",
-        "best": "f1f3",
-        "best_line": [
-          "f1f3",
-          "f4d3",
-          "h2h1",
-          "d3e1"
-        ],
-        "reply_line": [
-          "f4d3",
-          "h2g2",
-          "d3f2",
-          "c3d5"
-        ],
-        "expected_before": 0.2789,
-        "expected_after": 0.1004,
-        "drop": 0.1786,
-        "severity": "mistake",
-        "endgame_guard": false,
-        "clock": null,
-        "initial_clock": null,
-        "result": "draw"
-      },
-      "gap": {
-        "label": "missed_tactic",
-        "reason": "Qf2 allowed a discovered: ...Nxd3+ (22... Nxd3+ 23. Kg2 Nxf2 24. Nd5) wins 3 pawns of material.",
-        "also": [],
-        "facts": [
-          {
-            "kind": "loses_material",
-            "side": "played",
-            "square": "d3",
-            "piece": "pawn",
-            "loss": 3,
-            "by": "...Nxd3+",
-            "how": "ignored_threat"
-          },
-          {
-            "kind": "discovered",
-            "side": "played",
-            "piece": "bishop",
-            "square": "e5",
-            "target": "h2",
-            "check": true,
-            "moved": "d3",
-            "by": "...Nxd3+"
-          }
-        ]
-      }
-    },
-    {
-      "game": {
         "index": 88
       },
       "previous": "e8f7",
@@ -450,32 +448,79 @@ export const SAMPLE = {
     },
     {
       "game": {
+        "index": 37
+      },
+      "previous": "g2g4",
+      "record": {
+        "ply": 33,
+        "move_number": 17,
+        "color": "black",
+        "fen": "2br4/1pp1bkp1/2p2n1p/r4P2/p2N2P1/2N1BP2/PPpK3P/2R3R1 b - - 0 17",
+        "move": "e7b4",
+        "san": "Bb4",
+        "best": "c6c5",
+        "best_line": [
+          "c6c5",
+          "d2d3",
+          "c5d4",
+          "e3d4"
+        ],
+        "reply_line": [
+          "d2c2",
+          "f6d5",
+          "e3d2",
+          "b4d6"
+        ],
+        "expected_before": 0.9638,
+        "expected_after": 0.5966,
+        "drop": 0.3671,
+        "severity": "blunder",
+        "endgame_guard": false,
+        "clock": null,
+        "initial_clock": null,
+        "result": "win"
+      },
+      "gap": {
+        "label": "threw_away_win",
+        "reason": "Bb4 took the expected score from 0.96 (winning) to 0.60.",
+        "also": [],
+        "facts": [
+          {
+            "kind": "wins_material",
+            "side": "better",
+            "gain": 2
+          }
+        ]
+      }
+    },
+    {
+      "game": {
         "index": 29
       },
-      "previous": "g8h8",
+      "previous": "c4d6",
       "record": {
         "ply": 40,
         "move_number": 21,
         "color": "white",
-        "fen": "r3qr1k/p3Nppp/3B4/1pnB4/4b3/2b5/P4PPP/R2QR1K1 w - - 2 21",
-        "move": "a1c1",
-        "san": "Rc1",
-        "best": "e1e3",
+        "fen": "r5k1/pb1q2bp/1p1np1p1/5NB1/P7/2P5/1P2QPP1/2R1K2R w K - 0 21",
+        "move": "f5d6",
+        "san": "Nxd6",
+        "best": "f5e7",
         "best_line": [
-          "e1e3",
-          "a8d8",
-          "d6c5",
-          "e4d5"
+          "f5e7",
+          "g8f7",
+          "h1h7",
+          "b7e4"
         ],
         "reply_line": [
-          "c3e1",
-          "c1c5",
-          "e4d5",
-          "d1e1"
+          "d7d6",
+          "c1d1",
+          "d6c6",
+          "f2f3"
         ],
-        "expected_before": 0.8584,
-        "expected_after": 0.6998,
-        "drop": 0.1586,
+        "expected_before": 0.9609,
+        "expected_after": 0.8083,
+        "drop": 0.1525,
         "severity": "mistake",
         "endgame_guard": false,
         "clock": null,
@@ -484,20 +529,20 @@ export const SAMPLE = {
       },
       "gap": {
         "label": "threw_away_win",
-        "reason": "Rc1 took the expected score from 0.86 (winning) to 0.70.",
+        "reason": "Nxd6 took the expected score from 0.96 (winning) to 0.81, and the game was a draw.",
         "also": [],
         "facts": [
           {
             "kind": "wins_material",
             "side": "better",
-            "gain": 3
+            "gain": 1
           },
           {
             "kind": "saves_piece",
             "side": "better",
-            "square": "e1",
-            "piece": "rook",
-            "to": "e3"
+            "square": "f5",
+            "piece": "knight",
+            "to": "e7"
           }
         ]
       }
