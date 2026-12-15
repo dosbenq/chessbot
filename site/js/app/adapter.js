@@ -1,0 +1,74 @@
+// The import adapter: the one seam between the site shell and whatever fetches
+// and analyses a player's games (#191 stage 1, story CB-8).
+//
+// The shell only ever talks to an object with this shape. For now the only
+// implementation is the mock in mock-adapter.js; the real one (chess.com and
+// Lichess importers plus the engine in a worker) comes in a later story and
+// must keep this contract.
+//
+//   const adapter = createAdapter(options);
+//   const summary = await adapter.run({ site, username, limit, signal }, onEvent);
+//
+// run() resolves with a Summary when everything is analysed, and rejects with
+// an AdapterError otherwise. It must stop promptly when ``signal`` aborts and
+// then reject with code 'aborted'; the shell does not wait for that, it shows
+// the cancelled state at once.
+//
+// Events, delivered in this order through onEvent(event):
+//   {type: 'checking'}                          looking the user up
+//   {type: 'found', profile}                    the user exists
+//       profile: {username, site, archives}     archives: months with games (chess.com)
+//                                               or null when unknown (Lichess streams)
+//   {type: 'fetch', done, total, games}         downloading: ``done`` of ``total`` archive
+//                                               requests finished (fractions allowed),
+//                                               ``games`` found so far
+//   {type: 'fetched', games}                    download finished: the number of games to
+//                                               analyse (at most ``limit``)
+//   {type: 'analyse', done, total, game}        analysing: ``done`` games of ``total``,
+//                                               fractional while a game is under way;
+//                                               game: {index, white, black, ply, plies,
+//                                               moves} for the game in progress, where
+//                                               moves is its moves in SAN so far
+//   {type: 'finding', finding}                  a gap was found (any time during analysis)
+//       finding: {type, label, game, ply, san}
+//   ...then run() resolves.
+//
+// An adapter may also offer now(): its own clock in ms, which the shell uses to
+// measure the rate of work for the time estimate (the mock runs on simulated
+// time). Without it the shell uses performance.now().
+//
+// ``done`` values never go backwards. Counts are honest: nothing is invented to
+// make progress look faster than it is.
+
+/** Gap types, as the classifier (#179 stage 4) names them, with the words we show. */
+export const GAP_TYPES = {
+  hung_piece: { label: 'Hung pieces', blurb: 'A piece left where it could be taken for free, or a free capture missed.' },
+  missed_tactic: { label: 'Missed tactics', blurb: 'A fork, pin or short mate that was there and went unplayed.' },
+  king_safety: { label: 'King safety', blurb: 'Moves that opened your king to an attack.' },
+  threw_win: { label: 'Wins let slip', blurb: 'A winning position that turned into a draw or a loss.' },
+  opening: { label: 'Opening trouble', blurb: 'Points lost in the first moves, before the game got going.' },
+  time_trouble: { label: 'Time trouble', blurb: 'Good positions spoiled while the clock ran down.' },
+};
+
+export class AdapterError extends Error {
+  /**
+   * @param {'unknown-user'|'no-games'|'network'|'aborted'} code
+   * @param {string} message
+   * @param {object} [detail]  e.g. {gamesAnalysed} for partial work
+   */
+  constructor(code, message, detail = {}) {
+    super(message);
+    this.name = 'AdapterError';
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+/**
+ * Pick the adapter. Until the real one exists this always returns the mock;
+ * ``options`` are passed through (see MockAdapter for its scenarios).
+ */
+export async function createAdapter(options = {}) {
+  const { MockAdapter } = await import('./mock-adapter.js');
+  return new MockAdapter(options);
+}
