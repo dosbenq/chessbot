@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-  Board demo, stage 5 of #179 (story CB-5).
+  Board demo, stages 5 and 6 of #179 (stories CB-5, board, and CB-6, arrows
+  and square marks).
 
   This page uses ES modules, which browsers do not load from file:// URLs.
   Serve the site folder over HTTP and open the page from there, for example:
@@ -20,7 +21,9 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
 <link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="js/board/arrows.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
 <script>
   // Apply a saved or requested theme before first paint, so the page never flashes.
@@ -92,6 +95,12 @@
           font-size: var(--text-xs); line-height: var(--leading-xs); }
   .keys span { display: inline-flex; align-items: center; gap: var(--space-1); }
 
+  .mark-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-6); }
+  .mark-keys .cb-mark-key { display: grid; grid-template-columns: auto auto 1fr; justify-items: start; }
+  .show-touch { display: none; }
+  @media (pointer: coarse) { .hide-touch { display: none; } .show-touch { display: inline; } }
+  .mark-help { color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
+
   @media (max-width: 900px) {
     .stage { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-4) var(--space-4) var(--space-16); }
     .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
@@ -143,6 +152,15 @@
       <div class="moves" id="moves" aria-live="off"></div>
     </section>
 
+    <section class="card" aria-labelledby="h-marks">
+      <div class="row">
+        <h2 id="h-marks">Marks</h2>
+        <button type="button" class="btn btn--ghost" id="clear-marks" disabled>Clear</button>
+      </div>
+      <div class="mark-keys" id="mark-keys"></div>
+      <p class="mark-help"><span class="hide-touch">Right-drag from square to square for an arrow; right-click a square for a ring. Draw it again to remove it.</span><span class="show-touch">Hold a square, then drag for an arrow; hold and lift for a ring.</span> A click on the board or any move clears them.</p>
+    </section>
+
     <section class="card" aria-labelledby="h-settings">
       <h2 id="h-settings">Settings</h2>
       <div class="row"><span>Moves by</span>
@@ -177,6 +195,7 @@
 
 <script type="module">
   import { Board } from './js/board/board.js';
+  import { createMarks } from './js/board/arrows.js';
 
   const root = document.documentElement;
   const q = new URLSearchParams(location.search);
@@ -190,6 +209,19 @@
   // Every move (from the board, the buttons or the console) refreshes the panel.
   $('#board').addEventListener('board:move', () => update());
   window.board = board; // for the measurement scripts and the console
+
+  // ------------------------------------------------------------ marks (stage 6)
+  const marks = createMarks(board);
+  window.marks = marks;
+  const KEYS = [['green', '', 'Idea'], ['red', 'Shift', 'Threat'], ['blue', 'Alt', 'Plan'], ['violet', 'Ctrl', 'Note']];
+  $('#mark-keys').innerHTML = KEYS.map(([c, k, label]) =>
+    `<span class="cb-mark-key"><svg viewBox="0 0 2.4 0.6" aria-hidden="true"><g class="cb-mark cb-mark--${c}">` +
+    '<path d="M0.3 0.3 L1.56 0.3" fill="none" stroke="currentColor" stroke-width="0.17" stroke-linecap="round"/>' +
+    '<path d="M2.29 0.3 L1.59 0.08 L1.59 0.52 Z" fill="currentColor" stroke="currentColor" stroke-width="0.06" stroke-linejoin="round"/>' +
+    `</g></svg><span>${label}</span>${k ? `<kbd class="hide-touch">${k}</kbd>` : ''}</span>`).join('');
+  const clearBtn = $('#clear-marks');
+  clearBtn.addEventListener('click', () => marks.clear());
+  marks.onChange((s) => { clearBtn.disabled = !s.arrows.length && !s.rings.length; });
 
   // ------------------------------------------------------------ settings
   const defaults = {
