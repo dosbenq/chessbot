@@ -127,6 +127,8 @@ struct Engine {
     std::int64_t history_malus = 0, counter_move = 0, cont_history = 0, see_order = 0, threat_order = 0;
     // Principal variation search (issue #89): a check option (0 or 1).
     std::int64_t pvs = 0;
+    // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
+    std::int64_t endgame_scale = 0;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -155,6 +157,7 @@ struct Engine {
             {Option::Check, "SeeOrder", &see_order, 0, 0, 1},
             {Option::Check, "ThreatOrder", &threat_order, 0, 0, 1},
             {Option::Check, "Pvs", &pvs, 0, 0, 1},
+            {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -176,6 +179,7 @@ struct Engine {
         options.see_order = see_order != 0;
         options.threat_order = threat_order != 0;
         options.pvs = pvs != 0;
+        options.endgame_scale = endgame_scale != 0;
         options.evaluator = network.get();
         return options;
     }

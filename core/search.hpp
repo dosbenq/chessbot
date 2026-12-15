@@ -110,6 +110,9 @@ struct SearchOptions {
     // searched again with the full window at full depth; at the root and at internal nodes. A late-move
     // reduction keeps its reduced null-window probe first; see the comments in search.cpp.
     bool pvs = false;
+    // EndgameScale: the static evaluation is scaled towards 0 where the side it favours cannot or
+    // can hardly win (core/endgame_scale.hpp). Off by default; with it off nothing changes.
+    bool endgame_scale = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

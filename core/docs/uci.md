@@ -104,6 +104,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `SeeOrder` | check | false | move ordering: a capture whose static exchange value is negative is searched after the quiet moves (main search only) |
 | `ThreatOrder` | check | false | move ordering: a quiet move of a knight, bishop, rook or queen that is attacked by a cheaper piece, or attacked and undefended, to a square where it is not in the same danger, is ordered ahead of the other quiet moves |
 | `Pvs` | check | false | principal variation search (issue 89, see below): after the first move of a node, later moves are searched with the window (alpha, alpha + 1) first and again with the full window at full depth if that scores inside (alpha, beta) |
+| `EndgameScale` | check | false | the static evaluation (classic or network, where the search takes it) is scaled towards 0 when the side it favours cannot or can hardly win: no pawns and a small material edge, lone minor, two knights, wrong-coloured bishop with rook pawns, king and rook pawn against a king in the corner, opposite-coloured bishops (half), one pawn against a piece, and a mild pull as the halfmove clock rises; rules in `core/endgame_scale.hpp` |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).

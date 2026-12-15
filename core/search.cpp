@@ -1,6 +1,7 @@
 #include "search.hpp"
 
 #include "see.hpp"
+#include "endgame_scale.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -209,6 +210,7 @@ public:
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
+        endgame_scale_ = options.endgame_scale;
         if (keys_.empty()) {
             keys_.push_back(board.key());
         }
@@ -286,8 +288,10 @@ private:
 
     // The static evaluation of `board`, the position the search is at now.
     int static_eval(const Board& board) {
-        return state_ ? state_->evaluate(board) : eval_.evaluate(board);
+        const int v = state_ ? state_->evaluate(board) : eval_.evaluate(board);
+        return endgame_scale_ ? endgame_scale(board, v) : v;
     }
+    bool endgame_scale_ = false; // EndgameScale (core/endgame_scale.hpp), set by the constructor
 
     // The board after `move`, with the evaluator state advanced to it. The caller
     // owns a StatePop for the move, constructed right after this call returns.
