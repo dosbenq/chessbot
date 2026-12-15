@@ -179,8 +179,13 @@ export function attachInput(board) {
   };
   const onFocusKey = () => board.setCursor(board.selected || (board.orientation === 'white' ? 'e2' : 'e7'));
 
-  // Escape while dragging works even if focus is elsewhere on the page.
+  // Escape while dragging, or with the promotion picker open, works wherever focus is.
   const onDocKey = (e) => {
+    if (e.key === 'Escape' && board.picker.open) { // a picker opened by pointer has no focus inside it
+      e.preventDefault();
+      board.picker.close(null);
+      return;
+    }
     if (e.key === 'Escape' && press) {
       e.preventDefault();
       finishPress(e, true);

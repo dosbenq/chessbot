@@ -206,6 +206,7 @@ export class Board {
     this._cancelPointer();
     this.picker.close(null);
     this.orientation = color;
+    this._promoEpoch = (this._promoEpoch || 0) + 1;
     // A flip is a change of view, not a move: everything is redrawn in place at once.
     for (const [sq, el] of this.pieces) {
       stopSlide(el);
@@ -292,17 +293,22 @@ export class Board {
     let promotion;
     if (legal[0].promotion) {
       const piece = this.pieces.get(from);
+      const epoch = this._promoEpoch = (this._promoEpoch || 0) + 1;
       if (dropped && piece) {
         // Keep the pawn on the promotion square while the choice is made.
         const p = toScreen(to, this.orientation);
         piece.style.transform = at(p.x, p.y);
         piece.classList.add('is-held');
       }
+      const fenBefore = this.chess.fen();
       this.pending = { from, to, dropped };
       this._render();
       promotion = await this.picker.show(this.chess.turn(), to, toScreen(to, this.orientation), keyboard || this.el.matches(':focus-visible'));
       this.pending = null;
       if (piece) piece.classList.remove('is-held');
+      // The position changed while the picker was open (a new position, an
+      // undo, a flip): that change already put every piece where it belongs.
+      if (this.chess.fen() !== fenBefore || this._promoEpoch !== epoch) { this._render(); return null; }
       if (!promotion) {
         if (dropped && piece && this.pieces.get(from) === piece) {
           const home = toScreen(from, this.orientation);
@@ -374,6 +380,13 @@ export class Board {
   _sync({ animate = true, hints = [], snap = null } = {}) {
     const next = placement(this.chess.fen());
     if (!this.drag) this.ghostEl.hidden = true;
+    this._promoEpoch = (this._promoEpoch || 0) + 1; // a promotion still being chosen is void
+    for (const el of this.pieces.values()) {
+      if (!el.classList.contains('is-held')) continue; // a pawn waiting on the promotion square goes home
+      el.classList.remove('is-held');
+      const home = toScreen(el._sq, this.orientation);
+      el.style.transform = at(home.x, home.y);
+    }
     const motion = animate ? motionFor('move') : { dur: 0, easing: 'linear' };
     const hinted = new Set(hints.map((h) => h[1]));
     const keep = new Map();
