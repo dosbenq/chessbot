@@ -1,0 +1,546 @@
+/*
+ * The gap report, stage 1 of #201 (story CB-9).
+ *
+ * Uses only the tokens in tokens.css and the rules in docs/site/design.md.
+ * Load after tokens.css, base.css, board.css, arrows.css and shell.css (the
+ * header, footer and theme button come from the shell, so the two pages read
+ * as one site). Sizes that are not tokens are built from tokens on the 4 px
+ * grid, never typed as raw values.
+ *
+ * The report is the payoff, so it is quiet: one column of prose, one simple
+ * visual per gap, the player's own positions on demand. No dashboard cards.
+ */
+
+.report {
+  --text-col: calc(var(--space-16) * 11);  /* 704 px: prose and the scale */
+  --rail: var(--space-12);                 /* the rank numbers' column */
+
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-10) var(--space-16);
+}
+
+/* Keyboard users can jump past the intro. Hidden until it has focus. */
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: var(--z-popover);
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+
+.skip:focus-visible { transform: none; }
+
+.r-h2 {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
+}
+
+/* ------------------------------------------------------------------ intro */
+
+.r-intro { max-width: var(--text-col); }
+
+.r-title {
+  font-size: var(--text-5xl);
+  line-height: var(--leading-5xl);
+  text-wrap: balance;
+}
+
+.r-lead {
+  margin-top: var(--space-6);
+  max-width: calc(var(--space-16) * 9);
+  text-wrap: pretty;
+}
+
+/* "1450 now, aiming at 1600": two big numbers joined by a line that ends in
+   the accent, so the eye travels left to right towards the goal. */
+.band {
+  display: grid;
+  grid-template-columns: auto minmax(var(--space-12), 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-5);
+  max-width: calc(var(--space-16) * 8);
+  margin-top: var(--space-10);
+}
+
+.band-end { display: grid; gap: var(--space-1); }
+.band-end--next { text-align: right; }
+
+.band-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--ink);
+}
+
+.band-end:first-child .band-num { color: var(--ink-muted); }
+
+.band-cap {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-subtle);
+}
+
+.band-line {
+  position: relative;
+  height: var(--space-3);
+  /* Sit on the numbers' centre line, not the whole block's (the caption is below). */
+  margin-bottom: calc(var(--leading-sm) + var(--space-1));
+}
+
+/* The hairline itself, from the small dot to the head. */
+.band-line::before {
+  content: "";
+  position: absolute;
+  left: var(--space-1);
+  right: var(--space-1);
+  top: 50%;
+  border-top: var(--border-width) solid var(--border-strong);
+}
+
+.bl-dot {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: calc(var(--space-2) / -2);
+  border-radius: 50%;
+  background: var(--ink-subtle);
+}
+
+.bl-arrow {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: var(--space-3);
+  height: var(--space-3);
+  color: var(--accent);
+}
+
+.bl-arrow svg { width: 100%; height: 100%; }
+
+.r-sample {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+
+.r-sample::before {
+  content: "";
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: calc((var(--leading-xs) - var(--space-2)) / 2);
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* ------------------------------------------------------------------- gaps */
+
+.gaps { margin-top: var(--space-16); }
+.gaps:focus { outline: none; }
+
+.gap-list { list-style: none; padding: 0; }
+
+.gap {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  padding: var(--space-12) 0;
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.gap:last-child { border-bottom: var(--border-width) solid var(--divider); }
+
+.gap-rank {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-size: var(--text-sm);
+  line-height: var(--leading-2xl);
+  padding-top: calc(var(--leading-xs) + var(--space-2));
+  color: var(--ink-subtle);
+}
+
+.gap:first-child .gap-rank { color: var(--accent-ink); }
+
+.gap-body { min-width: 0; }
+.gap-text { max-width: var(--text-col); }
+
+.gap-kicker { display: block; margin-bottom: var(--space-2); }
+
+.gap-name {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
+  text-wrap: balance;
+}
+
+/* "Players at 1600 do X; you do Y." The one sentence the gap stands on. */
+.gap-compare {
+  margin-top: var(--space-3);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.gap-compare b { font-weight: var(--weight-semibold); }
+
+/* --------------------------------------------------------- the one visual */
+/* Two dots on one scale: the next band and you. The stretch between them is
+   the gap, drawn in the accent's soft tint. No axes, no gridlines. */
+
+.scale {
+  --dot: var(--space-3);
+  position: relative;
+  max-width: calc(var(--space-16) * 9);
+  margin-top: var(--space-8);
+  padding-top: calc(var(--leading-sm) + var(--space-3));
+}
+
+.scale-track {
+  position: relative;
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 var(--border-width) var(--border);
+}
+
+/* The span between the two dots. Its ends are set in percentages by report.js. */
+.scale-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  opacity: 0.35;
+}
+
+.scale-dot {
+  position: absolute;
+  top: 50%;
+  width: var(--dot);
+  height: var(--dot);
+  margin: calc(var(--dot) / -2) 0 0 calc(var(--dot) / -2);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 calc(var(--border-width) * 2) var(--ink-muted);
+}
+
+.scale-dot--you {
+  background: var(--accent);
+  box-shadow: 0 0 0 calc(var(--border-width) * 2) var(--surface);
+}
+
+/* Labels sit above their dot, centred on it, nudged inwards at the ends. */
+.scale-label {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+  transform: translateX(-50%);
+}
+
+.scale-label b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+.scale-label--you { color: var(--accent-ink); }
+.scale-label--you b { color: var(--accent-ink); }
+.scale-label[data-edge="start"] { transform: translateX(calc(var(--dot) / -2)); }
+.scale-label[data-edge="end"] { transform: translateX(calc(-100% + var(--dot) / 2)); }
+
+
+.scale-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+
+.scale-axis span:first-child { font-family: var(--font-mono); }
+
+/* ------------------------------------------------------- meaning and meta */
+
+.gap-means {
+  margin-top: var(--space-6);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.gap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-subtle);
+}
+
+.gap-meta .t-num { color: var(--ink-muted); }
+
+.early {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+}
+
+.early b {
+  font-weight: var(--weight-semibold);
+  color: var(--warning);
+}
+
+/* ---------------------------------------------------------------- actions */
+
+.gap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-6);
+}
+
+.chev {
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--ink-subtle);
+  transition: transform var(--dur-hover) var(--ease-standard);
+}
+
+.toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+.toggle-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--ink-subtle);
+}
+
+/* "Practise these positions": shaped like a link, because it will be one. It
+   does nothing yet (drills are the next story), and says so. */
+.practise {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: default;
+  border-radius: var(--radius-xs);
+}
+
+/* The underline of a link (base.css): thin, 40% of the text colour. */
+.practise-label {
+  text-decoration-line: underline;
+  text-decoration-thickness: var(--border-width);
+  text-underline-offset: calc(var(--space-1) - var(--border-width)); /* 3 px, as base.css links */
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.practise svg { width: var(--space-4); height: var(--space-4); flex: none; }
+
+.practise .soon {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  color: var(--ink-subtle);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-medium);
+}
+
+/* ---------------------------------------------------------------- gallery */
+
+.gallery {
+  margin-top: var(--space-8);
+}
+
+.gallery.is-entering { animation: r-enter var(--dur-panel) var(--ease-enter) both; }
+
+@keyframes r-enter { from { opacity: 0; } }
+
+.gallery-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+  list-style: none;
+  padding: 0;
+}
+
+.pos { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+
+.pos-board { width: 100%; }
+
+/* The boards are illustrations: nothing can be picked up on them. */
+.pos-board .cb-board { cursor: default; }
+
+.pos-cap { display: grid; gap: var(--space-2); }
+
+.pos-moves {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  padding: 0;
+}
+
+.pos-move {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+}
+
+.pos-move .san {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}
+
+/* The arrow swatch: the same colour and proportions as the arrow on the board. */
+.swatch {
+  width: var(--space-8);
+  height: var(--space-3);
+  overflow: visible;
+}
+
+.swatch g { opacity: var(--arrow-opacity); }
+
+.pos-why {
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--divider);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.pos-why .t-overline { display: block; margin-bottom: var(--space-1); }
+.pos-why .san { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; color: var(--ink); font-size: 0.9375em; }
+
+/* ------------------------------------------------------------ also checked */
+
+.also { margin-top: var(--space-20); max-width: var(--text-col); }
+
+.also-lead {
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+}
+
+.also-list {
+  margin-top: var(--space-6);
+  border-bottom: var(--border-width) solid var(--divider);
+}
+
+.also-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-4) 0;
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.also-name { font-weight: var(--weight-semibold); }
+
+.also-text {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+}
+
+/* ------------------------------------------------------------------ method */
+
+.method { margin-top: var(--space-20); max-width: var(--text-col); }
+
+.method-body {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  color: var(--ink-muted);
+}
+
+.method-body p { text-wrap: pretty; }
+
+.method-actions { margin-top: var(--space-8); }
+.method-actions .btn { text-decoration: none; }
+
+/* ------------------------------------------------------- narrower windows */
+
+@media (max-width: 1100px) {
+  .r-title { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
+}
+
+@media (max-width: 880px) {
+  .report { padding: var(--space-6) var(--space-5) var(--space-16); }
+  .gallery-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .gap { grid-template-columns: minmax(0, 1fr); }
+  .r-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .r-lead { margin-top: var(--space-4); font-size: var(--text-md); line-height: var(--leading-md); }
+  .kicker { margin-bottom: var(--space-4); }
+  .band { margin-top: var(--space-8); column-gap: var(--space-3); }
+  .band-num { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
+  .gaps { margin-top: var(--space-12); }
+  .gap { padding: var(--space-10) 0; }
+  .gap-rank { display: none; }
+  .gap-name { font-size: var(--text-xl); line-height: var(--leading-xl); }
+  .gap-compare { font-size: var(--text-md); line-height: var(--leading-md); }
+  .gap-actions { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  .gap-actions .toggle { height: var(--target-comfort); }
+  .practise { justify-content: center; }
+  .also, .method { margin-top: var(--space-16); }
+
+  /* On a phone the positions sit side by side in a strip that scrolls and
+     snaps, with the next one peeking in so it is clear there is more. */
+  .gallery .gallery-list { /* beats base.css's ol[role="list"] padding reset */
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 84%;
+    gap: var(--space-4);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 var(--space-5);
+    margin: 0 calc(var(--space-5) * -1);
+    padding: var(--space-1) var(--space-5) var(--space-4);
+    scrollbar-width: none;
+  }
+  .gallery .gallery-list::-webkit-scrollbar { display: none; }
+  .pos { scroll-snap-align: start; }
+}
