@@ -39,8 +39,8 @@ export const COUNTS = {
   "reviewClaims": 62,
   "reviewedPrs": 60,
   "laneCounts": {
-    "sonnet": 37,
-    "opus": 4,
+    "sonnet": 38,
+    "opus": 3,
     "fable": 4,
     "gpt": 8,
     "gemini": 2
@@ -108,7 +108,7 @@ export const MERGED = [
   {"n": 130, "t": "Expose the network evaluator adapter from main.cpp (#106)", "at": "2026-12-13T17:09:34Z", "lane": "sonnet"},
   {"n": 110, "t": "Train the compiled core's network shape on Leela's data and targets (#107)", "at": "2026-12-13T18:15:06Z", "lane": "sonnet"},
   {"n": 131, "t": "Pruning before make, Lmp escapes, guard tests, equal-time measurement (closes #127, #128, #129)", "at": "2026-12-13T18:29:28Z", "lane": "sonnet"},
-  {"n": 99, "t": "Pilot: a policy-and-value network with GPU-batched tree search (#98)", "at": "2026-12-13T20:14:25Z", "lane": "opus"},
+  {"n": 99, "t": "Pilot: a policy-and-value network with GPU-batched tree search (#98)", "at": "2026-12-13T20:14:25Z", "lane": "sonnet"},
   {"n": 82, "t": "Pin default search moves, scores, depths and node counts", "at": "2026-12-14T03:11:56Z", "lane": "gpt"},
   {"n": 65, "t": "Network v2: overconfidence diagnosis and candidate evaluation (Part of #57, stage 1)", "at": "2026-12-14T03:24:27Z", "lane": "gemini"},
   {"n": 139, "t": "Leela network, round 2: all 100 files, a longer schedule, integer-format training (#136)", "at": "2026-12-14T05:48:23Z", "lane": "gpt", "from": "Claude Sonnet 5.5"},
