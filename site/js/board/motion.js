@@ -124,7 +124,7 @@ export function stopSlide(el) {
   el._slide = null;
   s.anim.onfinish = null;
   s.anim.cancel();
-  el.classList.remove('is-moving');
+  el.classList.remove('is-moving', 'is-returning');
 }
 
 /**

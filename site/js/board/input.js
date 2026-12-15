@@ -1,0 +1,221 @@
+// Pointer and keyboard input for the board. Turns presses, drags and keys into
+// calls on the Board; legality is always the Board's (chess.js's) answer.
+//
+//   left button  press a movable piece: it lifts at once and follows the
+//                pointer; release on a legal square to move, anywhere else to
+//                send it home. Moving less than --drag-threshold is a click:
+//                the piece selects, and a click on a legal square moves it.
+//   right button not used here: reported as board:right* events for the
+//                arrows layer, and cancels a drag in progress.
+//   keyboard     with the board focused: arrows move the focus square, Enter
+//                or Space selects and moves, Escape cancels.
+//
+// Picking up a piece follows docs/site/design.md, "Picking up and moving a
+// piece": the lift happens inside the pointerdown handler, which is also the
+// only place the board's rectangle (and the geometry tokens) are read. The
+// move handler writes transforms only: no layout read, no transition, no frame
+// of delay (it uses the newest coalesced sample, and raw updates where the
+// browser has them).
+
+import { fromScreen, toScreen } from './geometry.js';
+import { number } from './motion.js';
+
+export function attachInput(board) {
+  const root = board.el;
+  let press = null; // the left press in progress
+  let right = null; // the right press in progress
+
+  const detail = (e, square) => ({
+    square, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, altKey: e.altKey,
+    ctrlKey: e.ctrlKey, metaKey: e.metaKey, pointerType: e.pointerType, pointerId: e.pointerId,
+  });
+  const emit = (name, d) => root.dispatchEvent(new CustomEvent(name, { detail: d }));
+
+  const onContextMenu = (e) => {
+    e.preventDefault();
+  };
+
+  const onDown = (e) => {
+    if (board.picker.open) return;
+    if (board.cursor) board.setCursor(null, false); // the pointer took over
+    const rect = root.getBoundingClientRect();
+    const sq = board.squareAt(e.clientX, e.clientY, rect);
+
+    if (e.button === 2) {
+      if (press) { // a right press while dragging puts the piece back
+        finishPress(e, true);
+        return;
+      }
+      right = { id: e.pointerId, rect, square: sq };
+      emit('board:rightdown', detail(e, sq));
+      return;
+    }
+    if (e.button !== 0 || !sq || press) return;
+    emit('board:leftdown', detail(e, sq));
+
+    const selected = board.selected;
+    if (selected && selected !== sq && board.targets(selected).has(sq) && !board.pickable(sq)) {
+      board.userMove(selected, sq);
+      e.preventDefault();
+      return;
+    }
+    if (!board.pickable(sq)) {
+      if (selected) board.select(null);
+      return;
+    }
+    // Lift, in this handler: the next frame already shows the piece in the hand.
+    const lift = e.pointerType === 'touch' ? number('--touch-lift') : 0;
+    const threshold = number('--drag-threshold');
+    const wasSelected = selected === sq;
+    board.select(sq);
+    board._startDrag(sq, rect, e.clientX, e.clientY, lift);
+    press = { id: e.pointerId, sq, x: e.clientX, y: e.clientY, threshold, moved: false, wasSelected };
+    try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+    e.preventDefault();
+  };
+
+  // The newest position the browser has for this pointer.
+  const latest = (e) => {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+    return list && list.length ? list[list.length - 1] : e;
+  };
+
+  const onMove = (e) => {
+    if (right && e.pointerId === right.id) {
+      const pt = latest(e);
+      const sq = board.squareAt(pt.clientX, pt.clientY, right.rect);
+      if (sq !== right.square) {
+        right.square = sq;
+        emit('board:rightmove', detail(pt, sq));
+      }
+      return;
+    }
+    if (!press || e.pointerId !== press.id || !board.drag) return;
+    const pt = latest(e);
+    if (!press.moved && Math.hypot(pt.clientX - press.x, pt.clientY - press.y) >= press.threshold) press.moved = true;
+    board._dragTo(pt.clientX, pt.clientY);
+    if (press.moved) {
+      const over = board._dragSquare(pt.clientX, pt.clientY);
+      board._showTarget(over && over !== press.sq ? over : null);
+    }
+  };
+
+  const finishPress = (e, cancelled) => {
+    const p = press;
+    press = null;
+    if (!board.drag) return;
+    if (!p.moved && !cancelled) {
+      // A click: the piece drops straight back, with no animation.
+      board._snapBack(true);
+      board.ghostEl.hidden = true;
+      if (p.wasSelected) board.select(null); // a second click on the same piece
+      return;
+    }
+    const sq = cancelled ? null : board._dragSquare(e.clientX, e.clientY);
+    if (sq && sq !== p.sq && board.targets(p.sq).has(sq)) {
+      board._endDrag();
+      board.ghostEl.hidden = true;
+      board.userMove(p.sq, sq, { dropped: true });
+    } else {
+      board._snapBack();
+      if (!sq) board.select(null); // dropped off the board
+    }
+  };
+
+  const onUp = (e) => {
+    if (right && e.pointerId === right.id && e.button === 2) {
+      const sq = board.squareAt(e.clientX, e.clientY, right.rect);
+      right = null;
+      emit('board:rightup', detail(e, sq));
+      return;
+    }
+    if (press && e.pointerId === press.id && e.button === 0) finishPress(e, false);
+  };
+
+  const onCancel = (e) => {
+    if (right && e.pointerId === right.id) right = null;
+    if (press && e.pointerId === press.id) finishPress(e, true);
+  };
+
+  // ------------------------------------------------------------ keyboard
+
+  const onFocus = () => {
+    if (!root.matches(':focus-visible') || board.cursor) return;
+    board.setCursor(board.selected || (board.lastMove && board.lastMove[1]) || (board.orientation === 'white' ? 'e2' : 'e7'));
+  };
+  const onBlur = (e) => {
+    if (root.contains(e.relatedTarget)) return; // focus went to the promotion picker
+    board.setCursor(null, false);
+  };
+
+  const onKey = (e) => {
+    if (e.target !== root) return; // the picker handles its own keys
+    const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if (step) {
+      e.preventDefault();
+      if (!board.cursor) { onFocusKey(); return; }
+      const p = toScreen(board.cursor, board.orientation);
+      const sq = fromScreen(p.x + step[0], p.y + step[1], board.orientation);
+      if (sq) board.setCursor(sq);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!board.cursor) { onFocusKey(); return; }
+      const c = board.cursor;
+      const sel = board.selected;
+      if (sel && sel !== c && board.targets(sel).has(c)) board.userMove(sel, c, { keyboard: true });
+      else if (board.pickable(c)) board.select(sel === c ? null : c);
+      else if (sel) { board.select(null); board._announce('Put down'); }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (press || board.selected) {
+        e.preventDefault();
+        board.cancelInteraction();
+        board._announce('Cancelled');
+      }
+    }
+  };
+  const onFocusKey = () => board.setCursor(board.selected || (board.orientation === 'white' ? 'e2' : 'e7'));
+
+  // Escape while dragging works even if focus is elsewhere on the page.
+  const onDocKey = (e) => {
+    if (e.key === 'Escape' && press) {
+      e.preventDefault();
+      finishPress(e, true);
+    }
+  };
+
+  root.addEventListener('contextmenu', onContextMenu);
+  root.addEventListener('pointerdown', onDown);
+  root.addEventListener('pointermove', onMove);
+  const raw = 'onpointerrawupdate' in window;
+  if (raw) root.addEventListener('pointerrawupdate', onMove);
+  root.addEventListener('pointerup', onUp);
+  root.addEventListener('pointercancel', onCancel);
+  root.addEventListener('focus', onFocus);
+  root.addEventListener('blur', onBlur);
+  root.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onDocKey);
+
+  board._input = {
+    cancel() {
+      if (press) press = null;
+      right = null;
+    },
+  };
+
+  return () => {
+    root.removeEventListener('contextmenu', onContextMenu);
+    root.removeEventListener('pointerdown', onDown);
+    root.removeEventListener('pointermove', onMove);
+    if (raw) root.removeEventListener('pointerrawupdate', onMove);
+    root.removeEventListener('pointerup', onUp);
+    root.removeEventListener('pointercancel', onCancel);
+    root.removeEventListener('focus', onFocus);
+    root.removeEventListener('blur', onBlur);
+    root.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onDocKey);
+  };
+}
