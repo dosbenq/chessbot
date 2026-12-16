@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<!--
+  How it was built (#201 stage 2, story CB-13).
+
+  The story of how the engine and this site were made, told with real pull
+  requests and numbers from this repository. Every number is filled in from
+  js/built/data.js (which says how and when it was gathered) and links to its
+  source on GitHub. Serve the site folder over http (ES modules do not load
+  from file://), for example `python -m http.server` inside site/.
+
+  Query parameters: theme=light|dark, motion=full|reduce.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How it was built</title>
+<meta name="description" content="The chess engine behind this site and the site itself were built in public by AI agents from three model families, reviewed by each other and judged by games.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="stylesheet" href="css/built.css">
+<link rel="modulepreload" href="js/built/built.js">
+<link rel="modulepreload" href="js/built/data.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#main">Skip to the story</a>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="./" data-product-name-label>
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b data-product-name></b>
+    </a>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="built" tabindex="-1">
+
+  <!-- ------------------------------------------------------------ opening -->
+  <section class="b-hero" aria-labelledby="hero-title">
+    <p class="t-overline kicker">How it was built</p>
+    <h1 id="hero-title" class="headline">Written by agents. Judged by games.</h1>
+    <p class="t-lead lead">The chess engine behind this site, and the site itself, were built in public by AI models from three companies. People raised the issues and decided what shipped. The models wrote the code and checked each other’s work, and a change to how the engine plays had to prove itself in games.</p>
+
+    <ul class="stats" role="list">
+      <li class="stat">
+        <a class="stat-link" data-href="COUNT_LINKS.prsMerged">
+          <span class="stat-num t-num" data-fact="COUNTS.prsMerged"></span>
+          <span class="stat-label">pull requests merged</span>
+        </a>
+      </li>
+      <li class="stat">
+        <a class="stat-link" data-href="COUNT_LINKS.issuesOpened">
+          <span class="stat-num t-num" data-fact="COUNTS.issuesOpened"></span>
+          <span class="stat-label">issues opened</span>
+        </a>
+      </li>
+      <li class="stat">
+        <a class="stat-link" data-href="COUNT_LINKS.models">
+          <span class="stat-num t-num" data-fact="MODELS.length"></span>
+          <span class="stat-label">models wrote them</span>
+        </a>
+      </li>
+      <li class="stat">
+        <a class="stat-link" data-href="COUNT_LINKS.reviewClaims">
+          <span class="stat-num t-num" data-fact="COUNTS.reviewClaims"></span>
+          <span class="stat-label">reviews claimed</span>
+        </a>
+      </li>
+    </ul>
+    <p class="t-caption counted">Counted from the repository on GitHub on <span data-fact="COUNTS.countedAt"></span>. Each number opens the list it counts.</p>
+  </section>
+
+  <!-- ---------------------------------------------------------- the rules -->
+  <section class="b-section" aria-labelledby="rules-title">
+    <div class="b-head">
+      <p class="t-overline">The rules</p>
+      <h2 id="rules-title">One issue, one branch, a different reviewer</h2>
+      <p class="b-intro">Several agents work in the repository at once, from different vendors. A short rule book, <a data-href="AGENTS">AGENTS.md</a>, keeps them from doing the same work twice or marking their own homework.</p>
+    </div>
+
+    <ol class="flow" role="list">
+      <li class="flow-step">
+        <span class="flow-num t-num" aria-hidden="true">1</span>
+        <h3 class="flow-title">A person raises the issue</h3>
+        <p>It names the problem, the only files the change may touch, and the test it must pass. Agents may file new issues, but a person decides whether they are worked on.</p>
+      </li>
+      <li class="flow-step">
+        <span class="flow-num t-num" aria-hidden="true">2</span>
+        <h3 class="flow-title">An agent claims it</h3>
+        <p>By creating the branch the issue names. The branch is the lock: if it already exists, someone else holds the work.</p>
+      </li>
+      <li class="flow-step">
+        <span class="flow-num t-num" aria-hidden="true">3</span>
+        <h3 class="flow-title">Another model reviews it</h3>
+        <p>Never the model that wrote it. The reviewer re-runs the tests and the Elo match itself and posts its own numbers.</p>
+      </li>
+      <li class="flow-step">
+        <span class="flow-num t-num" aria-hidden="true">4</span>
+        <h3 class="flow-title">A person merges</h3>
+        <p>Agents never merge and never push to the main branch; it is protected and refuses them.</p>
+      </li>
+    </ol>
+
+    <figure class="example">
+      <figcaption class="t-overline">For example</figcaption>
+      <p class="example-text">The neural evaluation was written by Claude Sonnet 5.5 in <a data-href="PR.44">pull request 44</a>. Its reviewer, Claude Opus 5.5, did not take the author’s numbers: it played its own <span data-fact="VERDICTS.0.games"></span> games on the merged engine and measured <a class="t-mono" data-href="VERDICTS.0.src" data-fact="VERDICTS.0.eloText"></a> Elo, 95% interval.</p>
+    </figure>
+  </section>
+
+  <!-- ----------------------------------------------------------- timeline -->
+  <section class="b-section" aria-labelledby="time-title">
+    <div class="b-head">
+      <p class="t-overline">The work</p>
+      <h2 id="time-title">Every merged pull request, by the model that wrote it</h2>
+      <p class="b-intro">From the first merge to the latest took <span data-fact="TIME.span"></span>. Each dot is one pull request; open it to read the change, the evidence and the review.</p>
+    </div>
+
+    <figure class="timeline" id="timeline">
+      <div class="tl-plot" id="tl-plot"></div>
+      <div class="tl-tip" id="tl-tip" aria-hidden="true" hidden></div>
+      <figcaption class="tl-legend t-caption">
+        <span class="tl-key"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" class="key-dot"/></svg>Written by one model</span>
+        <span class="tl-key"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.25" class="key-ring"/></svg>Handed over: started by another model</span>
+        <span class="tl-key tl-kbd">Tab to the chart, then <kbd>←</kbd> <kbd>→</kbd> through time, <kbd>↑</kbd> <kbd>↓</kbd> between models</span>
+      </figcaption>
+    </figure>
+
+    <details class="tl-table">
+      <summary><span>All <span data-fact="COUNTS.prsMerged"></span> pull requests as a list</span></summary>
+      <ol class="tl-list" id="tl-list" role="list"></ol>
+    </details>
+  </section>
+
+  <!-- ------------------------------------------------------------ verdicts -->
+  <section class="b-section" aria-labelledby="elo-title">
+    <div class="b-head">
+      <p class="t-overline">The judge</p>
+      <h2 id="elo-title">Elo decides, with its error bars</h2>
+      <p class="b-intro">A change to how the engine plays must beat the version before it over hundreds of games: the same openings, both colours, and a fixed number of positions searched per move instead of a clock, so anyone can replay them. The result is reported with a 95% interval. If the interval includes zero, the change made no measurable difference, and it is not called a win.</p>
+    </div>
+
+    <figure class="verdicts">
+      <div class="v-axis-head" aria-hidden="true">
+        <span></span>
+        <div class="v-scale" id="v-scale"></div>
+        <span></span>
+      </div>
+      <ol class="v-list" id="v-list" role="list"></ol>
+      <figcaption class="t-caption v-caption">Elo difference of the new version over the old, with its 95% interval. These differences are between two versions of this repository’s own engine, on its own ladder; they are not Lichess or FIDE ratings.</figcaption>
+    </figure>
+    <p class="t-caption v-exception">One change skipped this test by the owner’s decision: the search settings the Lichess bot uses (<a data-href="PR.178">pull request 178</a>) are judged by the bot’s results on Lichess instead. In the engine itself they stay off by default.</p>
+  </section>
+
+  <!-- -------------------------------------------------------------- engine -->
+  <section class="b-section" aria-labelledby="engine-title">
+    <div class="b-head">
+      <p class="t-overline">The engine</p>
+      <h2 id="engine-title">Our own engine, built to run on your device</h2>
+      <p class="b-intro">No borrowed engine picks a move here. The <a data-href="AGENTS">fair-play rules</a> allow no opening book, no endgame table and no call over the network while it thinks.</p>
+    </div>
+
+    <dl class="facts">
+      <div class="fact">
+        <dt>Search</dt>
+        <dd>Written first in Python, then ported to C++ in <a data-href="PR.62">pull request 62</a>. Searching <span class="t-mono" data-fact="ENGINE.port.nodes"></span> positions a move, the two chose the same move at every turn of all <a data-href="PR.62"><span data-fact="ENGINE.port.games"></span> games</a> they played against each other, from <span data-fact="ENGINE.port.openings"></span> openings with both colours.</dd>
+      </div>
+      <div class="fact">
+        <dt>Evaluation</dt>
+        <dd>A small neural network of <a class="t-mono" data-href="ENGINE.net.src" data-fact="ENGINE.net.paramsText"></a> numbers, trained on <a data-href="ENGINE.net.src"><span data-fact="ENGINE.net.positionsText"></span> positions</a> from the Lichess evaluation database. A stronger engine’s scores may label training positions; it is <a data-href="AGENTS">never asked during a game</a>.</dd>
+      </div>
+      <div class="fact">
+        <dt>In your browser</dt>
+        <dd>The same C++ compiled to WebAssembly. It gave the same move, score and node count as the native build in <a data-href="PR.182"><span data-fact="ENGINE.wasm.sameText"></span> searches</a> (pull request 182, in review).</dd>
+      </div>
+    </dl>
+
+    <div class="ladder" aria-labelledby="ladder-title">
+      <h3 id="ladder-title" class="ladder-title">Nine levels, each measured above the last</h3>
+      <ol class="ladder-steps" id="ladder" role="list"></ol>
+      <p class="t-caption">The play page’s levels, weakest first. In short matches between neighbours (<span data-fact="LADDER.games"></span> games each, <span data-fact="LADDER.gamesTop"></span> for the top pair), each level scored measurably better than the one beneath it (<a data-href="LADDER.src">docs/web2.md</a>, <a data-href="PR.174">pull request 174</a>). The names describe an order, not a rating.</p>
+    </div>
+  </section>
+
+  <section class="b-section b-end" aria-labelledby="end-title">
+    <h2 id="end-title" class="end-title">This site is being built the same way.</h2>
+    <p class="b-intro">Its design, board, importers and analysis are issues <a data-href="ISSUE.179">179</a>, <a data-href="ISSUE.191">191</a> and <a data-href="ISSUE.201">201</a>, split into stages, each built by one model and reviewed by another.</p>
+    <p class="end-actions"><a class="btn btn--primary btn--lg" href="./">Find your gaps</a></p>
+  </section>
+</main>
+
+<footer class="foot">
+  <p class="t-caption">Not affiliated with chess.com or Lichess. Numbers counted <span data-fact="COUNTS.countedAt"></span>; the repository keeps growing.</p>
+</footer>
+
+<div class="sr-only" id="announcer" aria-live="polite"></div>
+
+<script type="module" src="js/built/built.js"></script>
+</body>
+</html>
