@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<!--
+  Board demo, stage 5 of #179 (story CB-5).
+
+  This page uses ES modules, which browsers do not load from file:// URLs.
+  Serve the site folder over HTTP and open the page from there, for example:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/board.html
+
+  Query parameters (handy for screenshots): theme=light|dark, board=stone|tide,
+  motion=full|reduce, fen=<FEN>, orientation=white|black.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Board · pieces, movement and feel</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<script>
+  // Apply a saved or requested theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("bd-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+<style>
+  /* Page layout for the demo only. Every value is a token. */
+  .top { border-bottom: var(--border-width) solid var(--divider); }
+  .top-in {
+    max-width: var(--content-max); margin: 0 auto;
+    display: flex; align-items: center; gap: var(--space-4);
+    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
+  }
+  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; }
+  .brand-mark { width: 24px; height: 24px; flex: none; }
+  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+
+  .stage {
+    max-width: var(--content-max); margin: 0 auto;
+    /* The board takes all the height the window gives it, up to --board-max,
+       and the board and the panel sit together in the middle. */
+    --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-20)), calc(100% - 320px - var(--space-10)));
+    display: grid; grid-template-columns: var(--board-size) 320px; gap: var(--space-10);
+    justify-content: center; align-items: start;
+    padding: var(--space-10) var(--space-6) var(--space-16);
+  }
+  .board-wrap { min-width: 0; display: grid; justify-items: center; }
+
+  .panel { display: grid; gap: var(--space-4); }
+  .panel .card { padding: var(--space-5); display: grid; gap: var(--space-4); }
+  .panel h2 { font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-semibold);
+              letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--ink-subtle); }
+
+  .status { display: flex; align-items: center; gap: var(--space-3); min-height: var(--leading-xl); }
+  .status b { font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold);
+              letter-spacing: var(--tracking-tight); }
+  .turn-dot { width: 12px; height: 12px; border-radius: 50%; flex: none;
+              border: var(--border-width) solid var(--border-strong); background: var(--surface-raised); }
+  .turn-dot.is-black { background: var(--ink); border-color: var(--ink); }
+  .status-note { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); min-height: var(--leading-sm); }
+
+  .moves {
+    display: grid; grid-template-columns: var(--space-8) repeat(2, minmax(0, var(--space-24))); align-content: start;
+    min-height: calc(var(--space-8) * 4); max-height: calc(var(--space-8) * 8); overflow-y: auto;
+    margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-size: var(--text-sm);
+    line-height: var(--space-8);
+  }
+  .moves .n { color: var(--ink-subtle); }
+  .moves span { justify-self: start; padding: 0 var(--space-2); border-radius: var(--radius-xs); }
+  .moves .is-current { background: var(--accent-soft); color: var(--accent-ink); }
+  .moves .empty { grid-column: 1 / -1; color: var(--ink-subtle); font-family: var(--font-sans); padding: 0; }
+
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+  .actions .btn { padding: 0 var(--space-3); }
+  .actions svg { width: 16px; height: 16px; flex: none; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .row > span { font-size: var(--text-sm); color: var(--ink-muted); }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--ink-subtle);
+          font-size: var(--text-xs); line-height: var(--leading-xs); }
+  .keys span { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-4) var(--space-4) var(--space-16); }
+    .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
+    .panel .card { padding: var(--space-4); }
+    .actions .btn { height: var(--control-height-lg); }
+    .hide-phone { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b>Board</b>
+      <span class="tag hide-phone">CB-5 · demo</span>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="board-wrap">
+    <div id="board" aria-label="Chess board"></div>
+  </div>
+
+  <aside class="panel" aria-label="Game">
+    <section class="card" aria-labelledby="h-game">
+      <h2 id="h-game" class="sr-only">Game</h2>
+      <div>
+        <div class="status"><span class="turn-dot" id="turn-dot" aria-hidden="true"></span><b id="status">White to move</b></div>
+        <p class="status-note" id="status-note" aria-live="polite"></p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="flip" title="Flip the board (F)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2v11M2 10l3 3 3-3M11 14V3M8 6l3-3 3 3"/></svg>Flip</button>
+        <button type="button" class="btn" id="undo" title="Take back (Backspace)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.5 6.5 6 10"/><path d="M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
+        <button type="button" class="btn" id="reset" title="New game">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>Reset</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-moves">
+      <h2 id="h-moves">Moves</h2>
+      <div class="moves" id="moves" aria-live="off"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-settings">
+      <h2 id="h-settings">Settings</h2>
+      <div class="row"><span>Moves by</span>
+        <div class="seg" data-key="movable" role="group" aria-label="Who can move">
+          <button type="button" data-v="both">Both</button><button type="button" data-v="white">White</button><button type="button" data-v="black">Black</button>
+        </div>
+      </div>
+      <div class="row"><span>Interface</span>
+        <div class="seg" data-key="theme" role="group" aria-label="Interface theme">
+          <button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button>
+        </div>
+      </div>
+      <div class="row"><span>Board</span>
+        <div class="seg" data-key="board" role="group" aria-label="Board theme">
+          <button type="button" data-v="stone">Stone</button><button type="button" data-v="tide">Tide</button>
+        </div>
+      </div>
+      <div class="row"><span>Motion</span>
+        <div class="seg" data-key="motion" role="group" aria-label="Motion">
+          <button type="button" data-v="full">Full</button><button type="button" data-v="reduce">Reduced</button>
+        </div>
+      </div>
+      <div class="keys hide-phone" aria-hidden="true">
+        <span><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> square</span>
+        <span><kbd>Enter</kbd> pick up, put down</span>
+        <span><kbd>Esc</kbd> cancel</span>
+        <span><kbd>F</kbd> flip</span>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<script type="module">
+  import { Board } from './js/board/board.js';
+
+  const root = document.documentElement;
+  const q = new URLSearchParams(location.search);
+  const $ = (s) => document.querySelector(s);
+
+  const board = new Board($('#board'), {
+    fen: q.get('fen') || undefined,
+    orientation: q.get('orientation') || 'white',
+    movableColor: 'both',
+  });
+  // Every move (from the board, the buttons or the console) refreshes the panel.
+  $('#board').addEventListener('board:move', () => update());
+  window.board = board; // for the measurement scripts and the console
+
+  // ------------------------------------------------------------ settings
+  const defaults = {
+    theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+    board: 'stone',
+    motion: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'full',
+    movable: 'both',
+  };
+  const current = (k) => (k === 'movable' ? board.movableColor : root.getAttribute(`data-${k}`) || defaults[k]);
+  function syncSegs() {
+    document.querySelectorAll('.seg[data-key]').forEach((seg) => {
+      const v = current(seg.dataset.key);
+      seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    });
+  }
+  document.querySelectorAll('.seg[data-key]').forEach((seg) => {
+    seg.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const k = seg.dataset.key;
+      if (k === 'movable') {
+        board.setMovableColor(b.dataset.v);
+      } else {
+        root.setAttribute(`data-${k}`, b.dataset.v);
+        try { localStorage.setItem(`bd-${k}`, b.dataset.v); } catch { /* private mode */ }
+      }
+      syncSegs();
+    });
+  });
+  syncSegs();
+
+  // ------------------------------------------------------------ actions
+  $('#flip').addEventListener('click', () => board.flip());
+  $('#undo').addEventListener('click', () => { board.undo(); update(); });
+  $('#reset').addEventListener('click', () => { board.reset(q.get('fen') || undefined); update(); });
+  window.updatePanel = update;
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'f' || e.key === 'F') board.flip();
+    else if (e.key === 'Backspace') { e.preventDefault(); board.undo(); update(); }
+  });
+
+  // ------------------------------------------------------------ status and moves
+  function update() {
+    const c = board.chess;
+    const side = c.turn() === 'w' ? 'White' : 'Black';
+    let status = `${side} to move`;
+    let note = c.inCheck() ? 'Check.' : '';
+    if (c.isCheckmate()) { status = 'Checkmate'; note = `${side === 'White' ? 'Black' : 'White'} wins.`; }
+    else if (c.isStalemate()) { status = 'Stalemate'; note = 'Draw.'; }
+    else if (c.isThreefoldRepetition()) { status = 'Draw'; note = 'Threefold repetition.'; }
+    else if (c.isInsufficientMaterial()) { status = 'Draw'; note = 'Insufficient material.'; }
+    else if (c.isDraw()) { status = 'Draw'; note = 'Fifty-move rule.'; }
+    $('#status').textContent = status;
+    $('#status-note').textContent = note;
+    $('#turn-dot').classList.toggle('is-black', c.turn() === 'b');
+
+    const hist = c.history();
+    const box = $('#moves');
+    if (!hist.length) {
+      box.innerHTML = '<p class="empty">Drag a piece, or click it and then a square.</p>';
+    } else {
+      let html = '';
+      for (let i = 0; i < hist.length; i += 2) {
+        html += `<span class="n">${i / 2 + 1}.</span>`;
+        html += `<span${i === hist.length - 1 ? ' class="is-current"' : ''}>${hist[i]}</span>`;
+        html += hist[i + 1] ? `<span${i + 1 === hist.length - 1 ? ' class="is-current"' : ''}>${hist[i + 1]}</span>` : '<span></span>';
+      }
+      box.innerHTML = html;
+      box.scrollTop = box.scrollHeight;
+    }
+    $('#undo').disabled = !hist.length;
+  }
+  update();
+</script>
+</body>
+</html>
