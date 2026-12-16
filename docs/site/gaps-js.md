@@ -77,7 +77,7 @@ Differences on purpose:
   table; the JS fails on any question the table lacks, and the test fails if the JS asked fewer.
 * **classify**: 41 hand-made move records (positions and engine lines written in SAN) for the six
   gaps and `other`, plus 60 seeded random records that exercise every board fact on odd positions.
-* **primitives**: 53 positions (hand-picked and seeded random games): FEN, legality verdicts,
+* **primitives**: 54 positions (hand-picked and seeded random games): FEN, legality verdicts,
   every legal move's notation, capture, en passant, castling, exchange gain and motifs, `threats`,
   `settled` and `shelter`.
 
