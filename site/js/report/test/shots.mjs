@@ -1,0 +1,48 @@
+// Screenshots of the gap report, light and dark, desktop and phone, at device
+// scale 2, into site/report-shots/. For review only.
+//
+//   NODE_PATH="$(npm root -g)" node site/js/report/test/shots.mjs
+//
+// Each picture is the whole page. "-open" pictures have every gallery open.
+
+import { createRequire } from 'node:module';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { serve, SITE } from '../../app/test/server.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const OUT = join(SITE, 'report-shots');
+
+const DEVICES = {
+  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+};
+const VARIANTS = { '': 'open=1', '-open': 'open=all' };
+const only = process.argv.slice(2);
+
+await mkdir(OUT, { recursive: true });
+const server = await serve();
+const browser = await chromium.launch();
+for (const [suffix, query] of Object.entries(VARIANTS)) {
+  for (const theme of ['light', 'dark']) {
+    for (const [device, opts] of Object.entries(DEVICES)) {
+      const name = `report-${theme}-${device}${suffix}`;
+      if (only.length && !only.some((o) => name.includes(o))) continue;
+      const ctx = await browser.newContext({ ...opts, colorScheme: theme });
+      const page = await ctx.newPage();
+      const problems = [];
+      page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
+      page.on('pageerror', (e) => problems.push(e.message));
+      await page.goto(`${server.url}report.html?${query}&theme=${theme}`);
+      await page.waitForSelector('.gap');
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(600);
+      const file = join(OUT, `${name}.png`);
+      await page.screenshot({ path: file, fullPage: true });
+      console.log(file.slice(SITE.length + 1), problems.length ? problems : '');
+      await ctx.close();
+    }
+  }
+}
+await browser.close();
+server.close();

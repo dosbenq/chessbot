@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!--
+  The gap report, stage 1 of #201 (story CB-9).
+
+  The payoff of the import: the player's band, the next band, and the three
+  gaps that separate them, each with positions from the player's own games.
+
+  This page uses ES modules, which browsers do not load from file:// URLs.
+  Serve the site folder over HTTP and open the page from there, for example:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/report.html
+
+  It is built against sample data (site/js/report/sample.js), shaped like the
+  gap classifier's output plus per-band norms, and says so on the page. Query
+  parameters for review and screenshots:
+
+      open=1|2|3|all|none   which gap's positions start open (default 1)
+      theme=light|dark, motion=full|reduce, board=stone|tide
+
+  Nothing here makes a network request.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your gap report</title>
+<meta name="description" content="The three gaps between you and the next rating band, measured on your own games, with the positions where each one happened.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="stylesheet" href="css/report.css">
+<link rel="modulepreload" href="js/report/report.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#gaps">Skip to the gaps</a>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="./" data-product-name-label>
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b data-product-name></b>
+    </a>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="report">
+
+  <!-- Where you stand: filled in by report.js from the data. -->
+  <section class="r-intro" aria-labelledby="report-title">
+    <p class="t-overline kicker"><span data-out="site"></span> · <span class="t-mono who" data-out="user"></span> · <span data-out="games"></span></p>
+    <h1 id="report-title" class="r-title"></h1>
+    <p class="t-lead r-lead" id="report-lead"></p>
+
+    <div class="band" id="band" role="img"></div>
+
+    <p class="r-sample" id="sample-note"></p>
+  </section>
+
+  <!-- The three gaps, ranked by how far you are from the next band. -->
+  <section class="gaps" id="gaps" aria-labelledby="gaps-title" tabindex="-1">
+    <h2 class="sr-only" id="gaps-title">Your three biggest gaps</h2>
+    <ol class="gap-list" id="gap-list" role="list"></ol>
+  </section>
+
+  <!-- The other gap types: where you are already close to the next band. -->
+  <section class="also" aria-labelledby="also-title">
+    <h2 class="r-h2" id="also-title">Also checked</h2>
+    <p class="also-lead" id="also-lead"></p>
+    <ul class="also-list" id="also-list" role="list"></ul>
+  </section>
+
+  <section class="method" aria-labelledby="method-title">
+    <h2 class="r-h2" id="method-title">How this was measured</h2>
+    <div class="method-body" id="method-body"></div>
+    <div class="method-actions">
+      <a class="btn" href="./">Check another player</a>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p class="t-caption">Not affiliated with chess.com or Lichess.</p>
+</footer>
+
+<script type="module" src="js/report/report.js"></script>
+</body>
+</html>
