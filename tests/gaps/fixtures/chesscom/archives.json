@@ -1,0 +1,7 @@
+{
+ "archives": [
+  "https://api.chess.com/pub/player/sample_player/games/2026/10",
+  "https://api.chess.com/pub/player/sample_player/games/2026/11",
+  "https://api.chess.com/pub/player/sample_player/games/2026/12"
+ ]
+}
