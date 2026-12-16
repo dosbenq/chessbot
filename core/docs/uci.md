@@ -222,6 +222,13 @@ changes; the accumulator is brought up to date when a position is first evaluate
 is a different function from the float network (the weights are quantised once, at export); its value is
 what the header defines, and `chessbot/nn/core_reference.py` (`CoreIntNetworkEvaluator`) is bit-equal to it.
 
+A third kind, `CBK2` (the "kb2" network, `docs/kb2-network.md`, `core/nnue_kb2.*`): 8 king buckets with
+mirroring, 1,024 SCReLU units per view, 8 output heads by piece count. The loader checks header, size,
+weight bounds and the FNV-1a checksum and refuses a damaged file with the reason. Its value is defined by
+`chessbot/nn/kb2_reference.py` and equal to it for the portable, NEON and AVX2 kernels (AVX2 is chosen at
+run time on x86). A king move that changes the king's bucket or mirror side refreshes the mover's view
+through a per-(colour, bucket, mirror) accumulator cache that applies only the difference of piece sets.
+
 The adapter between the search and the networks (the clamp, the per-move state, and the choice of loader by
 the first four bytes) is `core/network_evaluator.hpp` and `.cpp`, shared by `main.cpp` and
 `core/tools/selfplay.cpp`, so the self-play tool takes either kind of network file too.
