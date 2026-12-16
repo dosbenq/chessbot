@@ -1,0 +1,41 @@
+/*
+ * Arrows and square marks, stage 6 of #179 (story CB-6).
+ *
+ * Load after board.css. The marks are drawn by site/js/board/arrows.js into the
+ * board's marks layer (an SVG with viewBox 0 0 8 8 at --z-board-marks: above
+ * resting pieces and hints, under the piece in the hand). Every value is a
+ * token from tokens.css; the geometry is in docs/site/design.md, "Arrows and
+ * rings".
+ *
+ * One mark is one <g>. Its opacity is set once, on the group, so where the
+ * body meets the head (or a knight arrow bends) nothing shows twice.
+ */
+
+.cb-mark { opacity: var(--arrow-opacity); }
+.cb-mark.is-preview { opacity: var(--arrow-preview-opacity); }
+
+.cb-mark--green { color: var(--mark-green); }
+.cb-mark--red { color: var(--mark-red); }
+.cb-mark--blue { color: var(--mark-blue); }
+.cb-mark--violet { color: var(--mark-violet); }
+
+/* Crisp, exact geometry; the marks never take pointer events. */
+.cb-marks-layer { shape-rendering: geometricPrecision; }
+.cb-marks-layer * { pointer-events: none; }
+
+/* Legend swatches (the board page's "Marks" card). */
+.cb-mark-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+}
+
+.cb-mark-key svg {
+  width: var(--space-8);
+  height: var(--space-3);
+  flex: none;
+  overflow: visible;
+}
