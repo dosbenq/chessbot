@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Design language · style guide</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<script>
+  // Apply a saved or requested theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("sg-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+<style>
+  /* Page layout for the style guide only. Every value is a token. */
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--space-16) + var(--space-4)); }
+  :root[data-motion="reduce"] { scroll-behavior: auto; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+  .top {
+    position: sticky; top: 0; z-index: var(--z-header);
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    border-bottom: var(--border-width) solid var(--divider);
+  }
+  .top-in {
+    max-width: var(--content-max); margin: 0 auto;
+    display: flex; align-items: center; gap: var(--space-6);
+    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
+  }
+  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; }
+  .brand-mark { width: 24px; height: 24px; flex: none; }
+  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+  .brand .tag { margin-left: var(--space-1); }
+  .controls { display: flex; gap: var(--space-4); align-items: center; }
+  .control { display: flex; align-items: center; gap: var(--space-2); }
+  .control > span { font-size: var(--text-xs); color: var(--ink-subtle); font-weight: var(--weight-medium); }
+
+  .shell {
+    max-width: var(--content-max); margin: 0 auto;
+    display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--space-12);
+    padding: 0 var(--space-6) var(--space-24);
+  }
+  .nav { position: sticky; top: calc(var(--space-16) + var(--space-8)); align-self: start; padding-top: var(--space-12); }
+  .nav ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; counter-reset: n; }
+  .nav a {
+    display: flex; gap: var(--space-3); align-items: baseline;
+    padding: var(--space-1) var(--space-2); margin-left: calc(-1 * var(--space-2));
+    border-radius: var(--radius-xs);
+    color: var(--ink-muted); text-decoration: none; font-size: var(--text-sm); line-height: 28px;
+    transition: color var(--dur-hover) var(--ease-standard), background-color var(--dur-hover) var(--ease-standard);
+  }
+  .nav a::before { counter-increment: n; content: counter(n, decimal-leading-zero); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-subtle); }
+  .nav a:hover { color: var(--ink); background: var(--surface-hover); }
+  .nav a.is-current { color: var(--ink); }
+  .nav a.is-current::before { color: var(--accent-ink); }
+
+  main { min-width: 0; }
+  section { padding-top: var(--space-20); }
+  .sec-head { display: grid; gap: var(--space-3); margin-bottom: var(--space-8); max-width: var(--prose-max); }
+  .sec-head .t-overline { color: var(--accent-ink); }
+  .sub { margin: var(--space-12) 0 var(--space-4); display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+  .sub h3 { font-size: var(--text-lg); line-height: var(--leading-lg); }
+
+  /* Hero */
+  .hero { padding-top: var(--space-12); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--space-12); align-items: center; }
+  .hero h1 { font-size: var(--text-5xl); line-height: var(--leading-5xl); margin: var(--space-4) 0 var(--space-6); }
+  .hero h1 em { font-style: normal; color: var(--accent-ink); }
+  .hero .t-lead { max-width: 46ch; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-8); }
+
+  /* Principles */
+  .principles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-4); }
+  .principle { grid-column: span 2; }
+  .principle:nth-child(-n+2) { grid-column: span 3; }
+  .principle { padding: var(--space-6); display: grid; gap: var(--space-2); align-content: start; }
+  .principle .num { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--accent-ink); }
+  .principle h3 { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .principle p { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); }
+
+  /* Tables */
+  .tbl { width: 100%; border-collapse: collapse; font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .tbl th { text-align: left; font-weight: var(--weight-medium); color: var(--ink-subtle); font-size: var(--text-xs); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--border); white-space: nowrap; }
+  .tbl td { padding: var(--space-3); border-bottom: var(--border-width) solid var(--divider); vertical-align: middle; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl .tok { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink); white-space: nowrap; }
+  .tbl .val { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); white-space: nowrap; }
+  .tbl .use { color: var(--ink-muted); }
+  .tbl-wrap { overflow-x: auto; padding: var(--space-2) var(--space-3); }
+  .tbl .num-r { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl th.grp { text-align: center; border-bottom: 0; padding-bottom: 0; }
+
+  .chip-pair { display: flex; align-items: center; gap: var(--space-2); }
+  .chip {
+    width: 40px; height: 28px; flex: none; border-radius: var(--radius-xs);
+    box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.25);
+    background-image: linear-gradient(45deg, rgb(128 128 128 / .18) 25%, transparent 25%, transparent 75%, rgb(128 128 128 / .18) 75%), linear-gradient(45deg, rgb(128 128 128 / .18) 25%, transparent 25%, transparent 75%, rgb(128 128 128 / .18) 75%);
+    background-size: 8px 8px; background-position: 0 0, 4px 4px;
+    position: relative; overflow: hidden;
+  }
+  .chip i { position: absolute; inset: 0; }
+  .chip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.28); }
+
+  .show-phone { display: none; }
+  .pass { color: var(--success); font-weight: var(--weight-medium); }
+  .fail { color: var(--danger); font-weight: var(--weight-medium); }
+
+  /* Theme spread: the colour roles in both UI themes side by side */
+  .spread { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+  .spread-col { border-radius: var(--radius-lg); padding: var(--space-6); border: var(--border-width) solid var(--border); display: grid; gap: var(--space-4); align-content: start; }
+  .spread-col .t-overline { opacity: 1; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--space-3); }
+  .sw { display: grid; gap: var(--space-2); font-size: var(--text-xs); line-height: var(--leading-xs); }
+  .sw .chip { width: 100%; height: 48px; border-radius: var(--radius-sm); }
+  .sw .n { font-family: var(--font-mono); }
+  .sw .h { font-family: var(--font-mono); opacity: .72; }
+
+  /* Type */
+  .type-row { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: var(--space-6); align-items: baseline; padding: var(--space-4) 0; border-bottom: var(--border-width) solid var(--divider); }
+  .type-row:last-child { border-bottom: 0; }
+  .type-meta { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+  .type-meta b { display: block; color: var(--ink); font-weight: var(--weight-medium); }
+  .type-sample { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pairing { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+  .pairing .card { padding: var(--space-6); display: grid; gap: var(--space-3); align-content: start; }
+  .specimen { font-size: var(--text-4xl); line-height: var(--leading-4xl); letter-spacing: var(--tracking-display); font-weight: var(--weight-semibold); font-stretch: var(--stretch-display); }
+  .specimen-mono { font-family: var(--font-mono); font-size: var(--text-3xl); line-height: var(--leading-3xl); letter-spacing: -0.02em; }
+  .movelist { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 28px; display: grid; grid-template-columns: 32px 1fr 1fr; column-gap: var(--space-2); }
+  .movelist span:nth-child(3n+1) { color: var(--ink-subtle); }
+  .movelist .cur { background: var(--accent-soft); color: var(--accent-ink); border-radius: var(--radius-xs); padding: 0 var(--space-1); margin-left: calc(-1 * var(--space-1)); justify-self: start; }
+
+  /* Space, radius, elevation */
+  .space-list { display: grid; gap: var(--space-2); }
+  .space-row { display: grid; grid-template-columns: 96px 48px 1fr; gap: var(--space-4); align-items: center; font-size: var(--text-xs); }
+  .space-row .tok { font-family: var(--font-mono); }
+  .space-row .val { font-family: var(--font-mono); color: var(--ink-subtle); text-align: right; }
+  .space-bar { height: 12px; background: var(--accent); border-radius: 2px; opacity: .9; }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-4); }
+  .box { height: 112px; background: var(--surface-raised); border: var(--border-width) solid var(--border); display: grid; place-items: end start; padding: var(--space-3); font-size: var(--text-xs); line-height: var(--leading-xs); }
+  .box .tok { font-family: var(--font-mono); display: block; }
+  .box .val { font-family: var(--font-mono); color: var(--ink-subtle); }
+  .elev-stage { background: var(--surface-sunken); border-radius: var(--radius-lg); padding: var(--space-8); }
+  .elev-stage .box { border-radius: var(--radius-md); }
+
+  /* Boards (specimen only; the real board is stage 5) */
+  .board-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
+  .board-fig { display: grid; gap: var(--space-4); }
+  .board-fig figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .board-fig figcaption b { font-weight: var(--weight-semibold); }
+  .sgb {
+    position: relative; aspect-ratio: 1; width: 100%; max-width: var(--board-max);
+    border-radius: var(--radius-board); overflow: hidden; box-shadow: var(--shadow-board);
+    container-type: inline-size; user-select: none;
+  }
+  .sgb .sqs { position: absolute; inset: 0; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); z-index: var(--z-board-squares); }
+  .sgb .sq { position: relative; background: var(--board-light); }
+  .sgb .sq.d { background: var(--board-dark); }
+  .sgb .sq::before, .sgb .sq::after { content: ""; position: absolute; inset: 0; z-index: var(--z-board-highlight); }
+  .sgb .sq.last::before { background: var(--hl-last-move); }
+  .sgb .sq.sel::before { background: var(--hl-selected); }
+  .sgb .sq.check::after { background: radial-gradient(closest-side, var(--hl-check), color-mix(in srgb, var(--hl-check) 45%, transparent) 55%, transparent); }
+  .sgb .sq.over::after { box-shadow: inset 0 0 0 calc(100cqw / 8 * 0.05) var(--hl-hover); }
+  .sgb .co {
+    position: absolute; z-index: var(--z-board-highlight); font-family: var(--font-mono); font-weight: var(--weight-semibold);
+    font-size: calc(100cqw / 8 * var(--coord-size)); line-height: 1; color: var(--board-coord-on-light); pointer-events: none;
+  }
+  .sgb .sq.d .co { color: var(--board-coord-on-dark); }
+  .sgb .co.rk { top: 6%; left: 6%; }
+  .sgb .co.fl { bottom: 6%; right: 7%; }
+  .sgb .pcs { position: absolute; inset: 0; z-index: var(--z-board-pieces); }
+  .sgb .pc { position: absolute; width: 12.5%; height: 12.5%; }
+  .sgb .pc img { width: 100%; height: 100%; }
+  .sgb svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; z-index: var(--z-board-hints); pointer-events: none; overflow: visible; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--ink-muted); }
+  .legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .legend i { width: 10px; height: 10px; border-radius: 50%; }
+
+  /* States strip */
+  .states { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-3); }
+  .state { display: grid; gap: var(--space-2); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); text-align: center; }
+  .state .sgb { aspect-ratio: 2 / 1; box-shadow: none; border-radius: var(--radius-xs); container-type: normal; }
+  .state .sgb .sqs { grid-template: 1fr / 1fr 1fr; }
+  .state .sgb .sq { container-type: inline-size; }
+  .state .sgb .sq.over::after { box-shadow: inset 0 0 0 calc(100cqw * 0.05) var(--hl-hover); }
+
+  /* Pieces */
+  .piece-grid { display: grid; grid-template-columns: repeat(6, 1fr); border-radius: var(--radius-md); overflow: hidden; }
+  .piece-grid div { aspect-ratio: 1; display: grid; place-items: center; background: var(--board-light); }
+  .piece-grid div:nth-child(12n+2), .piece-grid div:nth-child(12n+4), .piece-grid div:nth-child(12n+6),
+  .piece-grid div:nth-child(12n+7), .piece-grid div:nth-child(12n+9), .piece-grid div:nth-child(12n+11) { background: var(--board-dark); }
+  .piece-grid img { width: 88%; }
+  .piece-sizes { display: flex; align-items: end; gap: var(--space-6); flex-wrap: wrap; padding: var(--space-6); }
+  .piece-sizes figure { display: grid; justify-items: center; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-subtle); }
+
+  /* Motion */
+  .motion-list { display: grid; gap: var(--space-3); }
+  .motion { display: grid; grid-template-columns: 220px 96px minmax(0, 1fr); gap: var(--space-6); align-items: center; padding: var(--space-4) var(--space-5); }
+  .motion h4 { font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .motion .meta { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); margin-top: var(--space-1); }
+  .curve { width: 96px; height: 64px; }
+  .curve .axis { stroke: var(--border-strong); stroke-width: 1; fill: none; }
+  .curve .line { stroke: var(--accent); stroke-width: 2; fill: none; stroke-linecap: round; }
+  .lane { position: relative; height: 56px; border-radius: var(--radius-sm); background: var(--surface-sunken); overflow: hidden; }
+  .lane .track { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); opacity: .55; }
+  .lane .track i:nth-child(odd) { background: color-mix(in srgb, var(--board-dark) 30%, transparent); }
+  .lane .actor { position: absolute; top: 4px; left: 0; width: 48px; height: 48px; will-change: transform, opacity; }
+  .lane .actor img { width: 100%; height: 100%; }
+  .lane .shadow { position: absolute; left: 8px; bottom: 2px; width: 32px; height: 8px; border-radius: 50%; background: radial-gradient(closest-side, var(--piece-shadow), transparent); opacity: 0; }
+  .lane svg.lane-marks { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .lane .panel-demo { position: absolute; top: 6px; bottom: 6px; right: 6px; width: 40%; background: var(--surface-raised); border-radius: var(--radius-xs); box-shadow: var(--shadow-2); }
+  .lane .hover-demo { position: absolute; top: 12px; left: 12px; height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-sm); display: grid; place-items: center; font-size: var(--text-xs); font-weight: var(--weight-medium); background: var(--surface-raised); border: var(--border-width) solid var(--border-strong); }
+  .motion-note { margin-top: var(--space-4); }
+  .reduced-badge { display: none; }
+  :root[data-motion="reduce"] .reduced-badge { display: inline-flex; }
+
+  /* Controls specimen */
+  .ctrl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-4); }
+  .ctrl-card { padding: var(--space-6); display: grid; gap: var(--space-4); align-content: start; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+  .target-demo { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-xs); background: var(--surface-sunken); }
+  .target-demo::after { content: ""; position: absolute; width: var(--target-min); height: var(--target-min); border: 1px dashed var(--accent); border-radius: var(--radius-sm); }
+  .kbd-row { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); align-items: center; font-size: var(--text-sm); }
+
+  .foot { margin-top: var(--space-20); padding-top: var(--space-6); border-top: var(--border-width) solid var(--divider); display: grid; gap: var(--space-2); font-size: var(--text-xs); color: var(--ink-subtle); }
+
+  @media (max-width: 1100px) {
+    .hero { grid-template-columns: 1fr; }
+    .hero .sgb { max-width: 520px; }
+  }
+  @media (max-width: 960px) {
+    .shell { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .nav { display: none; }
+    .states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .top-in { flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
+    .controls { width: 100%; overflow-x: auto; gap: var(--space-3); padding-bottom: 2px; scrollbar-width: none; }
+    .control > span { display: none; }
+    .shell { padding: 0 var(--space-4) var(--space-16); }
+    section { padding-top: var(--space-16); }
+    .hero h1 { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
+    .spread, .pairing, .board-pair { grid-template-columns: 1fr; }
+    .principles { grid-template-columns: 1fr; }
+    .principle, .principle:nth-child(-n+2) { grid-column: auto; }
+    .type-row { grid-template-columns: 1fr; gap: var(--space-1); }
+    .motion { grid-template-columns: minmax(0, 1fr) 96px; gap: var(--space-3) var(--space-4); }
+    .motion .lane { grid-column: 1 / -1; }
+    .states { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .specimen { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+    .specimen-mono { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
+    .hide-phone { display: none; }
+    .show-phone { display: block; }
+    .seg button { padding: 0 var(--space-2); min-width: 0; }
+    .tbl td, .tbl th { padding: var(--space-2); }
+    .tbl-wrap { padding: var(--space-1) var(--space-2); }
+    .chip-pair { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+    .chip-pair .chip { width: 32px; height: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b>Design language</b>
+      <span class="tag hide-phone">CB-1 · v1</span>
+    </div>
+    <div class="controls" role="group" aria-label="Preview settings">
+      <div class="control"><span>Interface</span>
+        <div class="seg" data-key="theme" role="group" aria-label="Interface theme">
+          <button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button>
+        </div>
+      </div>
+      <div class="control"><span>Board</span>
+        <div class="seg" data-key="board" role="group" aria-label="Board theme">
+          <button type="button" data-v="stone">Stone</button><button type="button" data-v="tide">Tide</button>
+        </div>
+      </div>
+      <div class="control"><span>Motion</span>
+        <div class="seg" data-key="motion" role="group" aria-label="Motion">
+          <button type="button" data-v="full">Full</button><button type="button" data-v="reduce">Reduced</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="nav" aria-label="Sections">
+    <ol>
+      <li><a href="#principles">Principles</a></li>
+      <li><a href="#colour">Colour</a></li>
+      <li><a href="#type">Type</a></li>
+      <li><a href="#space">Space &amp; shape</a></li>
+      <li><a href="#board">Board</a></li>
+      <li><a href="#pieces">Pieces</a></li>
+      <li><a href="#marks">Marks</a></li>
+      <li><a href="#motion">Motion</a></li>
+      <li><a href="#controls">Controls</a></li>
+      <li><a href="#contrast">Contrast</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <div class="hero">
+      <div>
+        <span class="t-overline">Design language · version 1</span>
+        <h1>Calm, precise, <em>fast.</em></h1>
+        <p class="t-lead">A serious tool that is pleasant to use for hours. The board is the hero; everything else steps back. One loud colour, used in small doses. Motion only ever explains what just happened.</p>
+        <div class="hero-meta">
+          <span class="tag">Instrument Sans</span>
+          <span class="tag">JetBrains Mono</span>
+          <span class="tag">4 px grid</span>
+          <span class="tag tag--accent">Signal orange</span>
+        </div>
+      </div>
+      <div class="sgb" id="hero-board" aria-label="Sample board with annotations" role="img"></div>
+    </div>
+
+    <section id="principles">
+      <div class="sec-head">
+        <span class="t-overline">01 · Principles</span>
+        <h2>Five rules that decide every detail</h2>
+      </div>
+      <div class="principles">
+        <article class="card principle"><span class="num">01</span><h3>Calm</h3><p>Neutral surfaces, one accent, no decoration. Nothing blinks, bounces or asks for attention it has not earned. A screen at rest is quiet.</p></article>
+        <article class="card principle"><span class="num">02</span><h3>Precise</h3><p>Every size is on the 4 px grid, every colour is a token with a role, every number is tabular. Arrows meet square centres exactly.</p></article>
+        <article class="card principle"><span class="num">03</span><h3>Fast</h3><p>The piece is in your hand on the frame you press. Feedback is instant; animation never delays input, and any animation can be interrupted.</p></article>
+        <article class="card principle"><span class="num">04</span><h3>Motion explains, never decorates</h3><p>A move slides so you see where it went. A mark fades so you see it left. If motion explains nothing, there is none.</p></article>
+        <article class="card principle"><span class="num">05</span><h3>The board is the hero</h3><p>The board gets the most space, the richest colour and the finest detail. Chrome around it is low-contrast and steps back.</p></article>
+      </div>
+    </section>
+
+    <section id="colour">
+      <div class="sec-head">
+        <span class="t-overline">02 · Colour</span>
+        <h2>Roles, not paint</h2>
+        <p class="t-muted">Warm graphite neutrals with a single signal orange. Components use role tokens only; the table shows each role's value in both interface themes, read live from <code>tokens.css</code>.</p>
+      </div>
+      <div class="spread">
+        <div class="spread-col" id="spread-light"></div>
+        <div class="spread-col" id="spread-dark"></div>
+      </div>
+      <div class="sub"><h3>All colour roles</h3><span class="t-caption">Light · Dark</span></div>
+      <div class="card tbl-wrap"><table class="tbl" id="colour-table"><thead><tr><th>Token</th><th>Light</th><th>Dark</th><th class="hide-phone">Use</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section id="type">
+      <div class="sec-head">
+        <span class="t-overline">03 · Type</span>
+        <h2>A grotesque for words, a mono for chess</h2>
+        <p class="t-muted">Instrument Sans carries the interface: sharp, slightly narrow, with a condensed cut for display sizes. JetBrains Mono carries everything you might compare digit by digit: moves, evaluations, ratings, clocks, FEN.</p>
+      </div>
+      <div class="pairing">
+        <div class="card"><span class="t-overline">Interface · Instrument Sans</span><div class="specimen">Your three gaps</div><p class="t-muted t-small">Weights 400, 500, 600. Display sizes use width 88% and tight tracking.</p></div>
+        <div class="card"><span class="t-overline">Notation · JetBrains Mono</span><div class="specimen-mono">+1.34 · 1847</div>
+          <div class="movelist" aria-label="Sample move list"><span>12.</span><span>Nxe5</span><span>Qg5</span><span>13.</span><span class="cur">Nxf7</span><span>Qxg2</span><span>14.</span><span>Rf1</span><span>Qxe4+</span></div>
+        </div>
+      </div>
+      <div class="sub"><h3>Scale</h3><span class="t-caption">size / line height, px</span></div>
+      <div class="card" style="padding: 0 var(--space-6);" id="type-scale"></div>
+    </section>
+
+    <section id="space">
+      <div class="sec-head">
+        <span class="t-overline">04 · Space &amp; shape</span>
+        <h2>A 4 px grid, five radii, three shadows</h2>
+        <p class="t-muted">Spacing steps are multiples of 4. Corners get rounder as things get bigger. Shadows are barely there: a border does most of the work, a shadow only says “this floats”.</p>
+      </div>
+      <div class="card" style="padding: var(--space-6);"><div class="space-list" id="space-list"></div></div>
+      <div class="sub"><h3>Radii</h3></div>
+      <div class="boxes" id="radius-list"></div>
+      <div class="sub"><h3>Elevation</h3></div>
+      <div class="elev-stage"><div class="boxes" id="elev-list"></div></div>
+    </section>
+
+    <section id="board">
+      <div class="sec-head">
+        <span class="t-overline">05 · Board</span>
+        <h2>Two board themes</h2>
+        <p class="t-muted">Stone is the default: warm, neutral, quiet under every mark. Tide is a cool alternative. Both are dimmed about 10% in the dark interface. Coordinates sit inside the corner squares in the mono face.</p>
+      </div>
+      <div class="board-pair">
+        <figure class="board-fig"><div class="sgb" data-board="stone" id="board-stone"></div><figcaption><b>Stone</b><span class="t-caption t-mono" data-swatch="stone"></span></figcaption></figure>
+        <figure class="board-fig"><div class="sgb" data-board="tide" id="board-tide"></div><figcaption><b>Tide</b><span class="t-caption t-mono" data-swatch="tide"></span></figcaption></figure>
+      </div>
+      <p class="t-caption" style="margin-top: var(--space-4);">White has just played Bxf7+ (last move, check). The black king is selected: one quiet move, one capture. Arrows: green Nxe5 idea (a knight's L), red Nxc2+ threat, blue plan to castle, violet ring on d4.</p>
+      <div class="sub"><h3>Square states</h3><span class="t-caption">each on a light and a dark square</span></div>
+      <div class="states" id="states"></div>
+    </section>
+
+    <section id="pieces">
+      <div class="sec-head">
+        <span class="t-overline">06 · Pieces</span>
+        <h2>Chessnut</h2>
+        <p class="t-muted">A flat, outlined set by Alexis Luengas, Apache 2.0. Thick outlines keep white pieces legible on light squares and black pieces on dark ones; the shapes stay crisp from 24 px to full screen.</p>
+      </div>
+      <div class="piece-grid" id="piece-grid"></div>
+      <div class="sub"><h3>Sizes</h3><span class="t-caption">SVG, one file per piece</span></div>
+      <div class="card piece-sizes" id="piece-sizes"></div>
+    </section>
+
+    <section id="marks">
+      <div class="sec-head">
+        <span class="t-overline">07 · Marks</span>
+        <h2>A beautiful arrow, drawn in one gesture</h2>
+        <p class="t-muted">Right-drag from square to square. The arrow is one translucent shape: round tail on the start square, a body 0.17 of a square thick, a head 0.42 long and 0.5 wide whose base sits exactly on the target square's edge. Knight moves bend once, long leg first. Marks sit above resting pieces, under the piece in your hand, and fade out in 160 ms when you click the board or a move is made.</p>
+      </div>
+      <div class="board-pair">
+        <figure class="board-fig"><div class="sgb" id="marks-board"></div><figcaption><b>Anatomy</b><span class="t-caption">preview at 50%, committed at 85%</span></figcaption></figure>
+        <div class="card ctrl-card">
+          <span class="t-overline">Colours and modifiers</span>
+          <div class="kbd-row" id="mark-keys"></div>
+          <hr>
+          <span class="t-overline">Rules</span>
+          <ul class="t-small t-muted" style="display:grid; gap: var(--space-2); padding-left: var(--space-5);">
+            <li>The live preview snaps to the square under the pointer, never between squares.</li>
+            <li>Release on the start square: a ring instead of an arrow.</li>
+            <li>Draw the same arrow or ring again, same colour: it is removed. Another colour replaces it.</li>
+            <li>A left click on the board, or any move, fades every mark out in 160 ms.</li>
+            <li>Touch: press and hold 300 ms (<code>--touch-hold</code>), then drag.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="motion">
+      <div class="sec-head">
+        <span class="t-overline">08 · Motion</span>
+        <h2>Short, interruptible, never bouncy</h2>
+        <p class="t-muted">Durations and curves by job. Nothing that follows the pointer animates. Exits are faster than entrances. With reduced motion, nothing travels: moves and panels land at once, and fades shorten to 100 ms. <span class="tag tag--warning reduced-badge">Reduced motion is on</span></p>
+      </div>
+      <div class="motion-list" id="motion-list"></div>
+      <p class="t-caption motion-note">Demos loop. They read the tokens at play time, so the Motion switch above and your system setting both apply.</p>
+    </section>
+
+    <section id="controls">
+      <div class="sec-head">
+        <span class="t-overline">09 · Controls, focus and touch</span>
+        <h2>Big enough to hit, obvious when focused</h2>
+        <p class="t-muted">Every target is at least 44 × 44 px, even when it looks smaller. Keyboard focus is a 2 px orange ring 2 px outside the element; a mouse click never shows it.</p>
+      </div>
+      <div class="ctrl-grid">
+        <div class="card ctrl-card">
+          <span class="t-overline">Buttons</span>
+          <div class="row"><button class="btn btn--primary" type="button">Find my gaps</button><button class="btn" type="button">Practise</button></div>
+          <div class="row"><button class="btn btn--ghost" type="button">Skip</button><button class="btn btn--primary is-focus-visible" type="button">Focused</button><button class="btn" type="button" disabled>Disabled</button></div>
+        </div>
+        <div class="card ctrl-card">
+          <span class="t-overline">Input</span>
+          <label class="t-small" for="u">chess.com username</label>
+          <input class="input" id="u" placeholder="e.g. magnus" autocomplete="off">
+          <input class="input is-focus-visible" style="border-color: var(--focus); outline-offset: 0;" value="Focused field" aria-label="Focused field example">
+        </div>
+        <div class="card ctrl-card">
+          <span class="t-overline">Tags</span>
+          <div class="row"><span class="tag">Opening</span><span class="tag tag--accent">Gap #1</span><span class="tag tag--success">Fixed</span><span class="tag tag--danger">Hung piece</span><span class="tag tag--warning">Time trouble</span></div>
+          <span class="t-overline">Hit area</span>
+          <div class="row"><span class="target-demo" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="t-small t-muted">32 px icon, 44 px target (dashed)</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="contrast">
+      <div class="sec-head">
+        <span class="t-overline">10 · Contrast</span>
+        <h2>Checked, not assumed</h2>
+        <p class="t-muted">Computed in this page from the live tokens. Text uses the WCAG 2 ratio and needs 4.5 : 1 (focus rings 3 : 1). Board highlights and marks are judged by OKLab colour distance from the square underneath (ΔE × 100): at least 7 for washes and hints, 12 for arrows. Piece fills are listed for reference; the outlines carry the shape.</p>
+      </div>
+      <div class="sub"><h3>Text on surfaces</h3><span class="t-caption">target 4.5 : 1</span></div>
+      <div class="card tbl-wrap"><table class="tbl" id="contrast-text"><thead><tr><th>Text</th><th class="hide-phone">On</th><th class="num-r">Light</th><th class="num-r">Dark</th></tr></thead><tbody></tbody></table></div>
+      <div class="sub"><h3>Board</h3><span class="t-caption">contrast ratio for pieces and coordinates, ΔE for highlights and marks</span></div>
+      <div class="card tbl-wrap"><table class="tbl" id="contrast-board"><thead><tr><th></th><th></th><th class="grp" colspan="2">Light UI</th><th class="grp" colspan="2">Dark UI</th></tr><tr><th>Element</th><th>Board</th><th class="num-r">Light</th><th class="num-r">Dark</th><th class="num-r">Light</th><th class="num-r">Dark</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <footer class="foot">
+      <span>Fonts: Instrument Sans and JetBrains Mono, SIL Open Font License 1.1, files and licences in <code>assets/fonts/</code>. Pieces: Chessnut by Alexis Luengas, Apache License 2.0, in <code>assets/pieces/chessnut/</code>.</span>
+      <span>Rules for builders: <code>docs/site/design.md</code>. Ratings shown in samples are illustrative.</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var PIECES = "assets/pieces/chessnut/";
+
+  // ---------------------------------------------------------------- settings
+  var defaults = { theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+                   board: "stone",
+                   motion: matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "full" };
+  function current(k) { return root.getAttribute("data-" + k) || defaults[k]; }
+  function syncSegs() {
+    document.querySelectorAll(".seg[data-key]").forEach(function (seg) {
+      var v = current(seg.dataset.key);
+      seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === v)); });
+    });
+  }
+  document.querySelectorAll(".seg[data-key]").forEach(function (seg) {
+    seg.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      var k = seg.dataset.key;
+      root.setAttribute("data-" + k, b.dataset.v);
+      try { localStorage.setItem("sg-" + k, b.dataset.v); } catch (err) {}
+      syncSegs(); refresh();
+    });
+  });
+
+  // ------------------------------------------------------------ colour maths
+  function parseColor(str) {
+    str = str.trim();
+    var m;
+    if ((m = /^#([0-9a-f]{6})$/i.exec(str))) {
+      var n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1];
+    }
+    if ((m = /^rgba?\(([^)]+)\)$/.exec(str))) {
+      var p = m[1].replace(/\//, " ").replace(/,/g, " ").trim().split(/\s+/).map(parseFloat);
+      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+    }
+    if ((m = /^color\(srgb ([^)]+)\)$/.exec(str))) {
+      var q = m[1].replace("/", " ").trim().split(/\s+/).map(parseFloat);
+      return [q[0] * 255, q[1] * 255, q[2] * 255, q.length > 3 ? q[3] : 1];
+    }
+    return null;
+  }
+  var probe = document.createElement("i"); probe.style.display = "none"; document.body.appendChild(probe);
+  function resolve(value) { probe.style.color = ""; probe.style.color = value; return parseColor(getComputedStyle(probe).color); }
+  function over(fg, bg) { var a = fg[3]; return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1]; }
+  function lin(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+  function lum(c) { return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]); }
+  function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function oklab(c) {
+    var r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
+    var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    var m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    var s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+  }
+  function dE(a, b) { var x = oklab(a), y = oklab(b); return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
+  function hex(c) { return "#" + c.slice(0, 3).map(function (v) { return Math.round(v).toString(16).padStart(2, "0"); }).join(""); }
+  function show(raw) { var c = parseColor(raw) || resolve(raw); if (!c) return raw.trim(); return c[3] < 1 ? hex(c) + " · " + Math.round(c[3] * 100) + "%" : hex(c); }
+
+  // Read token values under a given UI theme and board, without visible flicker:
+  // attributes are switched and computed styles read in the same task.
+  function readTokens(names, theme, board) {
+    var prevT = root.getAttribute("data-theme"), prevB = root.getAttribute("data-board");
+    root.setAttribute("data-theme", theme);
+    if (board) root.setAttribute("data-board", board); else root.removeAttribute("data-board");
+    var cs = getComputedStyle(root), out = {};
+    names.forEach(function (n) { out[n] = cs.getPropertyValue(n).trim(); });
+    if (prevT === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", prevT);
+    if (prevB === null) root.removeAttribute("data-board"); else root.setAttribute("data-board", prevB);
+    return out;
+  }
+  function tokenColor(raw, theme) {
+    // Resolve a raw value (may be rgb()/hex) into numbers under the given theme.
+    var prevT = root.getAttribute("data-theme"); root.setAttribute("data-theme", theme);
+    var c = resolve(raw);
+    if (prevT === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", prevT);
+    return c;
+  }
+
+  // ------------------------------------------------------------ colour roles
+  var ROLES = [
+    ["Surfaces", [["--surface", "The page"], ["--surface-raised", "Cards, panels, menus"], ["--surface-sunken", "Wells, tracks, code"], ["--surface-hover", "Hover wash on anything clickable"], ["--surface-pressed", "Pressed wash"], ["--surface-inverse", "Tooltips, toasts"], ["--scrim", "Behind dialogs"]]],
+    ["Ink", [["--ink", "Body text, icons"], ["--ink-muted", "Secondary text"], ["--ink-subtle", "Captions, placeholders, metadata"], ["--ink-inverse", "Text on inverse surface"]]],
+    ["Lines", [["--border", "Card and control borders"], ["--border-strong", "Input borders, kbd"], ["--divider", "Rules inside a card"]]],
+    ["Accent", [["--accent", "Primary button, active control, progress"], ["--accent-hover", "Primary button hover"], ["--accent-ink", "Accent as text or icon"], ["--on-accent", "Text on an accent fill"], ["--accent-soft", "Selected row, tag background"], ["--focus", "Keyboard focus ring"]]],
+    ["Status", [["--success", "Improved, fixed, correct"], ["--success-soft", "Its background"], ["--danger", "Blunder, error"], ["--danger-soft", "Its background"], ["--warning", "Inaccuracy, caution"], ["--warning-soft", "Its background"]]],
+    ["Board highlights", [["--hl-last-move", "From and to of the last move"], ["--hl-selected", "Selected piece's square"], ["--hl-check", "Centre of the check glow"], ["--hl-hint", "Legal-move dots and capture rings"], ["--hl-hover", "Inset outline under a dragged piece"], ["--piece-shadow", "Contact shadow of a lifted piece"]]],
+    ["Marks", [["--mark-green", "Arrow, no modifier"], ["--mark-red", "Arrow with Shift"], ["--mark-blue", "Arrow with Alt / Option"], ["--mark-violet", "Arrow with Ctrl"]]],
+    ["Board · stone", [["--board-light", "Light squares", "stone"], ["--board-dark", "Dark squares", "stone"], ["--board-coord-on-light", "Coordinates on light squares", "stone"], ["--board-coord-on-dark", "Coordinates on dark squares", "stone"]]],
+    ["Board · tide", [["--board-light", "Light squares", "tide"], ["--board-dark", "Dark squares", "tide"], ["--board-coord-on-light", "Coordinates on light squares", "tide"], ["--board-coord-on-dark", "Coordinates on dark squares", "tide"]]]
+  ];
+
+  function chip(value) { return '<span class="chip"><i style="background:' + value + '"></i></span>'; }
+
+  function buildColour() {
+    var tb = $("#colour-table tbody"), html = "";
+    ROLES.forEach(function (g) {
+      html += '<tr><td colspan="4" class="t-overline" style="padding-top: var(--space-6)">' + g[0] + "</td></tr>";
+      g[1].forEach(function (r) {
+        var L = readTokens([r[0]], "light", r[2])[r[0]], D = readTokens([r[0]], "dark", r[2])[r[0]];
+        html += '<tr><td class="tok">' + r[0] + '</td><td><span class="chip-pair">' + chip(L) + '<span class="val">' + show(L) + '</span></span></td><td><span class="chip-pair">' + chip(D) + '<span class="val">' + show(D) + '</span></span></td><td class="use hide-phone">' + r[1] + "</td></tr>";
+      });
+    });
+    tb.innerHTML = html;
+
+    ["light", "dark"].forEach(function (theme) {
+      var col = $("#spread-" + theme);
+      var names = ["--surface", "--surface-raised", "--surface-sunken", "--ink", "--ink-muted", "--ink-subtle", "--border", "--accent", "--accent-ink", "--on-accent", "--success", "--danger", "--warning"];
+      var t = readTokens(names, theme);
+      col.style.background = t["--surface"]; col.style.color = t["--ink"]; col.style.borderColor = t["--border"];
+      var sw = ["--surface", "--surface-raised", "--surface-sunken", "--ink", "--ink-muted", "--ink-subtle", "--accent", "--success", "--danger", "--warning"].map(function (n) {
+        return '<div class="sw"><span class="chip"><i style="background:' + t[n] + '"></i></span><span class="n">' + n.slice(2) + '</span><span class="h">' + show(t[n]) + "</span></div>";
+      }).join("");
+      col.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="t-overline" style="color:' + t["--ink-subtle"] + '">' + (theme === "light" ? "Light interface" : "Dark interface") + '</span>' +
+        '<span style="font-family:var(--font-mono);font-size:var(--text-xs);color:' + t["--ink-subtle"] + '">' + show(t["--surface"]) + "</span></div>" +
+        '<div style="background:' + t["--surface-raised"] + ';border:1px solid ' + t["--border"] + ';border-radius:var(--radius-md);padding:var(--space-4);display:grid;gap:var(--space-2)">' +
+        '<b style="font-weight:var(--weight-semibold);font-size:var(--text-lg)">Hung piece, move 23</b>' +
+        '<span style="color:' + t["--ink-muted"] + ';font-size:var(--text-sm);line-height:var(--leading-sm)">Your knight on <span style="font-family:var(--font-mono)">e5</span> was left without a defender after <span style="font-family:var(--font-mono)">23. Qd2</span>.</span>' +
+        '<span style="display:flex;gap:var(--space-2);margin-top:var(--space-2)"><span style="display:inline-grid;place-items:center;height:32px;padding:0 var(--space-3);border-radius:var(--radius-sm);background:' + t["--accent"] + ';color:' + t["--on-accent"] + ';font-size:var(--text-sm);font-weight:var(--weight-medium)">Practise this</span>' +
+        '<span style="display:inline-grid;place-items:center;height:32px;padding:0 var(--space-3);border-radius:var(--radius-sm);border:1px solid ' + t["--border"] + ';font-size:var(--text-sm);font-weight:var(--weight-medium);color:' + t["--accent-ink"] + '">Show the game</span></span></div>' +
+        '<div class="swatches">' + sw + "</div>";
+    });
+    document.querySelectorAll("[data-swatch]").forEach(function (el) {
+      var b = el.dataset.swatch, th = current("theme");
+      var t = readTokens(["--board-light", "--board-dark"], th, b);
+      el.textContent = show(t["--board-light"]) + " · " + show(t["--board-dark"]);
+    });
+  }
+
+  // ------------------------------------------------------------- type scale
+  function buildType() {
+    var steps = [["5xl", "Display"], ["4xl", "Page title"], ["3xl", "Big number"], ["2xl", "Section"], ["xl", "Card title"], ["lg", "Lead"], ["md", "Body"], ["sm", "Secondary, controls"], ["xs", "Caption, label"]];
+    var cs = getComputedStyle(root);
+    $("#type-scale").innerHTML = steps.map(function (s) {
+      var size = cs.getPropertyValue("--text-" + s[0]).trim(), lead = cs.getPropertyValue("--leading-" + s[0]).trim();
+      var big = parseInt(size, 10) >= 36, mid = parseInt(size, 10) >= 22;
+      var style = "font-size:var(--text-" + s[0] + ");line-height:var(--leading-" + s[0] + ");" +
+        (big ? "font-weight:var(--weight-semibold);font-stretch:var(--stretch-display);letter-spacing:var(--tracking-display);" : mid ? "font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);" : "");
+      return '<div class="type-row"><div class="type-meta"><b>--text-' + s[0] + '</b>' + parseInt(size, 10) + " / " + parseInt(lead, 10) + " · " + s[1] + '</div><div class="type-sample" style="' + style + '">' +
+        (big ? "Find the gap, fix the gap" : "You lose most points in the first ten moves after the opening.") + "</div></div>";
+    }).join("");
+  }
+
+  // ------------------------------------------------------- space and shape
+  function buildSpace() {
+    var cs = getComputedStyle(root);
+    $("#space-list").innerHTML = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].map(function (n) {
+      var v = cs.getPropertyValue("--space-" + n).trim();
+      return '<div class="space-row"><span class="tok">--space-' + n + '</span><span class="val">' + v + '</span><span class="space-bar" style="width:' + v + '"></span></div>';
+    }).join("");
+    $("#radius-list").innerHTML = [["xs", "Tags, kbd"], ["sm", "Buttons, inputs, board"], ["md", "Cards, menus"], ["lg", "Panels, dialogs"], ["pill", "Segmented, toggles"]].map(function (r) {
+      return '<div class="box" style="border-radius:var(--radius-' + r[0] + ')"><span><span class="tok">--radius-' + r[0] + '</span><span class="val">' + cs.getPropertyValue("--radius-" + r[0]).trim() + " · " + r[1] + "</span></span></div>";
+    }).join("");
+    $("#elev-list").innerHTML = [["1", "Cards at rest"], ["2", "Menus, popovers"], ["3", "Dialogs, sheets"], ["board", "The board"]].map(function (r) {
+      return '<div class="box" style="box-shadow:var(--shadow-' + r[0] + ');border-color:transparent"><span><span class="tok">--shadow-' + r[0] + '</span><span class="val">' + r[1] + "</span></span></div>";
+    }).join("");
+  }
+
+  // -------------------------------------------------------------- the board
+  // Specimen renderer. Coordinates are in squares: file 0..7 from a, rank 0..7 from 1.
+  function sqXY(sq) { return [sq.charCodeAt(0) - 97, sq.charCodeAt(1) - 49]; }
+  function centre(sq) { var p = sqXY(sq); return [p[0] + 0.5, 7 - p[1] + 0.5]; }
+  function tok(name) { return parseFloat(getComputedStyle(root).getPropertyValue(name)); }
+
+  // Reference geometry for an annotation arrow, in square units (one square = 1).
+  // Returns the body's centre line (2 or 3 points) and the head triangle, already
+  // shrunk by the corner radius so that the round stroke lands on the true outline.
+  function arrowGeometry(from, to) {
+    var W = tok("--arrow-width"), HL = tok("--arrow-head-length"), HW = tok("--arrow-head-width"),
+        IN = tok("--arrow-tip-inset"), C = tok("--arrow-corner");
+    var a = centre(from), b = centre(to);
+    var dx = b[0] - a[0], dy = b[1] - a[1];
+    var knight = (Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1);
+    var pts = [a];
+    var start = a;
+    if (knight) {
+      // Long leg first, then the one-square leg; the corner is a square centre.
+      var corner = Math.abs(dx) === 2 ? [b[0], a[1]] : [a[0], b[1]];
+      pts.push(corner); start = corner;
+    }
+    var ux = b[0] - start[0], uy = b[1] - start[1], len = Math.hypot(ux, uy);
+    ux /= len; uy /= len;
+    var nx = -uy, ny = ux;
+    var tip = [b[0] - ux * IN, b[1] - uy * IN];
+    var base = [tip[0] - ux * HL, tip[1] - uy * HL];
+    pts.push(base);
+    var t = [tip[0] - ux * C, tip[1] - uy * C], bb = [base[0] + ux * C, base[1] + uy * C], hw = HW / 2 - C;
+    var head = [t, [bb[0] + nx * hw, bb[1] + ny * hw], [bb[0] - nx * hw, bb[1] - ny * hw]];
+    return { body: pts, head: head, width: W, corner: C };
+  }
+  function f(n) { return +n.toFixed(4); }
+  function arrowSVG(from, to, colorVar, opacityVar) {
+    var g = arrowGeometry(from, to);
+    var d = "M" + g.body.map(function (p) { return f(p[0]) + " " + f(p[1]); }).join(" L");
+    var h = "M" + g.head.map(function (p) { return f(p[0]) + " " + f(p[1]); }).join(" L") + " Z";
+    return '<g class="mark" style="opacity:var(' + (opacityVar || "--arrow-opacity") + ');color:var(' + colorVar + ')">' +
+      '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="' + g.width + '" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="' + h + '" fill="currentColor" stroke="currentColor" stroke-width="' + f(g.corner * 2) + '" stroke-linejoin="round"/></g>';
+  }
+  function ringSVG(sq, colorVar) {
+    var c = centre(sq);
+    return '<g class="mark" style="opacity:var(--arrow-opacity);color:var(' + colorVar + ')"><circle cx="' + c[0] + '" cy="' + c[1] + '" r="' + tok("--ring-radius") + '" fill="none" stroke="currentColor" stroke-width="' + tok("--ring-width") + '"/></g>';
+  }
+  function dotSVG(sq) { var c = centre(sq); return '<circle cx="' + c[0] + '" cy="' + c[1] + '" r="' + tok("--dot-size") / 2 + '" style="fill:var(--hl-hint)"/>'; }
+  function captureSVG(sq) { var c = centre(sq), w = tok("--capture-ring-width"); return '<circle cx="' + c[0] + '" cy="' + c[1] + '" r="' + (0.5 - w / 2) + '" fill="none" style="stroke:var(--hl-hint)" stroke-width="' + w + '"/>'; }
+
+  var SAMPLE = "r1bqkbnr/pppp1Bpp/8/4p3/3nP3/5N2/PPPP1PPP/RNBQK2R";
+  function placement(fen) {
+    var out = {}, rows = fen.split("/");
+    rows.forEach(function (row, i) {
+      var file = 0;
+      for (var ch of row) {
+        if (/\d/.test(ch)) { file += +ch; continue; }
+        var color = ch === ch.toUpperCase() ? "w" : "b";
+        out[String.fromCharCode(97 + file) + (8 - i)] = color + ch.toUpperCase();
+        file++;
+      }
+    });
+    return out;
+  }
+  function renderBoard(el, opts) {
+    var pos = placement(opts.fen || SAMPLE), html = '<div class="sqs">';
+    for (var r = 7; r >= 0; r--) for (var fl = 0; fl < 8; fl++) {
+      var sq = String.fromCharCode(97 + fl) + (r + 1), dark = (fl + r) % 2 === 0;
+      var cls = "sq" + (dark ? " d" : "") + ((opts.last || []).indexOf(sq) >= 0 ? " last" : "") + (opts.sel === sq ? " sel" : "") + (opts.check === sq ? " check" : "") + (opts.over === sq ? " over" : "");
+      html += '<div class="' + cls + '">' + (fl === 0 ? '<span class="co rk">' + (r + 1) + "</span>" : "") + (r === 0 ? '<span class="co fl">' + String.fromCharCode(97 + fl) + "</span>" : "") + "</div>";
+    }
+    html += '</div><div class="pcs">';
+    Object.keys(pos).forEach(function (sq) {
+      var p = sqXY(sq);
+      html += '<div class="pc" style="left:' + p[0] * 12.5 + "%;top:" + (7 - p[1]) * 12.5 + '%"><img src="' + PIECES + pos[sq] + '.svg" alt="" draggable="false"></div>';
+    });
+    html += '</div><svg class="marks" viewBox="0 0 8 8" aria-hidden="true">' +
+      (opts.dots || []).map(dotSVG).join("") + (opts.captures || []).map(captureSVG).join("") +
+      (opts.marks || []).map(function (m) { return m[1] ? arrowSVG(m[0], m[1], m[2], m[3]) : ringSVG(m[0], m[2]); }).join("") + "</svg>";
+    el.innerHTML = html;
+  }
+  var SAMPLE_OPTS = {
+    last: ["c4", "f7"], check: "e8", sel: "e8", dots: ["e7"], captures: ["f7"],
+    marks: [["f3", "e5", "--mark-green"], ["d4", "c2", "--mark-red"], ["e1", "g1", "--mark-blue"], ["d4", null, "--mark-violet"]]
+  };
+
+  function buildBoards() {
+    renderBoard($("#hero-board"), SAMPLE_OPTS);
+    renderBoard($("#board-stone"), SAMPLE_OPTS);
+    renderBoard($("#board-tide"), SAMPLE_OPTS);
+    renderBoard($("#marks-board"), {
+      fen: "8/8/8/8/8/8/8/8",
+      marks: [["b2", "b6", "--mark-green"], ["d2", "e4", "--mark-red"], ["g1", "f3", "--mark-blue"], ["e6", "h3", "--mark-violet"], ["c7", "f7", "--mark-green", "--arrow-preview-opacity"], ["g7", null, "--mark-violet"]],
+      last: [], dots: [], captures: []
+    });
+    // States strip
+    var states = [["Last move", { last: ["a1", "b1"] }], ["Selected", { sel: ["a1", "b1"] }], ["Legal move", { dots: ["a1", "b1"] }], ["Legal capture", { captures: ["a1", "b1"], piece: "bN" }], ["Check", { check: ["a1", "b1"], piece: "wK" }], ["Drag target", { over: ["a1", "b1"] }], ["Ring", { ring: ["a1", "b1"] }]];
+    $("#states").innerHTML = states.map(function (s) {
+      return '<div class="state"><div class="sgb" data-state="' + s[0] + '"></div><span>' + s[0] + "</span></div>";
+    }).join("");
+    document.querySelectorAll("#states .sgb").forEach(function (el, i) {
+      var o = states[i][1], sqs = ["a1", "b1"];
+      var html = '<div class="sqs">' + sqs.map(function (sq, j) {
+        var cls = "sq" + (j === 0 ? " d" : "") + (o.last ? " last" : "") + (o.sel ? " sel" : "") + (o.check ? " check" : "") + (o.over ? " over" : "");
+        return '<div class="' + cls + '"></div>';
+      }).join("") + "</div>";
+      if (o.piece) html += '<div class="pcs">' + sqs.map(function (sq, j) { return '<div class="pc" style="width:50%;height:100%;left:' + j * 50 + '%;top:0"><img src="' + PIECES + o.piece + '.svg" alt=""></div>'; }).join("") + "</div>";
+      var svg = "";
+      sqs.forEach(function (sq, j) {
+        var cx = j + 0.5, cy = 0.5;
+        if (o.dots) svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + tok("--dot-size") / 2 + '" style="fill:var(--hl-hint)"/>';
+        if (o.captures) { var w = tok("--capture-ring-width"); svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (0.5 - w / 2) + '" fill="none" style="stroke:var(--hl-hint)" stroke-width="' + w + '"/>'; }
+        if (o.ring) svg += '<g style="opacity:var(--arrow-opacity);color:var(--mark-green)"><circle cx="' + cx + '" cy="' + cy + '" r="' + tok("--ring-radius") + '" fill="none" stroke="currentColor" stroke-width="' + tok("--ring-width") + '"/></g>';
+      });
+      html += '<svg class="marks" viewBox="0 0 2 1" aria-hidden="true">' + svg + "</svg>";
+      el.innerHTML = html;
+    });
+
+    // Pieces
+    var order = ["K", "Q", "R", "B", "N", "P"];
+    $("#piece-grid").innerHTML = ["w", "b"].map(function (c) { return order.map(function (p) { return '<div><img src="' + PIECES + c + p + '.svg" alt="' + (c === "w" ? "White " : "Black ") + p + '"></div>'; }).join(""); }).join("");
+    $("#piece-sizes").innerHTML = [24, 32, 48, 72, 120].map(function (s, i) {
+      var p = ["wN", "bQ", "wK", "bN", "wB"][i];
+      return '<figure><img src="' + PIECES + p + '.svg" alt="" width="' + s + '" height="' + s + '"><figcaption>' + s + " px</figcaption></figure>";
+    }).join("");
+
+    // Mark keys
+    $("#mark-keys").innerHTML = [["—", "--mark-green", "Green · the idea"], ["Shift", "--mark-red", "Red · threat, mistake"], ["Alt", "--mark-blue", "Blue · plan, alternative"], ["Ctrl", "--mark-violet", "Violet · note"]].map(function (k) {
+      return '<span>' + (k[0] === "—" ? '<span class="t-caption">no key</span>' : "<kbd>" + k[0] + "</kbd>") + '</span><span style="display:flex;align-items:center;gap:var(--space-2)"><svg width="40" height="12" viewBox="0 0 3.3 1" aria-hidden="true">' +
+        '<g style="opacity:var(--arrow-opacity);color:var(' + k[1] + ')"><path d="M0.2 0.5 L2.4 0.5" stroke="currentColor" stroke-width="0.24" stroke-linecap="round"/><path d="M3.1 0.5 L2.4 0.12 L2.4 0.88 Z" fill="currentColor" stroke="currentColor" stroke-width="0.06" stroke-linejoin="round"/></g></svg>' + k[2] + "</span>";
+    }).join("");
+  }
+
+  // ------------------------------------------------------------------ motion
+  var MOTIONS = [
+    ["Piece move", "--dur-move", "--ease-move", "move", "A move made by either side, clicked or played by the bot."],
+    ["Snap-back", "--dur-snap", "--ease-snap", "snap", "An illegal or cancelled drop glides home."],
+    ["Lift", "--dur-instant", null, "lift", "Pointer-down: in the hand on the next frame. No easing."],
+    ["Marks fade out", "--dur-fade", "--ease-exit", "fade", "Arrows and rings clear on click or move."],
+    ["Mark fade in", "--dur-fade-in", "--ease-standard", "fadein", "Hints and committed marks appearing."],
+    ["Hover", "--dur-hover", "--ease-standard", "hover", "Colour and background changes on hover."],
+    ["Panel enter", "--dur-panel", "--ease-enter", "panel", "Sheets and side panels arriving."],
+    ["Panel exit", "--dur-panel-exit", "--ease-exit", "panelout", "Leaving is quicker than arriving."]
+  ];
+  function bez(str) { var m = /cubic-bezier\(([^)]+)\)/.exec(str); return m ? m[1].split(",").map(parseFloat) : null; }
+  function curveSVG(ease) {
+    var cs = getComputedStyle(root);
+    if (!ease) return '<svg class="curve" viewBox="0 0 96 64" aria-hidden="true"><path class="axis" d="M8 56H88M8 56V8"/><path class="line" d="M8 56V8H88"/></svg>';
+    var p = bez(cs.getPropertyValue(ease)), x = function (v) { return 8 + v * 80; }, y = function (v) { return 56 - v * 48; };
+    return '<svg class="curve" viewBox="0 0 96 64" aria-hidden="true"><path class="axis" d="M8 56H88M8 56V8"/>' +
+      '<path class="line" d="M' + x(0) + " " + y(0) + " C" + x(p[0]) + " " + y(p[1]) + " " + x(p[2]) + " " + y(p[3]) + " " + x(1) + " " + y(1) + '"/></svg>';
+  }
+  function buildMotion() {
+    var cs = getComputedStyle(root);
+    $("#motion-list").innerHTML = MOTIONS.map(function (m, i) {
+      var dur = cs.getPropertyValue(m[1]).trim(), ease = m[2] ? cs.getPropertyValue(m[2]).trim() : "none";
+      var lane = '<div class="lane" data-demo="' + m[3] + '"><div class="track">' + "<i></i>".repeat(8) + "</div>";
+      if (m[3] === "fade" || m[3] === "fadein") lane += '<svg class="lane-marks" viewBox="0 0 8 1" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g class="actor-mark" style="color:var(--mark-green)"><path d="M1.5 0.5 L5.5 0.5" stroke="currentColor" stroke-width="0.17" stroke-linecap="round"/><path d="M6.39 0.5 L5.53 0.25 L5.53 0.75 Z" fill="currentColor" stroke="currentColor" stroke-width="0.06" stroke-linejoin="round"/></g></svg>';
+      else if (m[3] === "hover") lane += '<span class="hover-demo">Practise</span>';
+      else if (m[3] === "panel" || m[3] === "panelout") lane += '<div class="panel-demo"></div>';
+      else lane += '<span class="shadow"></span><div class="actor"><img src="' + PIECES + (m[3] === "lift" ? "bN" : "wN") + '.svg" alt=""></div>';
+      lane += "</div>";
+      return '<div class="card motion"><div><h4>' + m[0] + '</h4><div class="meta">' + m[1] + " · " + dur + (m[2] ? "<br>" + m[2] : "") + '</div><p class="t-caption" style="margin-top:var(--space-1)">' + m[4] + "</p></div>" + curveSVG(m[2]) + lane + "</div>";
+    }).join("");
+  }
+
+  var loops = [];
+  function stopLoops() { loops.forEach(clearTimeout); loops = []; document.getAnimations && document.getAnimations().forEach(function (a) { a.cancel(); }); }
+  function ms(name) { return parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0; }
+  function ez(name) { return name ? getComputedStyle(root).getPropertyValue(name).trim() : "linear"; }
+  function runDemos() {
+    stopLoops();
+    document.querySelectorAll(".lane").forEach(function (lane) {
+      var kind = lane.dataset.demo, actor = lane.querySelector(".actor"), shadow = lane.querySelector(".shadow");
+      var w = lane.clientWidth, sq = w / 8, start = sq / 2 - 24;
+      if (actor) actor.style.transform = "translateX(" + start + "px)";
+      function cycle(step) {
+        var next = 1400;
+        if (kind === "move") {
+          var from = step % 2 ? 5 : 1, to = step % 2 ? 1 : 5;
+          actor.animate([{ transform: "translateX(" + (from * sq + sq / 2 - 24) + "px)" }, { transform: "translateX(" + (to * sq + sq / 2 - 24) + "px)" }], { duration: ms("--dur-move"), easing: ez("--ease-move"), fill: "forwards" });
+        } else if (kind === "snap") {
+          var home = 2 * sq + sq / 2 - 24, away = home + sq * 1.4;
+          actor.animate([{ transform: "translateX(" + home + "px)", offset: 0 }, { transform: "translateX(" + away + "px)", offset: 1 }], { duration: 500, easing: "linear", fill: "forwards" });
+          loops.push(setTimeout(function () {
+            actor.animate([{ transform: "translateX(" + away + "px)" }, { transform: "translateX(" + home + "px)" }], { duration: ms("--dur-snap"), easing: ez("--ease-snap"), fill: "forwards" });
+          }, 800));
+          next = 1800;
+        } else if (kind === "lift") {
+          var x = 3 * sq + sq / 2 - 24, up = step % 2 === 0;
+          actor.style.transform = "translateX(" + x + "px) translateY(" + (up ? -3 : 0) + "px)";
+          shadow.style.transform = "translateX(" + x + "px)";
+          shadow.style.opacity = up ? 1 : 0;
+          next = 900;
+        } else if (kind === "fade" || kind === "fadein") {
+          var g = lane.querySelector(".actor-mark"), on = kind === "fadein" ? step % 2 === 0 : step % 2 === 1;
+          var o = getComputedStyle(root).getPropertyValue("--arrow-opacity").trim();
+          g.animate([{ opacity: on ? 0 : o }, { opacity: on ? o : 0 }], { duration: ms(on ? "--dur-fade-in" : "--dur-fade"), easing: ez(on ? "--ease-standard" : "--ease-exit"), fill: "forwards" });
+          next = 1000;
+        } else if (kind === "hover") {
+          var b = lane.querySelector(".hover-demo"), h = step % 2 === 0;
+          b.animate([{ backgroundColor: h ? getComputedStyle(root).getPropertyValue("--surface-raised") : "color-mix(in srgb, " + getComputedStyle(root).getPropertyValue("--surface-raised") + ", " + getComputedStyle(root).getPropertyValue("--ink") + " 8%)" },
+                     { backgroundColor: h ? "color-mix(in srgb, " + getComputedStyle(root).getPropertyValue("--surface-raised") + ", " + getComputedStyle(root).getPropertyValue("--ink") + " 8%)" : getComputedStyle(root).getPropertyValue("--surface-raised") }],
+                    { duration: ms("--dur-hover"), easing: ez("--ease-standard"), fill: "forwards" });
+          next = 900;
+        } else if (kind === "panel" || kind === "panelout") {
+          var p = lane.querySelector(".panel-demo"), entering = kind === "panel";
+          p.animate([{ transform: "translateX(" + (entering ? "110%" : "0") + ")", opacity: entering ? 0 : 1 }, { transform: "translateX(" + (entering ? "0" : "110%") + ")", opacity: entering ? 1 : 0 }],
+                    { duration: ms(entering ? "--dur-panel" : "--dur-panel-exit"), easing: ez(entering ? "--ease-enter" : "--ease-exit"), fill: "forwards" });
+          loops.push(setTimeout(function () { p.getAnimations().forEach(function (a) { a.cancel(); }); }, 1100));
+          next = 1500;
+        }
+        loops.push(setTimeout(function () { cycle(step + 1); }, next));
+      }
+      cycle(0);
+    });
+  }
+
+  // ---------------------------------------------------------------- contrast
+  function buildContrast() {
+    var textPairs = [
+      ["--ink", "--surface"], ["--ink", "--surface-raised"], ["--ink", "--surface-sunken"],
+      ["--ink-muted", "--surface"], ["--ink-muted", "--surface-raised"], ["--ink-muted", "--surface-sunken"],
+      ["--ink-subtle", "--surface"], ["--ink-subtle", "--surface-raised"], ["--ink-subtle", "--surface-sunken"],
+      ["--accent-ink", "--surface"], ["--accent-ink", "--surface-raised"], ["--accent-ink", "--accent-soft"],
+      ["--on-accent", "--accent"], ["--on-accent", "--accent-hover"], ["--ink-inverse", "--surface-inverse"],
+      ["--success", "--surface-raised"], ["--success", "--success-soft"],
+      ["--danger", "--surface-raised"], ["--danger", "--danger-soft"],
+      ["--warning", "--surface-raised"], ["--warning", "--warning-soft"],
+      ["--focus", "--surface", 3], ["--focus", "--surface-raised", 3]
+    ];
+    var names = []; textPairs.forEach(function (p) { names.push(p[0], p[1]); });
+    var vals = { light: readTokens(names, "light"), dark: readTokens(names, "dark") };
+    window.__contrast = { text: [], board: [] };
+    $("#contrast-text tbody").innerHTML = textPairs.map(function (p) {
+      var need = p[2] || 4.5;
+      var cells = ["light", "dark"].map(function (th) {
+        var bg = tokenColor(vals[th][p[1]], th), fg = over(tokenColor(vals[th][p[0]], th), bg), r = ratio(fg, bg);
+        window.__contrast.text.push({ fg: p[0], bg: p[1], theme: th, ratio: +r.toFixed(2), need: need });
+        return '<td class="num-r"><span class="' + (r >= need ? "pass" : "fail") + '">' + r.toFixed(2) + "</span></td>";
+      }).join("");
+      return '<tr><td class="tok">' + p[0] + (p[2] ? ' <span class="t-caption">(3 : 1)</span>' : "") + '<span class="show-phone t-muted">on ' + p[1] + '</span></td><td class="tok t-muted hide-phone">' + p[1] + "</td>" + cells + "</tr>";
+    }).join("");
+
+    var rows = [], items = [
+      ["White pieces", "#ffffff", "ratio"], ["Black pieces", "#000000", "ratio"],
+      ["Coordinates", null, "coord"],
+      ["Last move", "--hl-last-move", "dE"], ["Selected", "--hl-selected", "dE"], ["Legal-move hint", "--hl-hint", "dE"], ["Drag target ring", "--hl-hover", "dE"], ["Check (centre)", "--hl-check", "dE"],
+      ["Arrow green", "--mark-green", "mark"], ["Arrow red", "--mark-red", "mark"], ["Arrow blue", "--mark-blue", "mark"], ["Arrow violet", "--mark-violet", "mark"]
+    ];
+    items.forEach(function (it) {
+      ["stone", "tide"].forEach(function (b) {
+        var cells = "";
+        ["light", "dark"].forEach(function (th) {
+          var t = readTokens(["--board-light", "--board-dark", "--board-coord-on-light", "--board-coord-on-dark", "--arrow-opacity", it[1] && it[1].indexOf("--") === 0 ? it[1] : "--ink"], th, b);
+          cells += ["light", "dark"].map(function (side) {
+            var sqc = tokenColor(t["--board-" + side], th), txt, cls = "pass", rec = { item: it[0], board: b, theme: th, square: side };
+            if (it[2] === "ratio") { var r = ratio(parseColor(it[1]), sqc); txt = r.toFixed(2); rec.ratio = +r.toFixed(2); cls = ""; }
+            else if (it[2] === "coord") { var c = ratio(tokenColor(t["--board-coord-on-" + side], th), sqc); txt = c.toFixed(2); rec.ratio = +c.toFixed(2); cls = c >= 4.5 ? "pass" : "fail"; }
+            else {
+              var col = tokenColor(t[it[1]], th);
+              if (it[2] === "mark") col[3] = parseFloat(t["--arrow-opacity"]);
+              var comp = over(col, sqc), d = dE(comp, sqc), rr = ratio(comp, sqc);
+              rec.dE = +d.toFixed(1); rec.ratio = +rr.toFixed(2);
+              txt = d.toFixed(1); cls = d >= (it[2] === "mark" ? 12 : 7) ? "pass" : "fail";
+            }
+            window.__contrast.board.push(rec);
+            return '<td class="num-r"><span class="' + cls + '">' + txt + "</span></td>";
+          }).join("");
+        });
+        rows.push('<tr><td>' + it[0] + '</td><td class="t-muted">' + b + "</td>" + cells + "</tr>");
+      });
+    });
+    $("#contrast-board tbody").innerHTML = rows.join("");
+  }
+
+  // -------------------------------------------------------------- nav state
+  function watchNav() {
+    var links = Array.prototype.slice.call(document.querySelectorAll(".nav a"));
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        links.forEach(function (a) { a.classList.toggle("is-current", a.getAttribute("href") === "#" + e.target.id); });
+      });
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    document.querySelectorAll("main section[id]").forEach(function (s) { io.observe(s); });
+  }
+
+  function refresh() { buildColour(); buildType(); buildSpace(); buildBoards(); buildMotion(); buildContrast(); requestAnimationFrame(runDemos); }
+
+  syncSegs();
+  watchNav();
+  var resizeT;
+  addEventListener("resize", function () { clearTimeout(resizeT); resizeT = setTimeout(runDemos, 150); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refresh); else refresh();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function (e) { defaults.theme = e.matches ? "dark" : "light"; syncSegs(); refresh(); });
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", function (e) { defaults.motion = e.matches ? "reduce" : "full"; syncSegs(); refresh(); });
+})();
+</script>
+</body>
+</html>
