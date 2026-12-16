@@ -1,0 +1,27 @@
+{
+ "games": [
+  {
+   "url": "https://www.chess.com/game/live/3001",
+   "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.12.06\"]\n[Round \"-\"]\n[White \"Sample_Player\"]\n[Black \"opponent_three\"]\n[Result \"1-0\"]\n[WhiteElo \"1215\"]\n[BlackElo \"1240\"]\n[TimeControl \"1/86400\"]\n[EndTime \"07:45:00 GMT+0000\"]\n[Termination \"Sample_Player won by resignation\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 1-0\n",
+   "time_control": "1/86400",
+   "end_time": 1796543100,
+   "rated": true,
+   "time_class": "daily",
+   "rules": "chess",
+   "white": {
+    "rating": 1215,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/sample_player",
+    "username": "Sample_Player",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   },
+   "black": {
+    "rating": 1240,
+    "result": "resigned",
+    "@id": "https://api.chess.com/pub/player/opponent_three",
+    "username": "opponent_three",
+    "uuid": "00000000-0000-0000-0000-000000000000"
+   }
+  }
+ ]
+}
