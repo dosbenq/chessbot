@@ -1,0 +1,627 @@
+// The site shell: home, username entry, import and analysis progress
+// (#191 stage 1, story CB-8). See index.html for how to serve it and for the
+// query parameters that reach every state.
+//
+// States (written to <body data-state> for tests and the dev switch):
+//   idle, typing, invalid          home, the field empty / being typed / with a problem
+//   submitting                     home, looking the player up
+//   unknown                        home, the player was not found
+//   importing, analysing           progress
+//   done, empty, network, cancelled   outcome
+
+import { PRODUCT_NAME, SITES, DEFAULT_SITE, GAME_LIMIT, STORAGE_PREFIX } from './config.js';
+import { parseInput, validate } from './username.js';
+import { createAdapter, GAP_TYPES } from './adapter.js';
+import { trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
+import { Picture } from './picture.js';
+import { devState, mountDevBar } from './dev.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const root = document.documentElement;
+const params = new URLSearchParams(location.search);
+
+const HINT = 'Or paste a link to your profile.';
+
+// ------------------------------------------------------------------ helpers
+
+const store = {
+  get(k) { try { return localStorage.getItem(STORAGE_PREFIX + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(STORAGE_PREFIX + k, v); } catch { /* private mode */ } },
+};
+
+function reducedMotion() {
+  const m = root.dataset.motion;
+  if (m === 'reduce') return true;
+  if (m === 'full') return false;
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function durationMs(name) {
+  const v = getComputedStyle(root).getPropertyValue(name).trim();
+  const n = parseFloat(v);
+  if (!Number.isFinite(n)) return 0;
+  return v.endsWith('ms') ? n : v.endsWith('s') ? n * 1000 : n;
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const fmt = new Intl.NumberFormat('en');
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+const ICONS = {
+  done: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5l3.25 3.25L15 6.5"/></svg>',
+  cancelled: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M7.5 6v8M12.5 6v8"/></svg>',
+  network: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 7.75a10.5 10.5 0 0 1 14.5 0M5.5 10.75a6.5 6.5 0 0 1 9 0M8.25 13.6a2.6 2.6 0 0 1 3.5 0"/><path d="M3.5 3.5l13 13"/></svg>',
+  empty: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2.5"/><path d="M3.25 11.5h3.5l1.25 2h4l1.25-2h3.5"/></svg>',
+};
+
+// ------------------------------------------------------------------ elements
+
+const form = $('#entry');
+const input = $('#username');
+const message = $('#entry-message');
+const goLabel = $('.go-label');
+const views = { home: $('#view-home'), progress: $('#view-progress'), outcome: $('#view-outcome') };
+const announcer = $('#announcer');
+
+for (const e of $$('[data-product-name]')) e.textContent = PRODUCT_NAME;
+$('.brand').setAttribute('aria-label', `${PRODUCT_NAME}, home`);
+document.title = `${PRODUCT_NAME} · ${document.title}`;
+
+const picture = new Picture($('#hero-board'), {
+  kicker: $('#caption-kicker'),
+  text: $('#caption-text'),
+  reset: $('#caption-reset'),
+});
+
+const ui = {
+  site: DEFAULT_SITE,
+  view: 'home',
+  run: null,
+  adapterOptions: { scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1 },
+};
+
+function setState(name) {
+  document.body.dataset.state = name;
+}
+
+function announce(text) {
+  announcer.textContent = '';
+  requestAnimationFrame(() => { announcer.textContent = text; });
+}
+
+// ------------------------------------------------------------------ views
+
+let viewTimer = null;
+
+/** Cross-fade to a view (opacity only, --dur-page). ``instant`` skips the fade. */
+function showView(name, { instant = false, focus = null } = {}) {
+  const next = views[name];
+  const prev = views[ui.view];
+  ui.view = name;
+  if (viewTimer) {
+    clearTimeout(viewTimer.id);
+    viewTimer.finish();
+  }
+  if (prev === next) {
+    next.hidden = false;
+    if (focus) focus.focus({ preventScroll: true });
+    return;
+  }
+  const dur = instant ? 0 : durationMs('--dur-page');
+  next.hidden = false;
+  next.inert = false;
+  prev.inert = true;
+  const finish = () => {
+    prev.hidden = true;
+    prev.inert = false;
+    prev.classList.remove('is-entering', 'is-leaving');
+    next.classList.remove('is-entering', 'is-entering-from');
+    viewTimer = null;
+  };
+  if (dur > 0) {
+    next.classList.add('is-entering-from');
+    void next.offsetWidth; // start the fade from opacity 0
+    prev.classList.add('is-leaving');
+    next.classList.add('is-entering');
+    next.classList.remove('is-entering-from');
+    viewTimer = { id: setTimeout(finish, dur), finish };
+  } else {
+    finish();
+  }
+  // A phone may be scrolled down to the board; bring the new view into sight.
+  if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: reducedMotion() || instant ? 'instant' : 'smooth' });
+  if (focus) focus.focus({ preventScroll: true });
+}
+
+// ------------------------------------------------------------------ the form
+
+function setSite(id) {
+  ui.site = id;
+  for (const b of $$('#site-switch button')) b.setAttribute('aria-pressed', String(b.dataset.site === id));
+  $('#username-label').textContent = `Your ${SITES[id].label} username`;
+  for (const e of $$('[data-out="site"]')) e.textContent = SITES[id].label;
+}
+
+function setMessage(text, tone) {
+  message.textContent = text || HINT;
+  message.dataset.tone = text ? tone : 'hint';
+  input.setAttribute('aria-invalid', String(tone === 'error' && !!text));
+}
+
+/** Check the field. While typing (final false) only clear problems are mentioned, gently. */
+function check(final) {
+  const { username } = parseInput(input.value);
+  const v = validate(username, ui.site, { final });
+  setMessage(v.message, final ? 'error' : 'note');
+  if (!busy()) setState(v.message ? 'invalid' : username ? 'typing' : 'idle');
+  return { ...v, username };
+}
+
+for (const b of $$('#site-switch button')) {
+  b.addEventListener('click', () => {
+    if (busy()) return;
+    setSite(b.dataset.site);
+    if (input.value) check(false);
+    store.set('site', b.dataset.site);
+  });
+}
+
+input.addEventListener('input', () => {
+  if (busy()) return;
+  const { username, site } = parseInput(input.value);
+  if (site) {
+    // A pasted profile link: keep only the name and follow the link's site.
+    input.value = username;
+    if (site !== ui.site) {
+      setSite(site);
+      const v = validate(username, site, { final: false });
+      if (v.message) setMessage(v.message, 'note');
+      else setMessage(`Switched to ${SITES[site].label} from the link.`, 'hint');
+      setState(v.message ? 'invalid' : 'typing');
+      return;
+    }
+  }
+  check(false);
+});
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (busy()) return;
+  const v = check(true);
+  if (!v.ok) {
+    input.focus();
+    return;
+  }
+  input.value = v.username;
+  store.set('last', JSON.stringify({ site: ui.site, username: v.username }));
+  start(v.username);
+});
+
+function busy() {
+  return form.classList.contains('is-busy');
+}
+
+function setBusy(on) {
+  form.classList.toggle('is-busy', on);
+  form.setAttribute('aria-busy', String(on));
+  input.readOnly = on;
+  goLabel.textContent = on ? 'Looking up' : 'Find my gaps';
+  if (on) {
+    message.dataset.tone = 'hint';
+    message.textContent = `Looking for ${input.value} on ${SITES[ui.site].label}…`;
+    input.setAttribute('aria-invalid', 'false');
+  }
+}
+
+// ------------------------------------------------------------------ a run
+
+let runs = 0;
+
+async function start(username, adapterOptions = ui.adapterOptions) {
+  // Answer the press in this frame; the adapter loads while the label already says so.
+  const token = {};
+  ui.run = token;
+  setBusy(true);
+  setState('submitting');
+  const adapter = await createAdapter(adapterOptions);
+  if (ui.run !== token) return null;
+  const run = {
+    id: ++runs,
+    username,
+    site: ui.site,
+    adapter,
+    controller: new AbortController(),
+    counts: { fetchDone: 0, fetchTotal: 0, analyseDone: 0, analyseTotal: 0, fetched: false, games: 0 },
+    smoother: new Smoother(),
+    estimator: new Estimator(),
+    findings: new Map(),
+    gaps: 0,
+    quarter: 0,
+    finished: false,
+  };
+  ui.run = run;
+  const now = () => (adapter.now ? adapter.now() : performance.now());
+  run.now = now;
+  adapter
+    .run({ site: run.site, username, limit: GAME_LIMIT, signal: run.controller.signal }, (ev) => {
+      if (ui.run === run) onEvent(run, ev);
+    })
+    .then((summary) => { if (ui.run === run) finish(run, summary); })
+    .catch((err) => { if (ui.run === run) fail(run, err); });
+  return run;
+}
+
+function stepState(name, state, value) {
+  const li = $(`.step[data-step="${name}"]`);
+  li.dataset.state = state;
+  if (value !== undefined) li.querySelector('.step-value').textContent = value;
+}
+
+function enterProgress(run) {
+  for (const e of $$('[data-out="user"]')) e.textContent = run.username;
+  for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
+  $('#progress-title').textContent = 'Downloading your games';
+  stepState('lookup', 'done', 'Found');
+  stepState('fetch', 'active', '');
+  stepState('analyse', 'pending', '');
+  $('#finding-list').replaceChildren();
+  $('#findings-empty').hidden = false;
+  $('#findings-title').textContent = 'First findings';
+  $('[data-out="gaps"]').textContent = '';
+  $('#estimate').textContent = formatRemaining(null);
+  $('#pct').textContent = '0%';
+  $('#bar').setAttribute('aria-valuenow', '0');
+  $('#bar').setAttribute('aria-valuetext', 'Starting');
+  $('#bar-fill').style.transform = 'translateX(-100%)';
+  setBusy(false);
+  setState('importing');
+  showView('progress', { focus: $('#progress-title') });
+  picture.startReading(run.username, GAME_LIMIT);
+  announce(`Found ${run.username} on ${SITES[run.site].label}. Downloading games.`);
+  loop(run);
+}
+
+function onEvent(run, ev) {
+  const c = run.counts;
+  switch (ev.type) {
+    case 'found':
+      enterProgress(run);
+      break;
+    case 'fetch':
+      c.fetchDone = ev.done;
+      c.fetchTotal = ev.total;
+      c.games = ev.games;
+      stepState('fetch', 'active', ev.games ? plural(ev.games, 'game') : '');
+      break;
+    case 'fetched':
+      c.fetched = true;
+      c.games = ev.games;
+      c.analyseTotal = ev.games;
+      stepState('fetch', 'done', plural(ev.games, 'game'));
+      stepState('analyse', 'active', `0 of ${ev.games}`);
+      $('#progress-title').textContent = 'Checking every move';
+      setState('analysing');
+      run.estimator.add(run.now(), 0, ev.games);
+      announce(`${plural(ev.games, 'game')} downloaded. Checking every move.`);
+      break;
+    case 'analyse': {
+      c.analyseDone = Math.max(c.analyseDone, ev.done);
+      c.analyseTotal = ev.total;
+      stepState('analyse', 'active', `${Math.floor(c.analyseDone)} of ${ev.total}`);
+      run.estimator.add(run.now(), c.analyseDone, ev.total);
+      if (ev.game) picture.feed(ev.game, ev.total);
+      const q = Math.floor((c.analyseDone / ev.total) * 4);
+      if (q > run.quarter && q < 4) {
+        run.quarter = q;
+        const left = run.estimator.remaining(run.now());
+        announce(`${Math.floor(c.analyseDone)} of ${ev.total} games checked. ${formatRemaining(left)}.`);
+      }
+      break;
+    }
+    case 'finding':
+      addFinding(run, ev.finding);
+      break;
+    default:
+      break;
+  }
+}
+
+function addFinding(run, f) {
+  run.gaps += 1;
+  const list = $('#finding-list');
+  let entry = run.findings.get(f.type);
+  if (!entry) {
+    const li = el('li', 'finding');
+    const name = el('span', 'finding-name', GAP_TYPES[f.type]?.label || f.label);
+    const count = el('span', 'finding-count');
+    const track = el('span', 'finding-track');
+    const fill = el('span', 'finding-fill');
+    track.setAttribute('aria-hidden', 'true');
+    track.append(fill);
+    li.append(name, count, track);
+    entry = { li, count, fill, n: 0 };
+    run.findings.set(f.type, entry);
+    list.append(li); // in order of first appearance: rows never jump about
+    $('#findings-empty').hidden = true;
+    if (run.findings.size === 1) announce(`First gap found: ${name.textContent.toLowerCase()}.`);
+    // "new" marks the latest new kind of gap, for a moment; at most one at a time.
+    for (const x of run.findings.values()) x.li.classList.remove('is-new');
+    li.classList.add('is-new');
+    clearTimeout(run.newTimer);
+    run.newTimer = setTimeout(() => li.classList.remove('is-new'), 2400);
+  }
+  entry.n += 1;
+  entry.count.textContent = String(entry.n);
+  entry.li.setAttribute('aria-label', `${entry.li.firstChild.textContent}: ${plural(entry.n, 'time')}`);
+  const max = Math.max(...[...run.findings.values()].map((x) => x.n));
+  for (const x of run.findings.values()) x.fill.style.transform = `translateX(${(x.n / max - 1) * 100}%)`;
+  $('[data-out="gaps"]').textContent = `${plural(run.gaps, 'gap')} so far`;
+}
+
+/** One animation loop per run: the bar glides, the percentage and estimate follow. */
+function loop(run) {
+  let last = performance.now();
+  let lastText = '';
+  let lastPct = -1;
+  const fill = $('#bar-fill');
+  const bar = $('#bar');
+  const frame = (t) => {
+    if (ui.run !== run || ui.view !== 'progress') return;
+    const dt = Math.min(100, t - last);
+    last = t;
+    run.smoother.setTarget(trueFraction(run.counts));
+    run.smoother.step(dt, reducedMotion());
+    const v = run.smoother.value;
+    fill.style.transform = `translateX(${(v - 1) * 100}%)`;
+    const pct = Math.floor(v * 100 + 1e-6);
+    if (pct !== lastPct) {
+      lastPct = pct;
+      $('#pct').textContent = `${pct}%`;
+      bar.setAttribute('aria-valuenow', String(pct));
+    }
+    const text = run.counts.fetched
+      ? formatRemaining(run.finished ? 0 : run.estimator.remaining(run.now()))
+      : 'Estimating time left';
+    if (text !== lastText) {
+      lastText = text;
+      $('#estimate').textContent = text;
+      bar.setAttribute('aria-valuetext', `${pct}%. ${text}.`);
+    }
+    if (run.finished && v >= 0.999) {
+      run.onFull?.();
+      return;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function finish(run, summary) {
+  run.finished = true;
+  run.counts.analyseDone = run.counts.analyseTotal;
+  stepState('analyse', 'done', `${summary.games} of ${summary.games}`);
+  picture.stop();
+  // Let the bar reach the end, so the last thing seen is 100%, then show the result.
+  const show = () => {
+    if (ui.run !== run) return;
+    run.onFull = null;
+    setTimeout(() => { if (ui.run === run) showDone(run, summary); }, reducedMotion() ? 0 : durationMs('--dur-page'));
+  };
+  if (ui.view === 'progress') run.onFull = show;
+  else show();
+}
+
+function fail(run, err) {
+  const code = err?.code || 'network';
+  if (code === 'aborted') return;
+  picture.stop();
+  if (code === 'unknown-user') {
+    ui.run = null;
+    setBusy(false);
+    showView('home');
+    picture.showHero();
+    setMessage(`We couldn't find ${run.username} on ${SITES[run.site].label}. Check the spelling, or try ${run.site === 'chesscom' ? 'Lichess' : 'chess.com'}.`, 'error');
+    setState('unknown');
+    input.focus();
+    input.select();
+    return;
+  }
+  setBusy(false);
+  if (code === 'no-games') return showEmpty(run);
+  const failedStep = run.counts.fetched ? 'analyse' : run.counts.fetchTotal ? 'fetch' : 'lookup';
+  stepState(failedStep, 'failed');
+  return showNetwork(run, err);
+}
+
+function cancel() {
+  const run = ui.run;
+  if (!run) return;
+  run.controller.abort();
+  ui.run = null; // anything the adapter still sends is ignored from now on
+  picture.stop();
+  showCancelled(run);
+}
+
+$('#cancel').addEventListener('click', cancel);
+
+// ------------------------------------------------------------------ outcomes
+
+function outcome(run, { state, tone, icon, title, lead, actions, results = null, meta = null }) {
+  for (const e of $$('[data-out="user"]')) e.textContent = run.username;
+  for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
+  const mark = $('#outcome-mark');
+  mark.dataset.tone = tone;
+  mark.innerHTML = ICONS[icon];
+  $('#outcome-title').textContent = title;
+  $('#outcome-lead').textContent = lead;
+  const list = $('#result-list');
+  list.replaceChildren(...(results || []));
+  list.hidden = !results;
+  const m = $('#result-meta');
+  m.textContent = meta || '';
+  m.hidden = !meta;
+  const box = $('#outcome-actions');
+  box.replaceChildren(...actions);
+  setState(state);
+  showView('outcome', { focus: $('#outcome-title') });
+  picture.showHero();
+}
+
+function button(text, onClick, { primary = false } = {}) {
+  const b = el('button', primary ? 'btn btn--primary' : 'btn', text);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function backHome({ site = null, clear = false } = {}) {
+  ui.run = null;
+  if (site) setSite(site);
+  if (clear) input.value = '';
+  showView('home');
+  picture.showHero();
+  check(false);
+  input.focus();
+  if (!clear) input.select();
+}
+
+function showDone(run, summary) {
+  const top = summary.findings.slice(0, 3);
+  const results = top.map((f, i) => {
+    const li = el('li', 'result');
+    li.append(
+      el('span', 'result-rank', String(i + 1)),
+      el('span', 'result-name', f.label),
+      el('span', 'result-count', `${f.games} of ${summary.games} games`),
+      el('span', 'result-blurb', GAP_TYPES[f.type]?.blurb || ''),
+    );
+    return li;
+  });
+  const none = top.length === 0;
+  outcome(run, {
+    state: 'done',
+    tone: 'success',
+    icon: 'done',
+    title: none ? 'No clear gaps found' : top.length === 3 ? 'Your three biggest gaps' : 'Your biggest gaps',
+    lead: none
+      ? `Nothing stood out across ${plural(summary.games, 'game')}. That is rare; well played.`
+      : `Across your last ${plural(summary.games, 'game')}, these cost you the most. Start with the first.`,
+    results: none ? null : results,
+    meta: `${plural(summary.games, 'game')} · ${fmt.format(summary.moves)} of your moves checked · ${formatDuration(summary.elapsedMs)}`,
+    actions: [
+      button('Analyse another player', () => backHome({ clear: true })),
+      el('p', 't-caption', 'The full report, with positions from your own games to practise, comes next.'),
+    ],
+  });
+  announce(none ? 'Done. No clear gaps found.' : `Done. Your biggest gap is ${top[0].label.toLowerCase()}.`);
+}
+
+function showEmpty(run) {
+  const other = run.site === 'chesscom' ? 'lichess' : 'chesscom';
+  outcome(run, {
+    state: 'empty',
+    tone: 'warning',
+    icon: 'empty',
+    title: 'No games to read yet',
+    lead: `${run.username} has no finished games on ${SITES[run.site].label}. Play a few and come back, or try your ${SITES[other].label} account.`,
+    actions: [
+      button(`Try ${SITES[other].label}`, () => backHome({ site: other }), { primary: true }),
+      button('Change username', () => backHome()),
+    ],
+  });
+}
+
+function showNetwork(run, err) {
+  outcome(run, {
+    state: 'network',
+    tone: 'danger',
+    icon: 'network',
+    title: `Couldn't reach ${SITES[run.site].label}`,
+    lead: `${err?.message || 'The connection dropped.'} Check that you are online, then try again; nothing is lost.`,
+    actions: [
+      button('Try again', () => retry(run), { primary: true }),
+      button('Change username', () => backHome()),
+    ],
+  });
+}
+
+function showCancelled(run) {
+  const done = Math.floor(run.counts.analyseDone);
+  const total = run.counts.analyseTotal;
+  outcome(run, {
+    state: 'cancelled',
+    tone: 'neutral',
+    icon: 'cancelled',
+    title: 'Stopped',
+    lead: total
+      ? `You stopped after ${done} of ${total} games. Nothing was kept, so starting again begins from the top.`
+      : 'You stopped before any games were checked. Nothing was kept.',
+    actions: [
+      button('Start again', () => retry(run), { primary: true }),
+      button('Change username', () => backHome()),
+    ],
+  });
+}
+
+function retry(run) {
+  setSite(run.site);
+  input.value = run.username;
+  showView('home', { instant: true });
+  start(run.username);
+}
+
+// ------------------------------------------------------------------ theme
+
+const themeButton = $('#theme-toggle');
+function currentTheme() {
+  return root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+function labelTheme() {
+  themeButton.setAttribute('aria-label', currentTheme() === 'dark' ? 'Use light theme' : 'Use dark theme');
+}
+themeButton.addEventListener('click', () => {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = next;
+  store.set('theme', next);
+  labelTheme();
+});
+labelTheme();
+
+// ------------------------------------------------------------------ start up
+
+function restore() {
+  const site = store.get('site');
+  if (site && SITES[site]) setSite(site);
+  try {
+    const last = JSON.parse(store.get('last') || 'null');
+    if (last && SITES[last.site] && typeof last.username === 'string') {
+      setSite(last.site);
+      input.value = last.username;
+    }
+  } catch { /* ignore a damaged entry */ }
+}
+
+const app = { input, form, setSite, check, start, cancel, ui, showView, setState };
+
+setSite(ui.site);
+const jump = params.get('state');
+if (jump) {
+  devState(jump, app);
+} else {
+  restore();
+  setState(input.value ? 'typing' : 'idle');
+  // Desktop only: on a phone the keyboard would cover the page before it is read.
+  if (matchMedia('(pointer: fine)').matches) {
+    input.focus({ preventScroll: true });
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  }
+}
+if (params.get('dev')) mountDevBar(jump);

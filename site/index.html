@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<!--
+  Home page and import progress, stage 1 of #191 (story CB-8).
+
+  This page uses ES modules, which browsers do not load from file:// URLs.
+  Serve the site folder over HTTP and open the page from there, for example:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/
+
+  The import runs against a mock adapter (site/js/app/mock-adapter.js) until the
+  real importers are wired in. Query parameters for trying every state:
+
+      state=<name>   jump straight to a state, no animation:
+                     idle, typing, invalid, submitting, importing, analysing,
+                     done, unknown, empty, network, cancelled
+      mock=<name>    how the mock behaves when you submit: ok (default),
+                     unknown, empty, network
+      speed=<n>      mock time multiplier (default 1; 10 runs a whole import in
+                     about 11 seconds)
+      dev=1          show a small bar of links to every state
+      theme=light|dark, motion=full|reduce, board=stone|tide
+
+  Usernames are made up. Nothing here makes a network request.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Find the gaps between you and the next rating band</title>
+<meta name="description" content="Type your chess.com or Lichess username. Your recent games are analysed in your browser to find the two or three gaps that cost you the most points.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="modulepreload" href="js/app/app.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="./" data-product-name-label>
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b data-product-name></b>
+    </a>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="shell">
+  <div class="copy" id="views">
+
+    <!-- Home: the promise and the one field. -->
+    <section class="view" id="view-home" aria-labelledby="home-title">
+      <p class="t-overline kicker">Free · no account · runs in your browser</p>
+      <h1 id="home-title" class="headline">Find the gaps between you and the next rating band.</h1>
+      <p class="t-lead lead">We read your last 100 games, check every move on this device, and show you the two or three habits that cost you the most points.</p>
+
+      <form class="entry" id="entry" novalidate>
+        <div class="entry-site">
+          <span class="entry-label" id="site-label">Your username on</span>
+          <div class="seg" role="group" aria-labelledby="site-label" id="site-switch">
+            <button type="button" data-site="chesscom" aria-pressed="true">chess.com</button>
+            <button type="button" data-site="lichess" aria-pressed="false">Lichess</button>
+          </div>
+        </div>
+        <div class="entry-row">
+          <label class="sr-only" for="username" id="username-label">Your chess.com username</label>
+          <div class="field" id="field">
+            <svg class="field-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="7" r="3.25"/><path d="M3.75 17c.9-3 3.3-4.5 6.25-4.5s5.35 1.5 6.25 4.5"/></svg>
+            <input class="input field-input" id="username" name="username" type="text"
+                   placeholder="Username or profile link"
+                   autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false"
+                   enterkeyhint="go" inputmode="text" maxlength="80"
+                   aria-describedby="entry-message" aria-invalid="false">
+          </div>
+          <button type="submit" class="btn btn--primary btn--lg entry-go" id="go">
+            <span class="go-label">Find my gaps</span>
+            <svg class="go-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4"/></svg>
+            <span class="go-spinner" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="entry-message" id="entry-message" aria-live="polite" data-tone="hint">Or paste a link to your profile.</p>
+      </form>
+    </section>
+
+    <!-- Progress: looking up, downloading, analysing. -->
+    <section class="view" id="view-progress" aria-labelledby="progress-title" hidden>
+      <p class="t-overline kicker"><span data-out="site">chess.com</span> · <span class="t-mono who" data-out="user"></span></p>
+      <h1 id="progress-title" class="title" tabindex="-1">Reading your games</h1>
+
+      <div class="meter">
+        <div class="bar" id="bar" role="progressbar" aria-labelledby="progress-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="bar-fill" id="bar-fill"></div>
+        </div>
+        <div class="meter-row">
+          <p class="meter-text"><span class="t-mono pct" id="pct" aria-hidden="true">0%</span><span class="meter-sep" aria-hidden="true">·</span><span id="estimate">Estimating time left</span></p>
+          <button type="button" class="btn" id="cancel">Cancel</button>
+        </div>
+      </div>
+
+      <ol class="steps" role="list" aria-label="Steps">
+        <li class="step" data-step="lookup" data-state="active">
+          <span class="step-mark" aria-hidden="true">
+            <svg class="m-pending" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <svg class="m-active" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>
+            <svg class="m-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.25" fill="currentColor"/><path class="tick" d="M5 8.25l2 2 4-4.25" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="m-failed" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.75v4M8 11.1v.15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </span>
+          <span class="step-name">Find your profile</span>
+          <span class="step-value t-mono" data-out="lookup"></span>
+        </li>
+        <li class="step" data-step="fetch" data-state="pending">
+          <span class="step-mark" aria-hidden="true">
+            <svg class="m-pending" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <svg class="m-active" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>
+            <svg class="m-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.25" fill="currentColor"/><path class="tick" d="M5 8.25l2 2 4-4.25" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="m-failed" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.75v4M8 11.1v.15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </span>
+          <span class="step-name">Download recent games</span>
+          <span class="step-value t-mono" data-out="fetch"></span>
+        </li>
+        <li class="step" data-step="analyse" data-state="pending">
+          <span class="step-mark" aria-hidden="true">
+            <svg class="m-pending" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <svg class="m-active" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>
+            <svg class="m-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.25" fill="currentColor"/><path class="tick" d="M5 8.25l2 2 4-4.25" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="m-failed" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.75v4M8 11.1v.15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </span>
+          <span class="step-name">Check every move</span>
+          <span class="step-value t-mono" data-out="analyse"></span>
+        </li>
+      </ol>
+
+      <section class="findings" aria-labelledby="findings-title">
+        <div class="findings-head">
+          <h2 class="t-overline" id="findings-title">First findings</h2>
+          <span class="t-caption t-num" data-out="gaps"></span>
+        </div>
+        <ol class="finding-list" id="finding-list" role="list"></ol>
+        <p class="findings-empty t-small" id="findings-empty">Gaps appear here as each game is checked.</p>
+      </section>
+
+    </section>
+
+    <!-- Outcome: done, cancelled, or something went wrong. Filled in by app.js. -->
+    <section class="view" id="view-outcome" aria-labelledby="outcome-title" hidden>
+      <p class="t-overline kicker"><span data-out="site">chess.com</span> · <span class="t-mono who" data-out="user"></span></p>
+      <div class="outcome-title-row">
+        <span class="outcome-mark" id="outcome-mark" aria-hidden="true"></span>
+        <h1 id="outcome-title" class="title" tabindex="-1"></h1>
+      </div>
+      <p class="t-lead lead" id="outcome-lead"></p>
+      <ol class="result-list" id="result-list" role="list" hidden></ol>
+      <p class="t-small t-subtle result-meta" id="result-meta" hidden></p>
+      <div class="actions" id="outcome-actions"></div>
+    </section>
+  </div>
+
+  <figure class="picture" id="picture">
+    <div class="picture-board" id="hero-board"></div>
+    <figcaption class="picture-caption" id="picture-caption" aria-live="off">
+      <span class="t-overline" id="caption-kicker">A gap, in one position</span>
+      <span class="caption-text" id="caption-text">White took a pawn with <span class="t-mono">4.Nxe5</span>. Now <span class="t-mono">4…Qg5</span> hits the knight and <span class="t-mono">g2</span> at once.</span>
+      <button type="button" class="btn btn--ghost caption-reset" id="caption-reset" hidden>Reset position</button>
+    </figcaption>
+  </figure>
+</main>
+
+<footer class="foot">
+  <p class="t-caption">Not affiliated with chess.com or Lichess.</p>
+</footer>
+
+<div class="sr-only" id="announcer" aria-live="polite"></div>
+
+<script type="module" src="js/app/app.js"></script>
+</body>
+</html>
