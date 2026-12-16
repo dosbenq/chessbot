@@ -30,15 +30,18 @@ function moveFromSan(position, token) {
  * `board()` gives the starting position (the FEN header if there is one).
  */
 export function parsePgn(text) {
-  const headers = {};
+  // python-chess starts every game with the seven tag roster's defaults.
+  const headers = { Event: '?', Site: '?', Date: '????.??.??', Round: '?', White: '?', Black: '?', Result: '*' };
+  let tagged = 0;
   const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/);
   let i = 0;
   for (; i < lines.length; i += 1) {
     const line = lines[i].trim();
-    if (line === '') { if (Object.keys(headers).length) { i += 1; break; } continue; }
+    if (line === '') { if (tagged) { i += 1; break; } continue; }
     const m = /^\[\s*([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]$/.exec(line);
     if (!m) break;
     headers[m[1]] = m[2].replace(/\\(["\\])/g, '$1');
+    tagged += 1;
   }
   const movetext = lines.slice(i).join('\n');
   const startFen = headers.FEN ?? START_FEN;
@@ -79,6 +82,6 @@ export function parsePgn(text) {
   }
   for (const node of moves) node.clock = clockOf(node.comment);
   // python-chess takes the Result header from the movetext when the header is missing or "*".
-  if (result !== null && (headers.Result ?? '*') === '*') headers.Result = result;
+  if (result !== null && headers.Result === '*') headers.Result = result;
   return { headers, moves, result, board: () => Position.fromFen(startFen) };
 }

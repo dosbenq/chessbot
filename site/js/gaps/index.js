@@ -20,7 +20,8 @@ export { EngineAnalyzer, GAP_TYPES, analyseGame, classifyGame, parsePgn };
  * analyseGames({games, username, engine, nodes, lineNodes, onGame, signal})
  * Returns {username, engine, nodes, games, positions}:
  *   games      one entry per game the player played in: {index, headers, color, result, engine,
- *              moves: [MoveRecord.public()], gaps: [{record, gap}]}  (index: place in `games`)
+ *              moves: [MoveRecord.public()], gaps: [{record, gap}], scores: the unrounded
+ *              expected scores and drop of each move}  (index: place in `games`)
  *   positions  every flagged move in the report's shape: {game: {index}, previous, record, gap},
  *              `previous` being the UCI of the move before it (null at the start)
  * `onGame({done, total})` is called after each game; `signal` is an AbortSignal.
@@ -38,8 +39,9 @@ export async function analyseGames({ games, username, engine, nodes, lineNodes =
       const analysis = await analyseGame(game, color, run, lineNodes);
       const gaps = classifyGame(analysis).map(([record, gap]) => ({ record: record.public(), gap: gap.public() }));
       out.games.push({
-        index, headers: analysis.headers, color: color ? 'white' : 'black', result: analysis.moves[0]?.result ?? 'unknown',
+        index, headers: analysis.headers, color: color ? 'white' : 'black', result: analysis.result,
         engine: analysis.engine, moves: analysis.moves.map((m) => m.public()), gaps,
+        scores: analysis.moves.map((m) => ({ expected_before: m.expectedBefore, expected_after: m.expectedAfter, drop: m.drop })),
       });
       for (const g of gaps) {
         const ply = g.record.ply;

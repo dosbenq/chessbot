@@ -179,13 +179,13 @@ export class MoveRecord {
 /**
  * analyse_game: score every move `color` made in `game` (as parsePgn returns it) and flag the costly ones.
  * `lineNodes` is the budget per move when spelling out lines (default: a tenth of the analyser's nodes).
- * Returns {headers, color, engine, moves, flagged}.
+ * Returns {headers, color, result, engine, moves, flagged}.
  */
 export async function analyseGame(game, color, analyzer, lineNodes = null) {
   if (lineNodes === null) lineNodes = Math.max(1, Math.floor((analyzer.nodes ?? 10000) / 10));
   const initial = initialSeconds(game.headers.TimeControl);
   const result = playerResult(game, color);
-  const analysis = { headers: { ...game.headers }, color, engine: analyzer.description ?? 'engine', moves: [] };
+  const analysis = { headers: { ...game.headers }, color, result, engine: analyzer.description ?? 'engine', moves: [] };
 
   const boards = [];
   let board = game.board();
