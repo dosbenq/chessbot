@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { Position, moveFromUci, moveUci, WHITE, BLACK } from '../board.js';
 import { analyseGames, EngineAnalyzer } from '../index.js';
 import { classifyMove, shelter } from '../classify.js';
+import * as analyseModule from '../analyse.js';
+import * as classifyModule from '../classify.js';
 import { MoveRecord } from '../analyse.js';
 import { makeEvaluation } from '../analyse.js';
 import { exchangeGain, motifAfter, settled, threats, withTurn } from '../facts.js';
@@ -70,9 +72,17 @@ export function primitives(fen) {
   return out;
 }
 
+/** The thresholds the two modules export, by the names the Python modules use (compared with them). */
+export function constants() {
+  const out = {};
+  for (const name of ['SCALE', 'MISTAKE', 'BLUNDER', 'GUARDED_MISTAKE', 'GUARDED_BLUNDER', 'LINE_PLIES']) out[name] = analyseModule[name];
+  for (const name of ['GAP_TYPES', 'TIME_TROUBLE_SHARE', 'WINNING', 'LOST_WIN', 'HUNG_MATERIAL', 'OPENING_MOVES', 'SHORT_MATE', 'TACTICS']) out[name] = classifyModule[name];
+  return out;
+}
+
 /** Everything in the cases file, run. */
 export async function run(cases) {
-  const out = { classify: [], games: [], primitives: [] };
+  const out = { classify: [], games: [], primitives: [], constants: constants() };
   for (const r of cases.classify ?? []) out.classify.push(classifyMove(recordFrom(r)).public());
   for (const c of cases.games ?? []) {
     const engine = tableEngine(c.table);

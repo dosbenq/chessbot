@@ -538,6 +538,89 @@
    },
    {
     "also": [],
+    "facts": [
+     {
+      "gain": 2,
+      "kind": "wins_material",
+      "side": "better",
+      "taken": "rook",
+      "takes": "d4"
+     }
+    ],
+    "label": "hung_piece",
+    "reason": "Ke2 missed a free capture: Bxd4 takes the rook on d4 and wins 2 pawns of material by exchange."
+   },
+   {
+    "also": [
+     "king_safety"
+    ],
+    "facts": [
+     {
+      "by": "...Bxd3+",
+      "how": "ignored_threat",
+      "kind": "loses_material",
+      "loss": 2,
+      "piece": "rook",
+      "side": "played",
+      "square": "d3"
+     },
+     {
+      "kind": "saves_piece",
+      "piece": "rook",
+      "side": "better",
+      "square": "d3",
+      "to": "d1"
+     }
+    ],
+    "label": "hung_piece",
+    "reason": "Ke2 left the rook on d3 en prise: ...Bxd3+ wins 2 pawns of material by exchange."
+   },
+   {
+    "also": [],
+    "facts": [],
+    "label": "other",
+    "reason": "Ra2 cost 0.23 of the expected score; no gap was verified."
+   },
+   {
+    "also": [],
+    "facts": [],
+    "label": "threw_away_win",
+    "reason": "Ra2 took the expected score from 0.95 (winning) to 0.69."
+   },
+   {
+    "also": [],
+    "facts": [
+     {
+      "kind": "gives_up_castling",
+      "side": "played"
+     },
+     {
+      "file": "e",
+      "kind": "castles",
+      "side": "better"
+     }
+    ],
+    "label": "opening_trouble",
+    "reason": "Kf1 on move 4 cost 0.18 of the expected score (gives up castling)."
+   },
+   {
+    "also": [],
+    "facts": [
+     {
+      "kind": "gives_up_castling",
+      "side": "played"
+     },
+     {
+      "file": "e",
+      "kind": "castles",
+      "side": "better"
+     }
+    ],
+    "label": "other",
+    "reason": "Kf1 cost 0.18 of the expected score; no gap was verified."
+   },
+   {
+    "also": [],
     "facts": [],
     "label": "threw_away_win",
     "reason": "Qg5 took the expected score from 0.88 (winning) to 0.98, and the game was a loss."
@@ -1309,6 +1392,35 @@
     "reason": "Nb1 cost 0.00 of the expected score; no gap was verified."
    }
   ],
+  "constants": {
+   "BLUNDER": 0.3,
+   "GAP_TYPES": [
+    "time_trouble",
+    "hung_piece",
+    "missed_tactic",
+    "king_safety",
+    "threw_away_win",
+    "opening_trouble",
+    "other"
+   ],
+   "GUARDED_BLUNDER": 0.45,
+   "GUARDED_MISTAKE": 0.3,
+   "HUNG_MATERIAL": 2,
+   "LINE_PLIES": 3,
+   "LOST_WIN": 0.7,
+   "MISTAKE": 0.15,
+   "OPENING_MOVES": 12,
+   "SCALE": 400.0,
+   "SHORT_MATE": 2,
+   "TACTICS": [
+    "fork",
+    "pin",
+    "skewer",
+    "discovered"
+   ],
+   "TIME_TROUBLE_SHARE": 0.1,
+   "WINNING": 0.85
+  },
   "games": [
    {
     "engine": "scripted core, 1,000 nodes per position",
@@ -2625,6 +2737,445 @@
      }
     ],
     "username": "leo"
+   },
+   {
+    "engine": "scripted core, 1,000 nodes per position",
+    "games": [
+     {
+      "color": "white",
+      "engine": "scripted core, 1,000 nodes per position",
+      "gaps": [
+       {
+        "gap": {
+         "also": [],
+         "facts": [],
+         "label": "opening_trouble",
+         "reason": "Rh1 on move 2 cost 0.19 of the expected score."
+        },
+        "record": {
+         "best": "g1f1",
+         "best_line": [
+          "g1f1",
+          "d8c8"
+         ],
+         "clock": null,
+         "color": "white",
+         "drop": 0.1912,
+         "endgame_guard": false,
+         "expected_after": 0.3088,
+         "expected_before": 0.5,
+         "fen": "3k4/pppp4/8/8/8/8/PPPP4/R3K1R1 w - - 2 2",
+         "initial_clock": null,
+         "move": "g1h1",
+         "move_number": 2,
+         "ply": 2,
+         "reply_line": [
+          "d8c8",
+          "h1f1",
+          "c8d8"
+         ],
+         "result": "unknown",
+         "san": "Rh1",
+         "severity": "mistake"
+        }
+       }
+      ],
+      "headers": {
+       "Black": "Quin",
+       "Date": "????.??.??",
+       "Event": "Parity",
+       "FEN": "4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1",
+       "Result": "*",
+       "Round": "?",
+       "SetUp": "1",
+       "Site": "?",
+       "White": "Pat"
+      },
+      "index": 6,
+      "moves": [
+       {
+        "best": "h1f1",
+        "best_line": [],
+        "clock": null,
+        "color": "white",
+        "drop": 0.1454,
+        "endgame_guard": false,
+        "expected_after": 0.3546,
+        "expected_before": 0.5,
+        "fen": "4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1",
+        "initial_clock": null,
+        "move": "h1g1",
+        "move_number": 1,
+        "ply": 0,
+        "reply_line": [],
+        "result": "unknown",
+        "san": "Rg1",
+        "severity": null
+       },
+       {
+        "best": "g1f1",
+        "best_line": [
+         "g1f1",
+         "d8c8"
+        ],
+        "clock": null,
+        "color": "white",
+        "drop": 0.1912,
+        "endgame_guard": false,
+        "expected_after": 0.3088,
+        "expected_before": 0.5,
+        "fen": "3k4/pppp4/8/8/8/8/PPPP4/R3K1R1 w - - 2 2",
+        "initial_clock": null,
+        "move": "g1h1",
+        "move_number": 2,
+        "ply": 2,
+        "reply_line": [
+         "d8c8",
+         "h1f1",
+         "c8d8"
+        ],
+        "result": "unknown",
+        "san": "Rh1",
+        "severity": "mistake"
+       },
+       {
+        "best": "h1f1",
+        "best_line": [],
+        "clock": null,
+        "color": "white",
+        "drop": 0.1454,
+        "endgame_guard": false,
+        "expected_after": 0.3546,
+        "expected_before": 0.5,
+        "fen": "2k5/pppp4/8/8/8/8/PPPP4/R3K2R w - - 4 3",
+        "initial_clock": null,
+        "move": "h1g1",
+        "move_number": 3,
+        "ply": 4,
+        "reply_line": [],
+        "result": "unknown",
+        "san": "Rg1",
+        "severity": null
+       }
+      ],
+      "result": "unknown",
+      "scores": [
+       {
+        "drop": 0.14535245043938239,
+        "expected_after": 0.3546475495606176,
+        "expected_before": 0.5
+       },
+       {
+        "drop": 0.191236152414763,
+        "expected_after": 0.308763847585237,
+        "expected_before": 0.5
+       },
+       {
+        "drop": 0.14535245043938239,
+        "expected_after": 0.3546475495606176,
+        "expected_before": 0.5
+       }
+      ]
+     }
+    ],
+    "nodes": 1000,
+    "positions": [
+     {
+      "game": {
+       "index": 6
+      },
+      "gap": {
+       "also": [],
+       "facts": [],
+       "label": "opening_trouble",
+       "reason": "Rh1 on move 2 cost 0.19 of the expected score."
+      },
+      "previous": "e8d8",
+      "record": {
+       "best": "g1f1",
+       "best_line": [
+        "g1f1",
+        "d8c8"
+       ],
+       "clock": null,
+       "color": "white",
+       "drop": 0.1912,
+       "endgame_guard": false,
+       "expected_after": 0.3088,
+       "expected_before": 0.5,
+       "fen": "3k4/pppp4/8/8/8/8/PPPP4/R3K1R1 w - - 2 2",
+       "initial_clock": null,
+       "move": "g1h1",
+       "move_number": 2,
+       "ply": 2,
+       "reply_line": [
+        "d8c8",
+        "h1f1",
+        "c8d8"
+       ],
+       "result": "unknown",
+       "san": "Rh1",
+       "severity": "mistake"
+      }
+     }
+    ],
+    "username": "pat"
+   },
+   {
+    "engine": "scripted core, 1,000 nodes per position",
+    "games": [
+     {
+      "color": "white",
+      "engine": "scripted core, 1,000 nodes per position",
+      "gaps": [
+       {
+        "gap": {
+         "also": [],
+         "facts": [],
+         "label": "opening_trouble",
+         "reason": "Kc3 on move 2 cost 0.42 of the expected score."
+        },
+        "record": {
+         "best": "d2d3",
+         "best_line": [
+          "d2d3",
+          "d7c7"
+         ],
+         "clock": null,
+         "color": "white",
+         "drop": 0.4199,
+         "endgame_guard": true,
+         "expected_after": 0.0801,
+         "expected_before": 0.5,
+         "fen": "8/3k4/8/8/8/4B3/P2K4/8 w - - 2 2",
+         "initial_clock": null,
+         "move": "d2c3",
+         "move_number": 2,
+         "ply": 2,
+         "reply_line": [
+          "d7c7",
+          "c3b3"
+         ],
+         "result": "unknown",
+         "san": "Kc3",
+         "severity": "mistake"
+        }
+       },
+       {
+        "gap": {
+         "also": [],
+         "facts": [],
+         "label": "opening_trouble",
+         "reason": "Kb3 on move 3 cost 0.35 of the expected score."
+        },
+        "record": {
+         "best": "c3d3",
+         "best_line": [
+          "c3d3",
+          "c7d7"
+         ],
+         "clock": null,
+         "color": "white",
+         "drop": 0.349,
+         "endgame_guard": true,
+         "expected_after": 0.151,
+         "expected_before": 0.5,
+         "fen": "8/2k5/8/8/8/2K1B3/P7/8 w - - 4 3",
+         "initial_clock": null,
+         "move": "c3b3",
+         "move_number": 3,
+         "ply": 4,
+         "reply_line": [
+          "c7b7",
+          "b3c3"
+         ],
+         "result": "unknown",
+         "san": "Kb3",
+         "severity": "mistake"
+        }
+       }
+      ],
+      "headers": {
+       "Black": "Tam",
+       "Date": "????.??.??",
+       "Event": "Parity",
+       "FEN": "4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1",
+       "Result": "*",
+       "Round": "?",
+       "SetUp": "1",
+       "Site": "?",
+       "White": "Sol"
+      },
+      "index": 7,
+      "moves": [
+       {
+        "best": "e1e2",
+        "best_line": [],
+        "clock": null,
+        "color": "white",
+        "drop": 0.2701,
+        "endgame_guard": true,
+        "expected_after": 0.2299,
+        "expected_before": 0.5,
+        "fen": "4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1",
+        "initial_clock": null,
+        "move": "e1d2",
+        "move_number": 1,
+        "ply": 0,
+        "reply_line": [],
+        "result": "unknown",
+        "san": "Kd2",
+        "severity": null
+       },
+       {
+        "best": "d2d3",
+        "best_line": [
+         "d2d3",
+         "d7c7"
+        ],
+        "clock": null,
+        "color": "white",
+        "drop": 0.4199,
+        "endgame_guard": true,
+        "expected_after": 0.0801,
+        "expected_before": 0.5,
+        "fen": "8/3k4/8/8/8/4B3/P2K4/8 w - - 2 2",
+        "initial_clock": null,
+        "move": "d2c3",
+        "move_number": 2,
+        "ply": 2,
+        "reply_line": [
+         "d7c7",
+         "c3b3"
+        ],
+        "result": "unknown",
+        "san": "Kc3",
+        "severity": "mistake"
+       },
+       {
+        "best": "c3d3",
+        "best_line": [
+         "c3d3",
+         "c7d7"
+        ],
+        "clock": null,
+        "color": "white",
+        "drop": 0.349,
+        "endgame_guard": true,
+        "expected_after": 0.151,
+        "expected_before": 0.5,
+        "fen": "8/2k5/8/8/8/2K1B3/P7/8 w - - 4 3",
+        "initial_clock": null,
+        "move": "c3b3",
+        "move_number": 3,
+        "ply": 4,
+        "reply_line": [
+         "c7b7",
+         "b3c3"
+        ],
+        "result": "unknown",
+        "san": "Kb3",
+        "severity": "mistake"
+       }
+      ],
+      "result": "unknown",
+      "scores": [
+       {
+        "drop": 0.270096676660982,
+        "expected_after": 0.22990332333901797,
+        "expected_before": 0.5
+       },
+       {
+        "drop": 0.4198816569709807,
+        "expected_after": 0.08011834302901932,
+        "expected_before": 0.5
+       },
+       {
+        "drop": 0.3490204427886767,
+        "expected_after": 0.15097955721132328,
+        "expected_before": 0.5
+       }
+      ]
+     }
+    ],
+    "nodes": 1000,
+    "positions": [
+     {
+      "game": {
+       "index": 7
+      },
+      "gap": {
+       "also": [],
+       "facts": [],
+       "label": "opening_trouble",
+       "reason": "Kc3 on move 2 cost 0.42 of the expected score."
+      },
+      "previous": "e8d7",
+      "record": {
+       "best": "d2d3",
+       "best_line": [
+        "d2d3",
+        "d7c7"
+       ],
+       "clock": null,
+       "color": "white",
+       "drop": 0.4199,
+       "endgame_guard": true,
+       "expected_after": 0.0801,
+       "expected_before": 0.5,
+       "fen": "8/3k4/8/8/8/4B3/P2K4/8 w - - 2 2",
+       "initial_clock": null,
+       "move": "d2c3",
+       "move_number": 2,
+       "ply": 2,
+       "reply_line": [
+        "d7c7",
+        "c3b3"
+       ],
+       "result": "unknown",
+       "san": "Kc3",
+       "severity": "mistake"
+      }
+     },
+     {
+      "game": {
+       "index": 7
+      },
+      "gap": {
+       "also": [],
+       "facts": [],
+       "label": "opening_trouble",
+       "reason": "Kb3 on move 3 cost 0.35 of the expected score."
+      },
+      "previous": "d7c7",
+      "record": {
+       "best": "c3d3",
+       "best_line": [
+        "c3d3",
+        "c7d7"
+       ],
+       "clock": null,
+       "color": "white",
+       "drop": 0.349,
+       "endgame_guard": true,
+       "expected_after": 0.151,
+       "expected_before": 0.5,
+       "fen": "8/2k5/8/8/8/2K1B3/P7/8 w - - 4 3",
+       "initial_clock": null,
+       "move": "c3b3",
+       "move_number": 3,
+       "ply": 4,
+       "reply_line": [
+        "c7b7",
+        "b3c3"
+       ],
+       "result": "unknown",
+       "san": "Kb3",
+       "severity": "mistake"
+      }
+     }
+    ],
+    "username": "SOL"
    },
    {
     "engine": "scripted core, 1,000 nodes per position",
@@ -7132,6 +7683,1385 @@
     "settled": [
      -3,
      3
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "3r4/8/8/3k4/8/8/8/K6R w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "3r4/8/8/3k4/8/8/K7/7R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ka2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/1K5R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb1",
+      "uci": "a1b1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/1K6/7R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/KR6 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rb1",
+      "uci": "h1b1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/K1R5 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rc1",
+      "uci": "h1c1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/K2R4 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "behind": "d8",
+        "front": "d5",
+        "kind": "skewer",
+        "piece": "rook",
+        "side": "played",
+        "square": "d1"
+       }
+      ],
+      "gain": null,
+      "san": "Rd1+",
+      "uci": "h1d1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/K3R3 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Re1",
+      "uci": "h1e1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/K4R2 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rf1",
+      "uci": "h1f1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/8/K5R1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rg1",
+      "uci": "h1g1"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/8/7R/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh2",
+      "uci": "h1h2"
+     },
+     {
+      "after": "3r4/8/8/3k4/8/7R/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh3",
+      "uci": "h1h3"
+     },
+     {
+      "after": "3r4/8/8/3k4/7R/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh4",
+      "uci": "h1h4"
+     },
+     {
+      "after": "3r4/8/8/3k3R/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "h5"
+       }
+      ],
+      "gain": null,
+      "san": "Rh5+",
+      "uci": "h1h5"
+     },
+     {
+      "after": "3r4/8/7R/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh6",
+      "uci": "h1h6"
+     },
+     {
+      "after": "3r4/7R/8/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh7",
+      "uci": "h1h7"
+     },
+     {
+      "after": "3r3R/8/8/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh8",
+      "uci": "h1h8"
+     }
+    ],
+    "over": false,
+    "settled": [
+     0,
+     0
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "3r4/2p5/8/3k4/8/8/8/K6R w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "3r4/2p5/8/3k4/8/8/K7/7R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ka2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/1K5R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb1",
+      "uci": "a1b1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/1K6/7R b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/KR6 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rb1",
+      "uci": "h1b1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/K1R5 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rc1",
+      "uci": "h1c1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/K2R4 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "behind": "d8",
+        "front": "d5",
+        "kind": "skewer",
+        "piece": "rook",
+        "side": "played",
+        "square": "d1"
+       }
+      ],
+      "gain": null,
+      "san": "Rd1+",
+      "uci": "h1d1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/K3R3 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Re1",
+      "uci": "h1e1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/K4R2 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rf1",
+      "uci": "h1f1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/8/K5R1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rg1",
+      "uci": "h1g1"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/8/7R/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh2",
+      "uci": "h1h2"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/8/7R/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh3",
+      "uci": "h1h3"
+     },
+     {
+      "after": "3r4/2p5/8/3k4/7R/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh4",
+      "uci": "h1h4"
+     },
+     {
+      "after": "3r4/2p5/8/3k3R/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "h5"
+       }
+      ],
+      "gain": null,
+      "san": "Rh5+",
+      "uci": "h1h5"
+     },
+     {
+      "after": "3r4/2p5/7R/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh6",
+      "uci": "h1h6"
+     },
+     {
+      "after": "3r4/2p4R/8/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh7",
+      "uci": "h1h7"
+     },
+     {
+      "after": "3r3R/2p5/8/3k4/8/8/8/K7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rh8",
+      "uci": "h1h8"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -1,
+     1
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "6n1/8/8/3r4/8/8/8/KB5k w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "6n1/8/8/3r4/8/8/K7/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ka2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "6n1/8/8/3r4/8/8/1K6/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "6n1/8/8/3r4/8/8/B7/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "behind": "g8",
+        "front": "d5",
+        "kind": "skewer",
+        "piece": "bishop",
+        "side": "played",
+        "square": "a2"
+       }
+      ],
+      "gain": null,
+      "san": "Ba2",
+      "uci": "b1a2"
+     },
+     {
+      "after": "6n1/8/8/3r4/8/8/2B5/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bc2",
+      "uci": "b1c2"
+     },
+     {
+      "after": "6n1/8/8/3r4/8/3B4/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bd3",
+      "uci": "b1d3"
+     },
+     {
+      "after": "6n1/8/8/3r4/4B3/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "check": true,
+        "kind": "fork",
+        "piece": "bishop",
+        "side": "played",
+        "square": "e4",
+        "targets": [
+         "h1",
+         "d5"
+        ]
+       }
+      ],
+      "gain": null,
+      "san": "Be4+",
+      "uci": "b1e4"
+     },
+     {
+      "after": "6n1/8/8/3r1B2/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bf5",
+      "uci": "b1f5"
+     },
+     {
+      "after": "6n1/8/6B1/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bg6",
+      "uci": "b1g6"
+     },
+     {
+      "after": "6n1/7B/8/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bh7",
+      "uci": "b1h7"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -5,
+     5
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "6n1/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "6n1/5p2/8/3r4/8/8/K7/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ka2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "6n1/5p2/8/3r4/8/8/1K6/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "6n1/5p2/8/3r4/8/8/B7/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ba2",
+      "uci": "b1a2"
+     },
+     {
+      "after": "6n1/5p2/8/3r4/8/8/2B5/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bc2",
+      "uci": "b1c2"
+     },
+     {
+      "after": "6n1/5p2/8/3r4/8/3B4/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bd3",
+      "uci": "b1d3"
+     },
+     {
+      "after": "6n1/5p2/8/3r4/4B3/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "check": true,
+        "kind": "fork",
+        "piece": "bishop",
+        "side": "played",
+        "square": "e4",
+        "targets": [
+         "h1",
+         "d5"
+        ]
+       }
+      ],
+      "gain": null,
+      "san": "Be4+",
+      "uci": "b1e4"
+     },
+     {
+      "after": "6n1/5p2/8/3r1B2/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bf5",
+      "uci": "b1f5"
+     },
+     {
+      "after": "6n1/5p2/6B1/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bg6",
+      "uci": "b1g6"
+     },
+     {
+      "after": "6n1/5p1B/8/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bh7",
+      "uci": "b1h7"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -6,
+     6
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "6n1/8/8/3q4/8/8/8/KB5k w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "6n1/8/8/3q4/8/8/1K6/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "6n1/8/8/3q4/8/8/B7/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ba2",
+      "uci": "b1a2"
+     },
+     {
+      "after": "6n1/8/8/3q4/8/8/2B5/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bc2",
+      "uci": "b1c2"
+     },
+     {
+      "after": "6n1/8/8/3q4/8/3B4/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bd3",
+      "uci": "b1d3"
+     },
+     {
+      "after": "6n1/8/8/3q4/4B3/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "check": true,
+        "kind": "fork",
+        "piece": "bishop",
+        "side": "played",
+        "square": "e4",
+        "targets": [
+         "h1",
+         "d5"
+        ]
+       }
+      ],
+      "gain": null,
+      "san": "Be4+",
+      "uci": "b1e4"
+     },
+     {
+      "after": "6n1/8/8/3q1B2/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bf5",
+      "uci": "b1f5"
+     },
+     {
+      "after": "6n1/8/6B1/3q4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bg6",
+      "uci": "b1g6"
+     },
+     {
+      "after": "6n1/7B/8/3q4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bh7",
+      "uci": "b1h7"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -9,
+     9
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "8/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "8/5p2/8/3r4/8/8/K7/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ka2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "8/5p2/8/3r4/8/8/1K6/1B5k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "8/5p2/8/3r4/8/8/B7/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ba2",
+      "uci": "b1a2"
+     },
+     {
+      "after": "8/5p2/8/3r4/8/8/2B5/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bc2",
+      "uci": "b1c2"
+     },
+     {
+      "after": "8/5p2/8/3r4/8/3B4/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bd3",
+      "uci": "b1d3"
+     },
+     {
+      "after": "8/5p2/8/3r4/4B3/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "check": true,
+        "kind": "fork",
+        "piece": "bishop",
+        "side": "played",
+        "square": "e4",
+        "targets": [
+         "h1",
+         "d5"
+        ]
+       }
+      ],
+      "gain": null,
+      "san": "Be4+",
+      "uci": "b1e4"
+     },
+     {
+      "after": "8/5p2/8/3r1B2/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bf5",
+      "uci": "b1f5"
+     },
+     {
+      "after": "8/5p2/6B1/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bg6",
+      "uci": "b1g6"
+     },
+     {
+      "after": "8/5p1B/8/3r4/8/8/8/K6k b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Bh7",
+      "uci": "b1h7"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -3,
+     3
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "3r3k/8/8/3q4/8/8/8/R5K1 w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "3r3k/8/8/3q4/8/8/R7/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/R7/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra3",
+      "uci": "a1a3"
+     },
+     {
+      "after": "3r3k/8/8/3q4/R7/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra4",
+      "uci": "a1a4"
+     },
+     {
+      "after": "3r3k/8/8/R2q4/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra5",
+      "uci": "a1a5"
+     },
+     {
+      "after": "3r3k/8/R7/3q4/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra6",
+      "uci": "a1a6"
+     },
+     {
+      "after": "3r3k/R7/8/3q4/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra7",
+      "uci": "a1a7"
+     },
+     {
+      "after": "R2r3k/8/8/3q4/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Ra8",
+      "uci": "a1a8"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/1R4K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rb1",
+      "uci": "a1b1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/2R3K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rc1",
+      "uci": "a1c1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/3R2K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rd1",
+      "uci": "a1d1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/4R1K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Re1",
+      "uci": "a1e1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/5RK1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Rf1",
+      "uci": "a1f1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/8/R4K2 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kf1",
+      "uci": "g1f1"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/5K2/R7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kf2",
+      "uci": "g1f2"
+     },
+     {
+      "after": "3r3k/8/8/3q4/8/8/7K/R7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kh2",
+      "uci": "g1h2"
+     }
+    ],
+    "over": false,
+    "settled": [
+     -9,
+     9
+    ],
+    "shelter": [
+     0,
+     0
+    ],
+    "stalemate": false,
+    "threats": [
+     [],
+     []
+    ]
+   },
+   {
+    "castling": [
+     false,
+     false
+    ],
+    "check": false,
+    "fen": "3rk3/8/8/8/8/8/8/Q5K1 w - - 0 1",
+    "insufficient": false,
+    "mate": false,
+    "moves": [
+     {
+      "after": "3rk3/8/8/8/8/8/Q7/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa2",
+      "uci": "a1a2"
+     },
+     {
+      "after": "3rk3/8/8/8/8/Q7/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa3",
+      "uci": "a1a3"
+     },
+     {
+      "after": "3rk3/8/8/8/Q7/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "a4"
+       }
+      ],
+      "gain": null,
+      "san": "Qa4+",
+      "uci": "a1a4"
+     },
+     {
+      "after": "3rk3/8/8/Q7/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa5",
+      "uci": "a1a5"
+     },
+     {
+      "after": "3rk3/8/Q7/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa6",
+      "uci": "a1a6"
+     },
+     {
+      "after": "3rk3/Q7/8/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa7",
+      "uci": "a1a7"
+     },
+     {
+      "after": "Q2rk3/8/8/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qa8",
+      "uci": "a1a8"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/1Q4K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qb1",
+      "uci": "a1b1"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/1Q6/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qb2",
+      "uci": "a1b2"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/2Q3K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qc1",
+      "uci": "a1c1"
+     },
+     {
+      "after": "3rk3/8/8/8/8/2Q5/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qc3",
+      "uci": "a1c3"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/3Q2K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qd1",
+      "uci": "a1d1"
+     },
+     {
+      "after": "3rk3/8/8/8/3Q4/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qd4",
+      "uci": "a1d4"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/4Q1K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "e1"
+       }
+      ],
+      "gain": null,
+      "san": "Qe1+",
+      "uci": "a1e1"
+     },
+     {
+      "after": "3rk3/8/8/4Q3/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "e5"
+       }
+      ],
+      "gain": null,
+      "san": "Qe5+",
+      "uci": "a1e5"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/5QK1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qf1",
+      "uci": "a1f1"
+     },
+     {
+      "after": "3rk3/8/5Q2/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qf6",
+      "uci": "a1f6"
+     },
+     {
+      "after": "3rk3/6Q1/8/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Qg7",
+      "uci": "a1g7"
+     },
+     {
+      "after": "3rk2Q/8/8/8/8/8/8/6K1 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [
+       {
+        "kind": "check",
+        "side": "played",
+        "square": "h8"
+       }
+      ],
+      "gain": null,
+      "san": "Qh8+",
+      "uci": "a1h8"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/Q4K2 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kf1",
+      "uci": "g1f1"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/5K2/Q7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kf2",
+      "uci": "g1f2"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/6K1/Q7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kg2",
+      "uci": "g1g2"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/8/Q6K b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kh1",
+      "uci": "g1h1"
+     },
+     {
+      "after": "3rk3/8/8/8/8/8/7K/Q7 b - - 1 1",
+      "capture": false,
+      "castling": false,
+      "ep": false,
+      "facts": [],
+      "gain": null,
+      "san": "Kh2",
+      "uci": "g1h2"
+     }
+    ],
+    "over": false,
+    "settled": [
+     4,
+     -4
     ],
     "shelter": [
      0,
@@ -17083,6 +19013,284 @@
    },
    {
     "after": {
+     "best": "d4d1",
+     "cp": -300,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "d4d1",
+      "e2e3"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "b2d4",
+     "cp": 100,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "b2d4",
+      "c5d4",
+      "e1d2"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "b2d4",
+     "c5d4",
+     "e1d2"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.48908544259156184,
+    "endgame_guard": false,
+    "expected_after": 0.15097955721132328,
+    "expected_before": 0.6400649998028851,
+    "fen": "4k3/8/8/2p5/3r4/8/1B6/4K3 w - - 0 30",
+    "initial_clock": null,
+    "move": "e1e2",
+    "move_number": 30,
+    "ply": 0,
+    "reply_line": [
+     "d4d1",
+     "e2e3"
+    ],
+    "result": "unknown",
+    "san": "Ke2",
+    "severity": "blunder"
+   },
+   {
+    "after": {
+     "best": "b5d3",
+     "cp": -250,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "b5d3",
+      "c2d3"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "d3d1",
+     "cp": 100,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "d3d1",
+      "e8f7"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "d3d1",
+     "e8f7"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.4483826723523437,
+    "endgame_guard": false,
+    "expected_after": 0.19168232745054142,
+    "expected_before": 0.6400649998028851,
+    "fen": "4k3/8/8/1b6/8/3R4/2P5/4K3 w - - 0 30",
+    "initial_clock": null,
+    "move": "e1e2",
+    "move_number": 30,
+    "ply": 0,
+    "reply_line": [
+     "b5d3",
+     "c2d3"
+    ],
+    "result": "unknown",
+    "san": "Ke2",
+    "severity": "blunder"
+   },
+   {
+    "after": {
+     "best": "g8h7",
+     "cp": 164,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "g8h7",
+      "g1f1"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "a1a7",
+     "cp": 500,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "a1a7",
+      "g8h7"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "a1a7",
+     "g8h7"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.22684077885082565,
+    "endgame_guard": false,
+    "expected_after": 0.7199190059471519,
+    "expected_before": 0.9467597847979775,
+    "fen": "6k1/5pp1/7p/8/8/8/5PPP/R5K1 w - - 0 40",
+    "initial_clock": null,
+    "move": "a1a2",
+    "move_number": 40,
+    "ply": 0,
+    "reply_line": [
+     "g8h7",
+     "g1f1"
+    ],
+    "result": "unknown",
+    "san": "Ra2",
+    "severity": "mistake"
+   },
+   {
+    "after": {
+     "best": "g8h7",
+     "cp": 140,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "g8h7",
+      "g1f1"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "a1a7",
+     "cp": 500,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "a1a7",
+      "g8h7"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "a1a7",
+     "g8h7"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.2555236323832145,
+    "endgame_guard": false,
+    "expected_after": 0.691236152414763,
+    "expected_before": 0.9467597847979775,
+    "fen": "6k1/5pp1/7p/8/8/8/5PPP/R5K1 w - - 0 40",
+    "initial_clock": null,
+    "move": "a1a2",
+    "move_number": 40,
+    "ply": 0,
+    "reply_line": [
+     "g8h7",
+     "g1f1"
+    ],
+    "result": "unknown",
+    "san": "Ra2",
+    "severity": "mistake"
+   },
+   {
+    "after": {
+     "best": "g8f6",
+     "cp": -100,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "g8f6",
+      "d2d3"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "e1g1",
+     "cp": 30,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "e1g1",
+      "g8f6"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "e1g1",
+     "g8f6"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.18313149182509697,
+    "endgame_guard": false,
+    "expected_after": 0.35993500019711494,
+    "expected_before": 0.5430664920222119,
+    "fen": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    "initial_clock": null,
+    "move": "e1f1",
+    "move_number": 4,
+    "ply": 0,
+    "reply_line": [
+     "g8f6",
+     "d2d3"
+    ],
+    "result": "unknown",
+    "san": "Kf1",
+    "severity": "mistake"
+   },
+   {
+    "after": {
+     "best": "g8f6",
+     "cp": -100,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "g8f6",
+      "d2d3"
+     ],
+     "winner": null
+    },
+    "before": {
+     "best": "e1g1",
+     "cp": 30,
+     "mate": null,
+     "nodes": 0,
+     "pv": [
+      "e1g1",
+      "g8f6"
+     ],
+     "winner": null
+    },
+    "best_line": [
+     "e1g1",
+     "g8f6"
+    ],
+    "clock": null,
+    "color": "white",
+    "drop": 0.18313149182509697,
+    "endgame_guard": false,
+    "expected_after": 0.35993500019711494,
+    "expected_before": 0.5430664920222119,
+    "fen": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 13",
+    "initial_clock": null,
+    "move": "e1f1",
+    "move_number": 13,
+    "ply": 0,
+    "reply_line": [
+     "g8f6",
+     "d2d3"
+    ],
+    "result": "unknown",
+    "san": "Kf1",
+    "severity": "mistake"
+   },
+   {
+    "after": {
      "best": "a7a6",
      "cp": 648,
      "mate": null,
@@ -19903,6 +22111,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -19955,6 +22165,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20091,6 +22303,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20147,6 +22361,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20193,6 +22409,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20224,6 +22442,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20255,6 +22475,8 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {
@@ -20321,6 +22543,169 @@
      "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
      "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
      "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
+     "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
+    ],
+    "table": {
+     "2k5/pppp4/8/8/8/8/PPPP4/R3K1R1 b - - 5 3|1000": {
+      "bestmove": "c8d8",
+      "mate": null,
+      "score": 104
+     },
+     "2k5/pppp4/8/8/8/8/PPPP4/R3K2R w - - 4 3|100": {
+      "bestmove": "h1f1",
+      "mate": null,
+      "score": 0
+     },
+     "2k5/pppp4/8/8/8/8/PPPP4/R3K2R w - - 4 3|1000": {
+      "bestmove": "h1f1",
+      "mate": null,
+      "score": 0
+     },
+     "2k5/pppp4/8/8/8/8/PPPP4/R3KR2 b - - 5 3|100": {
+      "bestmove": "c8d8",
+      "mate": null,
+      "score": 0
+     },
+     "2k5/pppp4/8/8/8/8/PPPP4/R3KR2 w - - 4 3|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "3k4/pppp4/8/8/8/8/PPPP4/R3K1R1 w - - 2 2|1000": {
+      "bestmove": "g1f1",
+      "mate": null,
+      "score": 0
+     },
+     "3k4/pppp4/8/8/8/8/PPPP4/R3K2R b - - 3 2|1000": {
+      "bestmove": "d8c8",
+      "mate": null,
+      "score": 140
+     },
+     "3k4/pppp4/8/8/8/8/PPPP4/R3KR2 b - - 3 2|100": {
+      "bestmove": "d8c8",
+      "mate": null,
+      "score": 0
+     },
+     "3k4/pppp4/8/8/8/8/PPPP4/R3KR2 w - - 6 4|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "4k3/pppp4/8/8/8/8/PPPP4/R3K1R1 b - - 1 1|1000": {
+      "bestmove": "e8d8",
+      "mate": null,
+      "score": 104
+     },
+     "4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1|1000": {
+      "bestmove": "h1f1",
+      "mate": null,
+      "score": 0
+     }
+    },
+    "username": "pat"
+   },
+   {
+    "description": "scripted core, 1,000 nodes per position",
+    "nodes": 1000,
+    "pgns": [
+     "[Event \"Parity\"]\n[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n",
+     "[Event \"Parity\"]\n[White \"Cy\"]\n[Black \"Di\"]\n[Result \"1/2-1/2\"]\n[TimeControl \"600+5\"]\n\n1. e4 {[%clk 0:09:58.5]} e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O {[%clk 0:08:30]} Nf6 5. d3 {[%clk 0:00:50]} d6 6. Bg5 {[%clk 0:00:55.5]} h6 7. Bh4 g5 8. Bg3 Bg4 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Dee\"]\n[Black \"Eli\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/P7/8/3pP3/8/8/8/4K3 w - d6 0 40\"]\n\n40. exd6 Kd7 41. a8=Q Kxd6 *\n",
+     "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
+     "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
+     "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
+    ],
+    "table": {
+     "4k3/8/8/8/8/4B3/P2K4/8 b - - 1 1|1000": {
+      "bestmove": "e8d7",
+      "mate": null,
+      "score": 210
+     },
+     "4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1|1000": {
+      "bestmove": "e1e2",
+      "mate": null,
+      "score": 0
+     },
+     "8/1k6/8/8/8/1K2B3/P7/8 w - - 6 4|100": {
+      "bestmove": "b3c3",
+      "mate": null,
+      "score": 0
+     },
+     "8/1k6/8/8/8/2K1B3/P7/8 b - - 7 4|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "8/2k5/8/8/8/1K2B3/P7/8 b - - 5 3|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "8/2k5/8/8/8/1K2B3/P7/8 b - - 5 3|1000": {
+      "bestmove": "c7b7",
+      "mate": null,
+      "score": 300
+     },
+     "8/2k5/8/8/8/2K1B3/P7/8 w - - 4 3|100": {
+      "bestmove": "c3b3",
+      "mate": null,
+      "score": 0
+     },
+     "8/2k5/8/8/8/2K1B3/P7/8 w - - 4 3|1000": {
+      "bestmove": "c3d3",
+      "mate": null,
+      "score": 0
+     },
+     "8/2k5/8/8/8/3KB3/P7/8 b - - 5 3|100": {
+      "bestmove": "c7d7",
+      "mate": null,
+      "score": 0
+     },
+     "8/2k5/8/8/8/3KB3/P7/8 w - - 4 3|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "8/3k4/8/8/8/2K1B3/P7/8 b - - 3 2|1000": {
+      "bestmove": "d7c7",
+      "mate": null,
+      "score": 424
+     },
+     "8/3k4/8/8/8/3KB3/P7/8 b - - 3 2|100": {
+      "bestmove": "d7c7",
+      "mate": null,
+      "score": 0
+     },
+     "8/3k4/8/8/8/3KB3/P7/8 w - - 6 4|100": {
+      "bestmove": "0000",
+      "mate": null,
+      "score": 0
+     },
+     "8/3k4/8/8/8/4B3/P2K4/8 w - - 2 2|1000": {
+      "bestmove": "d2d3",
+      "mate": null,
+      "score": 0
+     }
+    },
+    "username": "SOL"
+   },
+   {
+    "description": "scripted core, 1,000 nodes per position",
+    "nodes": 1000,
+    "pgns": [
+     "[Event \"Parity\"]\n[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n",
+     "[Event \"Parity\"]\n[White \"Cy\"]\n[Black \"Di\"]\n[Result \"1/2-1/2\"]\n[TimeControl \"600+5\"]\n\n1. e4 {[%clk 0:09:58.5]} e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O {[%clk 0:08:30]} Nf6 5. d3 {[%clk 0:00:50]} d6 6. Bg5 {[%clk 0:00:55.5]} h6 7. Bh4 g5 8. Bg3 Bg4 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Dee\"]\n[Black \"Eli\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/P7/8/3pP3/8/8/8/4K3 w - d6 0 40\"]\n\n40. exd6 Kd7 41. a8=Q Kxd6 *\n",
+     "[Event \"Parity\"]\n[White \"Gus\"]\n[Black \"Hal\"]\n[Result \"0-1\"]\n[TimeControl \"60\"]\n\n1. f3 e5 2. g4 {[%clk 0:00:05]} Qh4# 0-1\n",
+     "[Event \"Parity\"]\n[White \"Ivy\"]\n[Black \"Jo\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"7k/8/6K1/8/8/8/8/5Q2 w - - 0 1\"]\n\n1. Qf7 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Kim\"]\n[Black \"LEO\"]\n[Result \"1/2-1/2\"]\n[SetUp \"1\"]\n[FEN \"8/8/4k3/8/P7/8/1B6/4K3 b - - 0 50\"]\n\n50... Kd5 51. Kd2 Kc4 52. a5 Kb4 53. a6 1/2-1/2\n",
+     "[Event \"Parity\"]\n[White \"Pat\"]\n[Black \"Quin\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1\"]\n\n1. Rg1 Kd8 2. Rh1 Kc8 3. Rg1 Kd8 *\n",
+     "[Event \"Parity\"]\n[White \"Sol\"]\n[Black \"Tam\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1\"]\n\n1. Kd2 Kd7 2. Kc3 Kc7 3. Kb3 Kb7 *\n",
      "[Event \"Parity\"]\n[White \"Zed\"]\n[Black \"Yan\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n"
     ],
     "table": {},
@@ -20352,6 +22737,14 @@
    "4r1k1/8/8/8/4B3/8/4K3/4R3 w - - 0 30",
    "3r4/8/3k4/8/3N4/8/3K4/3R4 w - - 0 1",
    "8/3q4/8/3P4/8/8/3K4/3R3k w - - 0 1",
+   "3r4/8/8/3k4/8/8/8/K6R w - - 0 1",
+   "3r4/2p5/8/3k4/8/8/8/K6R w - - 0 1",
+   "6n1/8/8/3r4/8/8/8/KB5k w - - 0 1",
+   "6n1/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+   "6n1/8/8/3q4/8/8/8/KB5k w - - 0 1",
+   "8/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+   "3r3k/8/8/3q4/8/8/8/R5K1 w - - 0 1",
+   "3rk3/8/8/8/8/8/8/Q5K1 w - - 0 1",
    "r4b1r/p3pk1p/2pQ4/RP5p/2P5/5PPb/3PPK1R/5BN1 b - - 1 20",
    "3k4/1p1n4/3p4/6R1/1p3r1N/N7/4P3/4K1B1 b - - 0 40",
    "4kb1r/4nR2/1Q6/2p1p1P1/3qP1b1/P7/2P5/2R1K1r1 w k - 0 21",

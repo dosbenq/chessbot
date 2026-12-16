@@ -31,6 +31,8 @@ import chess
 import chess.pgn
 import pytest
 
+from chessbot.gaps import analyse as py_analyse
+from chessbot.gaps import classify as py_classify
 from chessbot.gaps.analyse import MoveRecord, analyse_game, expected_for, player_color, player_result, severity
 from chessbot.gaps.classify import GAP_TYPES, classify_game, classify_move, shelter
 from chessbot.web2.analysis import Evaluation, game_over_evaluation
@@ -169,6 +171,18 @@ HANDMADE = [
     ("6k1/P6p/8/8/8/8/7P/6K1 w - - 0 50", "Kf2", ["a8=Q+", "Kg7"], ["h5", "Ke3"], dict(before=500, after=-300)),
     ("r3k2r/pppq1ppp/2n1bn2/3pp3/3PP3/2N1BN2/PPPQ1PPP/R3K2R b KQkq - 0 8", "Qd6", ["O-O-O", "O-O-O"],
      ["dxe5", "Nxe5", "Nxe5"], dict(before=0, after=-300)),
+    # at the edges of the thresholds: a missed capture winning exactly HUNG_MATERIAL (2), a rook left en prise
+    # for exactly 2, a win only just kept (0.72 against LOST_WIN) and one only just lost (0.68), a king move
+    # that gives up castling inside the opening, and the same one on the first move past OPENING_MOVES
+    ("4k3/8/8/2p5/3r4/8/1B6/4K3 w - - 0 30", "Ke2", ["Bxd4", "cxd4", "Kd2"], ["Rd1", "Ke3"],
+     dict(before=100, after=-300)),
+    ("4k3/8/8/1b6/8/3R4/2P5/4K3 w - - 0 30", "Ke2", ["Rd1", "Kf7"], ["Bxd3+", "cxd3"], dict(before=100, after=-250)),
+    (QUIET, "Ra2", ["Ra7", "Kh7"], ["Kh7", "Kf1"], dict(before=500, after=164)),
+    (QUIET, "Ra2", ["Ra7", "Kh7"], ["Kh7", "Kf1"], dict(before=500, after=140)),
+    ("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "Kf1", ["O-O", "Nf6"], ["Nf6", "d3"],
+     dict(before=30, after=-100)),
+    ("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 13", "Kf1", ["O-O", "Nf6"], ["Nf6", "d3"],
+     dict(before=30, after=-100)),
 ]
 
 
@@ -348,7 +362,23 @@ def games_case() -> dict:
         {0: (0, ["Kd5", "Kd2"], False), 1: (150, ["Kd2", "Kc4"], False), 2: (100, ["Kd6", "a5"], False),
          3: (900, ["a5", "Kb4"], False)},
         result="1/2-1/2")
-    # 7. A game that neither player has the name in: skipped.
+    # 7. Drops just under and over the thresholds with rooks on (no endgame guard): 0.145 is not flagged
+    #    (MISTAKE is 0.15), 0.19 is a mistake.
+    add({"Event": "Parity", "White": "Pat", "Black": "Quin", "Result": "*", "SetUp": "1",
+         "FEN": "4k3/pppp4/8/8/8/8/PPPP4/R3K2R w - - 0 1"},
+        ["Rg1", "Kd8", "Rh1", "Kc8", "Rg1", "Kd8"],
+        {0: (0, ["Rf1", "Kd8"], False), 1: (-104, ["Kd8", "Rf1"], False),
+         2: (0, ["Rf1", "Kc8"], False), 3: (-140, ["Kc8", "Rf1"], False),
+         4: (0, ["Rf1", "Kd8"], False), 5: (-104, ["Kd8", "Rf1"], False)})
+    # 8. The endgame guard (a bishop, no rooks): 0.27 is not flagged (GUARDED_MISTAKE is 0.30), 0.35 is a
+    #    mistake, 0.42 is a mistake and not a blunder (GUARDED_BLUNDER is 0.45).
+    add({"Event": "Parity", "White": "Sol", "Black": "Tam", "Result": "*", "SetUp": "1",
+         "FEN": "4k3/8/8/8/8/4B3/P7/4K3 w - - 0 1"},
+        ["Kd2", "Kd7", "Kc3", "Kc7", "Kb3", "Kb7"],
+        {0: (0, ["Ke2", "Kd7"], False), 1: (-210, ["Kd7", "Kd3"], False),
+         2: (0, ["Kd3", "Kc7"], False), 3: (-424, ["Kc7", "Kb3"], False),
+         4: (0, ["Kd3", "Kd7"], False), 5: (-300, ["Kb7", "Kc3"], False)})
+    # 9. A game that neither player has the name in: skipped.
     add({"Event": "Parity", "White": "Zed", "Black": "Yan", "Result": "1-0"}, ["e4", "e5"], {}, result="1-0")
 
     return {"pgns": pgns, "overrides": overrides}
@@ -407,6 +437,17 @@ HAND_FENS = [
     "4r1k1/8/8/8/4B3/8/4K3/4R3 w - - 0 30",
     "3r4/8/3k4/8/3N4/8/3K4/3R4 w - - 0 1",
     "8/3q4/8/3P4/8/8/3K4/3R3k w - - 0 1",
+    # skewers: through the king to an unguarded rook, through the king to a guarded rook (no fact),
+    # a rook skewered to an unguarded knight by a bishop, a rook to a guarded knight, a queen in front
+    # (it guards the piece behind, so no fact), a rook skewered to a pawn
+    "3r4/8/8/3k4/8/8/8/K6R w - - 0 1",
+    "3r4/2p5/8/3k4/8/8/8/K6R w - - 0 1",
+    "6n1/8/8/3r4/8/8/8/KB5k w - - 0 1",
+    "6n1/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+    "6n1/8/8/3q4/8/8/8/KB5k w - - 0 1",
+    "8/5p2/8/3r4/8/8/8/KB5k w - - 0 1",
+    "3r3k/8/8/3q4/8/8/8/R5K1 w - - 0 1",
+    "3rk3/8/8/8/8/8/8/Q5K1 w - - 0 1",
 ]
 
 
@@ -453,6 +494,22 @@ def primitives_py(fen: str) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ constants
+
+
+ANALYSE_CONSTANTS = ("SCALE", "MISTAKE", "BLUNDER", "GUARDED_MISTAKE", "GUARDED_BLUNDER", "LINE_PLIES")
+CLASSIFY_CONSTANTS = ("GAP_TYPES", "TIME_TROUBLE_SHARE", "WINNING", "LOST_WIN", "HUNG_MATERIAL", "OPENING_MOVES",
+                      "SHORT_MATE", "TACTICS")
+
+
+def constants_py() -> dict:
+    """The thresholds the JavaScript port exports (analyse.js, classify.js), as the Python has them.
+    A tuple is a list in JSON."""
+    out = {name: getattr(py_analyse, name) for name in ANALYSE_CONSTANTS}
+    out.update({name: getattr(py_classify, name) for name in CLASSIFY_CONSTANTS})
+    return json.loads(json.dumps(out))
+
+
 # ------------------------------------------------------------------ all the cases
 
 
@@ -466,13 +523,13 @@ def build_cases() -> tuple[dict, dict]:
     pgns, overrides = case["pgns"], case["overrides"]
     # Every game is read for each name below, so both colours, the skips and the case-blind match are covered.
     games_in, games_out = [], []
-    for name in ("bob", "Cy", "DEE", "gus", "hal", "ivy", "leo", "nobody"):
+    for name in ("bob", "Cy", "DEE", "gus", "hal", "ivy", "leo", "pat", "SOL", "nobody"):
         expected, table = expected_games(pgns, overrides, name)
         games_in.append({"username": name, "pgns": pgns, "nodes": NODES, "description": DESCRIPTION, "table": table})
         games_out.append(expected)
     inputs = {"classify": [record_json(r) for r in records], "games": games_in, "primitives": fens}
     outputs = {"classify": [classify_move(r).public() for r in records], "games": games_out,
-               "primitives": [primitives_py(f) for f in fens]}
+               "primitives": [primitives_py(f) for f in fens], "constants": constants_py()}
     return inputs, outputs
 
 
@@ -548,6 +605,20 @@ def test_the_scripted_records_cover_every_case(cases):
     assert any(game["result"] == "draw" for g in outputs["games"] for game in g["games"])
     assert any(p["ep"] for f in outputs["primitives"] for p in f["moves"])
     assert any(p["castling"] for f in outputs["primitives"] for p in f["moves"])
+    # the edges of the thresholds are pinned by cases on both sides of each one
+    drops = [(m["drop"], m["endgame_guard"], m["severity"]) for g in outputs["games"] for game in g["games"]
+             for m in game["moves"]]
+    assert any(0.14 < d < 0.15 and not guard and sev is None for d, guard, sev in drops)  # MISTAKE
+    assert any(0.25 < d < 0.30 and guard and sev is None for d, guard, sev in drops)  # GUARDED_MISTAKE
+    assert any(0.40 < d < 0.45 and guard and sev == "mistake" for d, guard, sev in drops)  # GUARDED_BLUNDER
+    gaps = {(g["label"], g["reason"].split(" ", 1)[1]) for g in outputs["classify"]}
+    assert any(label == "hung_piece" and "wins 2 pawns" in reason for label, reason in gaps)  # HUNG_MATERIAL
+    assert any(label == "opening_trouble" and "gives up castling" in reason for label, reason in gaps)
+    assert any(label == "other" and "cost 0.23" in reason for label, reason in gaps)  # a win just kept: LOST_WIN
+    skewers = [f for p in outputs["primitives"] for m in p["moves"] for f in m["facts"] if f["kind"] == "skewer"]
+    assert {(f["front"], f["behind"]) for f in skewers if f["piece"] == "rook"} \
+        >= {("d5", "d8")}
+    assert any(f["piece"] == "bishop" and f["front"] == "d5" for f in skewers)  # a rook in front
     mates = [m for g in outputs["games"] for game in g["games"] for m in game["moves"]
              if m["fen"] and m["expected_after"] in (0.0, 1.0)]
     assert mates
@@ -559,7 +630,7 @@ def test_javascript_gives_the_same_answers(cases):
     got = run_node(inputs)
     for g in got["games"]:
         assert g.pop("unasked") == 0  # every answer in the table was asked for: the JS asked what the Python asked
-    for part in ("classify", "primitives", "games"):
+    for part in ("classify", "primitives", "games", "constants"):
         diffs = same(outputs[part], got[part], part)
         assert not diffs, "\n".join(diffs[:15])
 

@@ -50,6 +50,11 @@ test('games are analysed as the Python analyses them (flags, drops, lines, label
   assert.ok(moves.some((m) => m.expected_after === 0 && m.san === 'g4'), 'a game that ends in mate is covered');
 });
 
+test('the thresholds are the Python\'s (a changed constant fails here, whatever else is tested)', () => {
+  assert.deepEqual(got.constants, golden.expected.constants);
+  assert.ok(Object.keys(golden.expected.constants).length >= 14);
+});
+
 test('positions are taken apart as the Python takes them apart (FEN, legality, exchanges, threats, motifs)', () => {
   assert.deepEqual(diff(golden.expected.primitives, got.primitives, 'primitives').slice(0, 10), []);
 });
