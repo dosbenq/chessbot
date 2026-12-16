@@ -94,21 +94,31 @@ void update_vector(std::int16_t* out, const std::int16_t* in, const std::int16_t
 }
 
 std::int64_t dot_vector(const std::int16_t* a, const std::int16_t* w, int n) {
-    // c in [0, 255], w in [-127, 127]: c * w fits int16, c * (c * w) is at most 8,258,175 in magnitude. Each
-    // pass over 512 inputs adds at most 128 such products to a 32-bit lane (below 2^31); the lanes are
-    // widened to 64 bits after each pass.
+    // c in [0, 255], w in [-127, 127]: c * w fits int16, c * (c * w) is at most 8,258,175 in magnitude. Four
+    // independent 32-bit accumulators (the multiply-accumulates of one accumulator form a dependency chain);
+    // a pass over 1,024 inputs adds at most 64 products to a lane of one accumulator (64 * 8,258,175 < 2^31),
+    // and every accumulator is widened to 64 bits at the end of the pass.
     const int16x8_t zero = vdupq_n_s16(0), top = vdupq_n_s16(QA);
     std::int64_t sum = 0;
-    for (int base = 0; base < n; base += 512) {
-        const int end = std::min(n, base + 512);
-        int32x4_t acc = vdupq_n_s32(0);
-        for (int j = base; j < end; j += 8) {
+    for (int base = 0; base < n; base += 1024) {
+        const int end = std::min(n, base + 1024);
+        int32x4_t acc[4] = {vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0)};
+        int j = base;
+        for (; j + 32 <= end; j += 32) {
+            for (int k = 0; k < 4; ++k) {
+                const int16x8_t c = vminq_s16(vmaxq_s16(vld1q_s16(a + j + 8 * k), zero), top);
+                const int16x8_t t = vmulq_s16(c, vld1q_s16(w + j + 8 * k));
+                acc[k] = vmlal_s16(acc[k], vget_low_s16(c), vget_low_s16(t));
+                acc[k] = vmlal_high_s16(acc[k], c, t);
+            }
+        }
+        for (; j < end; j += 8) { // tail of fewer than 32 inputs
             const int16x8_t c = vminq_s16(vmaxq_s16(vld1q_s16(a + j), zero), top);
             const int16x8_t t = vmulq_s16(c, vld1q_s16(w + j));
-            acc = vaddq_s32(acc, vmull_s16(vget_low_s16(c), vget_low_s16(t)));
-            acc = vaddq_s32(acc, vmull_high_s16(c, t));
+            acc[0] = vmlal_s16(acc[0], vget_low_s16(c), vget_low_s16(t));
+            acc[0] = vmlal_high_s16(acc[0], c, t);
         }
-        sum += vaddlvq_s32(acc);
+        for (int k = 0; k < 4; ++k) sum += vaddlvq_s32(acc[k]);
     }
     return sum;
 }
@@ -350,7 +360,7 @@ void State::push(const Board& after, const PieceChanges& changes) {
             const std::int16_t* r = network_.row(input_index(view, c.piece, c.colour, c.square, bucket, mask));
             (c.added ? d.add[d.adds++] : d.sub[d.subs++]) = r;
 #ifndef CORE_KB2_NO_PREFETCH
-            for (int k = 0; k < HIDDEN; k += 32) __builtin_prefetch(r + k);
+            for (int k = 0; k < HIDDEN; k += 64) __builtin_prefetch(r + k);
 #endif
         }
     }
