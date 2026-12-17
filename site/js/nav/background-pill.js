@@ -60,6 +60,7 @@ export async function attachPill(pill, { passive = false, options = {} } = {}) {
     const d = describe(s);
     pill.el.hidden = !d.visible;
     pill.el.dataset.phase = s.phase;
+    pill.el.title = s.phase === 'error' ? s.note : '';
     pill.text.textContent = d.text;
     pill.short.textContent = d.short;
     pill.fill.style.width = d.progress === null ? '0%' : `${Math.round(d.progress * 100)}%`;
