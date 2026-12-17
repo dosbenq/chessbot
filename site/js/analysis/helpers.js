@@ -1,0 +1,218 @@
+// Pure helpers for the analysis board (#212, story CB-23). Nothing here touches the page, a
+// clock or the engine, so every function is tested in Node (test/helpers.test.mjs).
+//
+// Input handling, the game as a list of positions, the engine's score as a bar and as text,
+// and the sentences of the "why?" panel. Every sentence is a template filled from a fact that
+// site/js/gaps/facts.js has checked on the board; a fact kind with no template is left out,
+// and there is no free text.
+
+import { Position, moveFromUci, moveUci, WHITE } from '../gaps/board.js';
+import { parsePgn } from '../gaps/pgn.js';
+import { expected } from '../gaps/analyse.js';
+import { Chess } from '../../vendor/chess.js/chess.js';
+
+export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+// ------------------------------------------------------------------ reading what the person pasted
+
+const FEN_ROW = /^[pnbrqkPNBRQK1-8]{1,8}$/;
+
+/** Does the text look like a FEN (rows, side to move, ...) and not like a PGN? */
+export function looksLikeFen(text) {
+  const parts = String(text).trim().split(/\s+/);
+  if (parts.length < 2 || parts.length > 6) return false;
+  const rows = parts[0].split('/');
+  return rows.length === 8 && rows.every((r) => FEN_ROW.test(r)) && /^[wb]$/.test(parts[1]);
+}
+
+/** The FEN with its missing fields filled in (castling "-", en passant "-", clocks 0 and 1). */
+export function completeFen(text) {
+  const parts = String(text).trim().split(/\s+/);
+  const defaults = [null, 'w', '-', '-', '0', '1'];
+  for (let i = parts.length; i < 6; i += 1) parts.push(defaults[i]);
+  return parts.join(' ');
+}
+
+/** A game: the start FEN, the moves as UCI and SAN, and the FEN before and after each move. */
+export function buildGame(startFen, ucis, headers = {}) {
+  let position = Position.fromFen(startFen);
+  const fens = [position.fen()];
+  const moves = [];
+  const sans = [];
+  for (const uci of ucis) {
+    const move = moveFromUci(uci);
+    if (!position.isLegal(move)) break;
+    sans.push(position.san(move));
+    moves.push(moveUci(move));
+    position = position.pushed(move);
+    fens.push(position.fen());
+  }
+  return { start: fens[0], fens, moves, sans, headers };
+}
+
+/**
+ * readInput: what a pasted FEN or PGN gives. {ok: true, game, kind} or {ok: false, error}.
+ * Errors are short sentences for the person, never an exception.
+ */
+export function readInput(text) {
+  const raw = String(text ?? '').trim();
+  if (raw === '') return { ok: false, error: 'Paste a FEN or a PGN first.' };
+  try {
+    if (looksLikeFen(raw.split(/\r?\n/)[0]) && !raw.includes('[')) {
+      const fen = completeFen(raw.split(/\r?\n/)[0]);
+      new Chess(fen); // chess.js refuses a position that cannot be played (no king, ...)
+      return { ok: true, kind: 'fen', game: buildGame(fen, []) };
+    }
+    const parsed = parsePgn(raw);
+    if (!parsed) return { ok: false, error: 'That is neither a FEN nor a PGN.' };
+    const start = parsed.board();
+    if (!parsed.moves.length && !/\[|\d\./.test(raw)) return { ok: false, error: 'That is neither a FEN nor a PGN.' };
+    const game = buildGame(start.fen(), parsed.moves.map((n) => moveUci(n.move)), parsed.headers);
+    return { ok: true, kind: 'pgn', game };
+  } catch (error) {
+    return { ok: false, error: 'That position cannot be loaded. Check the FEN: eight rows, a side to move, a king for each side.' };
+  }
+}
+
+/** The game after the move `uci` is played at `ply`: the same game moved on, or the rest replaced. */
+export function withMove(game, ply, uci) {
+  if (game.moves[ply] === uci) return { game, ply: ply + 1 };
+  const next = buildGame(game.start, [...game.moves.slice(0, ply), uci], game.headers);
+  return { game: next, ply: Math.min(ply + 1, next.moves.length) };
+}
+
+/** Moves as rows for the move list: [{number, white: {ply, san}, black: {ply, san} | null}], from a FEN with either side to move. */
+export function moveRows(game) {
+  const first = Position.fromFen(game.start);
+  const rows = [];
+  game.sans.forEach((san, i) => {
+    const white = first.turn === WHITE ? i % 2 === 0 : i % 2 === 1;
+    const number = first.fullmoveNumber + Math.floor((i + (first.turn === WHITE ? 0 : 1)) / 2);
+    if (white || !rows.length) rows.push({ number, white: white ? { ply: i + 1, san } : null, black: white ? null : { ply: i + 1, san } });
+    else rows[rows.length - 1].black = { ply: i + 1, san };
+  });
+  return rows;
+}
+
+// ------------------------------------------------------------------ the score
+
+/**
+ * Score from white's point of view as the engine's result gives it (side to move's).
+ * {cp, mate} with one of them null. `turn` is true for white to move.
+ */
+export function whiteScore(result, turn) {
+  const sign = turn === WHITE ? 1 : -1;
+  const isMate = result.mate !== null && result.mate !== undefined;
+  return { cp: isMate ? null : sign * result.score, mate: isMate ? sign * result.mate : null };
+}
+
+/** The score as text: "+0.35", "-1.20", "M3" (white mates in 3), "-M2" (black mates in 2). */
+export function scoreText(score) {
+  if (score.mate !== null && score.mate !== undefined) return score.mate === 0 ? '0-1' : `${score.mate < 0 ? '-' : ''}M${Math.abs(score.mate)}`;
+  const pawns = score.cp / 100;
+  if (Math.abs(pawns) < 0.005) return '0.00';
+  return `${pawns > 0 ? '+' : '-'}${Math.abs(pawns).toFixed(2)}`;
+}
+
+/** Share of the bar that is white's, 0 to 100, from the logistic curve the gap finder uses. A mate fills the bar. */
+export function barShare(score) {
+  if (score.mate !== null && score.mate !== undefined) return score.mate > 0 ? 100 : 0;
+  return Math.round(expected(score.cp) * 1000) / 10;
+}
+
+/** Plain words for the score, from white's point of view. */
+export function scoreWords(score) {
+  if (score.mate !== null && score.mate !== undefined) {
+    if (score.mate === 0) return 'Black has won.';
+    return `${score.mate > 0 ? 'White' : 'Black'} mates in ${Math.abs(score.mate)}.`;
+  }
+  const a = Math.abs(score.cp);
+  if (a < 30) return 'Level.';
+  const side = score.cp > 0 ? 'White' : 'Black';
+  if (a < 80) return `${side} is slightly better.`;
+  if (a < 200) return `${side} is better.`;
+  if (a < 500) return `${side} is clearly better.`;
+  return `${side} is winning.`;
+}
+
+/** The score for the side `color` (true: white): cp or mate, the other null. */
+export function scoreFor(score, color) {
+  if (color === WHITE) return score;
+  return { cp: score.cp === null ? null : -score.cp, mate: score.mate === null ? null : -score.mate };
+}
+
+// ------------------------------------------------------------------ the threat
+
+/** The FEN with the other side to move, as if the side to move passed. null while in check or when the game is over. */
+export function passFen(fen) {
+  const board = Position.fromFen(fen);
+  if (board.isCheck() || board.isGameOver()) return null;
+  return board.pushed({ from: 0, to: 0, promotion: null, null: true }).fen();
+}
+
+// ------------------------------------------------------------------ sentences from facts
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const pawns = (n) => plural(n, 'pawn');
+const article = (name) => (/^[aeiou]/.test(name) ? 'an' : 'a');
+const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+const TEXT = {
+  // facts about the move that was played ("played") ...
+  allows_mate: (d) => `It allows mate in ${d.in}${d.back_rank ? ' on the back rank' : ''}.`,
+  loses_material: (d) => `It lets ${d.by} win the ${d.piece} on ${d.square}; the exchange costs ${pawns(d.loss)} of material${d.how === 'undefended' ? ', and nothing guarded it' : d.how === 'ignored_threat' ? ', a threat that was already there' : d.how === 'defender_moved' ? ', since the piece guarding it moved away' : ''}.`,
+  allows_promotion: (d) => `It allows ${d.by}, a pawn reaching the last rank.`,
+  knight_rim: (d) => `The knight on ${d.square} reaches ${d.reach} squares; on ${d.better_square} it would reach ${d.better_reach}.`,
+  early_queen: (d) => `The queen came out early to ${d.square}${d.chased_by ? ` and ${d.chased_by} chases it` : ''}.`,
+  same_piece_twice: (d) => `The ${d.piece} moves again to ${d.square} while other pieces are still at home.`,
+  gives_up_castling: () => 'It gives up the right to castle.',
+  // ... and about the engine's move ("better")
+  mates: () => 'It is checkmate.',
+  forces_mate: (d) => `It forces mate in ${d.in}.`,
+  wins_material: (d) => `It wins ${pawns(d.gain)} of material${d.takes ? `, taking the ${d.taken} on ${d.takes}` : ''}.`,
+  trades_instead: (d) => `It trades the ${d.piece} for a ${d.for} on ${d.square} instead of leaving it attacked.`,
+  saves_piece: (d) => `It moves the attacked ${d.piece} from ${d.square} to ${d.to}, where it is safe.`,
+  castles: (d) => `It castles, with the king on the ${d.file}-file${d.open === true ? ' (open)' : d.open === false ? ' (half open)' : ''}.`,
+  passed_pawn: (d) => `It ${d.promotes ? 'promotes a pawn' : d.seventh ? 'puts a passed pawn on the seventh rank' : 'advances a passed pawn'} on ${d.square}.`,
+  develops: (d) => `It develops the ${d.piece} to ${d.to}.`,
+  centre: (d) => `It takes the centre with a pawn on ${d.square}.`,
+  trade_when_ahead: (d) => `It trades a ${d.piece} on ${d.square} while ${pawns(d.lead)} ahead.`,
+  // tactics, from either side
+  fork: (d) => `${cap(article(d.piece))} ${d.piece} on ${d.square} attacks ${list(d.targets)} at once${d.check ? ', with check' : ''}.`,
+  pin: (d) => `The ${d.piece} on ${d.square} pins the piece on ${d.pinned} to ${d.absolute ? 'the king' : `the piece on ${d.behind}`}.`,
+  skewer: (d) => `The ${d.piece} on ${d.square} attacks ${d.front}, and the piece behind it on ${d.behind} is left to be taken.`,
+  discovered: (d) => `Moving the ${d.moved ? 'piece on ' + d.moved : 'piece'} opens the ${d.piece} on ${d.square} against ${d.target}${d.check ? ', with check' : ''}.`,
+  check: (d) => `It gives check from ${d.square}.`,
+};
+
+function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+
+/** The sentence for one fact (as Fact.public() gives it), or null for a kind with no template. */
+export function describeFact(fact) {
+  const make = TEXT[fact.kind];
+  return make ? make(fact) : null;
+}
+
+/** Sentences for a list of facts, in order, without the kinds that have no template. */
+export function describeFacts(facts) {
+  const out = [];
+  for (const fact of facts) {
+    const text = describeFact(fact);
+    if (text !== null && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+/** How costly a drop in expected score is, in the gap finder's own words and thresholds. */
+export function dropWords(drop) {
+  if (drop >= 0.30) return 'a blunder';
+  if (drop >= 0.15) return 'a mistake';
+  if (drop >= 0.07) return 'an inaccuracy';
+  return null;
+}
+
+/** The expected score (0 to 1) of `color` for an engine score from white's point of view. */
+export function expectedOf(score, color) {
+  const white = score.mate !== null && score.mate !== undefined ? (score.mate > 0 ? 1 : 0) : expected(score.cp);
+  return color === WHITE ? white : 1 - white;
+}
