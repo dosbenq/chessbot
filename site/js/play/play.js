@@ -108,7 +108,7 @@ function paintStatus() {
 }
 
 function canTakeBack() {
-  if (game.tookBack || game.state === 'bot' || game.state === 'loading' || game.state === 'unavailable') return false;
+  if (game.tookBack || game.state === 'bot' || game.state === 'loading' || game.state === 'unavailable' || game.state === 'fault') return false;
   if (game.over && game.over.kind === 'resigned') return false;
   return playerMoves(game.uci.length, startTurn, mySide) >= 1;
 }
@@ -326,6 +326,16 @@ function resign() {
   finish({ kind: 'resigned', winner: botSide });
 }
 
+/** A starting position that is already mate or stalemate: show the ending, lock the board. */
+function startOver() {
+  const over = gameOver(board.chess);
+  if (!over) return false;
+  if (game.before == null) game.before = resultScore(over, mySide);
+  drawGoalCard();
+  finish(over);
+  return true;
+}
+
 function restart() {
   game.token++;
   game.uci = [];
@@ -337,6 +347,7 @@ function restart() {
   board.setPosition(params.fen, { animate: !reduceMotion() });
   game.state = 'player';
   setMovable();
+  if (startOver()) return;
   if (startTurn === botSide) botTurn(); else paintStatus();
   $('#announcer').textContent = 'New game.';
 }
@@ -400,11 +411,12 @@ paintStatus();
     paintStatus();
     return;
   }
+  // For the browser checks and the console.
+  window.play = { board, game, params };
   game.state = 'player';
   setMovable();
   paintStatus();
+  if (startOver()) return;
   if (game.before == null) ensureBefore().catch(() => {});
   if (startTurn === botSide) botTurn();
-  // For the browser checks and the console.
-  window.play = { board, game, params };
 })();

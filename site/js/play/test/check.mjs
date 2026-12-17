@@ -139,6 +139,45 @@ if (haveEngine) {
     await ctx.close();
   });
 
+  await check('a start position that is already over is shown as over, and restart keeps it so', async () => {
+    for (const [fen, status, body] of [
+      ['R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1', 'Checkmate', /Checkmate\. The bot won\./],
+      ['7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', 'Game drawn', /Stalemate/],
+    ]) {
+      const { ctx, page } = await open('desktop', 'light', `&fen=${enc(fen)}&goal=hold`);
+      await page.waitForFunction(() => window.play && window.play.game.state === 'over', null, { timeout: 20000 });
+      assert.equal(await text(page, '#status'), status);
+      assert.equal(await page.evaluate(() => window.play.board.movableColor), 'none');
+      await page.waitForSelector('#note.is-in');
+      assert.match(await text(page, '#note-body'), body);
+      await page.click('#restart');
+      assert.equal(await page.evaluate(() => window.play.game.state), 'over');
+      assert.equal(await page.evaluate(() => window.play.board.movableColor), 'none');
+      await ctx.close();
+    }
+  });
+
+  await check('an illegal link position falls back to the sample, no page error', async () => {
+    const { ctx, page, problems } = await open('desktop', 'light', `&fen=${enc('8/8/8/8/8/8/8/8 w - - 0 1')}`);
+    await ready(page);
+    assert.equal(await page.evaluate(() => window.play.params.sample), true);
+    assert.deepEqual(problems.filter((p) => /Invalid FEN/.test(p)), []);
+    await ctx.close();
+  });
+
+  await check('after an illegal engine move there is no take-back', async () => {
+    const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&goal=keep&before=900`);
+    await ready(page);
+    await page.evaluate(() => window.play.board.move('e1', 'e2'));
+    await idle(page);
+    await page.evaluate(() => { window.play.game.state = 'fault'; });
+    assert.equal(await page.isDisabled('#takeback'), false);
+    await page.evaluate(() => { window.play.game.state = 'fault'; });
+    await page.click('#takeback');
+    assert.equal(await page.evaluate(() => window.play.game.state), 'fault');
+    await ctx.close();
+  });
+
   await check('stalemate is a draw, and the game stops', async () => {
     const fen = '7k/8/5K2/8/8/8/8/6Q1 w - - 0 1'; // Qg6 is stalemate
     const { ctx, page } = await open('desktop', 'light', `&fen=${enc(fen)}&goal=convert&before=900`);

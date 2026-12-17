@@ -4,6 +4,8 @@
 // Scores are centipawns. "Mine" means from the player's side. The engine reports
 // centipawns from the side to move (or moves to mate); toMine() converts.
 
+import { Chess } from '../../vendor/chess.js/chess.js';
+
 /** Positions the bot searches per move, by the player's rating. A FIRST GUESS: not
  *  measured against anything, so the page never shows it as a rating. Each row is
  *  [rating below which it applies, nodes]. The nodes are the compiled core's budgets
@@ -79,6 +81,22 @@ export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0
 /** Shown when the link carries no position: the Italian Game, White to move. */
 export const SAMPLE_FEN = 'r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQ - 0 6';
 
+/** True when chess.js accepts the position (kings, pawns, side not to move not in check). */
+export function legalFen(fen) {
+  try {
+    const c = new Chess(fen);
+    // chess.js does not reject a position where the side NOT to move is in check.
+    const mover = c.turn();
+    const other = mover === 'w' ? 'b' : 'w';
+    for (const row of c.board()) {
+      for (const p of row) {
+        if (p && p.type === 'k' && p.color === other && c.isAttacked(p.square, mover)) return false;
+      }
+    }
+    return true;
+  } catch { return false; }
+}
+
 /** Read the URL parameters. Never throws; says what it ignored in `notes`.
  *    fen     the position (spaces as + or %20)
  *    side    white | black: who the player is (default: the side to move)
@@ -95,7 +113,7 @@ export function parseParams(search, sideOfFen = sideToMoveOf) {
   if (!fen) {
     fen = SAMPLE_FEN;
     sample = true;
-  } else if (!FEN_RE.test(fen)) {
+  } else if (!FEN_RE.test(fen) || !legalFen(fen)) {
     notes.push('The link carried a position that could not be read, so a sample position is shown.');
     fen = SAMPLE_FEN;
     sample = true;

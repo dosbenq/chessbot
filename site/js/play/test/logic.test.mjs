@@ -5,7 +5,7 @@ import { Chess } from '../../../vendor/chess.js/chess.js';
 import {
   nodesForRating, scoreOf, toMine, parseParams, formatScore, standing, judge, endNote,
   describeEnd, resultScore, parseUci, toUci, gameOver, playerMoves, SAMPLE_FEN, SCORE_CAP,
-  MIN_NODES, MAX_NODES, DEFAULT_MOVES, goalFor, NODE_TABLE, pairMoves,
+  MIN_NODES, MAX_NODES, legalFen, DEFAULT_MOVES, goalFor, NODE_TABLE, pairMoves,
 } from '../logic.js';
 
 test('node budget rises with rating, never decreases, and has a default', () => {
@@ -172,4 +172,22 @@ test('draws and resignation have their own headline', () => {
   const base = { goal: 'keep', before: 150, after: 0, mySide: 'white', plies: 8 };
   assert.equal(endNote({ ...base, over: { kind: 'stalemate' } }).headline, 'A draw.');
   assert.equal(endNote({ ...base, over: { kind: 'resigned', winner: 'black' } }).headline, 'You resigned.');
+});
+
+test('a position that looks like a FEN but is not legal falls back to the sample', () => {
+  const illegal = [
+    '8/8/8/8/8/8/8/8 w - - 0 1', // no kings
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'.replace('PPPPPPPP/RNBQ', 'PPPPPPPP/PNBQ'), // no white king
+    '4k3/4Q3/8/8/8/8/8/4K3 w - - 0 1', // side not to move (black) is in check
+  ];
+  assert.equal(legalFen(illegal[0]), false);
+  assert.equal(legalFen(illegal[1]), false);
+  assert.equal(legalFen(illegal[2]), false);
+  for (const fen of [illegal[0], illegal[1], illegal[2]]) {
+    const p = parseParams(`?fen=${encodeURIComponent(fen)}`);
+    assert.equal(p.fen, SAMPLE_FEN);
+    assert.equal(p.sample, true);
+    assert.equal(p.notes.length, 1);
+  }
+  assert.equal(legalFen(SAMPLE_FEN), true);
 });
