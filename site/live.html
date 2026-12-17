@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<!--
+  Live analysis view, demo page (#211, story CB-18).
+
+  This page uses ES modules, which browsers do not load from file:// URLs.
+  Serve the site folder over HTTP and open the page from there, for example:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/live.html
+
+  Query parameters (handy for screenshots): theme=light|dark, board=stone|tide,
+  motion=full|reduce, upto=<events to show at once>, pause=1.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live analysis · the view while games are analysed</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/live.css">
+<link rel="modulepreload" href="js/live/live.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<script>
+  // Apply a saved or requested theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("lv-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+<style>
+  /* Page layout for the demo only. Every value is a token. */
+  .top { border-bottom: var(--border-width) solid var(--divider); }
+  .top-in {
+    max-width: var(--content-max); margin: 0 auto;
+    display: flex; align-items: center; gap: var(--space-4);
+    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
+  }
+  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; color: var(--ink); text-decoration: none; }
+  .brand-mark { width: 24px; height: 24px; flex: none; }
+  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+
+  main { max-width: var(--content-max); margin: 0 auto; padding: var(--space-8) var(--space-6) var(--space-16); display: grid; gap: var(--space-6); }
+  .intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-4); }
+  .intro h1 { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
+  .intro p { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .demo-controls { display: flex; align-items: center; gap: var(--space-2); }
+  .sample { color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
+  .settings { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: center; }
+  .settings .row { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }
+
+  @media (max-width: 900px) {
+    main { padding: var(--space-4) var(--space-4) var(--space-12); }
+    .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="index.html" aria-label="Home">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b>Live analysis</b>
+    </a>
+  </div>
+</header>
+
+<main>
+  <div class="intro">
+    <div>
+      <h1>Reading your games</h1>
+      <p>Each game is scored move by move. Mistakes appear as they are found.</p>
+    </div>
+    <div class="demo-controls">
+      <button type="button" class="btn" id="pause">Pause</button>
+      <button type="button" class="btn btn--ghost" id="restart">Restart</button>
+    </div>
+  </div>
+
+  <div id="view"></div>
+
+  <div class="settings">
+    <div class="row"><span>Interface</span>
+      <div class="seg" data-key="theme" role="group" aria-label="Interface theme">
+        <button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button>
+      </div>
+    </div>
+    <div class="row"><span>Motion</span>
+      <div class="seg" data-key="motion" role="group" aria-label="Motion">
+        <button type="button" data-v="full">Full</button><button type="button" data-v="reduce">Reduced</button>
+      </div>
+    </div>
+  </div>
+  <p class="sample">Sample data: three made-up games with hand-written scores, to show the design. The real stream comes from the analyser.</p>
+</main>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var defaults = { theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", motion: matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "full" };
+    document.querySelectorAll(".seg").forEach(function (seg) {
+      var key = seg.dataset.key;
+      function sync() {
+        var cur = root.getAttribute("data-" + key) || defaults[key];
+        seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === cur)); });
+      }
+      seg.addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b) return;
+        root.setAttribute("data-" + key, b.dataset.v);
+        try { localStorage.setItem("lv-" + key, b.dataset.v); } catch (err) {}
+        sync();
+      });
+      sync();
+    });
+  })();
+</script>
+<script type="module" src="js/live/demo.js"></script>
+</body>
+</html>
