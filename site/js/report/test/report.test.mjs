@@ -178,7 +178,8 @@ test('nothing animates on first load, even with a gallery open', { skip }, async
 test('shared header: Report is current, the logo is normal size', { skip }, async () => {
   const { ctx, page } = await open();
   assert.equal(await page.getAttribute('#site-nav a[aria-current="page"]', 'href'), 'report.html');
-  assert.equal(await page.locator('#site-nav a').count(), 5);
+  // Four section links; the Practice pages sit in a closed menu and are not counted.
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Sections' }).getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Analysis board']);
   const box = await page.locator('.brand-mark').boundingBox();
   assert.ok(box.width <= 32 && box.height <= 32, `logo is ${box.width}x${box.height}`);
   await ctx.close();

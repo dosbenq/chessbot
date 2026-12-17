@@ -8,10 +8,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
 import { serve } from './server.mjs';
 import { STATES, EXTRA_STATES } from '../dev.js';
 
 const require = createRequire(import.meta.url);
+const ENGINE_BUILT = existsSync(new URL('../../../engine/chessbot-core.wasm', import.meta.url));
 let chromium;
 try {
   ({ chromium } = require('playwright'));
@@ -38,7 +40,12 @@ async function open(path, { width = 1280, height = 800, reducedMotion = 'no-pref
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion, colorScheme, hasTouch: touch, isMobile: touch });
   const page = await ctx.newPage();
   page.problems = [];
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') page.problems.push(m.text()); });
+  // Without the built engine the start page's probe of the engine files logs a 404; that is expected there.
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    if (!ENGINE_BUILT && /Failed to load resource.*404/.test(m.text())) return;
+    page.problems.push(m.text());
+  });
   page.on('pageerror', (e) => page.problems.push(e.message));
   await page.goto(server.url + path);
   return page;

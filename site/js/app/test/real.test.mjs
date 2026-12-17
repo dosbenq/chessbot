@@ -20,7 +20,8 @@ const engineBuilt = existsSync(`${SITE}/engine/chessbot-core.wasm`);
 const skip = !chromium ? 'Playwright is not installed' : !engineBuilt ? 'the engine is not built (sh scripts/build_wasm.sh site/engine)' : false;
 
 let server, browser;
-before(async () => { if (skip) return; server = await serve(); browser = await chromium.launch(); });
+// The no-engine test needs only Playwright, so the browser starts whenever Playwright is there.
+before(async () => { if (!chromium) return; server = await serve(); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); server?.close(); });
 
 const GAMES4 = FIXTURE_GAMES.slice(0, 4);
