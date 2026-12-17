@@ -53,7 +53,7 @@ export function courseSummary(results_) {
   const worst = picked.find((f) => f.costliest) || picked.find((f) => f.cost > 0) || null;
   let headline;
   if (!picked.length) headline = 'No games to read openings from yet';
-  else if (worst) headline = `You score lowest in the ${worst.name} as ${COLOR[worst.color]}: ${results(worst)} in ${plural(worst.games, 'game')}`;
+  else if (worst) headline = `The ${worst.name} as ${COLOR[worst.color]} costs you the most points: ${results(worst)} in ${plural(worst.games, 'game')}`;
   else headline = `Your most played opening is the ${picked[0].name} as ${COLOR[picked[0].color]}, in ${plural(picked[0].games, 'game')}`;
   if (sample) headline = `Sample games: ${headline.charAt(0).toLowerCase()}${headline.slice(1)}`;
   return {

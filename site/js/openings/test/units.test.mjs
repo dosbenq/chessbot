@@ -112,6 +112,7 @@ test('trouble spot: first flagged move before move 15, else a big drop; the most
   assert.equal(firstTrouble({ records: [rec(2, { drop: 0.11 }), rec(4, { severity: 'blunder', drop: 0.4 })] }).ply, 4); // flagged beats a drop
   assert.equal(firstTrouble({ records: [rec(2, { drop: 0.11 })] }).ply, 2);
   assert.equal(firstTrouble({ records: [rec(2, { drop: 0.05 })] }), null);
+  assert.equal(firstTrouble({ records: [rec(2, { drop: 0.12, move: 'a2a4', best: 'a2a4' })] }), null); // played the engine's move
   const a = { records: [rec(6, { severity: 'mistake', drop: 0.2 })] };
   const b = { records: [rec(6, { severity: 'blunder', drop: 0.4 })] };
   const c = { records: [rec(8, { severity: 'blunder', drop: 0.9 })] };
@@ -137,7 +138,7 @@ test('summary: contract shape, 3 to 5 openings, most urgent first, links into th
     assert.equal(st.href, `openings.html#${st.id}`);
     assert.ok(st.minutes > 0);
   });
-  assert.match(s.headline, /^You score lowest/);
+  assert.match(s.headline, /costs you the most points/);
   assert.ok(!/Sample/.test(s.headline));
 });
 
@@ -197,6 +198,19 @@ test('explainMove: null for the engine move, otherwise a sentence from the facts
   assert.ok(r.reason.length > 10);
   assert.match(r.reason, /mate|mated|checkmate|g4/i);
   assert.ok(r.drop > 0.5);
+  assert.equal(r.weak, false);
+});
+
+test('explainMove: a move the search barely penalises gets no forced reason', async () => {
+  const w = 'rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2';
+  const engine = { analyse: async ({ fen }) => (fen.includes(' w ')
+    ? { bestmove: 'e2e4', score: 30, mate: null, pv: ['e2e4'], nodes: 1 }
+    : { bestmove: 'g8f6', score: -30, mate: null, pv: ['g8f6'], nodes: 1 }) };
+  const r = await explainMove(engine, { fen: w, played: 'd2d4', san: 'd4', ply: 2, moveNumber: 2 });
+  assert.equal(r.reason, null);
+  assert.equal(r.weak, true);
+  assert.equal(r.best, 'e2e4');
+  assert.ok(r.drop < 0.15);
 });
 
 import { createPractise } from '../practise.js';

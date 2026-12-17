@@ -172,7 +172,8 @@ export function usualLine(games, cap = 12) {
 /** The first record of a game that is in the opening and went wrong: flagged, or a big drop. */
 export function firstTrouble(game) {
   const recs = game.records.filter((r) => r.ply < TROUBLE_PLY).sort((a, b) => a.ply - b.ply);
-  return recs.find((r) => r.severity) || recs.find((r) => r.drop >= BIG_DROP) || null;
+  // An unflagged big drop never counts when the player played the engine's own move (analyseGame unflags those on purpose).
+  return recs.find((r) => r.severity) || recs.find((r) => r.drop >= BIG_DROP && r.move !== r.best) || null;
 }
 
 /**

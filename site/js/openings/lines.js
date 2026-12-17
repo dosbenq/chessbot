@@ -28,7 +28,8 @@ export async function bestLine(engine, fen, { nodes = NODES, plies = LINE_PLIES 
 }
 
 /**
- * Why a move cost something, from the facts: {reason, label, best, line} for ``played`` (UCI) in ``fen``,
+ * Why a move cost something, from the facts: {reason, label, best, line, drop, weak} for ``played`` (UCI) in ``fen``
+ * (``weak``: the drop is below the mistake threshold, so ``reason`` is null),
  * or null when it is the engine's own move. ``reason`` is a sentence the checked facts support.
  * ``info`` is {san, ply, move_number} for the record.
  */
@@ -47,11 +48,14 @@ export async function explainMove(engine, { fen, played, san, ply, moveNumber },
   const eAfter = expectedFor(after, mover);
   const drop = Math.max(0, eBefore - eAfter);
   const guarded = endgameGuard(board) || endgameGuard(afterBoard);
+  const sev = severity(drop, guarded);
+  // The search here finds little or no difference: no classifier reason is forced for the move.
+  if (!sev) return { reason: null, label: null, best: before.best, line, drop, weak: true };
   const record = new MoveRecord({
     ply, moveNumber, color: mover, fen, move: moveUci(move), san, before, after,
-    expectedBefore: eBefore, expectedAfter: eAfter, drop, severity: severity(drop, guarded) || 'mistake', endgameGuard: guarded,
+    expectedBefore: eBefore, expectedAfter: eAfter, drop, severity: sev, endgameGuard: guarded,
     bestLine: line, replyLine: reply,
   });
   const gap = classifyMove(record);
-  return { reason: gap.reason, label: gap.label, best: before.best, line, drop };
+  return { reason: gap.reason, label: gap.label, best: before.best, line, drop, weak: false };
 }

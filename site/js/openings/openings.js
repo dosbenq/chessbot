@@ -162,7 +162,7 @@ function wrongHtml() {
   if (spot) {
     const dropPts = Math.round(spot.record.drop * 100);
     head = 'Where it goes wrong';
-    body = `<p class="op-text">${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`;
+    body = `<p class="op-text">${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move or big drop was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`;
   } else {
     head = 'What to play next';
     body = `<p class="op-text">None of your games here had a flagged move or a big drop before move 15. The engine looks at the end of your usual line.</p>`;
@@ -176,8 +176,10 @@ function wrongHtml() {
     const bestSan = line[0] ? line[0].san : san(eng.best);
     const lead = eng.same
       ? `The engine agrees with <span class="t-mono">${esc(target.san)}</span>; its line continues:`
-      : target.played ? `The engine prefers <span class="t-mono">${esc(bestSan)}</span>. The line:` : `The engine's line from here:`;
-    engineHtml = `${eng.reason ? `<p class="op-text op-reason">${esc(eng.reason)}</p>` : ''}
+      : target.played ? `${eng.weak ? 'The engine would play' : 'The engine prefers'} <span class="t-mono">${esc(bestSan)}</span>. The line:` : `The engine's line from here:`;
+    const little = !eng.same && eng.state === 'ready' && eng.weak
+      ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(target.san)}</span> and <span class="t-mono">${esc(bestSan)}</span>${eng.drop >= 0.005 ? ` (${Math.round(eng.drop * 100)} points of expected score)` : ''}, so treat the earlier flag with care.</p>` : '';
+    engineHtml = `${little}${eng.reason ? `<p class="op-text op-reason">${esc(eng.reason)}</p>` : ''}
       <p class="op-text">${lead}</p>
       ${chips('best', target.fen, line, target.played ? 'The position' : 'From here')}
       <p class="op-status t-caption">${eng.state === 'ready' ? `Searched in your browser, ${NODES.toLocaleString('en-US')} nodes per move.` : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
@@ -287,7 +289,7 @@ async function lineFor(t) {
       const b = await bestLine(engine, t.fen, { nodes: NODES });
       r = b ? { best: b.best, line: b.line, reason: null } : null;
     }
-    out = r ? { state: 'ready', best: r.best, line: r.line, reason: r.reason || null, same } : { state: 'none' };
+    out = r ? { state: 'ready', best: r.best, line: r.line, reason: r.reason || null, same, weak: !!r.weak, drop: r.drop } : { state: 'none' };
   } catch {
     out = { state: 'failed' };
   }
