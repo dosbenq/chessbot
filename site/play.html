@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!--
+  Play it out (#215, story CB-22).
+
+  Continue from a position where you went wrong (or the one just before it) against our
+  own engine in your browser, then see from the engine's scores whether you kept, lost
+  or gained the advantage.
+
+  ES modules and web workers do not load from file:// URLs: serve the site folder over
+  http (python -m http.server inside site/). The engine is built with
+  `sh scripts/build_wasm.sh site/engine`; without it the page says so.
+
+  Query parameters:
+    fen=<FEN>              the position (default: a sample)
+    side=white|black       who you are (default: the side to move)
+    goal=keep|convert|hold|try
+    rating=<n>             your rating; picks the bot's node budget (a first guess)
+    nodes=<n>              set the node budget directly (50 to 2,000,000)
+    before=<centipawns>    the engine's score for you at the start, if known
+    moves=<n>              your moves before the note is offered (default 15)
+    theme=light|dark, motion=full|reduce
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play it out</title>
+<meta name="description" content="Continue from the position where it went wrong and play it out against the engine in your browser.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/play.css">
+<link rel="modulepreload" href="js/play/play.js">
+<link rel="modulepreload" href="js/play/logic.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#board">Skip to the board</a>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="index.html" aria-label="Gapfinder, home">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b>Gapfinder</b>
+    </a>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="play" id="main">
+  <div class="board-col">
+    <div class="board-wrap">
+      <div id="board" aria-label="Chess board"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+  <section class="card goal" id="goal" aria-labelledby="goal-title">
+    <p class="t-overline" id="goal-title">Play it out</p>
+    <p class="goal-side" id="goal-side"></p>
+    <p class="goal-text" id="goal-text"></p>
+    <ul class="chips" role="list" id="chips"></ul>
+    <p class="t-caption goal-note" id="goal-note" hidden></p>
+  </section>
+
+  <section class="card engine-card" id="engine-card" hidden aria-labelledby="engine-title">
+    <h2 id="engine-title" class="card-title">This page needs the engine</h2>
+    <p id="engine-text"></p>
+    <p class="code-line"><code>sh scripts/build_wasm.sh site/engine</code></p>
+    <p class="t-caption">Run it once from the repository, then reload. The position is shown so you can look at it meanwhile.</p>
+  </section>
+
+  <section class="card game" id="game" aria-labelledby="game-title">
+    <h2 id="game-title" class="sr-only">Game</h2>
+    <div class="status-row">
+      <span class="turn-dot" id="turn-dot" aria-hidden="true"></span>
+      <div class="status-text">
+        <b id="status">Loading the engine</b>
+        <span id="status-note"></span>
+      </div>
+      <button type="button" class="btn btn--ghost icon-btn" id="flip" aria-label="Flip the board" title="Flip the board">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2v11M2 10l3 3 3-3M11 14V3M8 6l3-3 3 3"/></svg>
+      </button>
+    </div>
+
+    <div class="actions" id="actions">
+      <button type="button" class="btn" id="takeback" disabled>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.5 6.5 6 10"/><path d="M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>
+        <span>Take back</span></button>
+      <button type="button" class="btn" id="resign" disabled>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14V2.5M4 3h8l-1.75 3L12 9H4"/></svg>
+        <span>Resign</span></button>
+      <button type="button" class="btn" id="restart" disabled>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+        <span>Restart</span></button>
+    </div>
+    <div class="confirm" id="confirm" hidden role="group" aria-labelledby="confirm-text">
+      <p id="confirm-text">Resign this game? You will see how it went so far.</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn--primary" id="confirm-yes">Resign</button>
+        <button type="button" class="btn" id="confirm-no">Keep playing</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card note" id="note" hidden aria-labelledby="note-title" tabindex="-1">
+    <p class="t-overline" id="note-over">How it went</p>
+    <h2 class="note-title" id="note-title" tabindex="-1"></h2>
+    <p class="note-body" id="note-body"></p>
+    <div class="scores" id="scores">
+      <div class="score"><span class="score-label">At the start</span><span class="score-num" id="score-before"></span></div>
+      <svg class="score-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4"/></svg>
+      <div class="score"><span class="score-label">Now</span><span class="score-num" id="score-after"></span></div>
+      <span class="tag" id="score-delta"></span>
+    </div>
+    <p class="t-caption" id="note-caption"></p>
+    <div class="note-actions" id="note-actions">
+      <button type="button" class="btn btn--primary" id="note-again">Play it again</button>
+      <button type="button" class="btn" id="note-more" hidden>Keep playing</button>
+    </div>
+  </section>
+
+  <section class="card moves-card" id="moves-card" aria-labelledby="moves-title">
+    <h2 class="card-title" id="moves-title">Moves</h2>
+    <div class="moves" id="moves"></div>
+  </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <p class="t-caption" id="foot-note">Scores are this engine's, in pawns from your side. They are not Lichess or FIDE ratings. The bot's strength is a number of positions searched per move, a first guess for your level.</p>
+</footer>
+
+<div class="sr-only" id="announcer" aria-live="polite"></div>
+
+<script type="module" src="js/play/play.js"></script>
+</body>
+</html>
