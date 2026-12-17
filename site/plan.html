@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <!--
-  Your plan, #216 (story CB-19).
+  Your learning path, #244 (story CB-33).
 
-  After the gap report: the top gaps turned into short practice sessions,
-  easiest first, with a session for today, ticks that are kept in this browser,
-  and a card that explains how a re-scan in two weeks shows whether a gap shrank.
+  After the gap report: five stages to work through (fix the leaks, openings,
+  middlegame, endgames, check your progress), spread over weeks at a pace the
+  player sets, with a session for today and progress that is kept in this
+  browser. The three course summaries (js/openings|middlegame|endgames/summary.js)
+  are imported when the page loads; one that is missing shows its stage as
+  "coming soon".
 
   This page uses ES modules, which browsers do not load from file:// URLs.
   Serve the site folder over HTTP and open the page from there, for example:
@@ -12,13 +15,10 @@
       python -m http.server -d site 8000
       then open http://localhost:8000/plan.html
 
-  It is built against the report's sample data (site/js/report/sample.js) and
-  says so on the page. Sessions link to replay.html, puzzles.html and play.html
-  with URL parameters; those pages are built separately. Query parameters for
-  review and screenshots:
-
-      start=YYYY-MM-DD      the day the plan begins (default: first visit, kept)
-      theme=light|dark, motion=full|reduce, board=stone|tide
+  It uses the player's stored results (js/app/results.js) and falls back to the
+  report's sample data (js/report/sample.js), saying so on the page.
+  plan.html#<gap> scrolls to that gap's series. Query parameters for review
+  and screenshots: theme=light|dark, motion=full|reduce, board=stone|tide
 
   Nothing here makes a network request.
 -->
@@ -26,8 +26,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Your plan</title>
-<meta name="description" content="Short practice sessions for your biggest gaps, easiest first, with one for today and a re-scan in two weeks.">
+<title>Your learning path</title>
+<meta name="description" content="A learning path in five stages: fix your leaks, openings, middlegame, endgames, then check your progress. A session for today and a pace you set.">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
@@ -67,7 +67,7 @@
   <div class="p-layout">
   <div class="p-side">
   <section class="p-intro" aria-labelledby="plan-title">
-    <p class="t-overline kicker"><span>Your plan</span> · <span class="t-mono" data-out="user"></span></p>
+    <p class="t-overline kicker"><span>Your learning path</span> · <span class="t-mono" data-out="user"></span></p>
     <h1 id="plan-title" class="p-title"></h1>
     <p class="t-lead p-lead" id="plan-lead"></p>
 
@@ -75,6 +75,22 @@
       <div class="p-bar" aria-hidden="true"><span id="progress-fill"></span></div>
       <p class="p-count"><b class="t-num" id="progress-done"></b> <span id="progress-of"></span></p>
     </div>
+
+    <form class="pace" id="pace" aria-labelledby="pace-title" onsubmit="return false">
+      <p class="t-overline" id="pace-title">Your pace</p>
+      <div class="pace-row">
+        <label class="pace-field"><span>Sessions a week</span>
+          <select id="pace-week"></select></label>
+        <label class="pace-field"><span>Minutes a session</span>
+          <select id="pace-min"></select></label>
+      </div>
+      <p class="pace-sum" id="pace-sum"></p>
+    </form>
+
+    <p class="p-note" id="replan-note" role="status" hidden>
+      <span id="replan-text"></span>
+      <button type="button" class="btn btn--ghost" id="replan-ok">Got it</button>
+    </p>
     <p class="p-sample" id="sample-note"></p>
   </section>
 
@@ -84,16 +100,23 @@
   </section>
   </div>
 
-  <!-- The whole plan, gap by gap, easiest first. -->
-  <section class="p-gaps" aria-labelledby="gaps-title">
-    <h2 class="p-h2" id="gaps-title">All sessions</h2>
-    <p class="p-sub" id="gaps-sub"></p>
-    <ol class="g-list" id="gap-list" role="list"></ol>
+  <section class="p-main" aria-labelledby="path-title">
+    <div class="p-mainhead">
+      <h2 class="p-h2" id="path-title">The path</h2>
+      <div class="seg" role="group" aria-label="View">
+        <button type="button" class="seg-b" id="view-stages" aria-pressed="true">Stages</button>
+        <button type="button" class="seg-b" id="view-weeks" aria-pressed="false">By week</button>
+      </div>
+    </div>
+    <p class="p-sub" id="path-sub"></p>
+    <ol class="stages" id="stage-list" role="list"></ol>
+    <div id="week-view" hidden></div>
+    <p class="p-phase" id="phase-note"></p>
   </section>
   </div>
 
   <section class="rescan card" aria-labelledby="rescan-title" id="rescan">
-    <p class="t-overline">After two weeks</p>
+    <p class="t-overline">The last stage</p>
     <h2 class="p-h2" id="rescan-title"></h2>
     <p class="rs-lead" id="rescan-lead"></p>
     <ol class="rs-steps" id="rescan-steps"></ol>
