@@ -224,6 +224,21 @@
   border-top: var(--border-width) solid var(--divider);
 }
 
+.g { position: relative; isolation: isolate; scroll-margin-top: var(--space-6); }
+
+/* plan.html#<gap>: the series the report linked to. A soft wash and an accent edge; nothing moves. */
+.g.is-target::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--space-3) calc(var(--space-4) * -1);
+  background: var(--accent-soft);
+  border-left: var(--space-1) solid var(--accent);
+  border-radius: var(--radius-md);
+}
+
+.p-sample.is-own::before { background: var(--success); }
+
 .g:last-child { border-bottom: var(--border-width) solid var(--divider); }
 
 .g-rank {

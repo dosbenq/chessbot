@@ -18,6 +18,8 @@ import { reasonNodes, moveNumber } from '../report/gallery.js';
 import { durationMs } from '../board/motion.js';
 import { Run } from './solver.js';
 import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
+import { readResults, sourceNote } from '../plan/stored.js';
+import { ownFromStored } from './own.js';
 
 const $ = (sel) => document.querySelector(sel);
 const root = document.documentElement;
@@ -35,6 +37,8 @@ const store = {
 };
 
 const params = readParams(location.search);
+// The player's own flagged positions when the start page stored them (#232), else the sample's.
+const stored = readResults();
 const colorName = (c) => (c === 'w' || c === 'white' ? 'White' : 'Black');
 const split = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
 
@@ -108,7 +112,7 @@ function renderTags(p) {
   if (p.kind === 'own') {
     const o = p.own;
     tags.append(el('span', 'tag tag--accent', 'From your games'));
-    tags.append(el('span', 'tag t-mono', `Game ${o.game} · move ${o.moveNumber}`));
+    tags.append(el('span', 'tag t-mono', `Game ${o.gameNo ?? o.game} · move ${o.moveNumber}`));
   } else {
     const lvl = levelOf(p.rating, S.band, S.bandWidth);
     tags.append(el('span', 'tag', 'Lichess puzzle'));
@@ -421,7 +425,9 @@ function renderHeading(l) {
     ? 'These are positions from your games where the engine found a better move.'
     : 'Puzzles with the same kind of idea, near your rating band.');
   const note = $('#sample-note');
-  note.textContent = S.source === 'own' ? S.data.sample.sampleNote : (l.note || '');
+  note.textContent = S.source === 'own'
+    ? sourceNote(stored, { what: 'these positions', sampleNote: S.data.sample.sampleNote })
+    : (l.note || '');
   note.hidden = !note.textContent;
   $('#credit').textContent = S.source === 'lichess' ? l.credit : '';
 }
@@ -473,7 +479,7 @@ for (const b of $('#pick-source').children) b.addEventListener('click', () => { 
 renderStreak();
 
 try {
-  S.data = await PuzzleData.load(params.real);
+  S.data = await PuzzleData.load(params.real, stored.state === 'real' ? ownFromStored(stored.results) : null);
 } catch (err) {
   empty('The puzzles could not be loaded.',
     'This page reads its puzzles from a file, which browsers only allow over http. Serve the site folder (python -m http.server -d site 8000) and open the page from there.',

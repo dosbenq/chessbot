@@ -234,9 +234,11 @@ export function nearestMoment(moments, ply) {
  * The plan page links with the report's game number (``game=12&ply=10``), which
  * is not one of our sample ids. For such a link the sample game that has the gap
  * (and, if several do, a moment nearest the ply) is used (#228).
+ * With ``own`` (the player's stored games) a game number is an index into those games and
+ * never falls back: an unknown one is a problem, not another game (#232).
  * Returns {game, gap, start, problem}; ``problem`` is a short message or null.
  */
-export function chooseFromQuery(games, search) {
+export function chooseFromQuery(games, search, { own = false } = {}) {
   const q = new URLSearchParams(search);
   const gap = q.get('gap') || null;
   const id = q.get('game');
@@ -247,7 +249,9 @@ export function chooseFromQuery(games, search) {
   if (id) {
     game = games.find((g) => g.id === id) || null;
     // A report game number (or any link that carries a ply) is the plan's contract: fall back politely.
-    if (!game && (/^\d+$/.test(id) || ply !== null)) {
+    if (!game && own) {
+      problem = `There is no game ${/^\d+$/.test(id) ? Number(id) + 1 : id} among the games analysed.`;
+    } else if (!game && (/^\d+$/.test(id) || ply !== null)) {
       const gap_ = games.filter((g) => listMoments(g, gap).length);
       const dist = (g) => {
         const ms = listMoments(g, gap);

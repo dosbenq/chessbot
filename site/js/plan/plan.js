@@ -12,6 +12,7 @@ import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
 import { buildPlan, todaySession, tally, isIsoDate } from './build.js';
 import { KINDS, GOALS, RESCAN, compareLine } from './copy.js';
 import { createProgress, browserStorage } from './progress.js';
+import { readResults, sourceNote } from './stored.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -48,8 +49,11 @@ const niceShort = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-G
 
 // --------------------------------------------------------------------- state
 
-const report = SAMPLE;
-const key = `${STORAGE_PREFIX}plan-${report.player.site}-${report.player.username}`;
+// The player's own results when the start page stored them, else the sample.
+const stored = readResults();
+const report = stored.state === 'real' ? stored.results.report : SAMPLE;
+// A new analysis (a new savedAt) starts a new plan; the same results keep their ticks.
+const key = `${STORAGE_PREFIX}plan-${report.player.site}-${report.player.username}${stored.state === 'real' ? `-${stored.results.savedAt || ''}` : ''}`;
 // The ids do not depend on the start date, so a first build finds them.
 const ids = buildPlan(report, { start: '2000-01-01' }).sessions.map((s) => s.id);
 const progress = createProgress(browserStorage(), key, ids);
@@ -57,7 +61,7 @@ const progress = createProgress(browserStorage(), key, ids);
 const urlStart = params.get('start');
 const start = isIsoDate(urlStart) ? urlStart : progress.start || localIso();
 if (!isIsoDate(urlStart)) progress.setStart(start);
-const plan = buildPlan(report, { start });
+const plan = buildPlan(report, { start, gameBase: stored.state === 'real' ? 1 : 0 });
 const byId = new Map(plan.sessions.map((s) => [s.id, s]));
 
 // ------------------------------------------------------------------- pieces
@@ -142,6 +146,7 @@ function row(s) {
 
 function gapBlock(g) {
   const li = el('li', 'g');
+  li.id = g.type;
   const rank = el('span', 'g-rank', String(g.rank).padStart(2, '0'));
   rank.setAttribute('aria-hidden', 'true');
   const body = el('section', 'g-body');
@@ -228,11 +233,12 @@ function render() {
   $('#plan-title').textContent = `${word(n)} short sessions, easiest first.`;
   $('#plan-lead').textContent = `Your three biggest gaps each get their own series: find the move in your own games, then puzzles, then play a position out. `
     + `One session a day is about ${Math.round(plan.sessions.reduce((a, s) => a + s.minutes, 0) / n)} minutes and fits inside two weeks.`;
-  if (report.sample) {
-    $('#sample-note').textContent = 'Sample plan: it is built from the sample report, so the player and the counts are made up. The positions are real.';
-  } else {
-    $('#sample-note').hidden = true;
-  }
+  const note = $('#sample-note');
+  note.textContent = sourceNote(stored, {
+    what: 'the positions and games in this plan',
+    sampleNote: 'Sample plan: it is built from the sample report, so the player and the counts are made up. The positions are real.',
+  });
+  note.classList.toggle('is-own', stored.state === 'real');
 
   $('#gaps-sub').textContent = 'Do them in this order. Tick a session when you have done it; the next one becomes today\'s.';
   $('#gap-list').append(...plan.gaps.map(gapBlock));
@@ -259,6 +265,23 @@ function render() {
 
   $('#reset').addEventListener('click', onReset);
   refresh();
+  window.addEventListener('hashchange', () => focusGap(false));
+  focusGap(true);
+}
+
+// plan.html#<gap> (the report links here): scroll to that gap's series and mark it.
+// Only the gaps in the plan have a series; any other hash is left to the browser.
+function focusGap(first) {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const target = id && plan.gaps.some((g) => g.type === id) ? document.getElementById(id) : null;
+  for (const e of document.querySelectorAll('.g.is-target')) e.classList.remove('is-target');
+  if (!target) return;
+  target.classList.add('is-target');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'reduce';
+  target.scrollIntoView({ block: 'start', behavior: first || reduce ? 'auto' : 'smooth' });
+  announce = `Showing the series for ${plan.gaps.find((g) => g.type === id).short}.`;
+  $('#live').textContent = announce;
+  announce = '';
 }
 
 // "Clear my ticks" asks twice, without a dialog: the button changes, and goes back after a few seconds.

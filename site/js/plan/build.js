@@ -58,10 +58,11 @@ export function goalFor(type, expectedBefore) {
 // ----------------------------------------------------------------- sessions
 
 /** A position from the player's own game, as the practice pages need it. */
-function spot(p) {
+function spot(p, gameBase = 0) {
   const r = p.record;
   return {
     game: String(p.game.index),
+    gameNo: p.game.index + gameBase,
     ply: r.ply,
     moveNumber: r.move_number,
     color: r.color,
@@ -79,7 +80,7 @@ function replaySession(type, s, nth) {
   return {
     kind: 'replay',
     title: nth === 1 ? 'Find the move' : 'Find another move',
-    detail: `Game ${s.game}, move ${s.moveNumber}, ${s.color} to move.`,
+    detail: `Game ${s.gameNo}, move ${s.moveNumber}, ${s.color} to move.`,
     href: replayHref(type, s.game, s.ply),
     position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
   };
@@ -99,7 +100,7 @@ function playSession(type, s) {
   return {
     kind: 'play',
     title: 'Play it out',
-    detail: `From game ${s.game}, move ${s.moveNumber}: ${GOALS[goal].verb}.`,
+    detail: `From game ${s.gameNo}, move ${s.moveNumber}: ${GOALS[goal].verb}.`,
     href: playHref(s.fen, goal),
     goal,
     position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
@@ -112,8 +113,8 @@ function playSession(type, s) {
  * position out with nobody pointing at the mistake. With fewer positions the
  * series is shorter, never padded.
  */
-export function sessionsForGap(type, positions) {
-  const spots = positions.map(spot).sort(byEase);
+export function sessionsForGap(type, positions, gameBase = 0) {
+  const spots = positions.map((p) => spot(p, gameBase)).sort(byEase);
   const out = [];
   if (spots[0]) out.push(replaySession(type, spots[0], 1));
   if (spots[1]) out.push(replaySession(type, spots[1], 2));
@@ -127,7 +128,8 @@ export function sessionsForGap(type, positions) {
 
 /**
  * @param report  a gap report (see site/js/report/sample.js)
- * @param opts    {start: 'YYYY-MM-DD'} the day the plan begins; it only moves the re-scan date
+ * @param opts    {start: 'YYYY-MM-DD'} the day the plan begins; it only moves the re-scan date;
+ *                gameBase: 1 to number a stored game's index from 1 in the text (links keep the index)
  * @returns {{player, start, rescan, days, gaps, sessions}}
  *   gaps:     [{type, rank, short, name, you, next, sessions: [session]}]
  *   sessions: the same sessions in plan order, each with
@@ -138,7 +140,7 @@ export function buildPlan(report, opts = {}) {
   const rows = rankGaps(report).slice(0, TOP);
   const sessions = [];
   const gaps = rows.map((row, gi) => {
-    const list = sessionsForGap(row.type, row.positions).map((s, i, all) => {
+    const list = sessionsForGap(row.type, row.positions, opts.gameBase || 0).map((s, i, all) => {
       return {
         id: `${row.type}-${i + 1}`,
         gap: row.type,
