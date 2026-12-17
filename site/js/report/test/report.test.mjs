@@ -226,6 +226,21 @@ test('real results: the player\'s own report, norms labelled, links per gap and 
   await ctx.close();
 });
 
+test('no rating and no dates: the band line says "now", the method has no empty date clause', { skip }, async () => {
+  const stored = fixture();
+  stored.report.player.rating = null;
+  stored.report.games.from = '';
+  stored.report.games.to = '';
+  const { ctx, page, problems } = await open('', {}, stored);
+  const text = await page.textContent('body');
+  assert.doesNotMatch(text, /rating null|null|from\s+to\s*,/);
+  assert.match(await page.textContent('#band'), /now/);
+  assert.doesNotMatch(await page.textContent('#band'), /rating/);
+  assert.match(await page.textContent('#method-body'), /Your last 64 games on Lichess were read/);
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
 test('the Practise link opens the plan at that gap', { skip }, async () => {
   const { ctx, page } = await open('', {}, fixture());
   await page.locator('.practise').first().click();

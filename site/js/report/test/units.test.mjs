@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { SAMPLE } from '../sample.js';
 import { GAPS, EARLY_GAMES } from '../copy.js';
-import { rankGaps, scaleMax, per100 } from '../data.js';
+import { rankGaps, scaleMax, per100, nowLabel, gamesSpan } from '../data.js';
 
 test('ranks gaps by distance to the next band', () => {
   const rows = rankGaps(SAMPLE);
@@ -117,4 +117,12 @@ test('links: practise goes to the plan series, each position to the replay', () 
   assert.equal(practiseHref('hung_piece'), 'plan.html#hung_piece');
   const p = SAMPLE.positions[0];
   assert.equal(findMoveHref(p), `replay.html?gap=${p.gap.label}&game=${p.game.index}&ply=${p.record.ply}`);
+});
+
+test('a missing rating and empty dates leave their clause out, never "null" or "from  to"', () => {
+  assert.equal(nowLabel({ rating: 1478 }), 'now · rating 1478');
+  assert.equal(nowLabel({ rating: null }), 'now');
+  assert.equal(nowLabel({}), 'now');
+  assert.equal(gamesSpan({ analysed: 3, from: '2 October', to: '15 December 2026' }, 'Lichess'), 'Your last 3 games on Lichess, from 2 October to 15 December 2026,');
+  assert.equal(gamesSpan({ analysed: 3, from: '', to: '' }, 'Lichess'), 'Your last 3 games on Lichess');
 });

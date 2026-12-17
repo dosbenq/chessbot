@@ -14,7 +14,7 @@
 
 import { PRODUCT_NAME, STORAGE_PREFIX, SITES } from '../app/config.js';
 import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
-import { rankGaps, scaleMax } from './data.js';
+import { rankGaps, scaleMax, nowLabel, gamesSpan } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
 import { mountNav } from '../nav/nav.js';
@@ -56,7 +56,7 @@ function bandBlock(player) {
   const head = el('span', 'bl-arrow');
   head.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2l4 4-4 4"/></svg>';
   line.append(el('span', 'bl-dot'), head);
-  band.append(end(player.band, `now · rating ${player.rating}`), line, end(player.nextBand, 'aiming at', true));
+  band.append(end(player.band, nowLabel(player)), line, end(player.nextBand, 'aiming at', true));
 }
 
 /** The one visual: the next band and you, two dots on one scale. */
@@ -221,7 +221,7 @@ function method(report) {
   const box = $('#method-body');
   const site = SITES[player.site]?.label || player.site;
   const ps = [
-    `Your last ${games.analysed} games on ${site}, from ${games.from} to ${games.to}, were read in this browser. `
+    `${gamesSpan(games, site)} were read in this browser. `
       + `Every one of your moves was scored by this site's own engine at a fixed ${engine.nodes.toLocaleString('en')} nodes, `
       + 'so the same games always give the same report.',
     `A move counts when it lowers your expected score by at least ${engine.threshold.toFixed(2)}, about a pawn in a level position. `
