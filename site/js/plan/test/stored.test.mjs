@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { storedResults, storedText } from './fixture.mjs';
 import { RESULTS_KEY, parseStored, readResults, problemWith, sourceNote } from '../stored.js';
 import { buildPlan } from '../build.js';
+import { compareLine } from '../copy.js';
 import { gamesFromStored } from '../../replay/stored.js';
 import { chooseFromQuery, createSession, playOut, listMoments } from '../../replay/session.js';
 import { ownFromStored } from '../../puzzles/own.js';
@@ -119,4 +120,29 @@ test('own puzzles come from the stored flagged positions, biggest loss first', (
     assert.equal(o.gameNo, o.game + 1);
     assert.ok(o.fen && o.best && o.played && o.playedSan && o.reason);
   }
+});
+
+test('the compare line counts the stored games, not an invented 100', () => {
+  const plan = buildPlan(storedResults().report, { start: '2026-12-17', gameBase: 1 });
+  const hung = plan.gaps.find((g) => g.type === 'hung_piece');
+  assert.equal(compareLine(hung, '1600'), `Showed up in 2 of your 4 games. Players at 1600: ${hung.next} of 100 games.`);
+  const missed = plan.gaps.find((g) => g.type === 'missed_tactic');
+  assert.match(compareLine(missed, '1600'), /^Showed up in 1 of your 4 games\./);
+  for (const g of plan.gaps) assert.doesNotMatch(compareLine(g, '1600'), /of your 100/);
+});
+
+test('results with no rating, no dates, slimmed records and an empty pgn are still usable (#237)', () => {
+  const r = storedResults();
+  r.report.player.rating = null;
+  r.report.games.from = ''; r.report.games.to = '';
+  delete r.report.games.from;
+  r.games[1].records = r.games[1].records.slice(0, 1);
+  delete r.games[2].records;
+  r.games[3].pgn = '';
+  const read = parseStored(JSON.stringify(r));
+  assert.equal(read.state, 'real', read.why);
+  assert.match(sourceNote(read, {}), /^From your games, hana_chess:/);
+  const games = gamesFromStored(read.results);
+  assert.deepEqual(games.map((g) => g.id), ['0', '1', '2']); // only the empty game is dropped
+  assert.equal(buildPlan(read.results.report, { start: '2026-12-17', gameBase: 1 }).gaps.length, 3);
 });

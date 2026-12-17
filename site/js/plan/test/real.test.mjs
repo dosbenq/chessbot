@@ -33,6 +33,10 @@ test('plan: built from the stored report, says whose games, links to stored game
   assert.match(await page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
   assert.equal(await page.locator('[data-out=user]').first().textContent(), 'hana_chess');
   assert.equal(await page.locator('.g').count(), 3);
+  const compares = await page.locator('.g-compare').allInnerTexts();
+  assert.equal(compares.length, 3);
+  for (const c of compares) assert.match(c, /^Showed up in \d of your 4 games\./);
+  assert.ok(!compares.some((c) => /100 games\./.test(c.split('Players')[0])));
   const hrefs = await page.locator('.sess-open').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
   const replays = hrefs.filter((h) => h.startsWith('replay.html'));
   assert.ok(replays.length >= 3);

@@ -10,6 +10,9 @@
 //   corrupt  something is stored but cannot be used: the page uses its sample
 //            and says that the saved results could not be read
 //
+// Tolerated, as #237 describes: player.rating null, games.from/to empty or
+// missing, games[].records slimmed to flagged moves (or absent), an empty pgn.
+//
 // No DOM, so Node can test it.
 
 import { SITES } from '../app/config.js';
@@ -55,7 +58,8 @@ export function problemWith(results) {
   }
   if (!Array.isArray(results.games)) return 'no games';
   for (const g of results.games) {
-    if (!isObj(g) || !isInt(g.index) || !isObj(g.headers) || !isStr(g.pgn)) return 'a game is incomplete';
+    if (!isObj(g) || !isInt(g.index) || typeof g.pgn !== 'string' || (g.headers !== undefined && !isObj(g.headers))) return 'a game is incomplete';
+    // An empty pgn only makes that one game unusable for replay; games[].records may be slimmed or absent (not read here).
     if (g.color !== 'white' && g.color !== 'black') return 'a game has no colour';
   }
   return null;

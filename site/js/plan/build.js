@@ -131,7 +131,8 @@ export function sessionsForGap(type, positions, gameBase = 0) {
  * @param opts    {start: 'YYYY-MM-DD'} the day the plan begins; it only moves the re-scan date;
  *                gameBase: 1 to number a stored game's index from 1 in the text (links keep the index)
  * @returns {{player, start, rescan, days, gaps, sessions}}
- *   gaps:     [{type, rank, short, name, you, next, sessions: [session]}]
+ *   gaps:     [{type, rank, short, name, you, next, games, measured, sessions: [session]}]
+ *             (games of measured: the counts behind the per-100 rate you)
  *   sessions: the same sessions in plan order, each with
  *             {id, gap, rank, n, of, seq, day, kind, title, detail, href, minutes, position?, goal?}
  */
@@ -153,7 +154,7 @@ export function buildPlan(report, opts = {}) {
         ...s,
       };
     });
-    return { type: row.type, rank: gi + 1, short: GAPS[row.type].short, name: GAPS[row.type].name, you: row.you, next: row.next, sessions: list };
+    return { type: row.type, rank: gi + 1, short: GAPS[row.type].short, name: GAPS[row.type].name, you: row.you, next: row.next, games: row.games, measured: row.measured, sessions: list };
   });
   // One session a day, in order: the series stays inside the re-scan window.
   for (const g of gaps) for (const s of g.sessions) { s.seq = sessions.length + 1; s.day = s.seq; sessions.push(s); }
