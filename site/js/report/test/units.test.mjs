@@ -54,3 +54,67 @@ test('every sample position is legal, and its moves and lines are legal in it', 
     assert.ok(piece && piece.color !== c.turn(), 'previous move arrives on an opponent piece');
   }
 });
+
+// ---- the stored-results loader (#230)
+import { loadResults, parseResults, RESULTS_KEY, practiseHref, findMoveHref } from '../results.js';
+
+const stored = (over = {}) => JSON.stringify({
+  version: 1,
+  savedAt: '2026-12-17T03:00:00Z',
+  report: { ...structuredClone(SAMPLE), sample: undefined, sampleNote: undefined, normsSample: true, player: { ...SAMPLE.player, username: 'real_player' } },
+  games: [{ index: 83, headers: { White: 'a', Black: 'b', Result: '1-0', Date: '2026.12.01', Link: '' }, color: 'white', pgn: '1. e4 *', records: [] }],
+  ...over,
+});
+const fake = (value) => ({ getItem: (k) => (k === RESULTS_KEY ? value : null) });
+
+test('loader: valid stored results are the player\'s own', () => {
+  const r = loadResults(fake(stored()));
+  assert.equal(r.real, true);
+  assert.equal(r.report.player.username, 'real_player');
+  assert.equal(r.report.sample, false);
+  assert.equal(r.games.length, 1);
+  assert.equal(r.savedAt, '2026-12-17T03:00:00Z');
+  assert.equal(r.reason, null);
+});
+
+test('loader: missing results fall back to the sample', () => {
+  for (const s of [fake(null), null, {}]) {
+    const r = loadResults(s);
+    assert.equal(r.real, false);
+    assert.equal(r.report, SAMPLE);
+  }
+  assert.equal(loadResults(fake(null)).reason, 'missing');
+});
+
+test('loader: corrupt, wrong-version or malformed results fall back, never throw', () => {
+  const bad = ['{not json', '[]', '"x"', JSON.stringify({ version: 2 }), JSON.stringify({ version: 1 }),
+    JSON.stringify({ version: 1, report: { player: {} } })];
+  for (const text of bad) {
+    const r = loadResults(fake(text));
+    assert.equal(r.real, false, text);
+    assert.equal(r.report, SAMPLE);
+    assert.ok(r.reason);
+  }
+  // A report whose positions are broken is rejected as a whole.
+  const data = JSON.parse(stored());
+  data.report.positions[0].record.fen = 7;
+  assert.match(parseResults(JSON.stringify(data)).error, /position/);
+  // Norms missing for the player's band.
+  const noNorms = JSON.parse(stored());
+  delete noNorms.report.norms[1450];
+  assert.match(parseResults(JSON.stringify(noNorms)).error, /norms/);
+});
+
+test('loader: blocked storage (getItem throws) falls back', () => {
+  const r = loadResults({ getItem() { throw new Error('SecurityError'); } });
+  assert.equal(r.real, false);
+  assert.equal(r.reason, 'blocked');
+  const none = loadResults(undefined); // no localStorage in Node
+  assert.equal(none.real, false);
+});
+
+test('links: practise goes to the plan series, each position to the replay', () => {
+  assert.equal(practiseHref('hung_piece'), 'plan.html#hung_piece');
+  const p = SAMPLE.positions[0];
+  assert.equal(findMoveHref(p), `replay.html?gap=${p.gap.label}&game=${p.game.index}&ply=${p.record.ply}`);
+});

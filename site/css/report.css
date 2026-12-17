@@ -339,21 +339,16 @@
   color: var(--ink-subtle);
 }
 
-/* "Practise these positions": shaped like a link, because it will be one. It
-   does nothing yet (drills are the next story), and says so. */
+/* "Practise these positions": a link to the plan's series for this gap. */
 .practise {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--target-min);
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--accent-ink);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
-  cursor: default;
+  text-decoration: none;
   border-radius: var(--radius-xs);
 }
 
@@ -365,18 +360,29 @@
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
-.practise svg { width: var(--space-4); height: var(--space-4); flex: none; }
+.practise svg { width: var(--space-4); height: var(--space-4); flex: none; transition: transform var(--dur-hover) var(--ease-standard); }
+.practise:hover svg, .pos-find:hover svg { transform: translateX(var(--space-1)); }
+@media (prefers-reduced-motion: reduce) { .practise svg, .pos-find svg { transition: none; } .practise:hover svg, .pos-find:hover svg { transform: none; } }
 
-.practise .soon {
-  display: inline-block;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-xs);
-  background: var(--surface-sunken);
-  color: var(--ink-subtle);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+/* "Find the move": under each position, to the replay of that very moment. */
+.pos-find {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  margin-top: var(--space-1);
+  color: var(--accent-ink);
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+  text-decoration: none;
+  border-radius: var(--radius-xs);
 }
+.pos-find svg { width: var(--space-4); height: var(--space-4); flex: none; }
+.pos-find:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
+
+/* "Analyse your games": shown only with the sample report. */
+.r-start { margin-top: var(--space-4); }
 
 /* ---------------------------------------------------------------- gallery */
 
