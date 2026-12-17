@@ -510,3 +510,43 @@
 
 /* Anchors drawn as buttons carry no underline. */
 a.btn, a.btn:hover { text-decoration: none; }
+
+/* ------------------------------------------------------------------ header
+   This page's header row, in the same values as the other pages (play.css), so
+   the mark is sized here and does not depend on another stylesheet. */
+
+.top { border-bottom: var(--border-width) solid var(--divider); }
+.top-in {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--space-16);
+  padding: 0 var(--space-10);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-right: auto;
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+.brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
+.brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+.icon-btn { width: var(--control-height); padding: 0; color: var(--ink-muted); }
+.icon-btn:hover { color: var(--ink); }
+.icon-btn svg { width: var(--space-5); height: var(--space-5); }
+.i-sun { display: none; }
+:root[data-theme="dark"] .i-sun { display: block; }
+:root[data-theme="dark"] .i-moon { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .i-sun { display: block; }
+  :root:not([data-theme]) .i-moon { display: none; }
+}
+@media (max-width: 880px) {
+  .top-in { padding: 0 var(--space-4); }
+  .icon-btn { width: var(--target-min); height: var(--target-min); }
+}

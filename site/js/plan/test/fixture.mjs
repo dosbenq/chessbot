@@ -25,8 +25,8 @@ function pgnOf(game, headers) {
 export function storedResults({ username = 'hana_chess' } = {}) {
   const games = SAMPLE_GAMES.map((g, index) => {
     const headers = {
-      Event: 'Live Chess', Site: 'Chess.com', Date: DATES[index], White: g.player === 'white' ? username : g.black.name,
-      Black: g.player === 'black' ? username : g.white.name, Result: g.result || '1-0',
+      Event: 'Live Chess', Site: 'Chess.com', Date: DATES[index], White: g.player === 'white' ? username : g.white.name,
+      Black: g.player === 'black' ? username : g.black.name, Result: g.result || '1-0',
       WhiteElo: String(g.white.rating), BlackElo: String(g.black.rating), Link: `https://www.chess.com/game/live/${1000 + index}`,
     };
     return { index, headers: { White: headers.White, Black: headers.Black, Result: headers.Result, Date: headers.Date, Link: headers.Link }, color: g.player, pgn: pgnOf(g, headers), records: g.moments.map((m) => m.record) };
