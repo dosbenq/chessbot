@@ -1,0 +1,105 @@
+// The player's stored results, read by the practice pages (#232, story CB-28).
+//
+// The start page writes the finished analysis to localStorage under
+// RESULTS_KEY (contract in issue #232). Nothing here is sent anywhere. Storage
+// may be missing, blocked or corrupt, so every read is guarded and ends in one
+// of three states, never an exception:
+//
+//   real     valid results: {state, results}
+//   missing  nothing stored (or storage is blocked): the page uses its sample
+//   corrupt  something is stored but cannot be used: the page uses its sample
+//            and says that the saved results could not be read
+//
+// Tolerated, as #237 describes: player.rating null, games.from/to empty or
+// missing, games[].records slimmed to flagged moves (or absent), an empty pgn.
+//
+// No DOM, so Node can test it.
+
+import { SITES } from '../app/config.js';
+
+export const RESULTS_KEY = 'gapfinder.results.v1';
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v) => typeof v === 'string' && v !== '';
+const isInt = (v) => Number.isInteger(v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isUci = (v) => typeof v === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(v);
+const uciList = (v) => Array.isArray(v) && v.every(isUci);
+
+function recordProblem(r) {
+  if (!isObj(r)) return 'a record is not an object';
+  if (!isInt(r.ply) || r.ply < 0) return 'a record has no ply';
+  if (!isInt(r.move_number)) return 'a record has no move number';
+  if (r.color !== 'white' && r.color !== 'black') return 'a record has no colour';
+  if (!isStr(r.fen) || r.fen.split(' ').length < 4) return 'a record has no position';
+  if (!isUci(r.move) || !isUci(r.best)) return 'a record has no moves';
+  if (!isStr(r.san)) return 'a record has no SAN';
+  if (!uciList(r.best_line) || !uciList(r.reply_line)) return 'a record has no lines';
+  if (!isNum(r.drop) || !isNum(r.expected_before)) return 'a record has no scores';
+  return null;
+}
+
+/** Why ``results`` cannot be used, or null when it is a usable version 1 document. */
+export function problemWith(results) {
+  if (!isObj(results)) return 'not an object';
+  if (results.version !== 1) return 'unknown version';
+  const rep = results.report;
+  if (!isObj(rep)) return 'no report';
+  const p = rep.player;
+  if (!isObj(p) || !isStr(p.username) || !isNum(p.band) || !isNum(p.nextBand)) return 'no player';
+  if (!isObj(rep.games) || !isNum(rep.games.analysed)) return 'no game count';
+  if (!isObj(rep.gaps) || !isObj(rep.norms) || !isObj(rep.norms[p.band]) || !isObj(rep.norms[p.nextBand])) return 'no gaps or norms';
+  if (!Array.isArray(rep.positions)) return 'no positions';
+  for (const pos of rep.positions) {
+    if (!isObj(pos) || !isObj(pos.game) || !isInt(pos.game.index)) return 'a position has no game';
+    if (!isObj(pos.gap) || !isStr(pos.gap.label) || typeof pos.gap.reason !== 'string') return 'a position has no gap';
+    const bad = recordProblem(pos.record);
+    if (bad) return bad;
+  }
+  if (!Array.isArray(results.games)) return 'no games';
+  for (const g of results.games) {
+    if (!isObj(g) || !isInt(g.index) || typeof g.pgn !== 'string' || (g.headers !== undefined && !isObj(g.headers))) return 'a game is incomplete';
+    // An empty pgn only makes that one game unusable for replay; games[].records may be slimmed or absent (not read here).
+    if (g.color !== 'white' && g.color !== 'black') return 'a game has no colour';
+  }
+  return null;
+}
+
+/** Parse stored text: {state: 'missing'} for nothing, {state: 'corrupt', why}, or {state: 'real', results}. */
+export function parseStored(text) {
+  if (text === null || text === undefined || text === '') return { state: 'missing' };
+  let results;
+  try { results = JSON.parse(text); } catch { return { state: 'corrupt', why: 'not JSON' }; }
+  const why = problemWith(results);
+  return why ? { state: 'corrupt', why } : { state: 'real', results };
+}
+
+/** Read the stored results from ``storage`` (default: the browser's). Never throws. */
+export function readResults(storage) {
+  let text = null;
+  try {
+    const s = storage === undefined ? globalThis.localStorage : storage;
+    text = s ? s.getItem(RESULTS_KEY) : null;
+  } catch {
+    return { state: 'missing' };
+  }
+  return parseStored(text);
+}
+
+/** "chess.com" or "Lichess" for a stored site id. */
+export const siteLabel = (site) => SITES[site]?.label || String(site || '');
+
+/**
+ * The one line each practice page shows about where its games come from.
+ * ``sampleNote`` is the page's own sample sentence, kept for the missing state.
+ */
+export function sourceNote(read, { sampleNote, what = 'these' } = {}) {
+  if (read.state === 'real') {
+    const { player, games } = read.results.report;
+    return `From your games, ${player.username}: ${what} come from the ${games.analysed} ${games.analysed === 1 ? 'game' : 'games'} analysed on ${siteLabel(player.site)}. Kept in this browser only.`;
+  }
+  if (read.state === 'corrupt') {
+    return `Your saved results could not be read, so this shows sample data. Analyse your games again on the start page to use your own. ${sampleNote || ''}`.trim();
+  }
+  return `${sampleNote || 'This is sample data.'} Analyse your games on the start page to see your own here.`;
+}

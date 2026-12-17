@@ -45,18 +45,20 @@ async function getJson(url) {
 
 /** The data for the page: the sample file, and the built files when asked for. */
 export class PuzzleData {
-  constructor(sample, real) {
+  /** ``mine`` is {gap: [item]} from the player's stored results (see own.js), or null for the sample's. */
+  constructor(sample, real, mine = null) {
     this.sample = sample;
     this.real = real;
+    this.mine = mine;
     this.cache = new Map();
   }
 
-  static async load(real) {
-    return new PuzzleData(await getJson(SAMPLE_URL), real);
+  static async load(real, mine = null) {
+    return new PuzzleData(await getJson(SAMPLE_URL), real, mine);
   }
 
   /** Positions from the player's own games for ``gap`` (maybe none). */
-  own(gap) { return this.sample.own[gap] || []; }
+  own(gap) { return (this.mine || this.sample.own)[gap] || []; }
 
   /**
    * Lichess puzzles for ``gap``: {puzzles, sample, credit, note}. With

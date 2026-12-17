@@ -17,7 +17,7 @@ export const PLAN_DAYS = 14;
  */
 export function compareLine(g, nextBand) {
   const unit = UNITS[GAPS[g.type].unit];
-  return `${unit.yours(g.you, 100)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
+  return `${unit.yours(g.games, g.measured)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
 }
 
 /** The three exercise types, easiest first. ``level`` orders them. */

@@ -9,6 +9,8 @@ import { GAPS } from '../report/copy.js';
 import { SAMPLE_GAMES } from './sample.js';
 import { createSession, chooseFromQuery, spellLine, parseUci, playOut, MARGIN } from './session.js';
 import { loadEngine } from './engine.js';
+import { readResults, sourceNote } from '../plan/stored.js';
+import { gamesFromStored } from './stored.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -36,15 +38,27 @@ labelTheme();
 // ---------------------------------------------------------------- setup
 
 const panel = $('#panel');
-const choice = chooseFromQuery(SAMPLE_GAMES, location.search);
-const gameList = () => `<ul class="rp-games" role="list">${SAMPLE_GAMES.map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(g.id)}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span><span class="t-subtle">${g.moments.length} flagged ${g.moments.length === 1 ? 'moment' : 'moments'}</span></a></li>`).join('')}</ul>`;
+// The player's own games when the start page stored them (#232), else the sample games.
+const stored = readResults();
+const own = stored.state === 'real';
+const GAMES = own ? gamesFromStored(stored.results) : SAMPLE_GAMES;
+const choice = chooseFromQuery(GAMES, location.search, { own });
+const gameLabel = (g) => (own ? `Game ${Number(g.id) + 1}` : g.id);
+const replayable = () => GAMES.filter((g) => g.moments.length);
+const gameList = () => `<ul class="rp-games" role="list">${replayable().map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span><span class="t-subtle">${g.moments.length} flagged ${g.moments.length === 1 ? 'moment' : 'moments'}</span></a></li>`).join('')}</ul>`;
+const noteEl = $('#sample-note');
+noteEl.textContent = sourceNote(stored, {
+  what: 'the games on this page',
+  sampleNote: 'Sample games: the players, ratings and dates are made up. The positions and their checked reasons are real output of the gap classifier.',
+});
 
 if (!choice.game) {
   $('#transport').hidden = true;
   $('#track').hidden = true;
   $('#kicker').textContent = 'Replay';
   new Board($('#board'), { movableColor: 'none' });
-  panel.innerHTML = `<h2 class="rp-h2">Nothing to replay here</h2><p class="rp-text">${esc(choice.problem || 'No game was chosen.')} Pick one of the sample games.</p>${gameList()}`;
+  const left = replayable().length;
+  panel.innerHTML = `<h2 class="rp-h2">Nothing to replay here</h2><p class="rp-text">${esc(choice.problem || 'No game was chosen.')} ${left ? `Pick one of ${own ? 'your' : 'the sample'} games.` : 'None of the games analysed has a moment to replay.'}</p>${left ? gameList() : ''}`;
   $('#engine-note').textContent = '';
   await new Promise(() => {}); // nothing else to set up; the page is complete
 }
@@ -67,7 +81,7 @@ $('#board').setAttribute('aria-label', `Chess board, ${color} at the bottom`);
 
 const opp = color === 'white' ? game.black : game.white;
 const me = color === 'white' ? game.white : game.black;
-$('#kicker').innerHTML = `Replay · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span> · ${esc(game.date)}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}`;
+$('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}`;
 
 // ---------------------------------------------------------------- state
 
@@ -380,7 +394,7 @@ function enterDone() {
       <button type="button" class="btn btn--primary btn--lg" data-act="again">Replay again</button>
       <a class="btn" href="report.html">Back to the report</a>
     </div>
-    <details class="rp-more"><summary>Other sample games</summary>${gameList()}</details>`;
+    <details class="rp-more"><summary>${own ? 'Other games of yours' : 'Other sample games'}</summary>${gameList()}</details>`;
   panel.querySelector('[data-act=again]').addEventListener('click', () => {
     session.restart();
     mode = 'replay';
