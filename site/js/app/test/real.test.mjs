@@ -16,7 +16,7 @@ import { stubNetwork, FIXTURE_GAMES, FIXTURE_PGN, FIXTURE_USER } from './real-he
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { chromium = null; }
-const engineBuilt = ['engine', 'engine/rva-engine'].some((d) => existsSync(`${SITE}/${d}/chessbot-core.wasm`));
+const engineBuilt = existsSync(`${SITE}/engine/chessbot-core.wasm`);
 const skip = !chromium ? 'Playwright is not installed' : !engineBuilt ? 'the engine is not built (sh scripts/build_wasm.sh site/engine)' : false;
 
 let server, browser;
@@ -32,8 +32,7 @@ async function open({ stub = {}, query = '', width = 1280, height = 800 } = {}) 
   page.log = log;
   page.problems = [];
   page.on('pageerror', (e) => page.problems.push(e.message));
-  // A missing optional engine folder is probed with a 404; that is not a problem.
-  page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) page.problems.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
   await page.goto(`${server.url}?livepace=0.1${query}`);
   await page.waitForFunction(() => document.querySelector('#depth').dataset.status === 'ready', null, { timeout: 60000 });
   return page;

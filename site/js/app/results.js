@@ -115,20 +115,23 @@ export function tally(analysis) {
 /**
  * Write the results. Browsers keep a few megabytes per site, so when the full
  * thing does not fit, the stored games are slimmed down step by step: first the
- * records of moves that were not flagged go, then the PGN text. The report is
- * never slimmed. Returns {ok, level} (level 0 full, 1 flagged records only,
- * 2 no PGN text) or {ok: false} when even the report does not fit.
+ * records of moves that were not flagged go, then games are dropped from the
+ * end (half at a time) until the rest fit. Every stored game keeps its PGN
+ * text, as the contract requires; the report is never slimmed. Returns
+ * {ok, level, games} (level 0 full, 1 flagged records only, 2 fewer games,
+ * games = how many were stored) or {ok: false, level: -1} when not even the
+ * report with one game fits; then nothing is stored.
  */
 export function saveResults(results, storage = globalThis.localStorage) {
-  const attempts = [
-    (r) => r,
-    (r) => ({ ...r, games: r.games.map((g) => ({ ...g, records: g.records.filter((m) => m.severity) })) }),
-    (r) => ({ ...r, games: r.games.map((g) => ({ ...g, pgn: '', records: g.records.filter((m) => m.severity) })) }),
-  ];
-  for (let level = 0; level < attempts.length; level += 1) {
+  const flagged = (r) => ({ ...r, games: r.games.map((g) => ({ ...g, records: g.records.filter((m) => m.severity) })) });
+  const attempts = [[0, results], [1, flagged(results)]];
+  for (let n = Math.floor(results.games.length / 2); n >= 1; n = Math.floor(n / 2)) {
+    attempts.push([2, { ...flagged(results), games: flagged(results).games.slice(0, n) }]);
+  }
+  for (const [level, attempt] of attempts) {
     try {
-      storage.setItem(RESULTS_KEY, JSON.stringify(attempts[level](results)));
-      return { ok: true, level };
+      storage.setItem(RESULTS_KEY, JSON.stringify(attempt));
+      return { ok: true, level, games: attempt.games.length };
     } catch { /* quota, blocked or private mode: try smaller */ }
   }
   try { storage.removeItem(RESULTS_KEY); } catch { /* ignore */ }

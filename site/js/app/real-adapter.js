@@ -29,7 +29,7 @@ import { buildResults, saveResults, tally } from './results.js';
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
 /** Where the built engine may live: the build script's output folder, or the prebuilt copy's subfolder. */
-const ENGINE_FOLDERS = ['engine/', 'engine/rva-engine/'];
+const ENGINE_FOLDERS = ['engine/'];
 
 
 let enginePromise = null;
