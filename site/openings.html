@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!--
+  Your openings (#241, story CB-30).
+
+  The openings in the player's own stored games, as White and as Black: how often, how it went,
+  where the games first went wrong, and the engine's best line from there, computed in the browser.
+
+  ES modules and web workers do not load from file://. Serve the site folder over HTTP:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/openings.html
+
+  The engine is built with  sh scripts/build_wasm.sh site/engine  ; without it the page says so and
+  shows the line saved with the analysis.
+
+  Query parameters / address:
+      #<id>                  an opening, e.g. #white-sicilian-defense or #black-ruy-lopez--closed
+      theme=light|dark, board=stone|tide, motion=full|reduce
+
+  Without stored results the page shows sample games and says so.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your openings</title>
+<meta name="description" content="The openings you actually play: how they went, where your games first go wrong, and the engine's best line from there.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/openings.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
+<link rel="modulepreload" href="js/openings/openings.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#detail">Skip to the opening</a>
+
+<header id="site-header" class="top">
+</header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  // The Practice menu does not list this page yet (issue #245 adds it), so no child is marked.
+  mountNav(document.getElementById('site-header'), { current: 'practice' });
+</script>
+
+<main id="main" class="op">
+  <div class="op-head">
+    <p class="t-overline op-kicker">Practice · Openings</p>
+    <h1 class="op-title">Your openings</h1>
+    <p class="op-note" id="source-note">Reading your games.</p>
+  </div>
+
+  <div class="op-grid">
+    <section class="op-side" aria-labelledby="rep-title">
+      <div class="op-side-head">
+        <h2 class="op-h2" id="rep-title">Your repertoire</h2>
+        <div class="seg" role="group" aria-label="Colour" id="colours">
+          <button type="button" data-color="white" aria-pressed="true">White</button>
+          <button type="button" data-color="black" aria-pressed="false">Black</button>
+        </div>
+      </div>
+      <nav id="tree" class="op-tree" aria-label="Openings you played"></nav>
+    </section>
+
+    <section class="op-detail" id="detail" tabindex="-1" aria-live="off">
+      <div class="op-stage">
+        <div class="op-board" id="board"></div>
+        <p class="op-caption t-caption" id="caption" aria-live="polite"></p>
+      </div>
+      <div class="op-panel card" id="panel"></div>
+    </section>
+  </div>
+</main>
+
+<footer class="op-foot">
+  <p class="t-caption" id="engine-note">Looking for the engine.</p>
+  <p class="t-caption">Opening names: <a href="data/openings/README.md">Lichess chess-openings</a>, CC0.</p>
+</footer>
+
+<script type="module" src="js/openings/openings.js"></script>
+</body>
+</html>

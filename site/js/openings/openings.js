@@ -1,0 +1,473 @@
+// The openings page (#241, story CB-30): the repertoire from the player's stored games, one
+// opening at a time with a board walkthrough, the place it usually goes wrong and the engine's
+// best line from there (searched here, at a node limit). The counting is in repertoire.js, the
+// engine side in lines.js, "Practise this line" in practise.js; this file is the DOM.
+
+import { Board } from '../board/board.js';
+import { createMarks } from '../board/arrows.js';
+import { Chess } from '../../vendor/chess.js/chess.js';
+import { readResults, sourceNote } from '../plan/stored.js';
+import { spellLine, parseUci } from '../replay/session.js';
+import { loadEngine } from '../play/engine.js';
+import { buildRepertoire, findOpening, gamesFromStored, usualLine, troubleSpot } from './repertoire.js';
+import { sampleGames } from './sample.js';
+import { bestLine, explainMove, NODES } from './lines.js';
+import { createPractise } from './practise.js';
+
+const $ = (s) => document.querySelector(s);
+const root = document.documentElement;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const prefersReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? root.dataset.motion !== 'full' : root.dataset.motion === 'reduce';
+const START = new Chess().fen();
+const COLOR = { white: 'White', black: 'Black' };
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const pct = (x) => `${Math.round(x * 100)}%`;
+const signed = (p) => `${p > 0 ? '+' : p < 0 ? '\u2212' : ''}${Math.abs(p).toFixed(1)}`;
+const NARROW = '(max-width: 1080px)';
+
+// ---------------------------------------------------------------- data
+
+const read = readResults();
+const own = read.state === 'real';
+let games = own ? gamesFromStored(read.results) : [];
+const usingSample = !games.length;
+if (usingSample) games = sampleGames();
+const rep = buildRepertoire(games);
+const savedGaps = own ? read.results.report.positions : [];
+
+$('#source-note').textContent = own && !usingSample
+  ? sourceNote(read, { what: 'the openings on this page' })
+  : `${own ? 'None of your stored games could be read, so this shows sample games. ' : ''}${sourceNote(own ? { state: 'missing' } : read, {
+    sampleNote: 'Sample games: the players and results are made up; the first four are real output of the gap classifier, the rest are short made-up lines without analysis.',
+  })}`.trim();
+
+// ---------------------------------------------------------------- the engine
+
+let engine = null;
+const engineReady = loadEngine().then((e) => {
+  engine = e;
+  $('#engine-note').textContent = `Engine ready: best lines are searched in your browser, ${NODES.toLocaleString('en-US')} nodes per search.`;
+}).catch((e) => {
+  $('#engine-note').textContent = e && e.code === 'missing'
+    ? 'The engine is not built here, so best lines come from the analysis saved with your games.'
+    : 'The engine did not start, so best lines come from the analysis saved with your games.';
+});
+
+// ---------------------------------------------------------------- state
+
+const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', onMove: (m) => onUserMove(m) });
+const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
+let color = 'white';
+let sel = null; // the family or variation shown
+let model = null; // what the panel shows, see modelOf()
+let view = { src: 'usual', k: 0 };
+let eng = { state: 'idle' };
+let practise = null;
+let timer = null;
+let token = 0;
+const cache = new Map();
+
+// ---------------------------------------------------------------- tree
+
+function bar(o) {
+  if (!o.scored) return '';
+  const part = (n, c) => (n ? `<i class="${c}" style="flex:${n}"></i>` : '');
+  return `<span class="op-bar" role="img" aria-label="${o.wins} won, ${o.draws} drawn, ${o.losses} lost">${part(o.wins, 'w')}${part(o.draws, 'd')}${part(o.losses, 'l')}</span>`;
+}
+
+function rowHtml(o, current, { variation = false } = {}) {
+  const tags = (o.mostPlayed ? '<span class="tag tag--accent">Most played</span>' : '') + (o.costliest ? '<span class="tag tag--danger">Costs you most</span>' : '');
+  const meta = [plural(o.games, 'game'), o.score === null ? 'no results' : `scored ${pct(o.score)}`, o.eval.pawns === null ? null : `${signed(o.eval.pawns)} on leaving`].filter(Boolean).join(' \u00b7 ');
+  return `<a class="op-row" href="#${o.id}" aria-current="${current}">
+    <span class="op-name">${esc(o.name)}</span><span class="op-eco t-mono">${esc(o.eco)}</span>
+    ${variation ? '' : `<span class="op-tags">${tags}</span>`}${bar(o)}<span class="op-meta t-mono">${esc(meta)}</span></a>`;
+}
+
+function renderTree() {
+  const list = rep[color].families;
+  if (!list.length) {
+    $('#tree').innerHTML = `<p class="op-empty">No games as ${COLOR[color]} in the games analysed.</p>`;
+    return;
+  }
+  $('#tree').innerHTML = `<ul class="op-list">${list.map((f) => {
+    const open = sel && (sel.id === f.id || sel.family === f.name) && sel.color === f.color;
+    const vars = open && f.variations.length
+      ? `<ul class="op-vars" aria-label="Variations of ${esc(f.name)}">${f.variations.map((v) => `<li>${rowHtml(v, sel.id === v.id, { variation: true })}</li>`).join('')}</ul>` : '';
+    return `<li>${rowHtml(f, sel && sel.id === f.id)}${vars}</li>`;
+  }).join('')}</ul>`;
+  for (const b of document.querySelectorAll('#colours button')) b.setAttribute('aria-pressed', String(b.dataset.color === color));
+}
+
+// ---------------------------------------------------------------- what to show for one opening
+
+/** The walkthrough, the place it goes wrong and where the engine is asked, for an opening. */
+function modelOf(o) {
+  const path = usualLine(o.games_list);
+  const steps = spellLine(START, path);
+  const followed = o.games_list.filter((g) => path.every((u, i) => g.ucis[i] === u)).length;
+  const spot = troubleSpot(o.games_list);
+  let target;
+  if (spot) {
+    const r = spot.record;
+    target = { fen: r.fen, played: r.move, san: r.san, ply: r.ply, moveNumber: r.move_number, savedBest: r.best, savedLine: r.best_line, spot };
+  } else {
+    target = { fen: steps.length ? steps[steps.length - 1].fen : START, played: null, spot: null };
+  }
+  return { path, steps, followed, spot, target };
+}
+
+/** "1. e4 e5 2. Nf3" chip labels for steps that start from ``fen``. */
+function labelled(fen, steps) {
+  const f = fen.split(' ');
+  let n = Number(f[5]) || 1;
+  let whiteToMove = f[1] !== 'b';
+  return steps.map((s, i) => {
+    const label = whiteToMove ? `${n}. ${s.san}` : (i === 0 ? `${n}... ${s.san}` : s.san);
+    if (!whiteToMove) n += 1;
+    whiteToMove = !whiteToMove;
+    return { ...s, label };
+  });
+}
+
+function chips(group, fen, steps, withStart) {
+  const items = labelled(fen, steps);
+  const on = (k) => (view.src === group && view.k === k ? ' is-on' : '');
+  return `<ol class="op-line" aria-label="${group === 'usual' ? 'Your usual line' : 'The engine line'}">
+    ${withStart ? `<li><button type="button" class="op-chip${on(0)}" data-src="${group}" data-k="0" aria-pressed="${view.src === group && view.k === 0}">${withStart}</button></li>` : ''}
+    ${items.map((m, i) => `<li><button type="button" class="op-chip t-mono${on(i + 1)}" data-src="${group}" data-k="${i + 1}" aria-pressed="${view.src === group && view.k === i + 1}">${esc(m.label)}</button></li>`).join('')}</ol>`;
+}
+
+// ---------------------------------------------------------------- panel
+
+function figures(o) {
+  const ev = o.eval.pawns === null ? '<dd>\u2014</dd><small>not in the saved records</small>' : `<dd class="t-mono">${signed(o.eval.pawns)}</dd><small>${o.eval.from === o.games ? 'for you, all games' : `for you, ${o.eval.from} of ${o.games} games`}</small>`;
+  return `<dl class="op-figures">
+    <div class="op-figure"><dt>Games</dt><dd class="t-mono">${o.games}</dd><small>${o.scored ? `${o.wins} won, ${o.draws} drawn, ${o.losses} lost` : 'no results'}</small></div>
+    <div class="op-figure"><dt>Score</dt><dd class="t-mono">${o.score === null ? '\u2014' : pct(o.score)}</dd><small>${o.scored ? `${plural(o.scored, 'game')} with a result` : 'unfinished games'}</small></div>
+    <div class="op-figure"><dt>On leaving the line</dt>${ev}</div></dl>`;
+}
+
+function usualHtml() {
+  const { steps, followed } = model;
+  if (!steps.length) return '<p class="op-text">Your games here share no first move yet, so there is no usual line.</p>';
+  const all = sel.games_list.length;
+  return `<p class="op-text">${followed === all ? `All ${plural(all, 'game')} followed these moves.` : `${followed} of ${plural(all, 'game')} followed these moves; the rest left them earlier.`} Press a move to see the position.</p>${chips('usual', START, steps, 'Start')}`;
+}
+
+function wrongHtml() {
+  const { spot, target } = model;
+  const san = (uci) => spellLine(target.fen, [uci])[0]?.san || uci;
+  let head;
+  let body;
+  if (spot) {
+    const dropPts = Math.round(spot.record.drop * 100);
+    head = 'Where it goes wrong';
+    body = `<p class="op-text">${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`;
+  } else {
+    head = 'What to play next';
+    body = `<p class="op-text">None of your games here had a flagged move or a big drop before move 15. The engine looks at the end of your usual line.</p>`;
+  }
+  let engineHtml;
+  if (eng.state === 'working') engineHtml = '<p class="op-status op-working" role="status">The engine is looking for the best line.</p>';
+  else if (eng.state === 'none') engineHtml = '<p class="op-status" role="status">The engine is not available here, and there is no saved line for this position.</p>';
+  else if (eng.state === 'failed') engineHtml = '<p class="op-status is-bad" role="status">The engine could not search this position.</p>';
+  else if (eng.state === 'ready' || eng.state === 'saved') {
+    const line = spellLine(target.fen, eng.line);
+    const bestSan = line[0] ? line[0].san : san(eng.best);
+    const lead = eng.same
+      ? `The engine agrees with <span class="t-mono">${esc(target.san)}</span>; its line continues:`
+      : target.played ? `The engine prefers <span class="t-mono">${esc(bestSan)}</span>. The line:` : `The engine's line from here:`;
+    engineHtml = `${eng.reason ? `<p class="op-text op-reason">${esc(eng.reason)}</p>` : ''}
+      <p class="op-text">${lead}</p>
+      ${chips('best', target.fen, line, target.played ? 'The position' : 'From here')}
+      <p class="op-status t-caption">${eng.state === 'ready' ? `Searched in your browser, ${NODES.toLocaleString('en-US')} nodes per move.` : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
+  } else engineHtml = '';
+  return `<h3 class="op-h3">${head}</h3>${body}${engineHtml}`;
+}
+
+function actionsHtml() {
+  if (practise) return practiseHtml();
+  const canPractise = (eng.state === 'ready' || eng.state === 'saved') && spellLine(model.target.fen, eng.line).length > 0;
+  const play = `play.html?fen=${encodeURIComponent(model.target.fen)}&side=${color}`;
+  return `<div class="op-actions">
+    <button type="button" class="btn btn--primary" data-act="practise" ${canPractise ? '' : 'disabled'}>Practise this line</button>
+    <a class="btn" href="${play}">Play it out from here</a></div>`;
+}
+
+function practiseHtml() {
+  const mineTotal = practise.total;
+  const n = Math.min(practise.found + 1, mineTotal);
+  return `<div class="op-practise">
+    <h3 class="op-h3">Practise this line</h3>
+    <p class="op-text" id="pr-text">${practise.done ? '' : `Find your move ${n} of ${mineTotal}. Move a piece on the board.`}</p>
+    <p class="op-status" id="pr-status" role="status"></p>
+    <div class="op-actions">
+      <button type="button" class="btn" data-act="hint" ${practise.done ? 'disabled' : ''}>Hint</button>
+      <button type="button" class="btn" data-act="again">Start again</button>
+      <button type="button" class="btn btn--ghost" data-act="stop">Stop practising</button></div>
+    <p class="op-keys t-caption">Keys: <kbd>Esc</kbd> stops practising.</p></div>`;
+}
+
+function renderPanel() {
+  const o = sel;
+  const name = o.family ? `${o.family}: ${o.name}` : o.name;
+  $('#panel').innerHTML = `
+    <div><p class="t-overline op-over">${COLOR[o.color]} \u00b7 <span class="t-mono">${esc(o.eco)}</span></p>
+    <h2 class="op-name-h">${esc(name)}</h2></div>
+    ${figures(o)}
+    <section class="op-sec" aria-labelledby="h-usual"><h3 class="op-h3" id="h-usual">Your usual line</h3><div id="usual">${usualHtml()}</div></section>
+    <section class="op-sec" id="wrong">${wrongHtml()}</section>
+    <div id="actions">${actionsHtml()}</div>`;
+}
+
+function renderWrong() {
+  $('#wrong').innerHTML = wrongHtml();
+  $('#usual').innerHTML = usualHtml();
+  $('#actions').innerHTML = actionsHtml();
+}
+
+// ---------------------------------------------------------------- the board
+
+function setView(src, k, { animate = true } = {}) {
+  view = { src, k };
+  marks.clear({ fade: false });
+  const t = model.target;
+  let caption = '';
+  const opts = (last) => ({ animate: animate && !prefersReduced(), lastMove: last ? [last.from, last.to] : null });
+  if (src === 'usual') {
+    const s = k ? model.steps[k - 1] : null;
+    board.setPosition(s ? s.fen : START, opts(s));
+    const l = k ? labelled(START, model.steps)[k - 1].label : 'Start position';
+    caption = k ? `Your usual line, after ${l}.` : 'Start position.';
+  } else {
+    const line = eng.line ? spellLine(t.fen, eng.line) : [];
+    const s = k ? line[k - 1] : null;
+    board.setPosition(s ? s.fen : t.fen, opts(s));
+    if (!k) {
+      const arrows = [];
+      const best = eng.best || t.savedBest;
+      if (t.played) {
+        const p = parseUci(t.played);
+        arrows.push({ from: p.from, to: p.to, color: 'red' });
+      }
+      if (best && best !== t.played) {
+        const b = parseUci(best);
+        arrows.push({ from: b.from, to: b.to, color: 'green' });
+      }
+      marks.set(arrows);
+      caption = t.played ? `Move ${t.moveNumber}: you played ${t.san} (red)${best && best !== t.played ? `; the engine prefers ${spellLine(t.fen, [best])[0]?.san || best} (green)` : ''}.` : 'The end of your usual line.';
+    } else caption = `The engine line, after ${labelled(t.fen, line)[k - 1].label}.`;
+  }
+  $('#caption').textContent = caption;
+  for (const b of document.querySelectorAll('.op-chip')) {
+    const on = b.dataset.src === src && Number(b.dataset.k) === k;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+
+// ---------------------------------------------------------------- the engine's line for the opening
+
+async function lineFor(t) {
+  const key = `${t.fen}|${t.played || ''}`;
+  if (cache.has(key)) return cache.get(key);
+  let out;
+  if (!engine) {
+    if (t.savedLine && t.savedLine.length) {
+      const saved = savedGaps.find((p) => p.record.fen === t.fen && p.record.move === t.played);
+      out = { state: 'saved', best: t.savedBest, line: t.savedLine, reason: saved ? saved.gap.reason : null, same: false };
+    } else out = { state: 'none' };
+    return out; // not cached: the engine may still arrive
+  }
+  try {
+    let r = t.played ? await explainMove(engine, { fen: t.fen, played: t.played, san: t.san, ply: t.ply, moveNumber: t.moveNumber }, { nodes: NODES }) : null;
+    let same = false;
+    if (!r) {
+      same = !!t.played;
+      const b = await bestLine(engine, t.fen, { nodes: NODES });
+      r = b ? { best: b.best, line: b.line, reason: null } : null;
+    }
+    out = r ? { state: 'ready', best: r.best, line: r.line, reason: r.reason || null, same } : { state: 'none' };
+  } catch {
+    out = { state: 'failed' };
+  }
+  cache.set(key, out);
+  return out;
+}
+
+async function loadLine() {
+  const mine = ++token;
+  eng = { state: 'working' };
+  renderWrong();
+  await engineReady;
+  const t = model.target;
+  const result = await lineFor(t);
+  if (mine !== token) return;
+  eng = result;
+  renderWrong();
+  if (view.src === 'best') setView('best', view.k, { animate: false });
+}
+
+// ---------------------------------------------------------------- practising
+
+function stopPractise({ keepBoard = false } = {}) {
+  clearTimeout(timer);
+  timer = null;
+  if (!practise) return;
+  practise = null;
+  board.setMovableColor('none');
+  if (!keepBoard) setView('best', 0, { animate: false });
+  $('#actions').innerHTML = actionsHtml();
+}
+
+function say(text, bad = false) {
+  const el = $('#pr-status');
+  if (el) { el.textContent = text; el.className = `op-status${bad ? ' is-bad' : ''}`; }
+}
+
+function startPractise() {
+  const t = model.target;
+  practise = createPractise({ fen: t.fen, line: eng.line, color });
+  view = { src: 'practise', k: 0 };
+  marks.clear({ fade: false });
+  board.setPosition(t.fen, { animate: false });
+  $('#caption').textContent = 'Practising: find each of your moves.';
+  $('#actions').innerHTML = actionsHtml();
+  advance();
+  $('#actions [data-act=hint]')?.focus({ preventScroll: true });
+}
+
+/** Play the other side's moves until it is the player's turn, or the line ends. */
+function advance() {
+  if (!practise) return;
+  if (practise.done) return finishPractise();
+  if (practise.isMine) {
+    board.setMovableColor(color);
+    $('#pr-text').textContent = `Find your move ${Math.min(practise.found + 1, practise.total)} of ${practise.total}. Move a piece on the board.`;
+    return;
+  }
+  board.setMovableColor('none');
+  const mine = token;
+  timer = setTimeout(() => {
+    if (!practise || mine !== token) return;
+    const s = practise.reply();
+    if (s) board.setPosition(s.fen, { animate: !prefersReduced(), lastMove: [s.from, s.to] });
+    advance();
+  }, prefersReduced() ? 0 : 500);
+}
+
+function finishPractise() {
+  board.setMovableColor('none');
+  $('#pr-text').textContent = `You found all ${plural(practise.total, 'move')} of the line.`;
+  say('Done. Start again, or play it out from here.');
+  $('#actions [data-act=hint]').disabled = true;
+}
+
+function onUserMove(m) {
+  if (!practise || !practise.isMine) return;
+  const uci = m.from + m.to + (m.promotion || '');
+  const r = practise.submit(uci);
+  if (!r.ok) {
+    board.undo();
+    marks.clear({ fade: false });
+    say('That is not the move in this line. Try again, or ask for a hint.', true);
+    return;
+  }
+  marks.clear({ fade: false });
+  say('');
+  advance();
+}
+
+function onHint() {
+  const h = practise && practise.hint();
+  if (!h) return;
+  marks.set(h.arrow ? [{ from: h.arrow.from, to: h.arrow.to, color: 'blue' }] : [{ square: h.square, color: 'blue' }]);
+  say(h.text);
+}
+
+// ---------------------------------------------------------------- selecting
+
+function select(o, { focus = false } = {}) {
+  stopPractise({ keepBoard: true });
+  clearTimeout(timer);
+  sel = o;
+  color = o.color;
+  model = modelOf(o);
+  eng = { state: 'idle' };
+  board.setOrientation(color);
+  renderTree();
+  renderPanel();
+  view = { src: 'usual', k: 0 };
+  const last = model.steps.length;
+  if (last) setView('usual', last, { animate: false }); else setView('usual', 0, { animate: false });
+  loadLine();
+  if (focus) {
+    const d = $('#detail');
+    if (matchMedia(NARROW).matches) d.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' });
+    d.focus({ preventScroll: true });
+  }
+}
+
+function defaultFor(c) {
+  const list = rep[c].families;
+  return list.find((f) => f.costliest) || list[0] || null;
+}
+
+function selectColor(c) {
+  color = c;
+  const o = defaultFor(c);
+  if (o) { history.replaceState(null, '', `#${o.id}`); select(o); return; }
+  stopPractise({ keepBoard: true });
+  sel = null;
+  renderTree();
+  $('#panel').innerHTML = `<p class="op-text">None of the games analysed was played as ${COLOR[c]}, so there is no repertoire to show here.</p>`;
+  board.setOrientation(c);
+  board.setPosition(START, { animate: false });
+  $('#caption').textContent = '';
+}
+
+function fromHash() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  return id ? findOpening(rep, id) : null;
+}
+
+// ---------------------------------------------------------------- events
+
+$('#colours').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-color]');
+  if (b && b.dataset.color !== color) selectColor(b.dataset.color);
+});
+
+$('#panel').addEventListener('click', (e) => {
+  const chip = e.target.closest('.op-chip');
+  if (chip) {
+    stopPractise({ keepBoard: true });
+    setView(chip.dataset.src, Number(chip.dataset.k));
+    chip.focus({ preventScroll: true });
+    return;
+  }
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'practise') startPractise();
+  else if (act === 'hint') onHint();
+  else if (act === 'again') { practise.restart(); marks.clear({ fade: false }); board.setPosition(model.target.fen, { animate: false }); advance(); }
+  else if (act === 'stop') { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && practise) { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
+});
+
+window.addEventListener('hashchange', () => {
+  const o = fromHash();
+  if (o && (!sel || o.id !== sel.id)) select(o, { focus: true });
+});
+
+// ---------------------------------------------------------------- start
+
+const first = fromHash() || defaultFor('white') || defaultFor('black');
+if (first) select(first);
+else {
+  renderTree();
+  $('#panel').innerHTML = '<p class="op-text">There are no games to read openings from yet. Analyse your games on the start page.</p>';
+  board.setPosition(START, { animate: false });
+}
