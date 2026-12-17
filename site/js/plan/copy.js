@@ -6,7 +6,19 @@
 //   * plain counts, "in N of 100 games", never a forecast;
 //   * the three exercise types keep the names the practice pages use.
 
+import { GAPS, UNITS } from '../report/copy.js';
+
 export const PLAN_DAYS = 14;
+
+/**
+ * The gap's figure as the report counts it: per 100 games, or per 100 games in
+ * which the player was winning (UNITS in the report's copy). One wording for
+ * both so the two pages never disagree.
+ */
+export function compareLine(g, nextBand) {
+  const unit = UNITS[GAPS[g.type].unit];
+  return `${unit.yours(g.you, 100)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
+}
 
 /** The three exercise types, easiest first. ``level`` orders them. */
 export const KINDS = {
@@ -57,7 +69,7 @@ export const RESCAN = {
   lead: (date) => `On ${date}, import your games again. This is how you will see whether a gap got smaller.`,
   steps: [
     'We read your newest games and count the gaps the same way, with the same engine and the same rules.',
-    'Each gap is shown next to the figure it had in this report, in games in 100.',
+    'Each gap is shown next to the figure it had in this report, counted per 100 games (for a won-position gap, per 100 games in which you were winning).',
     'A lower figure is a smaller gap. A figure from fewer than 30 games is an early signal, not a result.',
   ],
   caution: 'Practice helps, but how many rating points it is worth cannot be known in advance, and games vary a lot from one fortnight to the next. We will tell you what changed, nothing more.',

@@ -3,7 +3,7 @@
  *
  * Uses only the tokens in tokens.css and the rules in docs/site/design.md.
  * Load after tokens.css, base.css and shell.css (header, footer and theme
- * button come from the shell). One column, like the report: today's session
+ * button come from the shell). One column on a phone, two from 1040 px: today's session
  * first and largest, the whole plan below it as quiet rows, the re-scan last.
  * Nothing animates on load; a tick changes colour only.
  */
@@ -18,6 +18,24 @@
 }
 
 .plan > * { max-width: var(--col); }
+.plan > .p-layout { max-width: none; }
+
+.p-side, .p-gaps { min-width: 0; }
+.p-side .today { max-width: var(--col); }
+
+/* Wide screens: the intro and today's session on the left, the whole plan
+   beside them. The left column stays in view while the list scrolls. */
+@media (min-width: 1040px) {
+  .plan > .p-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--space-16);
+    align-items: start;
+  }
+  .p-side { position: sticky; top: var(--space-6); }
+  .plan .p-gaps { margin-top: 0; }
+  .plan > .rescan { max-width: none; margin-top: var(--space-16); }
+}
 
 .skip {
   position: absolute;

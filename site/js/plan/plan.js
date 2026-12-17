@@ -8,9 +8,9 @@
 
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
 import { SAMPLE } from '../report/sample.js';
-import { EARLY_GAMES } from '../report/copy.js';
+import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
 import { buildPlan, todaySession, tally, isIsoDate } from './build.js';
-import { KINDS, GOALS, RESCAN } from './copy.js';
+import { KINDS, GOALS, RESCAN, compareLine } from './copy.js';
 import { createProgress, browserStorage } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
@@ -153,7 +153,7 @@ function gapBlock(g) {
   const h = el('h3', 'g-name', g.name);
   h.id = `g-${g.type}`;
   text.append(h);
-  text.append(el('p', 'g-compare', `Showed up in ${g.you} of 100 of your games. Players at ${plan.player.nextBand}: ${g.next}.`));
+  text.append(el('p', 'g-compare', compareLine(g, plan.player.nextBand)));
 
   const prog = el('div', 'g-prog');
   const pips = el('span', 'pips');
@@ -246,7 +246,7 @@ function render() {
   base.append(el('p', 'rs-base-h t-overline', `Where you start (${niceShort(plan.start)})`));
   const dl = el('dl', 'rs-list');
   for (const g of plan.gaps) {
-    const unit = g.type === 'threw_away_win' ? 'wins in 100' : 'games in 100';
+    const unit = UNITS[GAPS[g.type].unit].axis;
     const wrap = el('div');
     wrap.append(el('dt', '', g.short));
     const dd = el('dd', 't-num');
