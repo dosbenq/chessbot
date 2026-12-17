@@ -66,3 +66,12 @@ test('choosing: nearest the target, nothing more than 400 below the band unless 
   // a puzzle exactly 400 below is allowed; ties go to the easier one
   assert.deepEqual(choose([{ id: 'a', rating: 1400 }, { id: 'b', rating: 1600 }], b).map((p) => p.id), ['a', 'b']);
 });
+
+test('with no rating of the player\'s own there is no floor: the default band hides nothing', () => {
+  const b = newBand({});
+  assert.equal(b.fromPlayer, false);
+  assert.equal(floorOf(b), 0);
+  const ps = [700, 1050, 1100, 1500, 2100].map((rating, i) => ({ id: `p${i}`, rating }));
+  assert.equal(choose(ps, b).length, 5);
+  assert.equal(choose(ps, newBand({ rating: 1500 })).length, 3); // a player's rating still has the 400 floor
+});

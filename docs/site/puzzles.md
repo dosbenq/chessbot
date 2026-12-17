@@ -64,10 +64,16 @@ uv run python scripts/build_puzzles.py lichess_db_puzzle.csv --out site/data/puz
 zstdcat lichess_db_puzzle.csv.zst | uv run python scripts/build_puzzles.py - --out site/data/puzzles
 ```
 
-It writes `puzzles-<gap>.json` for the six gaps into the folder (`site/data/` is
-git-ignored, so the built files are not committed) and prints how many rows it left
+It writes `puzzles-<gap>.json` for the six gaps into the folder and prints how many rows it left
 out and why. Options: `--min-rating` (600), `--max-rating` (2800), `--band-width` (200),
 `--per-band` (20), `--budget-bytes` (2000000; the script fails when the files are larger), `--min-popularity` (80), `--min-plays` (100). The page then uses the files by default. The same input always gives the same files.
+
+`site/data/` is git-ignored (see #256), so commit the built files with `git add -f`,
+as the sample is tracked, or the site keeps serving only the small 800 to 1500 sample:
+
+```sh
+git add -f site/data/puzzles/*.json
+```
 
 ### Which puzzles a gap gets
 
@@ -127,11 +133,14 @@ rating-band data, and using the engine to accept other good moves in own-mistake
   clean and down 50 after two misses in a row (a wrong move, a hint or a shown move
   is a miss), staying inside the band. Lichess puzzles only; the rest of the set is
   chosen again for the new target after each puzzle. `band.js`.
-* **Easier / Harder** moves the whole band by 100 (at most 800 either way). The nudge
-  and the climb are kept in `localStorage` (`gf-puzzle-nudge`, `gf-puzzle-climb`).
+* **Easier / Harder** moves the whole band by 100 (at most 800 either way). It is
+  shown for Lichess puzzles only: positions from your own games are ranked by how hard
+  they are, which the control does not change. The nudge and the climb are kept in `localStorage` (`gf-puzzle-nudge`, `gf-puzzle-climb`).
 * **Floor:** no puzzle more than 400 below the band's bottom is shown; an easier nudge
-  lowers the band and so the floor with it. With no built files the small sample may
+  lowers the band and so the floor with it. A visitor with no rating gets no floor (the
+  default band is only a guess). The count next to each gap is the number in range. With no built files the small sample may
   have nothing in range, and the page says so.
 * **Your games:** ranked and labelled by `rank.js` from what was checked: length of
-  the engine's line, whether its move is a capture or check, and the size of the
-  swing. "Quick check" or "Harder"; quick checks first up to 1600, harder first above.
+  how soon the engine's line pays off (the first ply at which the mover is ahead in
+  material or mates; never within the line counts as hardest), whether its move is a
+  capture or check, and the size of the swing. "Quick check" or "Harder"; quick checks first up to 1600, harder first above.

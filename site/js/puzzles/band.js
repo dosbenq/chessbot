@@ -70,10 +70,12 @@ export function bandOf(b) {
 /**
  * The lowest puzzle rating that may be shown. 400 below the band, but if the
  * player asked for easier the band has already moved down and the floor moves
- * with it, so an "easier" choice is honoured rather than filtered away.
+ * with it, so an "easier" choice is honoured rather than filtered away. With
+ * no rating of the player's own the band is only a default guess, so there is
+ * no floor: nothing is hidden, the nearest puzzles simply come first.
  */
 export function floorOf(b) {
-  return bandOf(b).low - FLOOR_BELOW;
+  return b.fromPlayer ? bandOf(b).low - FLOOR_BELOW : 0;
 }
 
 /** After a puzzle: ``solved`` true for clean, false for a miss (a wrong move, hint or shown move). */

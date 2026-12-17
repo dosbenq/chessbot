@@ -190,3 +190,31 @@ test('a 1000 player: own positions lead with the quick checks', { skip }, async 
   assert.match(await page.locator('.pz-tags').textContent(), /Quick check/);
   await ctx.close();
 });
+
+test('no stored rating: every gap has Lichess puzzles from the sample, and the counts match what is shown', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=lichess&motion=reduce');
+  assert.equal(await page.locator('#stage').isVisible(), true);
+  for (const gap of ['hung_piece', 'missed_tactic', 'threw_away_win', 'time_trouble', 'opening_trouble', 'king_safety']) {
+    await page.click(`#pick-gap [data-gap=${gap}]`);
+    await page.waitForFunction((g) => document.querySelector(`#pick-gap [data-gap=${g}]`).getAttribute('aria-pressed') === 'true', gap);
+    assert.equal(await page.locator('#empty').isVisible(), false, `${gap} has puzzles`);
+  }
+  await ctx.close();
+});
+
+test('the gap counts agree with the empty state for a 2000 player', { skip }, async () => {
+  const { ctx, page } = await open('gap=missed_tactic&source=lichess&motion=reduce', { results: withRating(2000) });
+  await page.waitForSelector('#empty:not([hidden])');
+  assert.equal(await page.locator('#pick-gap [data-gap=missed_tactic] .pz-gap-n').textContent(), '0');
+  assert.equal(await page.locator('#pick-gap [data-gap=missed_tactic]').evaluate((e) => e.classList.contains('is-none')), true);
+  await ctx.close();
+});
+
+test('the level control is shown for Lichess puzzles and hidden for your own games', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=own&motion=reduce', { results: withRating(1500) });
+  assert.equal(await page.locator('#band').isVisible(), false);
+  await page.click('#pick-source [data-source=lichess]');
+  await page.waitForFunction(() => !document.querySelector('#band').hidden);
+  assert.equal(await page.locator('#band-easier').isVisible(), true);
+  await ctx.close();
+});

@@ -470,7 +470,7 @@ async function renderPicker() {
   for (const b of box.children) {
     const on = b.dataset.gap === S.gap;
     b.setAttribute('aria-pressed', String(on));
-    const n = S.source === 'own' ? S.data.own(b.dataset.gap).length : (await S.data.lichess(b.dataset.gap)).puzzles.length;
+    const n = S.source === 'own' ? S.data.own(b.dataset.gap).length : choose((await S.data.lichess(b.dataset.gap)).puzzles, S.b).length;
     b.querySelector('.pz-gap-n').textContent = String(n);
     b.classList.toggle('is-none', n === 0);
     b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short}, ${n} ${n === 1 ? 'puzzle' : 'puzzles'}`);
@@ -482,6 +482,8 @@ async function renderPicker() {
 
 function renderBand() {
   const { low, high, target } = bandOf(S.b);
+  // The level only orders Lichess puzzles; own positions are ranked by how hard they are, so the control is not shown for them.
+  $('#band').hidden = S.source === 'own';
   $('#band-range').textContent = `${low} to ${high}`;
   const where = params.band ? 'the address of this page' : S.b.fromPlayer ? ratingSource(stored.state === 'real' ? stored.results : null) : 'a typical player, since no rating was found';
   const moved = S.b.nudge === 0 ? '' : ` ${Math.abs(S.b.nudge)} ${S.b.nudge < 0 ? 'easier' : 'harder'} than that.`;
