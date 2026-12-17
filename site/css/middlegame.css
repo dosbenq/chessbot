@@ -1,0 +1,110 @@
+/*
+ * What loses you games, #242 (story CB-31).
+ * Uses only the tokens in tokens.css and the rules in docs/site/design.md.
+ * Load after tokens.css, base.css, board.css and arrows.css. Nothing animates on load.
+ */
+
+[hidden] { display: none !important; }
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: var(--z-popover);
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+.skip:focus-visible { transform: none; }
+
+.mg {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-10) var(--space-12);
+}
+
+.mg-kicker { color: var(--ink-muted); }
+.mg-title {
+  font-size: var(--text-5xl);
+  line-height: var(--leading-5xl);
+  letter-spacing: var(--tracking-display);
+  font-stretch: 88%;
+  text-wrap: balance;
+  margin-top: var(--space-2);
+}
+.mg-lead { margin-top: var(--space-6); max-width: calc(var(--space-16) * 9); text-wrap: pretty; }
+.mg-note { margin-top: var(--space-4); max-width: var(--prose-max); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+
+.mg-h2 { font-size: var(--text-2xl); line-height: var(--leading-2xl); margin-top: var(--space-12); margin-bottom: var(--space-6); }
+.mg-h3 { font-size: var(--text-xl); line-height: var(--leading-xl); margin-top: var(--space-1); }
+.mg-sub { margin: calc(var(--space-4) * -1) 0 var(--space-6); color: var(--ink-muted); }
+
+/* ------------------------------------------------------------------ themes */
+
+.mg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-6); }
+
+.mg-theme {
+  --pic: min(calc(var(--space-16) * 6), 100%);
+  display: grid;
+  grid-template-columns: minmax(0, var(--pic)) minmax(0, 1fr);
+  gap: var(--space-8);
+  padding: var(--space-6);
+  scroll-margin-top: var(--space-6);
+}
+.mg-theme:target { border-color: var(--accent); }
+
+.mg-board-col { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
+.mg-board { width: 100%; }
+.mg-seg { justify-self: start; max-width: 100%; }
+
+.mg-text { min-width: 0; display: grid; gap: var(--space-3); align-content: start; }
+.mg-rank { color: var(--ink-muted); }
+.mg-cost { color: var(--ink); }
+.mg-what, .mg-habit { color: var(--ink-muted); max-width: var(--prose-max); text-wrap: pretty; }
+.mg-habit b { color: var(--ink); font-weight: var(--weight-semibold); }
+
+.mg-bar { height: var(--space-1); border-radius: var(--radius-pill); background: var(--surface-sunken); overflow: hidden; max-width: calc(var(--space-16) * 5); }
+.mg-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+
+.mg-example {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--divider);
+}
+.mg-reason { max-width: var(--prose-max); text-wrap: pretty; }
+.mg-meta { color: var(--ink-muted); }
+.mg-meta b { color: var(--ink); font-weight: var(--weight-semibold); }
+.mg-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mg-pager { display: flex; align-items: center; gap: var(--space-2); }
+.mg-pager .t-caption { min-width: calc(var(--space-16) * 2); text-align: center; color: var(--ink-muted); }
+
+.mg-empty { padding: var(--space-6); color: var(--ink-muted); }
+
+/* --------------------------------------------------------------- lost games */
+
+.mg-rows { list-style: none; margin: 0; padding: 0; border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
+.mg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-4) var(--space-5);
+}
+.mg-row + .mg-row { border-top: var(--border-width) solid var(--divider); }
+.mg-row-game { font-weight: var(--weight-medium); }
+.mg-row-main { display: grid; gap: var(--space-1); }
+.mg-row-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mg-row-tags a.tag { text-decoration: none; }
+
+.mg-foot { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-10) var(--space-10); color: var(--ink-subtle); }
+
+/* ------------------------------------------------------------------- phone */
+
+@media (max-width: 860px) {
+  .mg { padding: var(--space-6) var(--space-4) var(--space-10); }
+  .mg-foot { padding: 0 var(--space-4) var(--space-8); }
+  .mg-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .mg-theme { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); gap: var(--space-5); }
+  .mg-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .mg-row-go { justify-self: start; }
+}

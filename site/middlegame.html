@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<!--
+  What loses you games: the middlegame stage of the learning path (#242, story CB-31).
+
+  Ranks four middlegame causes (optimistic attacks, hanging pieces, unsound
+  sacrifices, king safety) by the lost games they ended, shows the player's worst
+  examples on a board (before, your move, the refutation) and the decisive mistake
+  of every lost game, with links to practise.
+
+  ES modules do not load from file:// URLs. Serve the site folder over HTTP:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/middlegame.html
+
+  Query parameters:
+      theme=light|dark, board=stone|tide, motion=full|reduce
+
+  Reads the stored results of the start page; without them it shows sample data and says so.
+  Nothing here makes a network request.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>What loses you games</title>
+<meta name="description" content="The middlegame habits that cost you games: optimistic attacks, hanging pieces, unsound sacrifices and king safety, with your own examples.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/middlegame.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
+<link rel="modulepreload" href="js/middlegame/middlegame.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#themes">Skip to the themes</a>
+
+<header id="site-header" class="top">
+</header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: 'practice' });
+</script>
+
+<main id="main" class="mg">
+  <section class="mg-head" aria-labelledby="mg-title">
+    <p class="t-overline mg-kicker">Middlegame · <span class="t-mono" id="who"></span></p>
+    <h1 class="mg-title" id="mg-title">What loses you games</h1>
+    <p class="t-lead mg-lead" id="lead"></p>
+    <p class="mg-note" id="source-note"></p>
+  </section>
+
+  <section aria-labelledby="themes-title" id="themes" tabindex="-1">
+    <h2 class="mg-h2" id="themes-title">The causes, most costly first</h2>
+    <ol class="mg-list" id="theme-list" role="list"></ol>
+  </section>
+
+  <section class="mg-games" aria-labelledby="games-title">
+    <h2 class="mg-h2" id="games-title">The decisive mistake of each lost game</h2>
+    <p class="mg-sub" id="games-sub"></p>
+    <ol class="mg-rows" id="game-list" role="list"></ol>
+  </section>
+</main>
+
+<footer class="mg-foot">
+  <p class="t-caption">Every sentence about a move states only what was checked on the board. Not affiliated with chess.com or Lichess.</p>
+</footer>
+
+<script type="module" src="js/middlegame/middlegame.js"></script>
+</body>
+</html>
