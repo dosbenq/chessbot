@@ -65,8 +65,8 @@ export const FOCUS = {
 };
 
 export const RESCAN = {
-  title: 'Re-scan in two weeks',
-  lead: (date) => `On ${date}, import your games again. This is how you will see whether a gap got smaller.`,
+  title: 'Re-scan when the path is done',
+  lead: (when) => `${when}, import your games again. This is how you will see whether a gap got smaller.`,
   steps: [
     'We read your newest games and count the gaps the same way, with the same engine and the same rules.',
     'Each gap is shown next to the figure it had in this report, counted per 100 games (for a won-position gap, per 100 games in which you were winning).',
@@ -74,3 +74,17 @@ export const RESCAN = {
   ],
   caution: 'Practice helps, but how many rating points it is worth cannot be known in advance, and games vary a lot from one fortnight to the next. We will tell you what changed, nothing more.',
 };
+
+/**
+ * The three courses as the path names them. A lost game counts towards the
+ * phase of its single biggest drop in expected score: the opening up to a
+ * move number, the endgame at or below a number of pieces other than kings and
+ * pawns, the middlegame otherwise.
+ */
+export const PHASES = {
+  openings: { title: 'Openings', short: 'Openings', untilMove: 10 },
+  middlegame: { title: 'Middlegame', short: 'Middlegame' },
+  endgames: { title: 'Endgames', short: 'Endgames', maxPieces: 6 },
+};
+
+export const PHASE_NOTE = 'A lost game counts towards the phase of its biggest single drop in expected score: the opening up to move 10, the endgame with six or fewer pieces besides kings and pawns, the middlegame between.';
