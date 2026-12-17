@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   START_FEN, looksLikeFen, readInput, withMove, moveRows, whiteScore, scoreText, barShare, scoreWords,
-  passFen, describeFact, describeFacts, dropWords, buildGame,
+  passFen, describeFact, describeFacts, dropWords, buildGame, scoreFor, expectedOf,
 } from '../helpers.js';
 import { runAnalysis, CachedEngine } from '../analysis.js';
 
@@ -150,4 +150,39 @@ test('CachedEngine answers the same question once', async () => {
   await engine.analyse({ fen: START_FEN, nodes: 10 });
   await engine.analyse({ fen: START_FEN, nodes: 20 });
   assert.equal(log.length, 2);
+});
+
+test('a checkmated position is scored as a win for the mating side', () => {
+  const white = { cp: null, mate: null, winner: 'white' };
+  const black = { cp: null, mate: null, winner: 'black' };
+  assert.equal(barShare(white), 100);
+  assert.equal(barShare(black), 0);
+  assert.equal(scoreText(white), '1-0');
+  assert.equal(scoreText(black), '0-1');
+  assert.equal(scoreWords(white), 'White has won.');
+  assert.equal(expectedOf(white, true), 1);
+  assert.equal(expectedOf(white, false), 0);
+  assert.equal(expectedOf(black, false), 1);
+  assert.equal(scoreText(scoreFor(white, false)), '0-1');
+});
+
+test('runAnalysis: a mate that is not the first choice is not a blunder', async () => {
+  // White to play Ra8#; the engine would rather play Rb8# (both mate).
+  const before = '6k1/5ppp/8/8/8/8/5PPP/RR4K1 w';
+  const table = { [before]: ['b1b8', 0, 1] };
+  const updates = [];
+  await runAnalysis({
+    engine: new CachedEngine(scripted(table)),
+    fen: 'R5k1/5ppp/8/8/8/8/5PPP/1R4K1 b - - 1 1',
+    previous: { fen: '6k1/5ppp/8/8/8/8/5PPP/RR4K1 w - - 0 1', move: 'a1a8' },
+    onUpdate: (u) => updates.push(u),
+  });
+  const best = updates.find((u) => u.type === 'best');
+  const why = updates.find((u) => u.type === 'why');
+  assert.equal(best.score.winner, 'white');
+  assert.equal(barShare(best.score), 100);
+  assert.equal(why.expectedBefore, 1);
+  assert.equal(why.expectedAfter, 1);
+  assert.equal(dropWords(why.expectedBefore - why.expectedAfter), null);
+  assert.equal(scoreText(why.after), '1-0');
 });

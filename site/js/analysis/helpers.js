@@ -108,6 +108,7 @@ export function whiteScore(result, turn) {
 
 /** The score as text: "+0.35", "-1.20", "M3" (white mates in 3), "-M2" (black mates in 2). */
 export function scoreText(score) {
+  if (score.winner) return score.winner === 'white' ? '1-0' : '0-1';
   if (score.mate !== null && score.mate !== undefined) return score.mate === 0 ? '0-1' : `${score.mate < 0 ? '-' : ''}M${Math.abs(score.mate)}`;
   const pawns = score.cp / 100;
   if (Math.abs(pawns) < 0.005) return '0.00';
@@ -116,12 +117,14 @@ export function scoreText(score) {
 
 /** Share of the bar that is white's, 0 to 100, from the logistic curve the gap finder uses. A mate fills the bar. */
 export function barShare(score) {
+  if (score.winner) return score.winner === 'white' ? 100 : 0;
   if (score.mate !== null && score.mate !== undefined) return score.mate > 0 ? 100 : 0;
   return Math.round(expected(score.cp) * 1000) / 10;
 }
 
 /** Plain words for the score, from white's point of view. */
 export function scoreWords(score) {
+  if (score.winner) return `${score.winner === 'white' ? 'White' : 'Black'} has won.`;
   if (score.mate !== null && score.mate !== undefined) {
     if (score.mate === 0) return 'Black has won.';
     return `${score.mate > 0 ? 'White' : 'Black'} mates in ${Math.abs(score.mate)}.`;
@@ -138,6 +141,7 @@ export function scoreWords(score) {
 /** The score for the side `color` (true: white): cp or mate, the other null. */
 export function scoreFor(score, color) {
   if (color === WHITE) return score;
+  if (score.winner) return { cp: null, mate: null, winner: score.winner === 'white' ? 'black' : 'white' };
   return { cp: score.cp === null ? null : -score.cp, mate: score.mate === null ? null : -score.mate };
 }
 
@@ -213,6 +217,7 @@ export function dropWords(drop) {
 
 /** The expected score (0 to 1) of `color` for an engine score from white's point of view. */
 export function expectedOf(score, color) {
+  if (score.winner) return (score.winner === 'white') === (color === WHITE) ? 1 : 0;
   const white = score.mate !== null && score.mate !== undefined ? (score.mate > 0 ? 1 : 0) : expected(score.cp);
   return color === WHITE ? white : 1 - white;
 }

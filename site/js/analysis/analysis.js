@@ -46,7 +46,10 @@ async function lookup(analyzer, fen, lineNodes) {
   return { board, evaluation, line };
 }
 
-const scoreOf = (evaluation) => ({ cp: evaluation.cp, mate: evaluation.mate });
+// A checkmated position has no cp and no mate; it carries the winner ('white' or 'black') instead.
+const scoreOf = (evaluation) => (evaluation.winner
+  ? { cp: null, mate: null, winner: evaluation.winner }
+  : { cp: evaluation.cp, mate: evaluation.mate });
 
 /** The engine's line as notation: "1. e4 e5 2. Nf3", from the position. */
 export function numberedLine(board, ucis) {
