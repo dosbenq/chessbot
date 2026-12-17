@@ -259,7 +259,7 @@ kbd {
 
 .rp-results li {
   display: grid;
-  grid-template-columns: var(--space-3) auto 1fr auto;
+  grid-template-columns: var(--space-3) var(--space-16) 1fr auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) 0;
@@ -267,7 +267,8 @@ kbd {
   font-size: var(--text-sm);
 }
 
-.rp-dot { position: static; width: var(--space-3); height: var(--space-3); margin: 0; }
+.rp-dot { position: static; border-radius: var(--radius-pill); border: 2px solid transparent; box-sizing: border-box; width: var(--space-3); height: var(--space-3); margin: 0; }
+.rp-dot.rp-mark--open { border-color: var(--accent); }
 .rp-res-gap { color: var(--ink-muted); }
 .rp-res-word { color: var(--ink-subtle); }
 
