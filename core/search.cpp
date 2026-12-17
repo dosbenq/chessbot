@@ -2,6 +2,8 @@
 
 #include "see.hpp"
 #include "endgame_scale.hpp"
+#include "stopwatch.hpp"
+#include "timeman.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -374,6 +376,9 @@ public:
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
+        timed_ = options.timed;
+        limits_ = {std::max<std::int64_t>(0, options.soft_ms), std::max<std::int64_t>(0, options.hard_ms)};
+        limits_.soft_ms = std::min(limits_.soft_ms, limits_.hard_ms);
         endgame_scale_ = options.endgame_scale;
         if (keys_.empty()) {
             keys_.push_back(board.key());
@@ -420,6 +425,9 @@ public:
             if (budget_spent()) {
                 break;
             }
+            if (timed_ && !another_iteration(result.move, root_moves.size())) {
+                break;
+            }
         }
         result.nodes = nodes_;
 #ifdef CORE_ORDER_STATS
@@ -462,6 +470,33 @@ private:
     std::array<PrevMove, max_ply + 4> prev_{};
     std::array<std::vector<std::int16_t>, 2> cont_; // [0]: one ply back, [1]: two plies back
     std::array<std::array<std::array<Move, 64>, 7>, 2> counters_{}; // [side][prev piece][prev to]
+
+    // ClockSearch (SearchOptions::timed). The clock is read in check_hard_limit() and another_iteration()
+    // and nowhere else; with the option off neither is ever called.
+    bool timed_ = false;
+    TimeLimits limits_;
+    Stopwatch watch_;
+    Move last_best_ = no_move;
+    int stable_ = -1; // iterations in a row with the same best move; -1 before the second one
+
+    std::int64_t elapsed_ms() const { return watch_.elapsed_ms(); }
+    // Called every 1,024 nodes: abandon the running iteration at the hard limit. The first
+    // iteration is never abandoned (can_abort_), so a move always comes back.
+    void check_hard_limit() const {
+        if (can_abort_ && elapsed_ms() >= limits_.hard_ms) {
+            throw AbortSearch{};
+        }
+    }
+    // After a completed iteration: start another? Not past the soft limit, and not when the
+    // position has one legal move (a forced move needs no thought).
+    bool another_iteration(Move best, std::size_t legal_moves) {
+        if (legal_moves <= 1) {
+            return false;
+        }
+        stable_ = last_best_ == no_move ? -1 : best == last_best_ ? std::max(stable_, 0) + 1 : 0;
+        last_best_ = best;
+        return elapsed_ms() < adjusted_soft_ms(limits_, stable_);
+    }
 
     // The node budget is read here and nowhere else.
     bool budget_spent() const {
@@ -507,6 +542,9 @@ private:
             throw AbortSearch{};
         }
         ++nodes_;
+        if (timed_ && (nodes_ & 1023) == 0) {
+            check_hard_limit();
+        }
     }
 
     static int history_index(Move move) {

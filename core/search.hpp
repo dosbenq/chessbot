@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include "board.hpp"
@@ -129,6 +130,14 @@ struct SearchOptions {
     // EndgameScale: the static evaluation is scaled towards 0 where the side it favours cannot or
     // can hardly win (core/endgame_scale.hpp). Off by default; with it off nothing changes.
     bool endgame_scale = false;
+    // ClockSearch ("Lichess mode", see AGENTS.md): the only place where the search reads a clock.
+    // Off by default; with it off the search is exactly what it was before it existed. When on, a
+    // steady clock is read every 1,024 nodes: the iteration that is running is abandoned at hard_ms
+    // after the search starts (the result is the best move of the last completed iteration; the
+    // first iteration always completes), and no iteration is started once soft_ms (adjusted by how
+    // stable the best move has been, see timeman.hpp) has passed. A node or depth limit still applies.
+    bool timed = false;
+    std::int64_t soft_ms = 0, hard_ms = 0;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

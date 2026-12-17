@@ -201,6 +201,10 @@ def test_timeman_files_do_not_read_a_clock():
         text = (REPO_ROOT / "core" / name).read_text()
         for forbidden in ("chrono", "<ctime>", "time.h", "gettimeofday"):
             assert forbidden not in text, name
+    # ClockSearch ("Lichess mode"): the only clock the search code can use is the Stopwatch, which lives in its
+    # own header, and only the search and the UCI front end include it.
+    includers = sorted(p.name for p in (REPO_ROOT / "core").glob("*.[ch]pp") if "stopwatch.hpp" in p.read_text())
+    assert includers == ["search.cpp"], includers
 
 
 # ---------------------------------------------------------------- build script

@@ -109,9 +109,34 @@ benchmark runs with warm positions and the first move of a game does not.
 | `Hash` | spin 0..4096 | 0 | 0: the reference transposition table (wiped when it holds 500,000 entries); above 0, a fixed table of that many MB, never wiped during a search |
 | `QsTt` | check | false | with `Hash` above 0: the capture search probes and stores the table too |
 | `EndgameScale` | check | false | the static evaluation (classic or network, where the search takes it) is scaled towards 0 when the side it favours cannot or can hardly win: no pawns and a small material edge, lone minor, two knights, wrong-coloured bishop with rook pawns, king and rook pawn against a king in the corner, opposite-coloured bishops (half), one pawn against a piece, and a mild pull as the halfmove clock rises; rules in `core/endgame_scale.hpp` |
+| `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
+
+### ClockSearch ("Lichess mode")
+
+Off by default; with it off nothing above changes (the same moves, scores and node counts). It exists for
+games played on a real clock, where a node budget wastes time or flags when the machine is busy. It is
+never used for a measurement or for any Elo or parity number, and `go depth` / `go nodes` are unaffected.
+
+With it on, `go wtime/btime/winc/binc [movestogo]` and `go movetime` run no benchmark and make no node
+budget. The search reads a steady clock every 1,024 nodes (the only place in the core that does) and uses
+two limits from `core/timeman.*`, counted from the moment `go` arrived (`limits ...` prints them):
+
+```
+avail = max(0, time_left - MoveOverhead)
+soft  = avail / (movestogo or 25) + 3/4 * increment
+hard  = min(5 * soft, 2/5 * avail)          soft = min(soft, hard)
+movetime T: soft = hard = max(0, T - MoveOverhead)
+```
+
+Iterative deepening starts no new iteration once `soft` has passed. `soft` is x1.5 when the best move
+changed in the last iteration and x0.7 when it has been the same for four iterations (never above
+`hard`). At `hard` the running iteration is abandoned and the best move of the last completed iteration is
+returned; the first iteration always completes. A position with one legal move is answered after the
+first iteration. An explicit `nodes` or `depth` in the same `go` still applies. At most 40% of the
+remaining time is ever planned, so a clock of one second or more does not flag.
 
 ### Shallow pruning and the check extension (issue 109, stage 2)
 
