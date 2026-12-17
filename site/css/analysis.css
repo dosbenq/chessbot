@@ -37,6 +37,7 @@
 .evalbar.is-flipped .evalbar-white { inset: 0 0 auto 0; }
 .evalbar.is-idle .evalbar-white { height: 50%; opacity: 0.5; }
 .evalbar-label {
+  display: none; /* the score is beside the board; the bar carries it for screen readers */
   position: absolute; left: 0; right: 0; text-align: center;
   font: var(--weight-semibold) 10px/1 var(--font-mono); letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums slashed-zero; writing-mode: horizontal-tb;
@@ -53,7 +54,7 @@
 
 /* ---- cards */
 .panel { display: grid; gap: var(--space-4); min-width: 0; }
-.panel .card { padding: var(--space-5); display: grid; gap: var(--space-4); min-width: 0; }
+.panel .card { padding: var(--space-5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .panel h2 {
   font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-semibold);
