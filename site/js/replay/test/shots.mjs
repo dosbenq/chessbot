@@ -39,7 +39,8 @@ async function play(page, uci) {
 }
 
 await mkdir(OUT, { recursive: true });
-const server = await serve();
+// SITE_URL lets a run use a server on a chosen port (the site must be served from site/).
+const server = process.env.SITE_URL ? { url: process.env.SITE_URL, close() {} } : await serve();
 const browser = await chromium.launch();
 for (const theme of ['light', 'dark']) {
   for (const [device, opts] of Object.entries(DEVICES)) {
@@ -88,6 +89,17 @@ for (const theme of ['light', 'dark']) {
     console.log(`${theme} ${device}`, problems.length ? problems : 'ok');
     await ctx.close();
   }
+}
+// The plan page's link (report game number, ply) opens a sample game at the moment (#228).
+{
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const m = game.moments[1];
+  await page.goto(`${server.url}replay.html?gap=${m.gap.label}&game=12&ply=${m.record.ply}`);
+  await page.waitForSelector('.rp-panel h2');
+  assert.doesNotMatch(await page.textContent('#panel'), /There is no game called/);
+  assert.match(await page.textContent('#panel'), /Find a better move/);
+  await ctx.close();
 }
 await browser.close();
 server.close();

@@ -406,7 +406,7 @@ loadEngine().then((e) => {
 
 // ---------------------------------------------------------------- start
 
-const startAt = Number(new URLSearchParams(location.search).get('moment'));
+const startAt = choice.jump ? choice.start + 1 : 0;
 showPly(0, false);
 if (startAt >= 1 && session.moments.length) {
   session.jump(startAt - 1);

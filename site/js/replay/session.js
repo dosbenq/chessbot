@@ -216,26 +216,60 @@ export function createSession({ game, gap = null, judge = recordedJudge } = {}) 
   return api;
 }
 
+/** Index (in the filtered moment list) of the moment whose ply is nearest ``ply``; ties go to the earlier. */
+export function nearestMoment(moments, ply) {
+  let best = 0;
+  moments.forEach((m, i) => {
+    if (Math.abs(m.ply - ply) < Math.abs(moments[best].ply - ply)) best = i;
+  });
+  return best;
+}
+
 /**
  * Pick the game and the gap from URL parameters:
- *   game=<id>   one of the games (default: the first that has a moment of the gap)
+ *   game=<id>   one of the sample games, or the report's game number (see below)
  *   gap=<type>  only the moments of this gap type
- *   moment=<n>  start at the n-th moment (1-based) of the filtered list
+ *   ply=<n>     start at the moment nearest this ply
+ *   moment=<n>  start at the n-th moment (1-based) of the filtered list (ply wins)
+ * The plan page links with the report's game number (``game=12&ply=10``), which
+ * is not one of our sample ids. For such a link the sample game that has the gap
+ * (and, if several do, a moment nearest the ply) is used (#228).
  * Returns {game, gap, start, problem}; ``problem`` is a short message or null.
  */
 export function chooseFromQuery(games, search) {
   const q = new URLSearchParams(search);
   const gap = q.get('gap') || null;
   const id = q.get('game');
+  const plyN = parseInt(q.get('ply'), 10);
+  const ply = Number.isInteger(plyN) && plyN >= 0 ? plyN : null;
   let game = null;
   let problem = null;
   if (id) {
     game = games.find((g) => g.id === id) || null;
-    if (!game) problem = `There is no game called ${id} in this set.`;
+    // A report game number (or any link that carries a ply) is the plan's contract: fall back politely.
+    if (!game && (/^\d+$/.test(id) || ply !== null)) {
+      const gap_ = games.filter((g) => listMoments(g, gap).length);
+      const dist = (g) => {
+        const ms = listMoments(g, gap);
+        return ply === null ? 0 : Math.abs(ms[nearestMoment(ms, ply)].ply - ply);
+      };
+      game = gap_.reduce((b, g) => (!b || dist(g) < dist(b) ? g : b), null);
+      if (!game) problem = gap ? 'No sample game has a flagged moment of that kind.' : 'No sample game has flagged moments.';
+    } else if (!game) {
+      problem = `There is no game called ${id} in this set.`;
+    }
   }
   if (!game && !problem) game = games.find((g) => listMoments(g, gap).length) || null;
   if (game && !listMoments(game, gap).length) problem = gap ? `This game has no flagged moment of that kind.` : 'This game has no flagged moments.';
-  const n = parseInt(q.get('moment'), 10);
-  const start = Number.isInteger(n) && n >= 1 ? n - 1 : 0;
-  return { game: problem ? null : game, gap, start, problem };
+  let start = 0;
+  if (game && !problem) {
+    const ms = listMoments(game, gap);
+    const n = parseInt(q.get('moment'), 10);
+    if (ply !== null) start = nearestMoment(ms, ply);
+    else if (Number.isInteger(n) && n >= 1) start = n - 1;
+  } else {
+    const n = parseInt(q.get('moment'), 10);
+    start = Number.isInteger(n) && n >= 1 ? n - 1 : 0;
+  }
+  return { game: problem ? null : game, gap, start, jump: ply !== null || Number.isInteger(parseInt(q.get('moment'), 10)), problem };
 }

@@ -20,21 +20,34 @@ function loadScript(src) {
   });
 }
 
-/** The judge for a given analyse(fen, nodes) function: accepts moves within MARGIN of the best. */
+/** Expected score for the mover after ``uci``, from a search of the position after it (the same kind of search for every move). */
+async function scoreAfter(analyse, fen, uci, nodes) {
+  const chess = new Chess(fen);
+  chess.move(parseUci(uci));
+  if (chess.isCheckmate()) return 1;
+  if (chess.isDraw() || chess.isStalemate()) return 0.5;
+  return 1 - expectedOf(await analyse(chess.fen(), nodes));
+}
+
+/**
+ * The judge for a given analyse(fen, nodes) function. Accepts the recorded best
+ * move and the engine's own best move always, and any other move whose score
+ * is within MARGIN of the best. Both sides of that comparison are searched the
+ * same way, in the position after the move, so they are comparable.
+ */
 export function makeJudge(analyse, nodes = NODES) {
   const roots = new Map();
+  const bars = new Map();
   return async function judge(moment, uci) {
-    const { fen } = moment.record;
+    const { fen, best: recorded } = moment.record;
     if (!roots.has(fen)) roots.set(fen, analyse(fen, nodes));
     const root = await roots.get(fen);
-    const best = expectedOf(root);
-    const chess = new Chess(fen);
-    chess.move(parseUci(uci));
-    let mine;
-    if (chess.isCheckmate()) mine = 1;
-    else if (chess.isDraw() || chess.isStalemate()) mine = 0.5;
-    else mine = 1 - expectedOf(await analyse(chess.fen(), nodes));
-    return { accepted: best - mine <= MARGIN, best: uci === root.bestmove, engine: true, expected: mine, bestExpected: best };
+    const isBest = uci === root.bestmove;
+    if (uci === recorded || isBest) return { accepted: true, best: true, engine: true };
+    if (!bars.has(fen)) bars.set(fen, scoreAfter(analyse, fen, root.bestmove || recorded, nodes));
+    const best = await bars.get(fen);
+    const mine = await scoreAfter(analyse, fen, uci, nodes);
+    return { accepted: best - mine <= MARGIN, best: false, engine: true, expected: mine, bestExpected: best };
   };
 }
 

@@ -130,23 +130,50 @@ test('jump goes straight to a moment', () => {
   assert.equal(s.phase, 'ask');
 });
 
-test('the engine judge accepts moves within the margin of the best, and only those', async () => {
+test('the engine judge compares like with like, and always accepts the best moves', async () => {
   const { Chess } = await import('../../../vendor/chess.js/chess.js');
   const rec = first().record;
   const legal = new Chess(rec.fen).moves({ verbose: true }).map((m) => m.from + m.to).filter((u) => u !== rec.move && u !== rec.best);
-  const [close, far] = legal;
-  // The root is +100 cp for the mover. After an answer the opponent's score is the negative of the answer's.
-  const after = new Map();
-  for (const [u, cp] of [[close, 95], [far, 40]]) {
-    const c = new Chess(rec.fen);
-    c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: 'q' });
-    after.set(c.fen(), cp);
-  }
-  const search = async (fen) => (fen === rec.fen ? { score: 100, mate: null, bestmove: rec.best } : { score: -after.get(fen), mate: null });
+  const [close, far, engineBest] = legal;
+  const childOf = (u) => { const c = new Chess(rec.fen); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: 'q' }); return c.fen(); };
+  // Scores of the position after each move, for the opponent to move (so the mover's value is the negative).
+  // The root search is deliberately deeper and far more optimistic (+300) than any child search: the bar must not use it.
+  const after = new Map([[childOf(rec.best), 100], [childOf(close), 55], [childOf(far), -40], [childOf(engineBest), 60]]);
+  const calls = [];
+  const search = async (fen) => {
+    calls.push(fen);
+    return fen === rec.fen ? { score: 300, mate: null, bestmove: engineBest } : { score: -after.get(fen), mate: null };
+  };
   const judge = makeJudge(search);
+  // The recorded best and the engine's own best are accepted whatever the child scores say.
+  assert.equal((await judge({ record: rec }, rec.best)).accepted, true);
+  assert.equal((await judge({ record: rec }, engineBest)).accepted, true);
+  // Others are judged against the engine's best move searched the same way as the answer (60 cp here; far is 100 cp worse).
   assert.equal((await judge({ record: rec }, close)).accepted, true);
   assert.equal((await judge({ record: rec }, far)).accepted, false);
-  assert.ok(expected(100) - expected(95) <= MARGIN && expected(100) - expected(40) > MARGIN);
+  assert.equal(calls.filter((f) => f === rec.fen).length, 1, 'the root is searched once');
   assert.equal(expectedOf({ score: 0, mate: 3 }), 1);
   assert.equal(expectedOf({ score: 0, mate: -2 }), 0);
+});
+
+test('the plan page link (report game number and ply) opens the sample game that has the gap (#228)', () => {
+  const hung = SAMPLE_GAMES.filter((g) => g.moments.some((m) => m.gap.label === 'hung_piece'));
+  const target = hung[0].moments.find((m) => m.gap.label === 'hung_piece');
+  const c = chooseFromQuery(SAMPLE_GAMES, `?gap=hung_piece&game=12&ply=${target.record.ply + 1}`);
+  assert.equal(c.problem, null);
+  assert.ok(hung.includes(c.game));
+  const ms = listMoments(c.game, 'hung_piece');
+  assert.ok(ms[c.start], 'start is a moment of the filtered list');
+  // The nearest moment to the ply is chosen, over every sample game that has the gap.
+  const all = hung.flatMap((g) => listMoments(g, 'hung_piece').map((m) => Math.abs(m.ply - (target.record.ply + 1))));
+  assert.equal(Math.abs(ms[c.start].ply - (target.record.ply + 1)), Math.min(...all));
+  // Within a game, ply picks the moment nearest to it; our own ids still work.
+  const g1 = SAMPLE_GAMES.find((g) => g.id === 'sample-1');
+  const m1 = listMoments(g1);
+  assert.equal(chooseFromQuery(SAMPLE_GAMES, `?game=sample-1&ply=${m1[1].ply}`).start, 1);
+  assert.equal(chooseFromQuery(SAMPLE_GAMES, `?game=sample-1&ply=${m1[0].ply + 1}`).start, 0);
+  // No sample game has the gap: a polite message, not "no game called 12".
+  const none = chooseFromQuery(SAMPLE_GAMES, '?gap=no_such_gap&game=12&ply=10');
+  assert.equal(none.game, null);
+  assert.doesNotMatch(none.problem, /no game called/);
 });
