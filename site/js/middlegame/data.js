@@ -16,7 +16,8 @@ export const ALIVE = 0.5;
 const q = (pairs) => pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 
 export const replayHref = (game, ply) => `replay.html?${q([['game', game], ['ply', ply]])}`;
-export const playHref = (fen, expectedBefore) => `play.html?${q([['fen', fen], ['goal', expectedBefore >= 0.6 ? 'win' : expectedBefore <= 0.3 ? 'draw' : 'keep']])}`;
+/** The position before the mistake: the play page's "try" goal (find the better move, then play on). */
+export const playHref = (fen) => `play.html?${q([['fen', fen], ['goal', 'try']])}`;
 
 /**
  * The move after which the evaluation never came back, from one player's records.
@@ -91,7 +92,7 @@ export function buildMiddlegame(results) {
       const key = `${g.id}:${record.ply}`;
       if (!tag || seen.has(key)) return;
       seen.add(key);
-      examples.push({ gameId: g.id, label: g.label, record, tag, decisive, replay: replayHref(g.id, record.ply), play: playHref(record.fen, record.expected_before) });
+      examples.push({ gameId: g.id, label: g.label, record, tag, decisive, replay: replayHref(g.id, record.ply), play: playHref(record.fen) });
     };
     for (const g of games) if (g.decisive) add(g, g.decisive.record, g.decisive.tags, true);
     for (const g of games) for (const t of g.tagged) add(g, t.record, t.tags, false);

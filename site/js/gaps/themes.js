@@ -21,7 +21,7 @@
 
 import { Position, PAWN, KING, moveFromUci, squareFile, squareRank, squareName, squareDistance, WHITE } from './board.js';
 import {
-  Line, NAME, balance, moveFacts, attackedTargets,
+  Line, NAME, balance, moveFacts, attackedTargets, exchangeGain, withTurn,
 } from './facts.js';
 import { shelter } from './classify.js';
 
@@ -116,6 +116,17 @@ function context(record) {
   return { record, board, move, mover, after, reply, better, played, san, afterEval };
 }
 
+/** Enemy units the moved piece attacks where taking one would win material (a real threat, not a pawn that is defended). */
+function realThreats(c) {
+  const { after, move, mover } = c;
+  const turned = withTurn(after, mover);
+  if (turned === null) return [];
+  return attackedTargets(after, move.to).filter((t) => {
+    const take = turned.legalMoves.find((m) => m.from === move.to && m.to === t);
+    return take !== undefined && exchangeGain(turned, take) > 0;
+  });
+}
+
 function sacrifice(c) {
   const fact = c.played.find((f) => f.kind === 'loses_material');
   if (!fact || fact.data.loss < MIN_LOSS) return null;
@@ -124,7 +135,7 @@ function sacrifice(c) {
   const { board, move, after } = c;
   const capture = board.isCapture(move);
   const gives = after.isCheck();
-  const attacks = attackedTargets(after, move.to);
+  const attacks = realThreats(c);
   if (!capture && !gives && !attacks.length) return null;
   const purpose = capture
     ? `captured on ${to} into a square the other side defends`
@@ -160,7 +171,11 @@ function kingSafety(c) {
   if (type === PAWN && shelter(after, mover) < shelter(board, mover)) {
     weakened = `moved a pawn of its own king's shelter (${shelter(board, mover)} shelter pawns became ${shelter(after, mover)})`;
   } else if (type === KING && !board.isCastling(move)) {
-    weakened = `walked the king out to ${squareName(move.to)}${board.hasCastlingRights(mover) ? ' and gave up castling' : ''}`;
+    const backRank = mover === WHITE ? 0 : 7;
+    const facts = [];
+    if (squareRank(move.from) === backRank && squareRank(move.to) !== backRank) facts.push('left its back rank');
+    if (board.hasCastlingRights(mover)) facts.push('gave up castling');
+    if (facts.length) weakened = `moved the king from ${squareName(move.from)} to ${squareName(move.to)} and ${facts.join(' and ')}`;
   } else if (type !== KING && sliderPressure(after, mover) > sliderPressure(board, mover)) {
     weakened = `opened a line toward its own king (${plural(sliderPressure(after, mover), 'square')} next to it are now attacked from a distance, were ${sliderPressure(board, mover)})`;
   }
@@ -188,6 +203,12 @@ function optimistic(c) {
   const nearer = squareDistance(move.to, king) < squareDistance(move.from, king);
   const near = squareDistance(move.to, king) <= NEAR_KING;
   if (!nearer || !near) return null;
+  // A capture the reply takes straight back is an even trade, not an attack.
+  if (board.isCapture(move) && reply.moves[0].to === move.to) return null;
+  // The moved piece must attack a square next to the enemy king.
+  const kingZone = new Set(zone(king));
+  const hits = after.attacks(move.to).filter((t) => kingZone.has(t));
+  if (!hits.length) return null;
   if (type === PAWN && Math.abs(squareFile(move.to) - squareFile(king)) > 2) return null;
   // The defence holds: the reply line takes the move's attack apart without it winning anything.
   if (reply.end.isCheckmate() && reply.end.turn === !mover) return null;
@@ -198,7 +219,7 @@ function optimistic(c) {
   const what = type === PAWN ? `pawn to ${squareName(move.to)}` : `${NAME[type]} to ${squareName(move.to)}`;
   return {
     theme: 'optimistic_attack',
-    reason: `${c.san} sent the ${what}, ${squareDistance(move.to, king)} ${squareDistance(move.to, king) === 1 ? 'square' : 'squares'} from the king on ${squareName(king)}. The defence holds: ${reply.numbered()}. The attack won no material and the expected score fell by ${pts(c.record.drop)} points.`,
+    reason: `${c.san} sent the ${what}, ${squareDistance(move.to, king)} ${squareDistance(move.to, king) === 1 ? 'square' : 'squares'} from the king on ${squareName(king)}, where it now attacks ${hits.map(squareName).join(' and ')} next to the king. The defence holds: ${reply.numbered()}. The attack won no material and the expected score fell by ${pts(c.record.drop)} points.`,
     line: reply.numbered(),
     square: squareName(move.to),
     loss: 0,

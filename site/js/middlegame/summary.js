@@ -32,9 +32,11 @@ export function courseSummary(results) {
   } else {
     const top = data.themes[0];
     const name = THEMES[top.id].name.toLowerCase();
+    const lead = sample ? 'In the sample games, ' : '';
+    const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
     headline = top.lostGames > 0
-      ? `${sample ? 'In the sample games, ' : ''}${name} ended ${top.lostGames} of ${plural(data.lost.length, 'lost game', 'lost games')}`
-      : `${sample ? 'In the sample games, ' : ''}${name} cost you the most, ${plural(top.moves, 'move', 'moves')} in ${plural(top.games, 'game', 'games')}`;
+      ? cap(`${lead}${name} ended ${top.lostGames} of ${plural(data.lost.length, 'lost game', 'lost games')}`)
+      : cap(`${lead}${name} cost you the most, ${plural(top.moves, 'move', 'moves')} in ${plural(top.games, 'game', 'games')}`);
   }
   return { stage: 'middlegame', title: 'What loses you games', headline, steps };
 }

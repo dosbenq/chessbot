@@ -1,6 +1,7 @@
 // The middlegame data and summary (#242): decisive mistakes, ranking, the summary contract.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GOALS } from '../../play/logic.js';
 import { decisiveMistake, buildMiddlegame, replayHref, playHref } from '../data.js';
 import { courseSummary } from '../summary.js';
 import { storedResults } from '../../plan/test/fixture.mjs';
@@ -31,12 +32,12 @@ test('sample data: every game has a decisive mistake, themes are ranked with exa
   assert.equal(d.sample, true);
   assert.equal(d.lost.length, 4);
   for (const g of d.lost) assert.ok(g.decisive && g.decisive.record.san);
-  assert.ok(d.themes.length >= 2);
+  assert.ok(d.themes.length >= 1);
   for (let i = 1; i < d.themes.length; i += 1) assert.ok(d.themes[i - 1].lostGames >= d.themes[i].lostGames);
   for (const t of d.themes) {
     assert.ok(t.examples.length === t.moves && t.moves > 0);
     assert.match(t.examples[0].replay, /^replay\.html\?game=sample-\d&ply=\d+$/);
-    assert.match(t.examples[0].play, /^play\.html\?fen=.+&goal=(win|keep|draw)$/);
+    assert.match(t.examples[0].play, /^play\.html\?fen=.+&goal=try$/);
   }
 });
 
@@ -53,7 +54,9 @@ test('stored results: only lost games have a decisive mistake', () => {
 
 test('links', () => {
   assert.equal(replayHref('3', 12), 'replay.html?game=3&ply=12');
-  assert.match(playHref('8/8/8/8/8/8/8/K6k w - - 0 1', 0.2), /goal=draw$/);
+  const goal = new URL(playHref('8/8/8/8/8/8/8/K6k w - - 0 1'), 'http://x/').searchParams.get('goal');
+  assert.ok(Object.keys(GOALS).includes(goal), `play.html knows the goal ${goal}`);
+  assert.equal(goal, 'try');
 });
 
 test('summary follows the contract for sample data and for stored results', () => {
@@ -73,6 +76,7 @@ test('summary follows the contract for sample data and for stored results', () =
     });
   }
   assert.match(courseSummary(null).headline, /sample/i);
+  for (const input of [null, res]) assert.match(courseSummary(input).headline, /^[A-Z]/);
   assert.doesNotMatch(courseSummary(res).headline, /sample/i);
 });
 

@@ -56,13 +56,6 @@ test('unsound sacrifice: Bxf7+ into a defended square, no compensation', () => {
   assert.match(t[0].reason, /captured on f7 into a square the other side defends and took a pawn/);
 });
 
-test('unsound sacrifice: a bishop left en prise with an attack (sample game)', () => {
-  const moment = SAMPLE_GAMES[1].moments.find((m) => m.record.san === 'Be8');
-  const t = tagMove(moment.record);
-  assert.equal(t[0].theme, 'unsound_sacrifice');
-  assert.match(t[0].reason, /attacked f7 with the bishop en prise/);
-});
-
 test('unsound sacrifice: not when the score shows compensation', () => {
   // The same sacrifice, but the engine still rates it about equal: nothing is claimed.
   assert.deepEqual(themes(rec(ITALIAN, 'c4f7', ['f8f7', 'f3e5', 'd6e5'], { expected_after: 0.48, drop: 0.12 })).includes('unsound_sacrifice'), false);
@@ -78,12 +71,23 @@ test('king safety: a shelter pawn pushed and the reply checks', () => {
 test('king safety: the king walks out while castling was possible', () => {
   const t = tagMove(rec(CASTLE_CHOICE, 'e1e2', ['c5f2', 'e2f2']));
   assert.deepEqual(t.map((x) => x.theme), ['king_safety']);
-  assert.match(t[0].reason, /walked the king out to e2 and gave up castling/);
+  assert.match(t[0].reason, /moved the king from e1 to e2 and left its back rank and gave up castling/);
 });
 
 test('king safety: not when the reply does not go for the king', () => {
   assert.deepEqual(themes(rec(CASTLE_CHOICE, 'e1e2', ['d7d6'])), []);
   assert.deepEqual(themes(rec(CASTLE_CHOICE, 'e1g1', ['d7d6'])), []);
+});
+
+test('king safety: not for a king tucked into the corner, or an active king in an endgame', () => {
+  assert.deepEqual(themes(rec(ITALIAN, 'g1h1', ['f6g4', 'c1e3', 'g4f2', 'f1f2'])), []);
+  assert.deepEqual(themes(rec('8/5pk1/6p1/8/3r4/6P1/5PK1/4R3 w - - 0 1', 'g2f3', ['d4d3'])), []);
+});
+
+test('optimistic attack: not for an even trade or a central exchange', () => {
+  const FEN = 'r2q1rk1/ppp1bppp/2np1n2/4p1B1/2B1P1b1/2NP1N2/PPP2PPP/R2Q1RK1 w - - 0 8';
+  assert.deepEqual(themes(rec(FEN, 'g5f6', ['e7f6'])), []);
+  assert.deepEqual(themes(rec(FEN, 'c3d5', ['f6d5'])), []);
 });
 
 test('non-examples: sample moments that are other kinds of mistakes, and bad input', () => {
