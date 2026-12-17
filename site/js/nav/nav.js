@@ -12,12 +12,13 @@
 // they fold into a menu button that opens a panel under the header.
 
 import { openSettings, applySavedSettings } from '../settings/settings.js';
+import { createPill, attachPill } from './background-pill.js';
 
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
   { id: 'report', label: 'Report', href: 'report.html' },
   { id: 'plan', label: 'Your plan', href: 'plan.html' },
-  // Practice is a small menu of three pages (pass `child` to mountNav to mark one).
+  // Practice is a small menu of pages (pass `child` to mountNav to mark one).
   {
     id: 'practice',
     label: 'Practice',
@@ -26,6 +27,9 @@ export const SECTIONS = [
       { id: 'replay', label: 'Replay', note: 'Walk back through a game', href: 'replay.html' },
       { id: 'puzzles', label: 'Puzzles', note: 'Positions from your gaps', href: 'puzzles.html' },
       { id: 'play', label: 'Play it out', note: 'Take a position and play on', href: 'play.html' },
+      { id: 'openings', label: 'Openings', note: 'Your lines, and the best ones', href: 'openings.html' },
+      { id: 'middlegame', label: 'Middlegame', note: 'What loses you games', href: 'middlegame.html' },
+      { id: 'endgames', label: 'Endgames', note: 'The ideas that matter', href: 'endgames.html' },
     ],
   },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
@@ -116,10 +120,12 @@ function settingsButton() {
  * @param {HTMLElement} host
  * @param {{current?: string, child?: string, productName?: string, sections?: typeof SECTIONS}} [options]
  *        current: a section id; its link is highlighted and marked aria-current="page".
- *        child: the page inside a menu section (practice: replay, puzzles or play).
+ *        child: the page inside a menu section (practice: replay, puzzles, play, openings, middlegame or endgames).
+ *        background: false leaves out background analysis; options.backgroundOptions goes to createBackground (tests).
+ *        The start page ('start') only shows the progress: it runs its own analysis.
  * @returns {{close(): void, isOpen(): boolean}}
  */
-export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
+export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS, background = true, backgroundOptions = {} } = {}) {
   applySavedSettings();
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
   const ownTheme = host.querySelector('#theme-toggle');
@@ -204,6 +210,8 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   const right = document.createElement('div');
   right.className = 'nav-actions';
   right.append(...actions);
+  const pill = createPill();
+  right.append(pill.el);
   if (!ownTheme) right.append(themeButton());
   right.append(settingsButton());
 
@@ -261,6 +269,10 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
     for (const m of menus) if (!phone.matches && m.li.classList.contains('is-open') && !m.li.contains(e.target)) m.setSub(false);
   });
   phone.addEventListener('change', () => { for (const m of menus) m.setSub(false); });
+
+  if (background && typeof localStorage !== 'undefined') {
+    attachPill(pill, { passive: current === 'start', options: backgroundOptions }).catch(() => {});
+  }
 
   return { close: () => { set(false); for (const m of menus) m.setSub(false); }, isOpen };
 }

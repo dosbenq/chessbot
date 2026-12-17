@@ -146,3 +146,51 @@ export function loadResults(storage = globalThis.localStorage) {
   } catch { /* fall through */ }
   return null;
 }
+
+/**
+ * Add more analysed games to stored results and rebuild the report (CB-34, #245).
+ * ``analysis`` is the output of analyseGames over ``pgns`` (indices local to this batch);
+ * its games get the next free indices after the stored ones. The batch's report is built
+ * by buildResults, then folded into the stored one: counts add up, the flagged positions
+ * are chosen again from both (the biggest drops per type), the date range and the game
+ * count follow the merged games. The shape stays the one in the header of this file;
+ * ``engine.backgroundNodes`` is the one extra field (the budget the added games were read at).
+ */
+export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toISOString() }) {
+  const base = stored.games.reduce((n, g) => Math.max(n, g.index + 1), 0);
+  const shift = (i) => base + i;
+  const sparse = [];
+  pgns.forEach((p, i) => { sparse[shift(i)] = p; });
+  const moved = {
+    ...analysis,
+    games: analysis.games.map((g) => ({ ...g, index: shift(g.index) })),
+    positions: analysis.positions.map((p) => ({ ...p, game: { ...p.game, index: shift(p.game.index) } })),
+  };
+  const { player } = stored.report;
+  const batch = buildResults({ username: player.username, site: player.site, pgns: sparse, analysis: moved, savedAt });
+
+  const games = [...stored.games, ...batch.games];
+  const gaps = {};
+  for (const t of REPORT_TYPES) {
+    const a = stored.report.gaps?.[t];
+    const b = batch.report.gaps[t];
+    if (a || b) gaps[t] = { measured: (a?.measured || 0) + (b?.measured || 0), games: (a?.games || 0) + (b?.games || 0) };
+  }
+  const all = [...(stored.report.positions || []), ...batch.report.positions];
+  const positions = [];
+  for (const t of REPORT_TYPES) {
+    positions.push(...all.filter((p) => p.gap.label === t).sort((x, y) => y.record.drop - x.record.drop).slice(0, POSITIONS_PER_TYPE));
+  }
+  positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
+
+  const { from, to } = dateRange(games.map((g) => g.headers));
+  const report = {
+    ...stored.report,
+    player: { ...player, rating: player.rating ?? batch.report.player.rating },
+    games: { analysed: games.length, from, to },
+    engine: { ...stored.report.engine, backgroundNodes: analysis.nodes },
+    gaps,
+    positions,
+  };
+  return { ...stored, savedAt, report, games };
+}
