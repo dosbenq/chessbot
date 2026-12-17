@@ -3,11 +3,19 @@
 // calibrate() (a small search, timed); this file turns its answer into words and
 // keeps the radio cards in step. The pure parts are checked in test/units.test.mjs.
 
+/**
+ * Engine nodes searched per position. The same for every preset on purpose: the
+ * estimates on the cards come from one timing, and a preset differs in how many
+ * games it reads, not in how hard it looks at each move. Nodes, never time, so
+ * the same games give the same answer on any device.
+ */
+export const NODES_PER_POSITION = 20000;
+
 /** Presets. ``limit`` is how many games are read at most; the card shows the range. */
 export const PRESETS = {
-  quick: { id: 'quick', label: 'Quick', min: 10, limit: 20 },
-  standard: { id: 'standard', label: 'Standard', min: 25, limit: 50 },
-  deep: { id: 'deep', label: 'Deep', min: 100, limit: 200 },
+  quick: { id: 'quick', label: 'Quick', min: 10, limit: 20, nodes: NODES_PER_POSITION },
+  standard: { id: 'standard', label: 'Standard', min: 25, limit: 50, nodes: NODES_PER_POSITION },
+  deep: { id: 'deep', label: 'Deep', min: 100, limit: 200, nodes: NODES_PER_POSITION },
 };
 
 export const DEFAULT_PRESET = 'standard';
@@ -53,6 +61,7 @@ export function createDepthPicker(root, { initial = DEFAULT_PRESET, onChange = (
   const api = {
     get value() { return radios.find((r) => r.checked)?.value || DEFAULT_PRESET; },
     get limit() { return PRESETS[api.value].limit; },
+    get nodes() { return PRESETS[api.value].nodes; },
     get msPerGame() { return status === 'ready' ? msPerGame : null; },
     setValue(id) {
       const r = radios.find((x) => x.value === id);
