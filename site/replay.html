@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<!--
+  Replay and find a better move (#213, story CB-20).
+
+  Replays one of the player's own games and stops at each flagged moment to ask
+  for a better move, with three steps of hints, the checked explanation and the
+  line after each answer, and a short summary at the end.
+
+  ES modules do not load from file:// URLs. Serve the site folder over HTTP:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/replay.html
+
+  Query parameters:
+      game=sample-1..sample-4   which game (default: the first with a matching moment)
+      gap=hung_piece|missed_tactic|opening_trouble|...   only moments of this gap
+      moment=N                  start at the N-th moment (skips the replay to it)
+      theme=light|dark, board=stone|tide, motion=full|reduce
+
+  The sample games are sample data (site/js/replay/sample.js) and the page says so.
+  With the engine built (sh scripts/build_wasm.sh site/engine) any move it scores
+  close to the best is accepted; without it only the recorded move is.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Find a better move</title>
+<meta name="description" content="Replay one of your own games and find a better move at each moment the analysis flagged.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/replay.css">
+<link rel="modulepreload" href="js/replay/replay.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#panel">Skip to the question</a>
+
+<header class="rp-top">
+  <div class="rp-top-in">
+    <a class="rp-brand" href="index.html" data-brand aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b data-product-name></b>
+    </a>
+    <button type="button" class="btn btn--ghost rp-icon" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="rp">
+  <div class="rp-head">
+    <p class="t-overline rp-kicker" id="kicker">Replay</p>
+    <h1 class="rp-title">Find a better move</h1>
+    <p class="rp-sample" id="sample-note">Sample games: the players, ratings and dates are made up. The positions and their checked reasons are real output of the gap classifier.</p>
+  </div>
+
+  <div class="rp-grid" id="grid">
+    <section class="rp-stage" aria-label="Board">
+      <div class="rp-board" id="board"></div>
+      <div class="rp-transport" id="transport">
+        <button type="button" class="btn btn--ghost rp-icon" id="t-start" aria-label="Back to the start">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v12M15 4.5v11L8 10z"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rp-icon" id="t-back" aria-label="Previous move">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+        </button>
+        <button type="button" class="btn rp-play" id="t-play" aria-label="Play the replay">
+          <svg class="i-play" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 4.2v11.6a.6.6 0 0 0 .9.5l9-5.8a.6.6 0 0 0 0-1L7.4 3.7a.6.6 0 0 0-.9.5Z"/></svg>
+          <svg class="i-pause" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1"/><rect x="11.5" y="4" width="3.5" height="12" rx="1"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rp-icon" id="t-fwd" aria-label="Next move">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rp-skip" id="t-skip">Skip to the moment</button>
+      </div>
+      <div class="rp-track" id="track" role="img" aria-label="Where the game stops"></div>
+    </section>
+
+    <section class="rp-panel card" id="panel" tabindex="-1" aria-live="off"></section>
+  </div>
+</main>
+
+<footer class="rp-foot">
+  <p class="t-caption" id="engine-note">Looking for the engine.</p>
+</footer>
+
+<script type="module" src="js/replay/replay.js"></script>
+</body>
+</html>
