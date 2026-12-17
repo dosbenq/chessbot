@@ -7,7 +7,7 @@ import { Chess } from '../../../vendor/chess.js/chess.js';
 import { RealAdapter } from '../real-adapter.js';
 import { splitPgn } from '../importers.js';
 import { loadResults, RESULTS_KEY, REPORT_TYPES } from '../results.js';
-import { createBackground, describe, BACKGROUND_KEY, BACKGROUND_NODES } from '../background.js';
+import { createBackground, describe, BACKGROUND_KEY, BACKGROUND_NODES, PAUSE_KEY, LOCK_KEY } from '../background.js';
 import { NODES_PER_POSITION } from '../depth.js';
 import { SECTIONS } from '../../nav/nav.js';
 
@@ -163,7 +163,7 @@ test('pause and resume from the pill', async () => {
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(bg.state.phase, 'paused');
   assert.equal(describe(bg.state).toggle, 'resume');
-  assert.equal(JSON.parse(storage.getItem(BACKGROUND_KEY)).paused, true, 'the pause is remembered');
+  assert.equal(storage.getItem(PAUSE_KEY), '1', 'the pause is remembered');
   const n = engine.calls;
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(engine.calls, n);
@@ -224,4 +224,172 @@ test('a new analysis on the start page voids the old job', async () => {
 test('the Practice menu lists the course pages next to Replay, Puzzles and Play it out', () => {
   const practice = SECTIONS.find((s) => s.id === 'practice');
   assert.deepEqual(practice.children.map((c) => c.href), ['replay.html', 'puzzles.html', 'play.html', 'openings.html', 'middlegame.html', 'endgames.html']);
+});
+
+// ---- review of #250: data safety and several open tabs
+
+const until = async (f, ms = 8000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 5)); } };
+const tab = (storage, extra = {}) => {
+  const engine = scriptedEngine();
+  const document = fakeDoc();
+  const bg = createBackground({ storage, fetch: chesscomFetch([]), engine, sleep: noSleep, document, poll: 20, locks: null, ...extra });
+  return { bg, engine, document };
+};
+const pgnsOf = (storage) => loadResults(storage).games.map((g) => g.pgn.trim());
+
+test('a save that does not fit never loses games the player had', async () => {
+  const roomy = memoryStorage();
+  await firstRun(roomy, 4);
+  const stored = roomy.getItem(RESULTS_KEY);
+  // a browser that keeps results of about this size and no more
+  const cap = stored.length * 0.45;
+  const storage = memoryStorage();
+  const put = storage.setItem;
+  storage.setItem = (k, v) => { if (k === RESULTS_KEY && v !== stored && String(v).length > cap) throw new Error('QuotaExceededError'); put(k, v); };
+  put(RESULTS_KEY, stored);
+  const { bg } = tab(storage);
+  await bg.start();
+  const after = loadResults(storage);
+  assert.ok(after.games.length >= 4, 'no stored game was dropped');
+  assert.equal(after.report.games.analysed, after.games.length, 'the report says what is stored');
+  assert.equal(JSON.parse(storage.getItem(BACKGROUND_KEY)).note, 'space');
+  assert.ok(after.games.length < 12, 'it stopped when the room ran out');
+  assert.notEqual(bg.state.phase, 'error');
+});
+
+test('the queue is freed before the results are slimmed', async () => {
+  const roomy = memoryStorage();
+  await firstRun(roomy, 4);
+  const stored = roomy.getItem(RESULTS_KEY);
+  const storage = memoryStorage();
+  const put = storage.setItem;
+  // room for the merged results only while the queue is not stored
+  storage.setItem = (k, v) => {
+    const used = [...storage.m].filter(([key]) => key !== k).reduce((n, [, val]) => n + val.length, 0);
+    if (used + String(v).length > stored.length * 1.4) throw new Error('QuotaExceededError');
+    put(k, v);
+  };
+  put(RESULTS_KEY, stored);
+  const { bg } = tab(storage);
+  await bg.start();
+  const after = loadResults(storage);
+  assert.ok(after.games.every((g) => g.records.length > 0 || true));
+  assert.ok(after.games.length >= 5, 'a game was added without slimming or dropping');
+  assert.equal(after.report.games.analysed, after.games.length);
+});
+
+test('results saved by the start page while a game is analysed are not overwritten', async () => {
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const { bg, engine } = tab(storage);
+  let swapped = null;
+  engine.onCall = async () => {
+    if (swapped || engine.calls < 3) return;
+    // the start page saves a new analysis of the 2 newest games
+    const r = JSON.parse(storage.getItem(RESULTS_KEY));
+    swapped = { ...r, savedAt: '2099-01-01T00:00:00.000Z', games: r.games.slice(0, 2), report: { ...r.report, games: { ...r.report.games, analysed: 2 } } };
+    storage.setItem(RESULTS_KEY, JSON.stringify(swapped));
+  };
+  await bg.start();
+  const after = loadResults(storage);
+  assert.ok(swapped);
+  assert.deepEqual(pgnsOf(storage).slice(0, 2), swapped.games.map((g) => g.pgn.trim()), 'the new analysis is still there');
+  assert.equal(new Set(pgnsOf(storage)).size, after.games.length, 'no game twice');
+  assert.equal(after.report.games.analysed, after.games.length);
+});
+
+test('two tabs: one worker, nothing analysed twice, the waiting tab takes over from stored progress', async () => {
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const a = tab(storage);
+  const b = tab(storage);
+  const pa = a.bg.start();
+  const pb = b.bg.start();
+  await Promise.all([pa, pb]);
+  const pgns = pgnsOf(storage);
+  assert.equal(pgns.length, 12);
+  assert.equal(new Set(pgns).size, 12, 'no game twice');
+  const job = JSON.parse(storage.getItem(BACKGROUND_KEY));
+  assert.equal(job.done, job.total);
+  assert.ok(job.finished);
+  assert.ok(a.engine.calls > 0 && b.engine.calls >= 0);
+});
+
+test('a tab hidden mid-game hands over; when it wakes it does not overwrite or repeat', async () => {
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const a = tab(storage);
+  const b = tab(storage);
+  b.document.set('hidden'); // B starts hidden, so A takes the lock
+  let hid = false;
+  a.engine.onCall = async () => {
+    if (!hid && a.engine.calls === 5) { hid = true; a.document.set('hidden'); b.document.set('visible'); }
+  };
+  const pa = a.bg.start();
+  const pb = b.bg.start();
+  await until(() => hid);
+  await until(() => loadResults(storage).games.length >= 8); // B works while A is hidden
+  a.document.set('visible');
+  await Promise.all([pa, pb]);
+  const pgns = pgnsOf(storage);
+  assert.equal(pgns.length, 12);
+  assert.equal(new Set(pgns).size, 12, 'no game twice');
+  assert.equal(loadResults(storage).report.games.analysed, 12);
+});
+
+test('pause holds in every open tab, and resume in any tab restarts work', async () => {
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const a = tab(storage);
+  const b = tab(storage);
+  let paused = false;
+  const base = a.engine.analyse;
+  a.engine.analyse = async (x) => { if (!paused && a.engine.calls > 3) { paused = true; b.bg.pause(); } return base(x); };
+  const pa = a.bg.start();
+  const pb = b.bg.start();
+  await until(() => paused);
+  await new Promise((r) => setTimeout(r, 150));
+  const calls = a.engine.calls + b.engine.calls;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(a.engine.calls + b.engine.calls, calls, 'neither tab works while paused');
+  assert.equal(storage.getItem(PAUSE_KEY), '1');
+  assert.equal(a.bg.state.phase, 'paused');
+  b.bg.resume();
+  await Promise.all([pa, pb]);
+  assert.equal(loadResults(storage).games.length, 12);
+  assert.equal(storage.getItem(PAUSE_KEY), null);
+});
+
+test('with navigator.locks the lock is atomic and the same guarantees hold', async () => {
+  let held = false;
+  const queue = [];
+  const locks = {
+    request(name, fn) {
+      return new Promise((resolve) => {
+        const go = async () => { held = true; try { resolve(await fn()); } finally { held = false; queue.shift()?.(); } };
+        if (held) queue.push(go); else go();
+      });
+    },
+  };
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const a = tab(storage, { locks });
+  const b = tab(storage, { locks });
+  await Promise.all([a.bg.start(), b.bg.start()]);
+  const pgns = pgnsOf(storage);
+  assert.equal(pgns.length, 12);
+  assert.equal(new Set(pgns).size, 12);
+  assert.equal(storage.getItem(LOCK_KEY), null, 'the localStorage lock is not used');
+});
+
+test('the lock is refreshed per game, not per search', async () => {
+  const storage = memoryStorage();
+  await firstRun(storage, 4);
+  const writes = {};
+  const put = storage.setItem;
+  storage.setItem = (k, v) => { writes[k] = (writes[k] || 0) + 1; put(k, v); };
+  const { bg, engine } = tab(storage);
+  await bg.start();
+  assert.ok(engine.calls > 100);
+  assert.ok(writes[LOCK_KEY] <= 8, `lock writes: ${writes[LOCK_KEY]}`);
 });

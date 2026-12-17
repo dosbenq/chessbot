@@ -115,6 +115,11 @@ function settingsButton() {
   return b;
 }
 
+/** Reading localStorage can throw (blocked storage): then there is nothing to analyse. */
+function storageUsable() {
+  try { return typeof localStorage !== 'undefined' && !!localStorage; } catch { return false; }
+}
+
 /**
  * Build the header into ``host``.
  * @param {HTMLElement} host
@@ -270,7 +275,7 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   });
   phone.addEventListener('change', () => { for (const m of menus) m.setSub(false); });
 
-  if (background && typeof localStorage !== 'undefined') {
+  if (background && storageUsable()) {
     attachPill(pill, { passive: current === 'start', options: backgroundOptions }).catch(() => {});
   }
 

@@ -20,11 +20,12 @@
 
 import { AdapterError } from './adapter.js';
 import { importChessCom, importLichess, sleep as realSleep } from './importers.js';
-import { loadResults, saveResults, mergeResults } from './results.js';
+import { loadResults, saveResults, mergeResults, RESULTS_KEY } from './results.js';
 import { PRESETS } from './depth.js';
 
 export const BACKGROUND_KEY = 'gapfinder.background.v1';
 export const LOCK_KEY = 'gapfinder.background.lock';
+export const PAUSE_KEY = 'gapfinder.background.paused';
 /** Lower than the foreground run (depth.js NODES_PER_POSITION, 20000): this work must stay out of the way. */
 export const BACKGROUND_NODES = 8000;
 /** How many games the path may grow to: the "deep" depth. */
@@ -65,12 +66,15 @@ export function describe(s) {
  * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [o.sleep]
  * @param {number} [o.nodes]
  * @param {number} [o.limit]
+ * @param {{request: Function}|null} [o.locks]  navigator.locks by default; null uses the localStorage lock
+ * @param {number} [o.poll]  how often a waiting page looks again at the lock (ms)
  * @param {boolean} [o.passive]  show the stored progress but never fetch or analyse (the start page runs its own analysis)
  */
 export function createBackground({
   storage = (() => { try { return globalThis.localStorage; } catch { return null; } })(),
   fetch = globalThis.fetch?.bind(globalThis), engine = null, document: doc = globalThis.document, now = () => Date.now(),
-  sleep = realSleep, nodes = BACKGROUND_NODES, limit = BACKGROUND_LIMIT, passive = false,
+  sleep = realSleep, nodes = BACKGROUND_NODES, limit = BACKGROUND_LIMIT, passive = false, poll = 2000,
+  locks = (() => { try { return globalThis.navigator?.locks ?? null; } catch { return null; } })(),
 } = {}) {
   const id = Math.random().toString(36).slice(2);
   const listeners = new Set();
@@ -87,30 +91,64 @@ export function createBackground({
     wake = resolve;
     if (ms) realSleep(ms, abort.signal).then(poke, () => {});
   });
+  let lastRaw = null; // the job record as this page last wrote or read it: another page's write is the difference
   const saveJob = () => {
     if (!storage || !job) return;
-    if (!write(storage, BACKGROUND_KEY, job)) write(storage, BACKGROUND_KEY, { ...job, queue: null }); // no room for the queue: refetch on resume
+    const { paused: _gone, ...rec } = job; // paused is shared in PAUSE_KEY, not kept per page
+    let raw = JSON.stringify(rec);
+    try { storage.setItem(BACKGROUND_KEY, raw); } catch {
+      raw = JSON.stringify({ ...rec, queue: null }); // no room for the queue: refetch on resume
+      try { storage.setItem(BACKGROUND_KEY, raw); } catch { raw = null; }
+    }
+    lastRaw = raw;
   };
 
-  // ---- the lock: one open page works at a time
+  // ---- the lock: one open page works at a time.
+  // navigator.locks when the browser has it (atomic, released when the page closes); otherwise a
+  // record in localStorage with an expiry, written then read back to see who won.
+  let haveLock = false;
+  let requesting = false;
+  let releaseLock = null;
+  let lastRefresh = -Infinity;
   const lockHeld = () => {
     if (!storage) return true;
     const l = read(storage, LOCK_KEY);
     return !l || l.id === id || now() - l.t > LOCK_TTL;
   };
-  const takeLock = () => { if (storage && lockHeld()) write(storage, LOCK_KEY, { id, t: now() }); };
-  const dropLock = () => {
+  /** True when this page holds the lock now (and starts asking for it when it does not). */
+  function takeLock() {
+    if (locks) {
+      if (!haveLock && !requesting) {
+        requesting = true;
+        locks.request(LOCK_KEY, () => new Promise((resolve) => { haveLock = true; releaseLock = resolve; poke(); }))
+          .catch(() => {}).finally(() => { haveLock = false; requesting = false; releaseLock = null; });
+      }
+      return haveLock;
+    }
+    if (!storage) return true;
+    if (!lockHeld()) return false;
+    // Refresh now and then, not for every search.
+    if (read(storage, LOCK_KEY)?.id !== id || now() - lastRefresh > LOCK_TTL / 3) {
+      write(storage, LOCK_KEY, { id, t: now() });
+      lastRefresh = now();
+    }
+    return read(storage, LOCK_KEY)?.id === id;
+  }
+  const holdsLock = () => (locks ? haveLock : !storage || read(storage, LOCK_KEY)?.id === id);
+  function dropLock() {
+    if (locks) { releaseLock?.(); haveLock = false; return; }
     if (storage && read(storage, LOCK_KEY)?.id === id) { try { storage.removeItem(LOCK_KEY); } catch { /* ignore */ } }
-  };
+  }
+  // Pause is shared by every open page: it lives in its own small key.
+  const isPaused = () => !!storage && storage.getItem(PAUSE_KEY) === '1';
 
   /** Wait until this page may work: not paused, visible, holding the lock. Throws when stopped. */
   async function gate() {
     for (;;) {
       if (abort.signal.aborted) throw new AdapterError('aborted', 'Stopped.');
-      if (job?.paused) { dropLock(); if (view.phase !== 'paused') set({ phase: 'paused' }); await waitForChange(); continue; }
+      if (isPaused()) { dropLock(); if (view.phase !== 'paused') set({ phase: 'paused' }); await waitForChange(poll); continue; }
       if (!visible()) { dropLock(); await waitForChange(); continue; }
-      if (!lockHeld()) { if (view.phase !== 'elsewhere') set({ phase: 'elsewhere' }); await waitForChange(2000); continue; }
-      takeLock();
+      if (!takeLock()) { if (view.phase !== 'elsewhere') set({ phase: 'elsewhere' }); await waitForChange(poll); continue; }
       if (view.phase !== 'running') set({ phase: 'running' });
       return;
     }
@@ -126,10 +164,52 @@ export function createBackground({
     return pgns.filter((p) => !have.has(p.trim()));
   }
 
+  /**
+   * Bring this page's job and the stored results in step (called each time this page takes its turn).
+   * The job another page advanced is adopted, and games the results already hold are taken off the queue,
+   * so work is never repeated. Returns the results, or null when the job is void or finished elsewhere.
+   */
+  function sync() {
+    const results = loadResults(storage);
+    if (!results) { job = null; return null; }
+    const { site, username } = results.report.player;
+    if (site !== job.site || username !== job.username) { job = null; return null; }
+    const raw = storage.getItem(BACKGROUND_KEY);
+    let base = job;
+    if (raw !== lastRaw) {
+      lastRaw = raw;
+      const s = read(storage, BACKGROUND_KEY);
+      if (s && s.version === 1 && s.site === job.site && s.username === job.username) base = { ...s, queue: s.queue ?? job.queue };
+    }
+    if (base.finished) { job = base; set({ phase: 'idle' }); return null; }
+    if (base.queue) {
+      const have = new Set(results.games.map((g) => g.pgn.trim()));
+      const queue = base.queue.filter((p) => !have.has(p.trim()));
+      base = { ...base, queue, done: base.done + (base.queue.length - queue.length) };
+      base.total = base.done + queue.length;
+    }
+    base.stamp = results.savedAt;
+    job = base;
+    set(progress());
+    return results;
+  }
+
+  /** Keep the merged results without losing any game that was stored; false when they do not fit. */
+  function persist(merged) {
+    const prev = storage.getItem(RESULTS_KEY);
+    const full = () => { try { storage.setItem(RESULTS_KEY, JSON.stringify(merged)); return true; } catch { return false; } };
+    if (full()) return true;
+    // Free the queue first (it is fetched again on resume), so it never pushes the results into slimming.
+    write(storage, BACKGROUND_KEY, { ...job, queue: null }); lastRaw = null;
+    if (full()) return true;
+    const saved = saveResults(merged, storage);
+    if (saved.ok && saved.games === merged.games.length) return true;
+    try { if (prev !== null) storage.setItem(RESULTS_KEY, prev); } catch { /* it fitted before */ }
+    return false;
+  }
+
   async function run() {
     const { analyseGames } = await import('../gaps/index.js');
-    let results = loadResults(storage);
-    if (!results) return;
     const gated = {
       analyse: async (args) => {
         await gate();
@@ -137,34 +217,36 @@ export function createBackground({
         return e.analyse(args);
       },
     };
-    const { username } = results.report.player;
-    while (job.queue?.length) {
+    for (;;) {
       await gate();
-      results = loadResults(storage);
-      if (!results || results.savedAt !== job.stamp) { job = null; return; } // replaced by a new analysis: this job is void
+      const results = sync();
+      if (!results) return;
+      if (!job.queue) return; // the queue did not fit in storage: the next page fetches again
+      if (!job.queue.length) break;
       const pgn = job.queue[0];
       let analysis = null;
       try {
-        analysis = await analyseGames({ games: [pgn], username, engine: gated, nodes, signal: abort.signal });
+        analysis = await analyseGames({ games: [pgn], username: job.username, engine: gated, nodes, signal: abort.signal });
       } catch (err) {
         if (err instanceof AdapterError || err?.name === 'AbortError' || abort.signal.aborted) throw err;
         if (err?.code === 'no-engine') throw err;
         analysis = null; // a game that cannot be read is skipped, not fatal
       }
-      job.queue.shift();
-      job.done += 1;
+      // Another page may have worked or saved meanwhile: then this game's analysis is dropped and the loop syncs again.
+      const fresh = loadResults(storage);
+      if (!holdsLock() || !fresh || fresh.savedAt !== results.savedAt) continue;
       if (analysis?.games.length) {
         let stamp = new Date().toISOString();
         if (stamp <= results.savedAt) stamp = new Date(Date.parse(results.savedAt) + 1).toISOString();
         const merged = mergeResults(results, { pgns: [pgn], analysis, savedAt: stamp });
-        const saved = saveResults(merged, storage);
-        if (!saved.ok) throw new AdapterError('storage', 'No room to keep more games.');
-        job.stamp = saved.games === merged.games.length ? merged.savedAt : (loadResults(storage)?.savedAt ?? merged.savedAt);
+        if (!persist(merged)) { job.queue = []; job.note = 'space'; set({ note: 'space' }); break; } // the browser keeps no more: stop here
+        job.stamp = merged.savedAt;
         job.added = (job.added || 0) + 1;
-        if (saved.games < merged.games.length) { job.queue = []; job.note = 'space'; } // the browser keeps no more: stop here
-        try { doc?.dispatchEvent?.(new CustomEvent('gf:results', { detail: { games: saved.games } })); } catch { /* no DOM */ }
-        set({ games: saved.games });
+        try { doc?.dispatchEvent?.(new CustomEvent('gf:results', { detail: { games: merged.games.length } })); } catch { /* no DOM */ }
+        set({ games: merged.games.length });
       }
+      job.queue.shift();
+      job.done += 1;
       saveJob();
       set(progress());
       if (job.queue.length) await sleep(BREATH, abort.signal);
@@ -196,37 +278,46 @@ export function createBackground({
     }
     if (same) {
       job = saved;
+      lastRaw = storage.getItem(BACKGROUND_KEY);
       if (job.finished) {
         if (job.added > 0 && !job.shown) { job.shown = true; saveJob(); set({ phase: 'done', games }); }
         return;
       }
       set({ ...progress(), phase: 'checking' });
     } else {
-      job = { version: 1, site, username, stamp: results.savedAt, queue: null, total: 0, done: 0, added: 0, paused: false, finished: false };
+      job = { version: 1, site, username, stamp: results.savedAt, queue: null, total: 0, done: 0, added: 0, finished: false };
       set({ done: 0, total: 0, phase: 'checking' });
     }
-    if (passive) { set({ phase: job.finished ? 'idle' : (job.paused ? 'paused' : 'running') }); return; }
+    if (passive) { set({ phase: job.finished ? 'idle' : (isPaused() ? 'paused' : 'running') }); return; }
 
     if (!job.queue) {
       await gate();
-      const fresh = await fetchMore(results);
-      const kept = job.queue === null ? fresh : job.queue;
-      job.queue = kept;
-      job.total = job.done + kept.length;
-      saveJob();
-      set(progress());
+      const current = sync(); // another page may have fetched the queue while this one waited
+      if (!current) return;
+      if (!job.queue) {
+        const fresh = await fetchMore(current);
+        job.queue = fresh;
+        job.total = job.done + fresh.length;
+        saveJob();
+        set(progress());
+      }
     }
-    if (!job.queue.length) { job.finished = true; job.announced = true; saveJob(); dropLock(); set({ phase: 'idle' }); return; }
+    if (!job.queue.length) { job.finished = true; saveJob(); dropLock(); set({ phase: 'idle' }); return; }
     set({ ...progress(), phase: 'running' });
     await run();
   }
 
   const onVisibility = () => poke();
   const onStorage = (e) => {
-    if (e && e.key && e.key !== LOCK_KEY && e.key !== BACKGROUND_KEY) return;
-    if (passive || view.phase === 'elsewhere') {
+    if (e && e.key && e.key !== LOCK_KEY && e.key !== BACKGROUND_KEY && e.key !== PAUSE_KEY) return;
+    // Lock-only events are only a wake-up: the job record is parsed when it changed.
+    if (e?.key === BACKGROUND_KEY && (passive || view.phase === 'elsewhere')) {
       const s = read(storage, BACKGROUND_KEY);
       if (s && job && s.stamp !== undefined) { job.done = s.done ?? job.done; job.total = s.total ?? job.total; set(progress()); }
+    }
+    if (e?.key === PAUSE_KEY && job && !job.finished) {
+      if (isPaused()) { if (view.phase !== 'paused') set({ phase: 'paused' }); }
+      else if (view.phase === 'paused') set({ phase: passive ? 'running' : 'elsewhere' });
     }
     poke();
   };
@@ -247,9 +338,14 @@ export function createBackground({
         dropLock();
       });
     },
-    pause() { if (job && !job.finished) { job.paused = true; saveJob(); set({ phase: 'paused' }); poke(); } },
+    pause() {
+      if (job && !job.finished) { try { storage.setItem(PAUSE_KEY, '1'); } catch { /* blocked */ } dropLock(); set({ phase: 'paused' }); poke(); }
+    },
     resume() {
-      if (job && !job.finished) { job.paused = false; saveJob(); set({ phase: view.phase === 'paused' ? 'running' : view.phase }); poke(); }
+      if (job && !job.finished) {
+        try { storage.removeItem(PAUSE_KEY); } catch { /* blocked */ }
+        set({ phase: view.phase === 'paused' ? 'running' : view.phase }); poke();
+      }
     },
     /** Stop for good (leaving the page in tests); progress stays stored. */
     stop() {
