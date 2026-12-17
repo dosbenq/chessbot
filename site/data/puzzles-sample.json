@@ -195,7 +195,8 @@
     "rating": 800,
     "themes": [
      "hangingPiece",
-     "short"
+     "advantage",
+     "oneMove"
     ]
    },
    {
@@ -209,7 +210,8 @@
     "themes": [
      "hangingPiece",
      "opening",
-     "short"
+     "advantage",
+     "oneMove"
     ]
    },
    {
@@ -222,7 +224,8 @@
     "rating": 850,
     "themes": [
      "hangingPiece",
-     "short"
+     "advantage",
+     "oneMove"
     ]
    },
    {
@@ -235,7 +238,8 @@
     "rating": 950,
     "themes": [
      "hangingPiece",
-     "short"
+     "advantage",
+     "oneMove"
     ]
    }
   ],
@@ -252,6 +256,7 @@
     "rating": 1050,
     "themes": [
      "fork",
+     "advantage",
      "short"
     ]
    },
@@ -267,7 +272,9 @@
     "rating": 1100,
     "themes": [
      "fork",
-     "middlegame"
+     "middlegame",
+     "advantage",
+     "short"
     ]
    },
    {
@@ -282,7 +289,9 @@
     "rating": 1150,
     "themes": [
      "fork",
-     "endgame"
+     "endgame",
+     "advantage",
+     "short"
     ]
    },
    {
@@ -297,7 +306,9 @@
     "rating": 1300,
     "themes": [
      "skewer",
-     "endgame"
+     "endgame",
+     "advantage",
+     "short"
     ]
    },
    {
@@ -313,7 +324,9 @@
     "themes": [
      "discoveredAttack",
      "fork",
-     "opening"
+     "opening",
+     "advantage",
+     "short"
     ]
    }
   ],
@@ -327,9 +340,11 @@
     ],
     "rating": 800,
     "themes": [
+     "mate",
      "mateIn1",
      "backRankMate",
-     "short"
+     "crushing",
+     "oneMove"
     ]
    },
    {
@@ -341,8 +356,10 @@
     ],
     "rating": 800,
     "themes": [
+     "mate",
      "mateIn1",
-     "short"
+     "crushing",
+     "oneMove"
     ]
    },
    {
@@ -354,9 +371,11 @@
     ],
     "rating": 850,
     "themes": [
+     "mate",
      "mateIn1",
-     "short",
-     "opening"
+     "opening",
+     "crushing",
+     "oneMove"
     ]
    },
    {
@@ -368,9 +387,11 @@
     ],
     "rating": 850,
     "themes": [
+     "mate",
      "mateIn1",
      "endgame",
-     "short"
+     "crushing",
+     "oneMove"
     ]
    },
    {
@@ -384,8 +405,11 @@
     ],
     "rating": 900,
     "themes": [
+     "mate",
      "mateIn2",
-     "endgame"
+     "endgame",
+     "crushing",
+     "short"
     ]
    },
    {
@@ -397,8 +421,10 @@
     ],
     "rating": 1000,
     "themes": [
+     "mate",
      "mateIn1",
-     "short"
+     "crushing",
+     "oneMove"
     ]
    },
    {
@@ -412,8 +438,11 @@
     ],
     "rating": 1250,
     "themes": [
+     "mate",
      "mateIn2",
-     "sacrifice"
+     "sacrifice",
+     "crushing",
+     "short"
     ]
    },
    {
@@ -427,8 +456,27 @@
     ],
     "rating": 1350,
     "themes": [
+     "mate",
      "mateIn2",
-     "sacrifice"
+     "sacrifice",
+     "crushing",
+     "short"
+    ]
+   },
+   {
+    "id": "s-rook-mate",
+    "fen": "6k1/8/6K1/8/8/8/8/R7 b - - 0 1",
+    "moves": [
+     "g8h8",
+     "a1a8"
+    ],
+    "rating": 1000,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "oneMove",
+     "crushing",
+     "endgame"
     ]
    }
   ],
@@ -442,10 +490,11 @@
     ],
     "rating": 900,
     "themes": [
+     "promotion",
      "advantage",
      "crushing",
      "endgame",
-     "short"
+     "oneMove"
     ]
    },
    {
@@ -457,24 +506,11 @@
     ],
     "rating": 950,
     "themes": [
+     "promotion",
      "advantage",
      "crushing",
      "endgame",
-     "short"
-    ]
-   },
-   {
-    "id": "s-rook-mate",
-    "fen": "6k1/8/6K1/8/8/8/8/R7 b - - 0 1",
-    "moves": [
-     "g8h8",
-     "a1a8"
-    ],
-    "rating": 1000,
-    "themes": [
-     "advantage",
-     "endgame",
-     "short"
+     "oneMove"
     ]
    }
   ],
@@ -491,6 +527,7 @@
     "rating": 1250,
     "themes": [
      "opening",
+     "advantage",
      "short"
     ]
    },
@@ -507,7 +544,9 @@
     ],
     "rating": 1300,
     "themes": [
-     "opening"
+     "opening",
+     "advantage",
+     "long"
     ]
    }
   ],
@@ -521,9 +560,9 @@
     ],
     "rating": 800,
     "themes": [
-     "oneMove",
-     "short",
-     "middlegame"
+     "middlegame",
+     "advantage",
+     "oneMove"
     ]
    },
    {
@@ -535,9 +574,9 @@
     ],
     "rating": 850,
     "themes": [
-     "oneMove",
-     "short",
-     "middlegame"
+     "middlegame",
+     "advantage",
+     "oneMove"
     ]
    },
    {
@@ -549,9 +588,9 @@
     ],
     "rating": 900,
     "themes": [
-     "oneMove",
-     "short",
-     "middlegame"
+     "middlegame",
+     "advantage",
+     "oneMove"
     ]
    }
   ]

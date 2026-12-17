@@ -253,6 +253,7 @@ function finish() {
   const p = S.puzzle;
   S.board.setMovableColor('none');
   setActions({ solved: true });
+  $('#turn-text').textContent = run.revealed ? 'Solution shown' : 'Solved';
   if (run.revealed) {
     say('That was the move.', 'A shown move does not count towards your streak.', 'shown');
   } else if (run.clean) {

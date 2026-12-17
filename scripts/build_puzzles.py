@@ -18,8 +18,12 @@ move, the reply, and so on.
 Which puzzles a gap gets
 ------------------------
 * **Themes.** Each gap type is mapped to Lichess themes (``GAP_THEMES`` below). A
-  puzzle goes to the *first* gap, in the order of that table, that shares a theme
-  with it, so a file never repeats a puzzle that another gap's file has.
+  puzzle goes to the *first* gap, in the order of that table, that shares a
+  *specific* theme with it, so a file never repeats a puzzle that another gap's
+  file has. Every real row also carries an outcome theme (``advantage``,
+  ``crushing``, ``equality``) and a length theme (``oneMove``, ``short``, ...);
+  those are only a fallback (``FALLBACK_THEMES``), used when no specific theme
+  matched, so they cannot pull an opening or a fork puzzle away from its gap.
 * **Rating.** Only puzzles rated between ``--min-rating`` and ``--max-rating``,
   then grouped in bands ``--band-width`` points wide (1200 to 1399, and so on).
 * **Quality.** At least ``--min-popularity`` (Lichess's own like score, -100 to 100)
@@ -49,11 +53,19 @@ GAP_THEMES: dict[str, tuple[str, ...]] = {
     "hung_piece": ("hangingPiece", "trappedPiece", "capturingDefender"),
     "missed_tactic": ("fork", "pin", "skewer", "discoveredAttack", "doubleCheck", "attraction"),
     "king_safety": ("mateIn1", "mateIn2", "kingsideAttack", "queensideAttack", "attackingF2F7"),
-    "threw_away_win": ("advantage", "crushing", "defensiveMove", "quietMove"),
+    "threw_away_win": ("promotion", "defensiveMove", "quietMove", "advantage", "crushing"),
     "opening_trouble": ("opening",),
     # With seconds left only the quick things get played: one-move and short puzzles.
     "time_trouble": ("oneMove", "short"),
 }
+
+#: Themes that nearly every real puzzle has (outcome and length), so they only count when
+#: no specific theme of any gap matched. Tried in this order: a one-move or short puzzle
+#: is a time-trouble puzzle, a long one with an advantage is a won position to convert.
+FALLBACK_THEMES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("time_trouble", ("oneMove", "short")),
+    ("threw_away_win", ("advantage", "crushing")),
+)
 
 SOURCE = "Lichess puzzle database"
 SOURCE_URL = "https://database.lichess.org/#puzzles"
@@ -67,9 +79,13 @@ SPARE = 4  # candidates kept per slot beyond --per-band, in case some fail the l
 
 
 def gap_for(themes: set[str]) -> str | None:
-    """The first gap whose themes share one with ``themes``."""
+    """The gap for ``themes``: the first gap with a specific theme, else a fallback gap."""
+    fallback = {gap: set(names) for gap, names in FALLBACK_THEMES}
     for gap, mapped in GAP_THEMES.items():
-        if themes.intersection(mapped):
+        if themes.intersection(set(mapped) - fallback.get(gap, set())):
+            return gap
+    for gap, names in FALLBACK_THEMES:
+        if themes.intersection(names):
             return gap
     return None
 
@@ -110,8 +126,8 @@ def parse_row(row: dict[str, str]) -> dict | None:
         }
     except (KeyError, ValueError, AttributeError):
         return None
-    # An even-length line ends on the opponent's move, a puzzle needs the solver to move last;
-    # at least the opponent's move and the solver's answer.
+    # The line is the opponent's setup move, then the solver's answer, and so on, so it ends
+    # on the solver's move: an even number of moves, at least two. An odd length is malformed.
     if not puzzle["id"] or len(moves) < 2 or len(moves) % 2 or not all(UCI.match(m) for m in moves):
         return None
     return puzzle

@@ -57,6 +57,27 @@ def test_theme_mapping(themes, gap):
     assert bp.gap_for(set(themes.split())) == gap
 
 
+@pytest.mark.parametrize("themes,gap", [
+    # Real rows always carry an outcome theme and a length theme; they must not win.
+    ("opening advantage short", "opening_trouble"),
+    ("opening crushing long", "opening_trouble"),
+    ("opening equality short", "opening_trouble"),
+    ("opening advantage oneMove", "opening_trouble"),
+    ("fork middlegame crushing short", "missed_tactic"),
+    ("hangingPiece advantage oneMove", "hung_piece"),
+    ("mate mateIn1 oneMove crushing", "king_safety"),
+    ("middlegame crushing oneMove", "time_trouble"),
+    ("middlegame advantage short", "time_trouble"),
+    ("endgame equality oneMove", "time_trouble"),
+    ("endgame crushing long", "threw_away_win"),
+    ("middlegame advantage veryLong", "threw_away_win"),
+    ("promotion advantage oneMove", "threw_away_win"),
+    ("endgame equality long", None),
+])
+def test_outcome_and_length_themes_are_only_a_fallback(themes, gap):
+    assert bp.gap_for(set(themes.split())) == gap
+
+
 def test_a_puzzle_with_themes_of_two_gaps_goes_to_the_first_only():
     chosen, _ = bp.select(rows(row("a", "fork mateIn1 short")))
     assert [p["id"] for p in chosen["missed_tactic"]] == ["a"]
@@ -162,6 +183,9 @@ def test_sample_file_is_well_formed_and_every_line_is_legal():
             assert bp.legal_line(p["fen"], p["moves"]), p["id"]
             assert len(p["moves"]) % 2 == 0
             assert bp.gap_for(set(p["themes"])) == gap, p["id"]
+            # Shaped like real rows: an outcome theme and a length theme on every puzzle.
+            assert set(p["themes"]) & {"advantage", "crushing", "equality"}, p["id"]
+            assert set(p["themes"]) & {"oneMove", "short", "long", "veryLong"}, p["id"]
             if any(t in ("mateIn1", "mateIn2") for t in p["themes"]):
                 board = chess.Board(p["fen"])
                 for uci in p["moves"]:

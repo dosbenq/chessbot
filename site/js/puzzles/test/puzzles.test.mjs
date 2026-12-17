@@ -65,10 +65,11 @@ test('a wrong move slides back gently, then the right one solves and starts a st
   await click(page, 'd8', true); await click(page, 'h4', true);
   await page.waitForFunction(() => /Solved/.test(document.querySelector('#status-head').textContent));
   assert.equal(await page.locator('#streak-num').textContent(), '0', 'a mistake means no streak');
+  assert.equal(await page.locator('#turn-text').textContent(), 'Solved', 'the line under the board no longer says whose move it is');
   assert.equal(await page.locator('#btn-next').isVisible(), true);
   await page.click('#btn-next');
   await page.waitForFunction(() => /1 of|2 of/.test(document.querySelector('.pz-count').textContent));
-  assert.match(await page.locator('.pz-count').textContent(), /^2 of 8/);
+  assert.match(await page.locator('.pz-count').textContent(), /^2 of 9/);
   assert.deepEqual(problems, []);
   await ctx.close();
 });

@@ -77,12 +77,15 @@ out and why. Options: `--min-rating` (800), `--max-rating` (2200), `--band-width
 | `hung_piece` | `hangingPiece`, `trappedPiece`, `capturingDefender` |
 | `missed_tactic` | `fork`, `pin`, `skewer`, `discoveredAttack`, `doubleCheck`, `attraction` |
 | `king_safety` | `mateIn1`, `mateIn2`, `kingsideAttack`, `queensideAttack`, `attackingF2F7` |
-| `threw_away_win` | `advantage`, `crushing`, `defensiveMove`, `quietMove` (converting a won position) |
+| `threw_away_win` | `promotion`, `defensiveMove`, `quietMove`; fallback `advantage`, `crushing` (converting a won position) |
 | `opening_trouble` | `opening` |
-| `time_trouble` | `oneMove`, `short` (what you can still play with seconds left) |
+| `time_trouble` | fallback only: `oneMove`, `short` (what you can still play with seconds left) |
 
-A puzzle goes to the first gap in this table that shares a theme with it, so no puzzle
-is in two files. Then: rating inside the range, at least the popularity and plays
+A puzzle goes to the first gap in this table that shares a specific theme with it, so no
+puzzle is in two files. Every real row also has an outcome theme (`advantage`, `crushing`,
+`equality`) and a length theme (`oneMove`, `short`, `long`, `veryLong`); these only count as
+a fallback when no specific theme matched: first `oneMove` or `short` (time trouble), then
+`advantage` or `crushing` (threw away a win). Then: rating inside the range, at least the popularity and plays
 minimums, and per gap and rating band the most popular first (then most played, then
 the higher id). Every kept line is replayed with python-chess and dropped when illegal.
 The mapping is a first choice, not tuned; it lives in `GAP_THEMES` at the top of the script.
