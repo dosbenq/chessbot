@@ -1,0 +1,76 @@
+// Words for the training plan (#216, story CB-19).
+//
+// Wording rules, as in the gap report (site/js/report/copy.js):
+//   * never promise a rating: practice is never "worth" points, and nothing here
+//     says "fix this and you will reach" anything;
+//   * plain counts, "in N of 100 games", never a forecast;
+//   * the three exercise types keep the names the practice pages use.
+
+import { GAPS, UNITS } from '../report/copy.js';
+
+export const PLAN_DAYS = 14;
+
+/**
+ * The gap's figure as the report counts it: per 100 games, or per 100 games in
+ * which the player was winning (UNITS in the report's copy). One wording for
+ * both so the two pages never disagree.
+ */
+export function compareLine(g, nextBand) {
+  const unit = UNITS[GAPS[g.type].unit];
+  return `${unit.yours(g.you, 100)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
+}
+
+/** The three exercise types, easiest first. ``level`` orders them. */
+export const KINDS = {
+  replay: {
+    level: 1,
+    name: 'Replay and find the move',
+    short: 'Replay',
+    page: 'replay.html',
+    minutes: 5,
+    how: 'Step into one of your own games and find the move you missed. Nothing is timed.',
+  },
+  puzzles: {
+    level: 2,
+    name: 'Puzzles',
+    short: 'Puzzles',
+    page: 'puzzles.html',
+    minutes: 8,
+    how: 'A short set of positions built around this one gap, from other games.',
+  },
+  play: {
+    level: 3,
+    name: 'Play it out',
+    short: 'Play',
+    page: 'play.html',
+    minutes: 10,
+    how: 'Start from a position in your own game and play on against the engine.',
+  },
+};
+
+export const GOALS = {
+  win: { label: 'Win it', verb: 'turn it into a win' },
+  keep: { label: 'Keep the balance', verb: 'keep the balance' },
+  draw: { label: 'Hold the draw', verb: 'hold the draw' },
+};
+
+/** What the puzzles are about, per gap type (the gap's own name stays the report's). */
+export const FOCUS = {
+  hung_piece: 'Check what each piece can be taken by before you move.',
+  missed_tactic: 'Look for checks, captures and double attacks first, for both sides.',
+  king_safety: 'Ask what a move does to the squares around your king.',
+  threw_away_win: 'When you are winning, trade down and take the safe move.',
+  opening_trouble: 'Develop, castle, and do not move a piece twice without a reason.',
+  time_trouble: 'Choose a plan quickly and keep it simple.',
+};
+
+export const RESCAN = {
+  title: 'Re-scan in two weeks',
+  lead: (date) => `On ${date}, import your games again. This is how you will see whether a gap got smaller.`,
+  steps: [
+    'We read your newest games and count the gaps the same way, with the same engine and the same rules.',
+    'Each gap is shown next to the figure it had in this report, counted per 100 games (for a won-position gap, per 100 games in which you were winning).',
+    'A lower figure is a smaller gap. A figure from fewer than 30 games is an early signal, not a result.',
+  ],
+  caution: 'Practice helps, but how many rating points it is worth cannot be known in advance, and games vary a lot from one fortnight to the next. We will tell you what changed, nothing more.',
+};
