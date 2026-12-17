@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { parseInput, validate } from '../username.js';
 import { Smoother, Estimator, trueFraction, formatRemaining } from '../progress.js';
 import { MockAdapter } from '../mock-adapter.js';
+import { PRESETS, estimateMs, formatEstimate, noteFor } from '../depth.js';
+import { SECTIONS } from '../../nav/nav.js';
 
 test('parseInput tidies names and profile links', () => {
   assert.deepEqual(parseInput('  some_name '), { username: 'some_name', site: null });
@@ -99,4 +101,45 @@ test('mock scenarios fail the way the contract says', async () => {
   const p = new MockAdapter({ speed: 1 }).run({ site: 'chesscom', username: 'sample_player', signal: c.signal }, () => {});
   c.abort();
   await assert.rejects(p, (err) => err.code === 'aborted');
+});
+
+test('depth presets and estimates', () => {
+  assert.deepEqual(Object.values(PRESETS).map((p) => [p.min, p.limit]), [[10, 20], [25, 50], [100, 200]]);
+  assert.equal(formatEstimate(estimateMs(20, 1000)), '~25 s');
+  assert.equal(formatEstimate(estimateMs(50, 1000)), '~1 min');
+  assert.equal(formatEstimate(estimateMs(200, 1000)), '~3 min');
+  assert.equal(formatEstimate(estimateMs(200, 3000)), '~10 min');
+  // A slower device never gets a shorter estimate.
+  let last = 0;
+  for (const ms of [200, 500, 1000, 2000, 5000]) {
+    const v = estimateMs(100, ms);
+    assert.ok(v > last);
+    last = v;
+  }
+  assert.match(noteFor('measuring'), /Measuring/);
+  assert.match(noteFor('failed'), /couldn.t time/);
+  assert.match(noteFor('ready', 1000), /1\.0 s a game/);
+});
+
+test('the mock times the device, and can fail to', async () => {
+  const fast = await new MockAdapter({ speed: 5000 }).calibrate({});
+  const slow = await new MockAdapter({ speed: 5000, device: 'slow' }).calibrate({});
+  assert.equal(slow.msPerGame, fast.msPerGame * 3);
+  await assert.rejects(new MockAdapter({ speed: 5000, device: 'fail' }).calibrate({}), (e) => e.code === 'unavailable');
+  const c = new AbortController();
+  const p = new MockAdapter({ speed: 1 }).calibrate({ signal: c.signal });
+  c.abort();
+  await assert.rejects(p, (e) => e.code === 'aborted');
+});
+
+test('the mock reads as many games as each depth asks for', async () => {
+  for (const p of Object.values(PRESETS)) {
+    const s = await new MockAdapter({ speed: 5000 }).run({ site: 'chesscom', username: 'sample_player', limit: p.limit }, () => {});
+    assert.equal(s.games, p.limit);
+  }
+});
+
+test('the header lists the five sections, in order', () => {
+  assert.deepEqual(SECTIONS.map((s) => s.label), ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  assert.deepEqual(SECTIONS.map((s) => s.href), ['index.html', 'report.html', 'plan.html', 'replay.html', 'analysis.html']);
 });

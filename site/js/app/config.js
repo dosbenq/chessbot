@@ -38,5 +38,5 @@ export const SITES = {
 
 export const DEFAULT_SITE = 'chesscom';
 
-/** How many recent games one import reads. */
+/** How many recent games one import reads when no depth is chosen (the depth presets are in depth.js). */
 export const GAME_LIMIT = 100;

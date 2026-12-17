@@ -33,8 +33,10 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="modulepreload" href="js/app/app.js">
+<link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/board/board.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
 <link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -53,15 +55,9 @@
 </head>
 <body>
 
-<header class="top">
-  <div class="top-in">
-    <a class="brand" href="./" data-product-name-label>
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
-        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
-      </svg>
-      <b data-product-name></b>
-    </a>
+<header id="site-header" class="top">
+  <!-- js/nav/nav.js builds the mark and the sections around this. -->
+  <div data-nav-actions>
     <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
       <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
       <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
@@ -76,7 +72,7 @@
     <section class="view" id="view-home" aria-labelledby="home-title">
       <p class="t-overline kicker">Free · no account · runs in your browser</p>
       <h1 id="home-title" class="headline">Find the gaps between you and the next rating band.</h1>
-      <p class="t-lead lead">We read your last 100 games, check every move on this device, and show you the two or three habits that cost you the most points.</p>
+      <p class="t-lead lead">We read your recent games, check every move on this device, and show you the two or three habits that cost you the most points.</p>
 
       <form class="entry" id="entry" novalidate>
         <div class="entry-site">
@@ -103,6 +99,36 @@
           </button>
         </div>
         <p class="entry-message" id="entry-message" aria-live="polite" data-tone="hint">Or paste a link to your profile.</p>
+        <fieldset class="depth" id="depth" data-status="measuring">
+          <legend class="entry-label">How many games should we read?</legend>
+          <div class="depth-options">
+            <label class="depth-opt">
+              <input class="depth-radio" type="radio" name="depth" value="quick">
+              <span class="depth-card">
+                <span class="depth-name">Quick</span>
+                <span class="depth-games t-num">10–20 games</span>
+                <span class="depth-time t-mono" data-time="quick">Measuring</span>
+              </span>
+            </label>
+            <label class="depth-opt">
+              <input class="depth-radio" type="radio" name="depth" value="standard" checked>
+              <span class="depth-card">
+                <span class="depth-name">Standard</span>
+                <span class="depth-games t-num">25–50 games</span>
+                <span class="depth-time t-mono" data-time="standard">Measuring</span>
+              </span>
+            </label>
+            <label class="depth-opt">
+              <input class="depth-radio" type="radio" name="depth" value="deep">
+              <span class="depth-card">
+                <span class="depth-name">Deep</span>
+                <span class="depth-games t-num">100–200 games</span>
+                <span class="depth-time t-mono" data-time="deep">Measuring</span>
+              </span>
+            </label>
+          </div>
+          <p class="depth-note" id="depth-note" aria-live="polite"></p>
+        </fieldset>
       </form>
     </section>
 
@@ -114,12 +140,18 @@
       <div class="meter">
         <div class="bar" id="bar" role="progressbar" aria-labelledby="progress-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div class="bar-fill" id="bar-fill"></div>
+          <span class="bar-mark" id="bar-mark" aria-hidden="true" hidden></span>
         </div>
         <div class="meter-row">
           <p class="meter-text"><span class="t-mono pct" id="pct" aria-hidden="true">0%</span><span class="meter-sep" aria-hidden="true">·</span><span id="estimate">Estimating time left</span></p>
           <button type="button" class="btn" id="cancel">Cancel</button>
         </div>
       </div>
+
+      <p class="batch" id="batch" data-reached="false" hidden>
+        <span class="batch-dot" aria-hidden="true"></span>
+        <span id="batch-text"></span>
+      </p>
 
       <ol class="steps" role="list" aria-label="Steps">
         <li class="step" data-step="lookup" data-state="active">
@@ -190,7 +222,7 @@
 </main>
 
 <footer class="foot">
-  <p class="t-caption">Not affiliated with chess.com or Lichess.</p>
+  <p class="t-caption">Not affiliated with chess.com or Lichess. Players, games, gaps and time estimates on this page are sample data.</p>
 </footer>
 
 <div class="sr-only" id="announcer" aria-live="polite"></div>
