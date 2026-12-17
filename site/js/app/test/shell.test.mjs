@@ -223,11 +223,13 @@ test('reduced motion: no smoothing, no spinning, moves land at once', { skip }, 
 test('header: five sections, the current one marked, keyboard reachable', { skip }, async () => {
   const page = await open('');
   const nav = page.getByRole('navigation', { name: 'Sections' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  // Practice is a menu button now; its three pages are links that only show once it is open.
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Analysis board']);
+  assert.equal(await nav.getByRole('button', { name: 'Practice' }).getAttribute('aria-expanded'), 'false');
   assert.equal(await nav.locator('[aria-current="page"]').textContent(), 'Start');
   assert.equal(await page.getByRole('link', { name: /home$/ }).getAttribute('href'), 'index.html');
   assert.equal(await page.locator('.nav-toggle').isVisible(), false, 'no menu button on a wide window');
-  // Tab order: brand, each section, then the theme button.
+  // Tab order: brand, each section (Practice is a button, its pages are skipped while closed), then the theme button.
   await page.focus('.brand');
   const order = [];
   for (let i = 0; i < 6; i++) {

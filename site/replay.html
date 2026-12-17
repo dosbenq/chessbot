@@ -33,6 +33,9 @@
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/replay.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/replay/replay.js">
 <link rel="modulepreload" href="js/board/board.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
@@ -54,21 +57,12 @@
 
 <a class="skip btn" href="#panel">Skip to the question</a>
 
-<header class="rp-top">
-  <div class="rp-top-in">
-    <a class="rp-brand" href="index.html" data-brand aria-label="Home">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
-        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
-      </svg>
-      <b data-product-name></b>
-    </a>
-    <button type="button" class="btn btn--ghost rp-icon" id="theme-toggle" aria-label="Use dark theme">
-      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
-      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
-    </button>
-  </div>
+<header id="site-header" class="top">
 </header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: 'practice', child: 'replay' });
+</script>
 
 <main id="main" class="rp">
   <div class="rp-head">

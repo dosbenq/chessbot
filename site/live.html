@@ -21,6 +21,9 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/live.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/live/live.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
 <script>
@@ -37,15 +40,6 @@
 </script>
 <style>
   /* Page layout for the demo only. Every value is a token. */
-  .top { border-bottom: var(--border-width) solid var(--divider); }
-  .top-in {
-    max-width: var(--content-max); margin: 0 auto;
-    display: flex; align-items: center; gap: var(--space-4);
-    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
-  }
-  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; color: var(--ink); text-decoration: none; }
-  .brand-mark { width: 24px; height: 24px; flex: none; }
-  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
 
   main { max-width: var(--content-max); margin: 0 auto; padding: var(--space-8) var(--space-6) var(--space-16); display: grid; gap: var(--space-6); }
   .intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-4); }
@@ -58,23 +52,17 @@
 
   @media (max-width: 900px) {
     main { padding: var(--space-4) var(--space-4) var(--space-12); }
-    .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
   }
 </style>
 </head>
 <body>
 
-<header class="top">
-  <div class="top-in">
-    <a class="brand" href="index.html" aria-label="Home">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
-        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
-      </svg>
-      <b>Live analysis</b>
-    </a>
-  </div>
+<header id="site-header" class="top">
 </header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: 'start' });
+</script>
 
 <main>
   <div class="intro">

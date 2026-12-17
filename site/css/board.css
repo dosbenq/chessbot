@@ -253,3 +253,55 @@
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(-1 * var(--focus-width));
 }
+
+/* Piece style (#231). The chosen set is one attribute on <html>: data-pieces="<set>".
+   Chessnut is the default above; js/settings/settings.js writes the attribute and the board
+   never needs to know. */
+:root[data-pieces="cburnett"] .cb-piece-img.wK { background-image: url("../assets/pieces/cburnett/wK.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.wQ { background-image: url("../assets/pieces/cburnett/wQ.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.wR { background-image: url("../assets/pieces/cburnett/wR.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.wB { background-image: url("../assets/pieces/cburnett/wB.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.wN { background-image: url("../assets/pieces/cburnett/wN.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.wP { background-image: url("../assets/pieces/cburnett/wP.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bK { background-image: url("../assets/pieces/cburnett/bK.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bQ { background-image: url("../assets/pieces/cburnett/bQ.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bR { background-image: url("../assets/pieces/cburnett/bR.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bB { background-image: url("../assets/pieces/cburnett/bB.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bN { background-image: url("../assets/pieces/cburnett/bN.svg"); }
+:root[data-pieces="cburnett"] .cb-piece-img.bP { background-image: url("../assets/pieces/cburnett/bP.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wK { background-image: url("../assets/pieces/merida/wK.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wQ { background-image: url("../assets/pieces/merida/wQ.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wR { background-image: url("../assets/pieces/merida/wR.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wB { background-image: url("../assets/pieces/merida/wB.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wN { background-image: url("../assets/pieces/merida/wN.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.wP { background-image: url("../assets/pieces/merida/wP.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bK { background-image: url("../assets/pieces/merida/bK.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bQ { background-image: url("../assets/pieces/merida/bQ.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bR { background-image: url("../assets/pieces/merida/bR.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bB { background-image: url("../assets/pieces/merida/bB.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bN { background-image: url("../assets/pieces/merida/bN.svg"); }
+:root[data-pieces="merida"] .cb-piece-img.bP { background-image: url("../assets/pieces/merida/bP.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wK { background-image: url("../assets/pieces/fantasy/wK.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wQ { background-image: url("../assets/pieces/fantasy/wQ.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wR { background-image: url("../assets/pieces/fantasy/wR.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wB { background-image: url("../assets/pieces/fantasy/wB.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wN { background-image: url("../assets/pieces/fantasy/wN.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.wP { background-image: url("../assets/pieces/fantasy/wP.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bK { background-image: url("../assets/pieces/fantasy/bK.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bQ { background-image: url("../assets/pieces/fantasy/bQ.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bR { background-image: url("../assets/pieces/fantasy/bR.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bB { background-image: url("../assets/pieces/fantasy/bB.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bN { background-image: url("../assets/pieces/fantasy/bN.svg"); }
+:root[data-pieces="fantasy"] .cb-piece-img.bP { background-image: url("../assets/pieces/fantasy/bP.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wK { background-image: url("../assets/pieces/spatial/wK.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wQ { background-image: url("../assets/pieces/spatial/wQ.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wR { background-image: url("../assets/pieces/spatial/wR.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wB { background-image: url("../assets/pieces/spatial/wB.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wN { background-image: url("../assets/pieces/spatial/wN.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.wP { background-image: url("../assets/pieces/spatial/wP.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bK { background-image: url("../assets/pieces/spatial/bK.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bQ { background-image: url("../assets/pieces/spatial/bQ.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bR { background-image: url("../assets/pieces/spatial/bR.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bB { background-image: url("../assets/pieces/spatial/bB.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bN { background-image: url("../assets/pieces/spatial/bN.svg"); }
+:root[data-pieces="spatial"] .cb-piece-img.bP { background-image: url("../assets/pieces/spatial/bP.svg"); }

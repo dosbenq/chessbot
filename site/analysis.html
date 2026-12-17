@@ -27,6 +27,9 @@
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/analysis.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/analysis/app.js">
 <script>
   (function () {
@@ -42,18 +45,15 @@
 </head>
 <body>
 
-<header class="top">
-  <div class="top-in">
-    <a class="brand" href="index.html" aria-label="Home">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
-        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
-      </svg>
-      <b>Analysis board</b>
-    </a>
+<header id="site-header" class="top">
+  <div data-nav-actions>
     <span class="tag hide-phone" id="engine-tag">Engine</span>
   </div>
 </header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: 'analysis' });
+</script>
 
 <main class="stage">
   <div class="board-col">

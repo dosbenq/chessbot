@@ -5,16 +5,29 @@
 //   mountNav(document.getElementById('site-header'), { current: 'start', productName: 'Gapfinder' });
 //
 // The host is an empty <header> (give it class "top"). Anything inside it marked
-// data-nav-actions (a theme button, say) is kept and placed at the right edge.
-// Pair it with css/nav.css. From 720 px up the sections sit in a row; below that
+// data-nav-actions (a page's own tag or control) is kept and placed at the right edge.
+// The header always ends with a theme button (#theme-toggle) and the Settings button
+// (js/settings/settings.js); a page that already supplies #theme-toggle keeps its own.
+// Pair it with css/nav.css and css/settings.css. From 720 px up the sections sit in a row; below that
 // they fold into a menu button that opens a panel under the header.
+
+import { openSettings, applySavedSettings } from '../settings/settings.js';
 
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
   { id: 'report', label: 'Report', href: 'report.html' },
   { id: 'plan', label: 'Your plan', href: 'plan.html' },
-  // Practice has no page of its own yet; it points at the replay page for now.
-  { id: 'practice', label: 'Practice', href: 'replay.html' },
+  // Practice is a small menu of three pages (pass `child` to mountNav to mark one).
+  {
+    id: 'practice',
+    label: 'Practice',
+    href: 'replay.html',
+    children: [
+      { id: 'replay', label: 'Replay', note: 'Walk back through a game', href: 'replay.html' },
+      { id: 'puzzles', label: 'Puzzles', note: 'Positions from your gaps', href: 'puzzles.html' },
+      { id: 'play', label: 'Play it out', note: 'Take a position and play on', href: 'play.html' },
+    ],
+  },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
 
@@ -42,15 +55,74 @@ function menuIcon() {
   return svg;
 }
 
+function icon(viewBox, inner, className) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  if (className) svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.innerHTML = inner;
+  return svg;
+}
+
+const MOON = '<path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/>';
+const SUN = '<circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/>';
+// Two sliders: the usual picture of "settings" without a cog's spokes.
+const SLIDERS = '<path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/>';
+const CHEVRON = '<path d="M5 8l5 5 5-5"/>';
+
+/** A page that does not wire #theme-toggle itself gets a working one: it flips light and dark. */
+function themeButton() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'theme-toggle';
+  b.className = 'btn btn--ghost nav-icon';
+  b.append(icon('0 0 20 20', MOON, 'i-moon'), icon('0 0 20 20', SUN, 'i-sun'));
+  const root = document.documentElement;
+  const dark = () => (root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+  const label = () => b.setAttribute('aria-label', dark() ? 'Use light theme' : 'Use dark theme');
+  // Registered first, and it stops the event, so a page script that also wires #theme-toggle
+  // (the older pages do) does not flip the theme a second time. The label is kept right here.
+  b.addEventListener('click', (e) => {
+    e.stopImmediatePropagation();
+    const next = dark() ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try { localStorage.setItem('gf-theme', next); } catch { /* private mode */ }
+    document.dispatchEvent(new CustomEvent('gf:settings', { detail: { key: 'theme', value: next } }));
+  });
+  document.addEventListener('gf:settings', label);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', label);
+  label();
+  return b;
+}
+
+function settingsButton() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn--ghost nav-icon nav-settings';
+  b.setAttribute('aria-label', 'Settings');
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.append(icon('0 0 20 20', SLIDERS));
+  b.addEventListener('click', openSettings);
+  return b;
+}
+
 /**
  * Build the header into ``host``.
  * @param {HTMLElement} host
- * @param {{current?: string, productName?: string, sections?: typeof SECTIONS}} [options]
+ * @param {{current?: string, child?: string, productName?: string, sections?: typeof SECTIONS}} [options]
  *        current: a section id; its link is highlighted and marked aria-current="page".
+ *        child: the page inside a menu section (practice: replay, puzzles or play).
  * @returns {{close(): void, isOpen(): boolean}}
  */
-export function mountNav(host, { current = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
+export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
+  applySavedSettings();
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
+  const ownTheme = host.querySelector('#theme-toggle');
   host.classList.add('top');
   host.replaceChildren();
 
@@ -61,7 +133,9 @@ export function mountNav(host, { current = null, productName = 'Gapfinder', sect
   brand.className = 'brand';
   brand.href = 'index.html';
   brand.setAttribute('aria-label', `${productName}, home`);
+  brand.setAttribute('data-brand', '');
   const name = document.createElement('b');
+  name.setAttribute('data-product-name', '');
   name.textContent = productName;
   brand.append(mark(), name);
 
@@ -71,14 +145,48 @@ export function mountNav(host, { current = null, productName = 'Gapfinder', sect
   nav.setAttribute('aria-label', 'Sections');
   const list = document.createElement('ul');
   list.className = 'nav-list';
+  const menus = [];
   for (const s of sections) {
     const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.className = 'nav-link';
-    a.href = s.href;
-    a.textContent = s.label;
-    if (s.id === current) a.setAttribute('aria-current', 'page');
-    li.append(a);
+    if (!s.children) {
+      const a = document.createElement('a');
+      a.className = 'nav-link';
+      a.href = s.href;
+      a.textContent = s.label;
+      if (s.id === current) a.setAttribute('aria-current', 'page');
+      li.append(a);
+    } else {
+      // A disclosure: the button opens a short list of pages under it (inline in the phone menu).
+      li.className = 'nav-item has-menu';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nav-link nav-menu-btn';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-controls', `nav-sub-${s.id}`);
+      if (s.id === current) btn.setAttribute('aria-current', 'page');
+      btn.append(s.label, icon('0 0 20 20', CHEVRON, 'nav-chevron'));
+      const sub = document.createElement('ul');
+      sub.className = 'nav-sub';
+      sub.id = `nav-sub-${s.id}`;
+      for (const c of s.children) {
+        const ci = document.createElement('li');
+        const a = document.createElement('a');
+        a.className = 'nav-sub-link';
+        a.href = c.href;
+        const t = document.createElement('span');
+        t.className = 'nav-sub-title';
+        t.textContent = c.label;
+        const n = document.createElement('span');
+        n.className = 'nav-sub-note';
+        n.textContent = c.note;
+        a.append(t, n);
+        if (s.id === current && c.id === child) a.setAttribute('aria-current', 'page');
+        ci.append(a);
+        sub.append(ci);
+      }
+      li.append(btn, sub);
+      menus.push({ li, btn, sub });
+    }
     list.append(li);
   }
   nav.append(list);
@@ -96,6 +204,8 @@ export function mountNav(host, { current = null, productName = 'Gapfinder', sect
   const right = document.createElement('div');
   right.className = 'nav-actions';
   right.append(...actions);
+  if (!ownTheme) right.append(themeButton());
+  right.append(settingsButton());
 
   // The toggle comes before the panel it opens, so Tab from the button lands on Start.
   // On a phone, CSS order keeps the button at the right edge, after the actions.
@@ -119,5 +229,38 @@ export function mountNav(host, { current = null, productName = 'Gapfinder', sect
   // Growing the window past the breakpoint leaves nothing open behind it.
   matchMedia('(min-width: 720px)').addEventListener('change', (m) => { if (m.matches) set(false); });
 
-  return { close: () => set(false), isOpen };
+  // The Practice menu: a click opens it, Escape closes it and returns to its button,
+  // Arrow Down from the button goes to the first page. A press elsewhere closes it.
+  const phone = matchMedia('(max-width: 719.98px)');
+  for (const m of menus) {
+    const setSub = (open, { restore = false } = {}) => {
+      m.li.classList.toggle('is-open', open);
+      m.btn.setAttribute('aria-expanded', String(open));
+      if (!open && restore) m.btn.focus();
+    };
+    m.setSub = setSub;
+    m.btn.addEventListener('click', () => setSub(!m.li.classList.contains('is-open')));
+    m.btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setSub(true); m.sub.querySelector('a').focus(); }
+    });
+    m.sub.addEventListener('keydown', (e) => {
+      const links = [...m.sub.querySelectorAll('a')];
+      const i = links.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); links[Math.min(i + 1, links.length - 1)].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (i > 0) links[i - 1].focus(); else m.btn.focus(); }
+    });
+    m.li.addEventListener('focusout', (e) => { if (!phone.matches && e.relatedTarget && !m.li.contains(e.relatedTarget)) setSub(false); });
+    // On a phone the list sits open inside the menu panel when you are in it.
+    if (phone.matches && m.btn.hasAttribute('aria-current')) setSub(true);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    for (const m of menus) if (m.li.classList.contains('is-open') && !phone.matches) { e.preventDefault(); m.setSub(false, { restore: true }); }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    for (const m of menus) if (!phone.matches && m.li.classList.contains('is-open') && !m.li.contains(e.target)) m.setSub(false);
+  });
+  phone.addEventListener('change', () => { for (const m of menus) m.setSub(false); });
+
+  return { close: () => { set(false); for (const m of menus) m.setSub(false); }, isOpen };
 }
