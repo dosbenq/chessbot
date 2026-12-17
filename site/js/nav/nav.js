@@ -11,6 +11,8 @@
 // Pair it with css/nav.css and css/settings.css. From 720 px up the sections sit in a row; below that
 // they fold into a menu button that opens a panel under the header.
 
+import { openSettings, applySavedSettings } from '../settings/settings.js';
+
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
   { id: 'report', label: 'Report', href: 'report.html' },
@@ -28,8 +30,6 @@ export const SECTIONS = [
   },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
-
-import { openSettings, applySavedSettings } from '../settings/settings.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 

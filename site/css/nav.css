@@ -9,6 +9,8 @@
   position: relative;
   z-index: var(--z-popover);
   min-height: var(--space-16);
+  /* One header look on every page: the divider is part of the header, not of the page. */
+  border-bottom: var(--border-width) solid var(--divider);
 }
 
 .top-in {

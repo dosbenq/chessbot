@@ -32,17 +32,7 @@
     background: color-mix(in srgb, var(--surface) 86%, transparent);
     backdrop-filter: saturate(1.4) blur(12px);
     -webkit-backdrop-filter: saturate(1.4) blur(12px);
-    border-bottom: var(--border-width) solid var(--divider);
   }
-  .top-in {
-    max-width: var(--content-max); margin: 0 auto;
-    display: flex; align-items: center; gap: var(--space-6);
-    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
-  }
-  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; }
-  .brand-mark { width: 24px; height: 24px; flex: none; }
-  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
-  .brand .tag { margin-left: var(--space-1); }
   .controls { display: flex; gap: var(--space-4); align-items: center; }
   .control { display: flex; align-items: center; gap: var(--space-2); }
   .control > span { font-size: var(--text-xs); color: var(--ink-subtle); font-weight: var(--weight-medium); }
@@ -52,19 +42,19 @@
     display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--space-12);
     padding: 0 var(--space-6) var(--space-24);
   }
-  .nav { position: sticky; top: calc(var(--space-16) + var(--space-8)); align-self: start; padding-top: var(--space-12); }
-  .nav ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; counter-reset: n; }
-  .nav a {
+  .side-nav { position: sticky; top: calc(var(--space-16) + var(--space-8)); align-self: start; padding-top: var(--space-12); }
+  .side-nav ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; counter-reset: n; }
+  .side-nav a {
     display: flex; gap: var(--space-3); align-items: baseline;
     padding: var(--space-1) var(--space-2); margin-left: calc(-1 * var(--space-2));
     border-radius: var(--radius-xs);
     color: var(--ink-muted); text-decoration: none; font-size: var(--text-sm); line-height: 28px;
     transition: color var(--dur-hover) var(--ease-standard), background-color var(--dur-hover) var(--ease-standard);
   }
-  .nav a::before { counter-increment: n; content: counter(n, decimal-leading-zero); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-subtle); }
-  .nav a:hover { color: var(--ink); background: var(--surface-hover); }
-  .nav a.is-current { color: var(--ink); }
-  .nav a.is-current::before { color: var(--accent-ink); }
+  .side-nav a::before { counter-increment: n; content: counter(n, decimal-leading-zero); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-subtle); }
+  .side-nav a:hover { color: var(--ink); background: var(--surface-hover); }
+  .side-nav a.is-current { color: var(--ink); }
+  .side-nav a.is-current::before { color: var(--accent-ink); }
 
   main { min-width: 0; }
   section { padding-top: var(--space-20); }
@@ -241,11 +231,10 @@
   }
   @media (max-width: 960px) {
     .shell { grid-template-columns: minmax(0, 1fr); gap: 0; }
-    .nav { display: none; }
+    .side-nav { display: none; }
     .states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   @media (max-width: 720px) {
-    .top-in { flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
     .controls { width: 100%; overflow-x: auto; gap: var(--space-3); padding-bottom: 2px; scrollbar-width: none; }
     .control > span { display: none; }
     .shell { padding: 0 var(--space-4) var(--space-16); }
@@ -283,7 +272,7 @@
 </script>
 
 <div class="shell">
-  <nav class="nav" aria-label="Sections">
+  <nav class="side-nav" aria-label="On this page">
     <ol>
       <li><a href="#principles">Principles</a></li>
       <li><a href="#colour">Colour</a></li>
@@ -915,7 +904,7 @@
 
   // -------------------------------------------------------------- nav state
   function watchNav() {
-    var links = Array.prototype.slice.call(document.querySelectorAll(".nav a"));
+    var links = Array.prototype.slice.call(document.querySelectorAll(".side-nav a"));
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (!e.isIntersecting) return;

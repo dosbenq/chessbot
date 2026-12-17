@@ -25,6 +25,17 @@ const MOTIONS = [{ id: 'full', name: 'Full' }, { id: 'reduce', name: 'Reduced' }
 const PIECE_ROOT = new URL('../../assets/pieces/', import.meta.url);
 const root = document.documentElement;
 
+// The panel brings its own styles, so a page that did not link css/settings.css still gets them.
+(function ensureStyles() {
+  const href = new URL('../../css/settings.css', import.meta.url).href;
+  const has = [...document.querySelectorAll('link[rel="stylesheet"]')].some((l) => l.href === href);
+  if (has) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.append(link);
+})();
+
 const read = (k) => { try { return localStorage.getItem(`gf-${k}`); } catch { return null; } };
 const write = (k, v) => { try { if (v == null) localStorage.removeItem(`gf-${k}`); else localStorage.setItem(`gf-${k}`, v); } catch { /* private mode */ } };
 

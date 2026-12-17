@@ -40,15 +40,6 @@
 </script>
 <style>
   /* Page layout for the demo only. Every value is a token. */
-  .top { border-bottom: var(--border-width) solid var(--divider); }
-  .top-in {
-    max-width: var(--content-max); margin: 0 auto;
-    display: flex; align-items: center; gap: var(--space-4);
-    min-height: var(--space-16); padding: var(--space-2) var(--space-6);
-  }
-  .brand { display: flex; align-items: center; gap: var(--space-3); margin-right: auto; color: var(--ink); text-decoration: none; }
-  .brand-mark { width: 24px; height: 24px; flex: none; }
-  .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
 
   main { max-width: var(--content-max); margin: 0 auto; padding: var(--space-8) var(--space-6) var(--space-16); display: grid; gap: var(--space-6); }
   .intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-4); }
@@ -61,7 +52,6 @@
 
   @media (max-width: 900px) {
     main { padding: var(--space-4) var(--space-4) var(--space-12); }
-    .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
   }
 </style>
 </head>
