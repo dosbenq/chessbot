@@ -1,7 +1,7 @@
 {
  "format": 1,
  "sample": true,
- "sampleNote": "Sample puzzles: composed for this page to design against, in the format of the Lichess puzzle database. The ratings are rough estimates, not Lichess ratings. Run scripts/build_puzzles.py on the real database for real ones. The positions from your own games come from the sample gap report and are real classifier output.",
+ "sampleNote": "Sample data: the puzzles were composed for this page and their ratings are estimates; the positions from your own games are real classifier output.",
  "credit": "Puzzle format, theme names and rating scale follow the Lichess puzzle database (https://database.lichess.org/#puzzles), released under CC0. The sample puzzles themselves were composed for this repository (some replay well-known miniature games) and checked legal and, for mates, checkmating with python-chess.",
  "bandWidth": 200,
  "own": {

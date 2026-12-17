@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!--
+  Puzzles matched to your gaps, story CB-21 (#214).
+
+  Two kinds of puzzle for each gap type: the positions from your own games
+  (the engine's move is the answer) and puzzles from the Lichess puzzle
+  database. Solve on the board; the opponent replies by itself.
+
+  This page uses ES modules, which browsers do not load from file:// URLs.
+  Serve the site folder over HTTP and open the page from there, for example:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/puzzles.html?gap=hung_piece
+
+  Query parameters:
+
+      gap=hung_piece|missed_tactic|king_safety|threw_away_win|opening_trouble|time_trouble
+      source=own|lichess   whose positions (default: your own where there are some)
+      band=1450            your rating band, to pick puzzles near it
+      n=3                  start at the third puzzle of the list
+      data=puzzles         read the real files built by scripts/build_puzzles.py
+                           from data/puzzles/ instead of the sample
+      theme=light|dark, motion=full|reduce, board=stone|tide
+
+  Nothing here uses the engine and nothing makes a network request except
+  reading the puzzle files from this site.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Practice your gaps</title>
+<meta name="description" content="Puzzles for the gaps found in your games: positions from your own mistakes and puzzles from the Lichess puzzle database.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="stylesheet" href="css/puzzles.css">
+<link rel="modulepreload" href="js/puzzles/puzzles.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#board">Skip to the board</a>
+
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="index.html" data-product-name-label>
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
+        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
+      </svg>
+      <b data-product-name></b>
+    </a>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="pz" id="main">
+
+  <section class="pz-intro" aria-labelledby="pz-title">
+    <p class="t-overline kicker">Practice · <a class="pz-back" href="report.html">your gap report</a></p>
+    <h1 id="pz-title" class="pz-title">Practice your gaps</h1>
+    <p class="t-lead pz-lead" id="pz-lead"></p>
+  </section>
+
+  <div class="pz-pick">
+    <div class="pz-pick-block">
+      <p class="t-overline" id="lbl-source">Positions from</p>
+      <div class="seg" id="pick-source" role="group" aria-labelledby="lbl-source">
+        <button type="button" data-source="own" aria-pressed="false">Your games</button>
+        <button type="button" data-source="lichess" aria-pressed="false">Lichess puzzles</button>
+      </div>
+    </div>
+    <div class="pz-pick-block">
+      <p class="t-overline" id="lbl-gap">Gap</p>
+      <div id="pick-gap" role="group" aria-labelledby="lbl-gap"></div>
+    </div>
+  </div>
+
+  <section class="pz-stage" id="stage" aria-label="Puzzle" hidden>
+    <div class="pz-board-col">
+      <div class="pz-board" id="board" aria-label="Puzzle board"></div>
+      <p class="pz-turn" id="turn"><span class="pz-chip" id="turn-chip" aria-hidden="true"></span><span id="turn-text"></span></p>
+    </div>
+
+    <div class="pz-panel card">
+      <div class="pz-tags" id="tags"></div>
+
+      <div class="pz-status" id="status" role="status" aria-live="polite" aria-atomic="true">
+        <p class="pz-headline" id="status-head"></p>
+        <p class="pz-sub" id="status-sub"></p>
+      </div>
+
+      <div class="pz-why" id="why" hidden></div>
+
+      <div class="pz-actions" id="actions">
+        <button type="button" class="btn" id="btn-hint">Hint</button>
+        <button type="button" class="btn btn--ghost" id="btn-show">Show the move</button>
+        <button type="button" class="btn btn--primary" id="btn-next" hidden>Next puzzle</button>
+      </div>
+
+      <div class="pz-foot">
+        <div class="pz-streak" id="streak">
+          <span class="pz-streak-num t-mono" id="streak-num">0</span>
+          <span class="pz-streak-cap"><b>in a row</b><span id="streak-best"></span></span>
+        </div>
+        <div class="pz-progress" id="progress" role="img"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quiet states: nothing to practise here, the set is finished, data not loaded. -->
+  <section class="pz-empty card" id="empty" hidden>
+    <p class="pz-empty-head" id="empty-head"></p>
+    <p class="pz-empty-sub" id="empty-sub"></p>
+    <div class="pz-empty-actions" id="empty-actions"></div>
+  </section>
+
+  <p class="pz-sample t-caption" id="sample-note" hidden></p>
+  <p class="pz-credit t-caption" id="credit"></p>
+</main>
+
+<footer class="foot">
+  <p class="t-caption">Not affiliated with chess.com or Lichess.</p>
+</footer>
+
+<script type="module" src="js/puzzles/puzzles.js"></script>
+</body>
+</html>

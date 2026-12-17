@@ -1,0 +1,117 @@
+# Puzzles matched to your gaps
+
+Issue #214 (story CB-21). Finding a gap is not enough; the site turns each one into
+practice. `site/puzzles.html` has two kinds of puzzle for every gap type:
+
+1. **From your own mistakes.** The position before a flagged move, with the engine's
+   move from the gap analysis as the answer. After you solve one, the page shows the
+   move you played in the game and the classifier's reason, word for word, with the
+   two moves as arrows (green: the engine's, red: yours). Only the engine's move is
+   accepted, so a different good move is told "the engine prefers a different move".
+2. **From the Lichess puzzle database.** `scripts/build_puzzles.py` turns the database
+   into one small file per gap. Puzzles are chosen near your rating band.
+
+Nothing here is used by the engine to choose a move (AGENTS.md, fair play): the
+puzzles are data for a page, not an opening book or a table of moves.
+
+## The page
+
+```sh
+python -m http.server -d site 8000        # ES modules need http, not file://
+# open http://localhost:8000/puzzles.html?gap=hung_piece
+```
+
+| Parameter | Meaning |
+|---|---|
+| `gap` | `hung_piece`, `missed_tactic`, `king_safety`, `threw_away_win`, `opening_trouble`, `time_trouble` (default `hung_piece`) |
+| `source` | `own` (your flagged moves) or `lichess`; default `own` when the gap has any |
+| `band` | your rating band, default 1450; Lichess puzzles are ordered by distance from it |
+| `n` | start at the n-th puzzle (the page keeps `gap`, `source` and `n` in the address) |
+| `data=puzzles` | read the built files in `site/data/puzzles/` instead of the sample |
+| `theme`, `board`, `motion` | as on the other pages |
+
+How a puzzle plays:
+
+* Lichess puzzles begin with the opponent's move that created the position; it slides
+  in by itself. After each correct move of yours the opponent's reply is played for
+  you, until the line ends. Any move that checkmates also counts on the last move,
+  as on Lichess.
+* A wrong move is left on the board for a moment, then slides back, with a short,
+  gentle word. After the second one the page points to the hint.
+* **Hint** rings the piece to move; pressed again it draws the move. **Show the move**
+  plays it. Both end a clean run.
+* **Streak:** puzzles solved with no wrong move, no hint and no shown move, in a row.
+  A wrong move or a shown move resets it. It and the best streak are kept in
+  `localStorage` (`gf-puzzle-streak`, `gf-puzzle-best`).
+* **Rating-band label:** each Lichess puzzle shows its level (200-point band, for
+  example "1400 to 1599") and whether it is near, above or below your band.
+* States: no positions of yours for a gap (offers the Lichess puzzles), the end of a
+  set, and data that could not be loaded (a hint to serve over http).
+* Keyboard: the board plays with the keyboard (see the board documentation); buttons
+  and the pickers are ordinary buttons, and focus moves to "Next puzzle" after a solve.
+  Moves and fades follow the reduced-motion setting through the tokens.
+
+## Building the real puzzle files
+
+The database is `lichess_db_puzzle.csv.zst` from <https://database.lichess.org/#puzzles>
+(CC0, a few hundred MB). It is not downloaded by anything in this repository. Download
+it yourself, decompress it, and run the script on the CSV:
+
+```sh
+zstd -d lichess_db_puzzle.csv.zst
+uv run python scripts/build_puzzles.py lichess_db_puzzle.csv --out site/data/puzzles
+# or without the intermediate file:
+zstdcat lichess_db_puzzle.csv.zst | uv run python scripts/build_puzzles.py - --out site/data/puzzles
+```
+
+It writes `puzzles-<gap>.json` for the six gaps into the folder (`site/data/` is
+git-ignored, so the built files are not committed) and prints how many rows it left
+out and why. Options: `--min-rating` (800), `--max-rating` (2200), `--band-width` (200),
+`--per-band` (12), `--min-popularity` (80), `--min-plays` (100). Then open the page with
+`&data=puzzles`. The same input always gives the same files.
+
+### Which puzzles a gap gets
+
+| Gap | Lichess themes |
+|---|---|
+| `hung_piece` | `hangingPiece`, `trappedPiece`, `capturingDefender` |
+| `missed_tactic` | `fork`, `pin`, `skewer`, `discoveredAttack`, `doubleCheck`, `attraction` |
+| `king_safety` | `mateIn1`, `mateIn2`, `kingsideAttack`, `queensideAttack`, `attackingF2F7` |
+| `threw_away_win` | `advantage`, `crushing`, `defensiveMove`, `quietMove` (converting a won position) |
+| `opening_trouble` | `opening` |
+| `time_trouble` | `oneMove`, `short` (what you can still play with seconds left) |
+
+A puzzle goes to the first gap in this table that shares a theme with it, so no puzzle
+is in two files. Then: rating inside the range, at least the popularity and plays
+minimums, and per gap and rating band the most popular first (then most played, then
+the higher id). Every kept line is replayed with python-chess and dropped when illegal.
+The mapping is a first choice, not tuned; it lives in `GAP_THEMES` at the top of the script.
+
+## The sample data
+
+`site/data/puzzles-sample.json` holds, for the design and the tests:
+
+* `own`: the nine flagged positions of the report's sample data (hung piece, missed
+  tactic, threw away a win), real output of the gap classifier;
+* `lichess`: 25 puzzles in the database's format, composed for this repository (a few
+  replay well-known miniature games), so every gap has some. They are not copies of
+  database rows and their ratings are estimates. Mates are checked to be mate and every line
+  to be legal by `tests/test_build_puzzles.py`.
+
+The file carries a credit line (format, themes and rating scale follow the CC0 Lichess
+puzzle database) and the page says in one small line that it is sample data. The git
+ignore rule for `data/` means the file was added with `git add -f`.
+
+## Checks
+
+```sh
+uv run pytest -q tests/test_build_puzzles.py
+node --test site/js/puzzles/test/solver.test.mjs site/js/puzzles/test/data.test.mjs
+NODE_PATH="$(npm root -g)" node --test site/js/puzzles/test/puzzles.test.mjs   # needs Playwright
+NODE_PATH="$(npm root -g)" node site/js/puzzles/test/shots.mjs                  # site/puzzles-shots/
+```
+
+## Not done here
+
+Wiring into other pages and the shared header, the new piece set (CB-24), real
+rating-band data, and using the engine to accept other good moves in own-mistake puzzles.
