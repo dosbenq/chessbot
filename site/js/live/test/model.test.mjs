@@ -28,12 +28,24 @@ test('a record without cp or mate is read from the mover\'s expected score, both
   close(recordScoreBefore({ color: 'black', expected_before: 0.4 }).white, 0.6);
 });
 
-test('exactly 0 or 1 is a decided game, not a number of pawns', () => {
+test('exactly 0 or 1 is a winning position, not a number of pawns or a result', () => {
   const s = recordScore({ color: 'black', expected_after: 0 });
   assert.equal(s.decided, true);
   assert.equal(s.white, 1);
-  assert.equal(scoreLabel(s), '1\u20130');
+  assert.equal(scoreLabel(s), '+M');
   assert.equal(barShare(s), 1);
+});
+
+test('a public()-only record with expected_after 1.0 is a winning position, never a result', () => {
+  const s = recordScore({ color: 'white', expected_after: 1.0 });
+  assert.equal(scoreLabel(s), '+M');
+  assert.equal(scoreSpeech(s), 'White has a winning position');
+  const b = recordScore({ color: 'black', expected_after: 1.0 });
+  assert.equal(scoreLabel(b), '\u2212M');
+  assert.equal(scoreSpeech(b), 'Black has a winning position');
+  for (const t of [scoreLabel(s), scoreSpeech(s), scoreLabel(b), scoreSpeech(b)]) {
+    assert.ok(!/1\u20130|0\u20131|has won/.test(t), t);
+  }
 });
 
 test('engine cp and mate win over the expected score', () => {

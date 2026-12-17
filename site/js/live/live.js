@@ -23,7 +23,8 @@
 //                                 mate, positive when White mates). Without
 //                                 them the score is recovered from
 //                                 expected_after, and a score of exactly 0 or 1
-//                                 is shown as a decided game.
+//                                 is shown as a winning position
+//                                 (+M), never as a finished result.
 //                     gap         {label, reason} from chessbot/gaps/classify.py
 //                                 (Gap.public()); shown on the mistake's card.
 //                   A record whose `severity` is "mistake" or "blunder" gets a

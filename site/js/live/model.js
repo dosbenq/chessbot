@@ -18,7 +18,7 @@ export function centipawns(e) {
   return 400 * Math.log10(e / (1 - e));
 }
 
-/** A forced mate or a finished game comes through as exactly 0 or 1. */
+/** A forced mate (or a finished game) comes through as 0 or 1: a winning position, not a result. */
 const DECIDED = 1e-4;
 
 /**
@@ -64,10 +64,10 @@ export function barShare(score) {
   return Math.min(1 - BAR_LIMIT, Math.max(BAR_LIMIT, score.white));
 }
 
-/** The words on the bar: "+1.4", "-0.6", "0.0", "M3", "-M2" (a minus sign, not a hyphen), or "Decided". */
+/** The words on the bar: "+1.4", "-0.6", "0.0", "M3", "-M2" (a minus sign, not a hyphen), or "+M" / "\u2212M" for a winning position known only from the expected score. */
 export function scoreLabel(score) {
   if (score.mate !== null) return `${score.mate < 0 ? '\u2212' : ''}M${Math.abs(score.mate)}`;
-  if (score.decided) return score.white >= 0.5 ? '1\u20130' : '0\u20131';
+  if (score.decided) return score.white >= 0.5 ? '+M' : '\u2212M';
   const pawns = score.cp / 100;
   const rounded = Math.round(Math.abs(pawns) * 10) / 10;
   if (rounded === 0) return '0.0';
@@ -78,7 +78,7 @@ export function scoreLabel(score) {
 /** The same in a sentence for a screen reader: who is better and by how much. */
 export function scoreSpeech(score) {
   if (score.mate !== null) return `${score.mate > 0 ? 'White' : 'Black'} mates in ${Math.abs(score.mate)}`;
-  if (score.decided) return score.white >= 0.5 ? 'White has won' : 'Black has won';
+  if (score.decided) return score.white >= 0.5 ? 'White has a winning position' : 'Black has a winning position';
   const pawns = Math.abs(score.cp) / 100;
   if (Math.round(pawns * 10) === 0) return 'Equal';
   return `${score.cp > 0 ? 'White' : 'Black'} is better by ${pawns >= 10 ? Math.round(pawns) : pawns.toFixed(1)} pawns`;
