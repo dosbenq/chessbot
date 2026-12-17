@@ -5,7 +5,7 @@ import { Chess } from '../../../vendor/chess.js/chess.js';
 import {
   nodesForRating, scoreOf, toMine, parseParams, formatScore, standing, judge, endNote,
   describeEnd, resultScore, parseUci, toUci, gameOver, playerMoves, SAMPLE_FEN, SCORE_CAP,
-  MIN_NODES, MAX_NODES, DEFAULT_MOVES, goalFor, NODE_TABLE,
+  MIN_NODES, MAX_NODES, DEFAULT_MOVES, goalFor, NODE_TABLE, pairMoves,
 } from '../logic.js';
 
 test('node budget rises with rating, never decreases, and has a default', () => {
@@ -156,4 +156,20 @@ test('counting the player\'s own moves', () => {
   assert.equal(playerMoves(1, 'black', 'black'), 1);
   assert.equal(playerMoves(2, 'black', 'black'), 1);
   assert.equal(playerMoves(1, 'black', 'white'), 0);
+});
+
+test('move list rows, including a game that starts with Black', () => {
+  assert.deepEqual(pairMoves(['e4', 'e5', 'Nf3'], 'white', 1), [
+    { n: 1, white: 'e4', black: 'e5' }, { n: 2, white: 'Nf3', black: null },
+  ]);
+  assert.deepEqual(pairMoves(['Nc6', 'd4', 'exd4'], 'black', 12), [
+    { n: 12, white: null, black: 'Nc6' }, { n: 13, white: 'd4', black: 'exd4' },
+  ]);
+  assert.deepEqual(pairMoves([], 'white', 1), []);
+});
+
+test('draws and resignation have their own headline', () => {
+  const base = { goal: 'keep', before: 150, after: 0, mySide: 'white', plies: 8 };
+  assert.equal(endNote({ ...base, over: { kind: 'stalemate' } }).headline, 'A draw.');
+  assert.equal(endNote({ ...base, over: { kind: 'resigned', winner: 'black' } }).headline, 'You resigned.');
 });

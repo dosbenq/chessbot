@@ -232,6 +232,10 @@ export function endNote({ goal, before, after, over, mySide, plies }) {
   }
   if (over && over.kind === 'checkmate') {
     headline = over.winner === mySide ? 'You won.' : 'You were mated.';
+  } else if (over && over.kind === 'resigned') {
+    headline = 'You resigned.';
+  } else if (over) {
+    headline = 'A draw.';
   }
   return { headline, body, ended, verdict, delta, before, after, plies };
 }
@@ -265,4 +269,22 @@ export function playerMoves(plies, startTurn, mySide) {
   let n = 0;
   for (let i = 0; i < plies; i++) if ((i + first) % 2 === mine) n++;
   return n;
+}
+
+/** SAN moves -> rows of {n, white, black} for a move list. A game that starts with
+ *  Black to move gets a first row with an empty white cell. */
+export function pairMoves(sans, startTurn, startNumber = 1) {
+  const rows = [];
+  let n = startNumber;
+  let i = 0;
+  if (startTurn === 'black' && sans.length) {
+    rows.push({ n, white: null, black: sans[0] });
+    i = 1;
+    n++;
+  }
+  for (; i < sans.length; i += 2) {
+    rows.push({ n, white: sans[i], black: sans[i + 1] ?? null });
+    n++;
+  }
+  return rows;
 }
