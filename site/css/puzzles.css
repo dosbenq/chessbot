@@ -1,0 +1,356 @@
+/*
+ * The puzzle page, story CB-21 (#214).
+ *
+ * Uses only the tokens in tokens.css and the rules in docs/site/design.md.
+ * Load after tokens.css, base.css, board.css, arrows.css and shell.css (the
+ * header, footer and theme button come from the shell). Sizes that are not
+ * tokens are built from tokens on the 4 px grid.
+ *
+ * The board is the hero: it takes the left column and the most space. The
+ * panel beside it is quiet and only says what has just happened.
+ */
+
+.pz {
+  --board-col: calc(var(--space-16) * 9);   /* 576 px: the board's column */
+  --panel-col: calc(var(--space-16) * 6);   /* 384 px */
+
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-10) var(--space-16);
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: var(--z-popover);
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+
+.skip:focus-visible { transform: none; }
+
+/* ------------------------------------------------------------------ layout */
+/* Desktop: the board on the left from the top of the page, everything else in a
+   column beside it. Phone: title, board, panel, then the pickers. */
+
+.pz {
+  display: grid;
+  grid-template-columns: minmax(0, var(--board-col)) minmax(0, var(--panel-col));
+  grid-template-areas:
+    "board intro"
+    "board panel"
+    "board pick"
+    "board .";
+  grid-template-rows: auto auto auto 1fr;
+  justify-content: start;
+  column-gap: var(--space-12);
+}
+
+.pz-stage { display: contents; }
+.pz-board-col { grid-area: board; }
+.pz-intro { grid-area: intro; margin-bottom: var(--space-5); }
+.pz-pick { grid-area: pick; margin-top: var(--space-8); }
+.pz-panel { grid-area: panel; }
+
+.pz-empty,
+.pz-sample,
+.pz-credit { grid-column: 1 / -1; }
+
+/* No board to show: one column, in reading order. */
+.pz:has(#stage[hidden]) {
+  display: block;
+  max-width: calc(var(--space-16) * 12);
+}
+
+.pz:has(#stage[hidden]) .pz-pick { margin: var(--space-6) 0; }
+
+.pz-back { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.pz-back:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+.pz-title {
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  text-wrap: balance;
+}
+
+.pz-lead {
+  margin-top: var(--space-3);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  text-wrap: pretty;
+}
+
+.pz-pick { display: grid; gap: var(--space-4); }
+.pz-pick-block { display: grid; gap: var(--space-2); justify-items: start; }
+
+#pick-gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pz-gap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) var(--ease-standard),
+    border-color var(--dur-hover) var(--ease-standard),
+    transform var(--dur-press) var(--ease-standard);
+}
+
+.pz-gap::after { content: ""; position: absolute; inset: calc((var(--control-height) - var(--target-min)) / 2) 0; }
+.pz-gap:hover { background: color-mix(in srgb, var(--surface-raised), var(--ink) 5%); }
+.pz-gap:active { transform: translateY(1px); }
+
+.pz-gap[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+
+.pz-gap-n {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--ink-subtle);
+}
+
+.pz-gap[aria-pressed="true"] .pz-gap-n { color: inherit; }
+.pz-gap.is-none:not([aria-pressed="true"]) { color: var(--ink-muted); }
+
+/* ------------------------------------------------------------------ stage */
+
+.pz-board-col { min-width: 0; }
+.pz-board { width: 100%; }
+
+.pz-turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+}
+
+.pz-chip {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid var(--ink);
+  background: var(--surface-raised);
+}
+
+.pz-chip[data-side="black"] { background: var(--ink); }
+
+.pz-panel {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-6);
+  min-width: 0;
+}
+
+.pz-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.pz-status {
+  /* Room for a headline and two lines, so the buttons never jump. */
+  min-height: calc(var(--space-16) + var(--space-4));
+}
+
+.pz-headline {
+  position: relative;
+  padding-left: var(--space-5);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+
+/* A small dot says how the last move went; the words do the explaining. */
+.pz-headline::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc((var(--leading-xl) - var(--space-2)) / 2);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+
+.pz-status[data-tone="right"] .pz-headline::before,
+.pz-status[data-tone="solved"] .pz-headline::before { background: var(--success); }
+.pz-status[data-tone="wrong"] .pz-headline::before { background: var(--warning); }
+.pz-status[data-tone="hint"] .pz-headline::before,
+.pz-status[data-tone="shown"] .pz-headline::before { background: var(--mark-blue); }
+
+.pz-sub {
+  margin-top: var(--space-1);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.pz-why {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.pz-why-head { color: var(--ink); font-weight: var(--weight-medium); }
+.pz-why-reason { color: var(--ink-muted); text-wrap: pretty; }
+
+.pz-why-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-muted);
+}
+
+.pz-key { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+.pz-key-dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+}
+
+.pz-key-dot--green { background: var(--mark-green); }
+.pz-key-dot--red { background: var(--mark-red); }
+
+.san,
+.pz .san {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--ink);
+  font-size: 0.9375em;
+}
+
+.pz-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pz-actions .btn--primary { height: var(--control-height-lg); padding: 0 var(--space-6); font-size: var(--text-md); }
+
+.pz-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.pz-streak { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+
+.pz-streak-num {
+  min-width: var(--space-8);
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--ink-subtle);
+}
+
+.pz-streak.is-live .pz-streak-num { color: var(--ink); }
+
+.pz-streak-cap {
+  display: grid;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+
+.pz-streak-cap b { font-weight: var(--weight-semibold); color: var(--ink-muted); }
+
+.pz-progress { display: grid; gap: var(--space-2); justify-items: end; flex: none; }
+.pz-count { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
+
+.pz-track {
+  display: block;
+  width: calc(var(--space-16) + var(--space-8));
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.pz-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--dur-panel) var(--ease-enter);
+}
+
+/* ------------------------------------------------------------ quiet states */
+
+.pz-empty {
+  display: grid;
+  gap: var(--space-3);
+  max-width: calc(var(--space-16) * 8);
+  padding: var(--space-8);
+}
+
+.pz-empty-head {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+
+.pz-empty-sub { color: var(--ink-muted); text-wrap: pretty; }
+.pz-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+.pz-sample,
+.pz-credit {
+  max-width: var(--prose-max);
+  margin-top: var(--space-8);
+}
+
+.pz-sample + .pz-credit { margin-top: var(--space-2); }
+.pz-credit:empty { display: none; }
+
+/* ------------------------------------------------------------------ phone */
+
+@media (max-width: 880px) {
+  .pz {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "intro" "board" "panel" "pick";
+    grid-template-rows: none;
+    max-width: calc(var(--board-col) + var(--space-20));
+    padding: var(--space-6) var(--space-5) var(--space-12);
+  }
+
+  .pz-intro { margin-bottom: var(--space-5); }
+  .pz-board-col { margin-bottom: var(--space-5); }
+  .pz-panel { padding: var(--space-4); gap: var(--space-4); }
+  .pz-pick { margin: var(--space-8) 0 0; }
+  .pz-status { min-height: calc(var(--space-16) + var(--space-3)); }
+}
+
+@media (max-width: 520px) {
+  .pz-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
+  .pz-actions .btn { flex: 1 1 0; }
+  .pz-actions .btn--primary { flex-basis: 100%; }
+  .pz-empty { padding: var(--space-5); }
+}

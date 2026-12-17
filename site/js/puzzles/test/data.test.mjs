@@ -1,0 +1,40 @@
+// Run with: node --test site/js/puzzles/test/data.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readParams, buildQueue, levelOf, GAP_ORDER } from '../data.js';
+
+const sample = JSON.parse(readFileSync(new URL('../../../data/puzzles-sample.json', import.meta.url)));
+
+test('parameters are checked and defaulted', () => {
+  assert.deepEqual(readParams(''), { gap: 'hung_piece', source: null, band: 1450, n: 1, real: false });
+  const p = readParams('?gap=king_safety&source=lichess&band=1700&n=3&data=puzzles');
+  assert.deepEqual(p, { gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: true });
+  assert.equal(readParams('?gap=nope&source=x&band=12&n=-1').gap, 'hung_piece');
+  assert.equal(readParams('?band=12').band, 1450);
+});
+
+test('the sample has puzzles for every gap and own positions that match their moves', () => {
+  for (const gap of GAP_ORDER) assert.ok(sample.lichess[gap].length > 0, gap);
+  assert.ok(sample.credit.includes('CC0'));
+  for (const items of Object.values(sample.own)) for (const o of items) assert.notEqual(o.best, o.played);
+});
+
+test('lichess puzzles are ordered by distance from your band', () => {
+  const q = buildQueue('lichess', sample.lichess.king_safety, 1250);
+  const dist = q.map((p) => Math.abs(p.rating - 1250));
+  assert.deepEqual(dist, [...dist].sort((a, b) => a - b));
+  assert.equal(q[0].steps[0].who, 'opp');
+});
+
+test('own positions keep their order and have one step', () => {
+  const q = buildQueue('own', sample.own.hung_piece, 1450);
+  assert.equal(q.length, sample.own.hung_piece.length);
+  assert.deepEqual(q[0].steps, [{ who: 'me', uci: sample.own.hung_piece[0].best }]);
+});
+
+test('level labels', () => {
+  assert.deepEqual(levelOf(1437, 1450), { range: '1400 to 1599', relation: 'near your band', tone: 'accent' });
+  assert.equal(levelOf(1900, 1450).relation, 'above your band');
+  assert.equal(levelOf(800, 1450).relation, 'below your band');
+});

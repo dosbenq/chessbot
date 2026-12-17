@@ -1,0 +1,113 @@
+// Reading the puzzle data and choosing what to show (#214, story CB-21).
+//
+// Two sources for each gap type:
+//   own      positions from the player's flagged moves: the position before
+//            the move, the engine's move as the answer. Today these come from
+//            the sample in data/puzzles-sample.json (copied from the report's
+//            sample data); later from the real analysis.
+//   lichess  puzzles from the Lichess puzzle database, built per gap by
+//            scripts/build_puzzles.py into data/puzzles/puzzles-<gap>.json.
+//            Until that has been run, the sample file's puzzles are used.
+//
+// Nothing here is used by the engine to choose a move.
+
+import { stepsFromLichess, stepsFromOwn } from './solver.js';
+
+export const GAP_ORDER = [
+  'hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble',
+];
+
+export const DEFAULT_BAND = 1450;
+const SAMPLE_URL = new URL('../../data/puzzles-sample.json', import.meta.url);
+const REAL_URL = (gap) => new URL(`../../data/puzzles/puzzles-${gap}.json`, import.meta.url);
+
+/** Query parameters, checked: anything unknown falls back to a default. */
+export function readParams(search) {
+  const q = new URLSearchParams(search);
+  const gap = GAP_ORDER.includes(q.get('gap')) ? q.get('gap') : 'hung_piece';
+  const source = ['own', 'lichess'].includes(q.get('source')) ? q.get('source') : null;
+  const band = Number.parseInt(q.get('band'), 10);
+  const n = Number.parseInt(q.get('n'), 10);
+  return {
+    gap,
+    source,
+    band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : DEFAULT_BAND,
+    n: Number.isFinite(n) && n >= 1 ? n : 1,
+    real: q.get('data') === 'puzzles',
+  };
+}
+
+async function getJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${url.pathname.split('/').pop()}`);
+  return res.json();
+}
+
+/** The data for the page: the sample file, and the built files when asked for. */
+export class PuzzleData {
+  constructor(sample, real) {
+    this.sample = sample;
+    this.real = real;
+    this.cache = new Map();
+  }
+
+  static async load(real) {
+    return new PuzzleData(await getJson(SAMPLE_URL), real);
+  }
+
+  /** Positions from the player's own games for ``gap`` (maybe none). */
+  own(gap) { return this.sample.own[gap] || []; }
+
+  /**
+   * Lichess puzzles for ``gap``: {puzzles, sample, credit, note}. With
+   * ``real`` set, the built file is read; a missing file falls back to the
+   * sample and says so in ``note``.
+   */
+  async lichess(gap) {
+    if (this.cache.has(gap)) return this.cache.get(gap);
+    let out = {
+      puzzles: this.sample.lichess[gap] || [], sample: true,
+      credit: this.sample.credit, note: this.sample.sampleNote, bandWidth: this.sample.bandWidth,
+    };
+    if (this.real) {
+      try {
+        const doc = await getJson(REAL_URL(gap));
+        out = { puzzles: doc.puzzles, sample: false, credit: doc.credit, note: '', bandWidth: doc.bandWidth };
+      } catch {
+        out.note = `Could not read data/puzzles/puzzles-${gap}.json (run scripts/build_puzzles.py first). Showing the sample instead.`;
+      }
+    }
+    this.cache.set(gap, out);
+    return out;
+  }
+
+  /** How many positions the gap has in each source, for the picker. Lichess counts are of the sample or the built file. */
+  async counts(gap) {
+    const l = await this.lichess(gap);
+    return { own: this.own(gap).length, lichess: l.puzzles.length };
+  }
+}
+
+/**
+ * The puzzles to work through, as one shape:
+ * {id, kind, fen, steps, rating?, own?}. ``fen`` is the position before the
+ * opponent's setup move (Lichess) or before your flagged move (own).
+ * Lichess puzzles are ordered by distance from your band, easier first on a tie.
+ */
+export function buildQueue(kind, items, band) {
+  if (kind === 'own') {
+    return items.map((o) => ({ id: o.id, kind, fen: o.fen, steps: stepsFromOwn(o.best), own: o }));
+  }
+  return items
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => Math.abs(a.p.rating - band) - Math.abs(b.p.rating - band) || a.p.rating - b.p.rating || a.i - b.i)
+    .map(({ p }) => ({ id: p.id, kind, fen: p.fen, steps: stepsFromLichess(p.moves), rating: p.rating, themes: p.themes }));
+}
+
+/** "1400 to 1599", and how it sits against the player's band. */
+export function levelOf(rating, band, width = 200) {
+  const lo = Math.floor(rating / width) * width;
+  const diff = rating - band;
+  const relation = Math.abs(diff) <= 150 ? 'near your band' : diff > 0 ? 'above your band' : 'below your band';
+  return { range: `${lo} to ${lo + width - 1}`, relation, tone: Math.abs(diff) <= 150 ? 'accent' : diff > 0 ? 'warning' : 'plain' };
+}

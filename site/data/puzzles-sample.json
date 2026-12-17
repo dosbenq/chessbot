@@ -1,0 +1,598 @@
+{
+ "format": 1,
+ "sample": true,
+ "sampleNote": "Sample data: the puzzles were composed for this page and their ratings are estimates; the positions from your own games are real classifier output.",
+ "credit": "Puzzle format, theme names and rating scale follow the Lichess puzzle database (https://database.lichess.org/#puzzles), released under CC0. The sample puzzles themselves were composed for this repository (some replay well-known miniature games) and checked legal and, for mates, checkmating with python-chess.",
+ "bandWidth": 200,
+ "own": {
+  "hung_piece": [
+   {
+    "id": "own-83-32",
+    "game": 83,
+    "color": "white",
+    "moveNumber": 17,
+    "fen": "2r2rk1/p2p2pp/4p3/qP1b1p2/n1P1n2P/5RP1/P1Q1PPB1/1RB2KN1 w - - 1 17",
+    "best": "f3a3",
+    "played": "f3f5",
+    "playedSan": "Rxf5",
+    "previous": "b7d5",
+    "reason": "Rxf5 left the rook on f5 en prise: ...exf5 wins 4 pawns of material by exchange.",
+    "bestLine": [
+     "f3a3",
+     "c8c4",
+     "g2e4",
+     "f5e4"
+    ],
+    "drop": 0.1766
+   },
+   {
+    "id": "own-61-38",
+    "game": 61,
+    "color": "white",
+    "moveNumber": 20,
+    "fen": "r6k/pp2p2p/3pB1p1/q1pPP3/2P1n2P/2P5/P2B1r2/R2QK2R w KQ - 3 20",
+    "best": "h4h5",
+    "played": "d1g4",
+    "playedSan": "Qg4",
+    "previous": "g8h8",
+    "reason": "Qg4 left the bishop on d2 en prise: ...Rxd2 wins 4 pawns of material by exchange.",
+    "bestLine": [
+     "h4h5",
+     "a5a3",
+     "h5g6",
+     "f2f7"
+    ],
+    "drop": 0.1718
+   },
+   {
+    "id": "own-12-10",
+    "game": 12,
+    "color": "white",
+    "moveNumber": 6,
+    "fen": "r1bqkb1r/ppp2ppp/2n5/3pp3/2B1N3/5N2/PPPP1PPP/R1BQK2R w KQkq - 0 6",
+    "best": "c4d3",
+    "played": "d2d3",
+    "playedSan": "d3",
+    "previous": "d7d5",
+    "reason": "d3 left the bishop on c4 en prise: ...dxc4 wins 2 pawns of material by exchange.",
+    "bestLine": [
+     "c4d3",
+     "d5e4",
+     "d3e4",
+     "d8d6"
+    ],
+    "drop": 0.2199
+   }
+  ],
+  "missed_tactic": [
+   {
+    "id": "own-94-56",
+    "game": 94,
+    "color": "white",
+    "moveNumber": 29,
+    "fen": "2q2rk1/1b2pp1p/6p1/1Pp4r/8/4NPn1/R1PP2P1/Q3NRK1 w - - 0 29",
+    "best": "g1f2",
+    "played": "a1c3",
+    "playedSan": "Qc3",
+    "previous": "h4h5",
+    "reason": "Qc3 allowed a fork: ...Ne2+ (29... Ne2+ 30. Kf2 Nxc3 31. dxc3) wins 6 pawns of material.",
+    "bestLine": [
+     "g1f2",
+     "c8b8",
+     "a1c3",
+     "b8f4"
+    ],
+    "drop": 0.1862
+   },
+   {
+    "id": "own-47-36",
+    "game": 47,
+    "color": "white",
+    "moveNumber": 19,
+    "fen": "r1b1n1k1/pp2p1b1/4q1p1/nNppN3/P2PP3/6R1/1PP3PP/2BQ2K1 w - - 3 19",
+    "best": "g3g6",
+    "played": "e5g6",
+    "playedSan": "Nxg6",
+    "previous": "b6e6",
+    "reason": "Nxg6 missed a pin: 19. Rxg6 dxe4 20. Rxe6 Bxe6 wins 4 pawns of material.",
+    "bestLine": [
+     "g3g6",
+     "d5e4",
+     "g6e6",
+     "c8e6"
+    ],
+    "drop": 0.2167
+   },
+   {
+    "id": "own-70-32",
+    "game": 70,
+    "color": "white",
+    "moveNumber": 17,
+    "fen": "2kr3r/pb1n1p2/2p1p2p/1p2P3/1bp1PP2/2N1B3/PP2B2P/2RK3R w - - 1 17",
+    "best": "d1c2",
+    "played": "e2h5",
+    "playedSan": "Bh5",
+    "previous": "e8c8",
+    "reason": "Bh5 allowed a discovered: ...Nf6+ (17... Nf6+ 18. Ke1 Nxh5 19. Rg1) wins 3 pawns of material.",
+    "bestLine": [
+     "d1c2",
+     "h8g8",
+     "c2b1",
+     "b4c3"
+    ],
+    "drop": 0.2088
+   }
+  ],
+  "threw_away_win": [
+   {
+    "id": "own-88-40",
+    "game": 88,
+    "color": "white",
+    "moveNumber": 21,
+    "fen": "r7/1p2bk2/2nppN2/p3p3/P1P1P3/1N6/1P3Ppr/R2Q1RK1 w - - 1 21",
+    "best": "g1h2",
+    "played": "d1g4",
+    "playedSan": "Qg4",
+    "previous": "e8f7",
+    "reason": "Qg4 took the expected score from 0.97 (winning) to 0.69.",
+    "bestLine": [
+     "g1h2",
+     "g2f1n",
+     "h2g2",
+     "a8h8"
+    ],
+    "drop": 0.2744
+   },
+   {
+    "id": "own-37-33",
+    "game": 37,
+    "color": "black",
+    "moveNumber": 17,
+    "fen": "2br4/1pp1bkp1/2p2n1p/r4P2/p2N2P1/2N1BP2/PPpK3P/2R3R1 b - - 0 17",
+    "best": "c6c5",
+    "played": "e7b4",
+    "playedSan": "Bb4",
+    "previous": "g2g4",
+    "reason": "Bb4 took the expected score from 0.96 (winning) to 0.60.",
+    "bestLine": [
+     "c6c5",
+     "d2d3",
+     "c5d4",
+     "e3d4"
+    ],
+    "drop": 0.3671
+   },
+   {
+    "id": "own-29-40",
+    "game": 29,
+    "color": "white",
+    "moveNumber": 21,
+    "fen": "r5k1/pb1q2bp/1p1np1p1/5NB1/P7/2P5/1P2QPP1/2R1K2R w K - 0 21",
+    "best": "f5e7",
+    "played": "f5d6",
+    "playedSan": "Nxd6",
+    "previous": "c4d6",
+    "reason": "Nxd6 took the expected score from 0.96 (winning) to 0.81, and the game was a draw.",
+    "bestLine": [
+     "f5e7",
+     "g8f7",
+     "h1h7",
+     "b7e4"
+    ],
+    "drop": 0.1525
+   }
+  ]
+ },
+ "lichess": {
+  "hung_piece": [
+   {
+    "id": "s-hang-b",
+    "fen": "4k3/8/2b5/8/8/8/8/3QK3 b - - 0 1",
+    "moves": [
+     "c6d5",
+     "d1d5"
+    ],
+    "rating": 800,
+    "themes": [
+     "hangingPiece",
+     "advantage",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-hang-q",
+    "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+    "moves": [
+     "d8h4",
+     "f3h4"
+    ],
+    "rating": 800,
+    "themes": [
+     "hangingPiece",
+     "opening",
+     "advantage",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-hang-n",
+    "fen": "4k3/8/8/8/1n2P3/8/8/4K3 b - - 0 1",
+    "moves": [
+     "b4d5",
+     "e4d5"
+    ],
+    "rating": 850,
+    "themes": [
+     "hangingPiece",
+     "advantage",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-hang-q2",
+    "fen": "3qk3/8/8/8/8/8/3R4/4K3 b - - 0 1",
+    "moves": [
+     "d8d3",
+     "d2d3"
+    ],
+    "rating": 950,
+    "themes": [
+     "hangingPiece",
+     "advantage",
+     "oneMove"
+    ]
+   }
+  ],
+  "missed_tactic": [
+   {
+    "id": "s-fork-n2",
+    "fen": "6k1/3q4/8/3N4/8/8/8/4K3 b - - 0 1",
+    "moves": [
+     "d7c6",
+     "d5e7",
+     "g8f7",
+     "e7c6"
+    ],
+    "rating": 1050,
+    "themes": [
+     "fork",
+     "advantage",
+     "short"
+    ]
+   },
+   {
+    "id": "s-fork-n1",
+    "fen": "4k3/r7/8/3N4/8/8/8/4K3 b - - 0 1",
+    "moves": [
+     "a7a8",
+     "d5c7",
+     "e8d7",
+     "c7a8"
+    ],
+    "rating": 1100,
+    "themes": [
+     "fork",
+     "middlegame",
+     "advantage",
+     "short"
+    ]
+   },
+   {
+    "id": "s-fork-n3",
+    "fen": "r5k1/8/8/3N4/8/8/8/4K3 b - - 0 1",
+    "moves": [
+     "a8c8",
+     "d5e7",
+     "g8f8",
+     "e7c8"
+    ],
+    "rating": 1150,
+    "themes": [
+     "fork",
+     "endgame",
+     "advantage",
+     "short"
+    ]
+   },
+   {
+    "id": "s-skewer",
+    "fen": "q3k3/8/8/8/8/8/8/2K4R b - - 0 1",
+    "moves": [
+     "a8b8",
+     "h1h8",
+     "e8e7",
+     "h8b8"
+    ],
+    "rating": 1300,
+    "themes": [
+     "skewer",
+     "endgame",
+     "advantage",
+     "short"
+    ]
+   },
+   {
+    "id": "s-petroff",
+    "fen": "rnbqkb1r/pppp1ppp/8/4N3/4n3/8/PPPPQPPP/RNB1KB1R b KQkq - 1 4",
+    "moves": [
+     "e4f6",
+     "e5c6",
+     "d8e7",
+     "c6e7"
+    ],
+    "rating": 1450,
+    "themes": [
+     "discoveredAttack",
+     "fork",
+     "opening",
+     "advantage",
+     "short"
+    ]
+   }
+  ],
+  "king_safety": [
+   {
+    "id": "s-backrank",
+    "fen": "6k1/5ppp/8/8/3b4/8/5PPP/3R2K1 b - - 0 1",
+    "moves": [
+     "d4e5",
+     "d1d8"
+    ],
+    "rating": 800,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "backRankMate",
+     "crushing",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-scholar",
+    "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+    "moves": [
+     "g8f6",
+     "h5f7"
+    ],
+    "rating": 800,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "crushing",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-fool",
+    "fen": "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2",
+    "moves": [
+     "g2g4",
+     "d8h4"
+    ],
+    "rating": 850,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "opening",
+     "crushing",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-queen-mate",
+    "fen": "6k1/8/6K1/8/8/8/8/1Q6 b - - 0 1",
+    "moves": [
+     "g8h8",
+     "b1b8"
+    ],
+    "rating": 850,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "endgame",
+     "crushing",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-ladder",
+    "fen": "6k1/8/8/8/8/8/R7/1R4K1 b - - 0 1",
+    "moves": [
+     "g8h8",
+     "b1b7",
+     "h8g8",
+     "a2a8"
+    ],
+    "rating": 900,
+    "themes": [
+     "mate",
+     "mateIn2",
+     "endgame",
+     "crushing",
+     "short"
+    ]
+   },
+   {
+    "id": "s-blackburne",
+    "fen": "r1b1kbnr/pppp1Npp/8/8/2Bnq3/8/PPPP1P1P/RNBQKR2 w Qkq - 0 7",
+    "moves": [
+     "c4e2",
+     "d4f3"
+    ],
+    "rating": 1000,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "crushing",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-legal",
+    "fen": "rn1qkbnr/ppp2p1p/3p2p1/4N3/2B1P1b1/2N5/PPPP1PPP/R1BQK2R b KQkq - 0 5",
+    "moves": [
+     "g4d1",
+     "c4f7",
+     "e8e7",
+     "c3d5"
+    ],
+    "rating": 1250,
+    "themes": [
+     "mate",
+     "mateIn2",
+     "sacrifice",
+     "crushing",
+     "short"
+    ]
+   },
+   {
+    "id": "s-opera",
+    "fen": "4kb1r/p2B1ppp/4qn2/4p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 0 15",
+    "moves": [
+     "f6d7",
+     "b3b8",
+     "d7b8",
+     "d1d8"
+    ],
+    "rating": 1350,
+    "themes": [
+     "mate",
+     "mateIn2",
+     "sacrifice",
+     "crushing",
+     "short"
+    ]
+   },
+   {
+    "id": "s-rook-mate",
+    "fen": "6k1/8/6K1/8/8/8/8/R7 b - - 0 1",
+    "moves": [
+     "g8h8",
+     "a1a8"
+    ],
+    "rating": 1000,
+    "themes": [
+     "mate",
+     "mateIn1",
+     "oneMove",
+     "crushing",
+     "endgame"
+    ]
+   }
+  ],
+  "threw_away_win": [
+   {
+    "id": "s-promo1",
+    "fen": "7k/4P3/5K2/8/8/8/8/8 b - - 0 1",
+    "moves": [
+     "h8h7",
+     "e7e8q"
+    ],
+    "rating": 900,
+    "themes": [
+     "promotion",
+     "advantage",
+     "crushing",
+     "endgame",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-promo2",
+    "fen": "8/P7/8/8/8/6k1/8/6K1 b - - 0 1",
+    "moves": [
+     "g3h3",
+     "a7a8q"
+    ],
+    "rating": 950,
+    "themes": [
+     "promotion",
+     "advantage",
+     "crushing",
+     "endgame",
+     "oneMove"
+    ]
+   }
+  ],
+  "opening_trouble": [
+   {
+    "id": "s-fried",
+    "fen": "r1bqkb1r/ppp2ppp/2n2n2/3Pp1N1/2B5/8/PPPP1PPP/RNBQK2R b KQkq - 0 5",
+    "moves": [
+     "f6d5",
+     "g5f7",
+     "e8f7",
+     "d1f3"
+    ],
+    "rating": 1250,
+    "themes": [
+     "opening",
+     "advantage",
+     "short"
+    ]
+   },
+   {
+    "id": "s-elephant",
+    "fen": "r1bqkb1r/pppn1ppp/5n2/3p2B1/3P4/2N5/PP2PPPP/R2QKBNR w KQkq - 0 6",
+    "moves": [
+     "c3d5",
+     "f6d5",
+     "g5d8",
+     "f8b4",
+     "d1d2",
+     "b4d2"
+    ],
+    "rating": 1300,
+    "themes": [
+     "opening",
+     "advantage",
+     "long"
+    ]
+   }
+  ],
+  "time_trouble": [
+   {
+    "id": "s-quick1",
+    "fen": "4k3/8/8/8/8/3b4/8/4K2R b - - 0 1",
+    "moves": [
+     "d3h7",
+     "h1h7"
+    ],
+    "rating": 800,
+    "themes": [
+     "middlegame",
+     "advantage",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-quick2",
+    "fen": "4k3/8/5n2/8/8/8/8/4K2R b - - 0 1",
+    "moves": [
+     "f6h5",
+     "h1h5"
+    ],
+    "rating": 850,
+    "themes": [
+     "middlegame",
+     "advantage",
+     "oneMove"
+    ]
+   },
+   {
+    "id": "s-quick3",
+    "fen": "4k3/6n1/8/8/8/5B2/8/4K3 b - - 0 1",
+    "moves": [
+     "g7h5",
+     "f3h5"
+    ],
+    "rating": 900,
+    "themes": [
+     "middlegame",
+     "advantage",
+     "oneMove"
+    ]
+   }
+  ]
+ }
+}
