@@ -43,20 +43,38 @@ import { PromotionPicker } from './promotion.js';
 import { attachInput } from './input.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const PIECE_URL = new URL('../../assets/pieces/chessnut/', import.meta.url);
+const PIECE_ROOT = new URL('../../assets/pieces/', import.meta.url);
 const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
 
-let preloaded = false;
-/** Fetch and decode every piece image once, so the first lift or slide never waits to rasterise. */
+// The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
+// settings panel writes (css/board.css draws it). Applied here too from the saved choice,
+// so a page that has no header still shows the set the visitor picked.
+const SETS = ['chessnut', 'cburnett', 'merida', 'fantasy', 'spatial'];
+function applySavedSet() {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-pieces')) return;
+  try {
+    const saved = localStorage.getItem('gf-pieces');
+    if (SETS.includes(saved)) root.setAttribute('data-pieces', saved);
+  } catch { /* storage blocked: the default set */ }
+}
+applySavedSet();
+const currentSet = () => document.documentElement.getAttribute('data-pieces') || 'chessnut';
+
+const preloaded = new Set();
+/** Fetch and decode every piece image of the current set once, so the first lift or slide never waits to rasterise. */
 function preloadPieces() {
-  if (preloaded) return;
-  preloaded = true;
+  const set = currentSet();
+  if (preloaded.has(set)) return;
+  preloaded.add(set);
   for (const code of CODES) {
     const img = new Image();
-    img.src = new URL(`${code}.svg`, PIECE_URL).href;
+    img.src = new URL(`${set}/${code}.svg`, PIECE_ROOT).href;
     if (img.decode) img.decode().catch(() => {});
   }
 }
+// A new set chosen while the page is open is decoded before it is shown.
+new MutationObserver(preloadPieces).observe(document.documentElement, { attributes: true, attributeFilter: ['data-pieces'] });
 
 export class Board {
   constructor(el, options = {}) {

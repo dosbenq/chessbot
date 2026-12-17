@@ -31,9 +31,23 @@
 }
 
 .brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
+/* Pages that style .brand themselves (analysis, play) pushed the actions with auto margins. */
+.brand { margin-right: 0; }
 .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
 
 .nav-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
+
+/* The icon buttons at the right edge: theme and settings. */
+.nav-icon { width: var(--control-height); padding: 0; color: var(--ink-muted); }
+.nav-icon:hover { color: var(--ink); }
+.nav-icon svg { width: var(--space-5); height: var(--space-5); }
+.i-sun { display: none; }
+:root[data-theme="dark"] .i-sun { display: block; }
+:root[data-theme="dark"] .i-moon { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .i-sun { display: block; }
+  :root:not([data-theme]) .i-moon { display: none; }
+}
 
 .nav { margin-left: var(--space-6); }
 
@@ -77,6 +91,56 @@
   border-radius: var(--radius-pill);
   background: var(--accent);
 }
+
+/* ------------------------------------------------------------ Practice menu */
+
+.nav-item { position: relative; }
+.nav-menu-btn { gap: var(--space-1); border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+.nav-chevron { width: var(--space-4); height: var(--space-4); margin-right: calc(var(--space-1) * -1); transition: transform var(--dur-hover) var(--ease-standard); }
+.has-menu.is-open .nav-chevron { transform: rotate(180deg); }
+
+.nav-sub {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  min-width: 248px;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(calc(var(--space-1) * -1));
+  transition:
+    opacity var(--dur-panel-exit) var(--ease-exit),
+    transform var(--dur-panel-exit) var(--ease-exit),
+    visibility 0s linear var(--dur-panel-exit);
+}
+.has-menu.is-open .nav-sub {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--dur-fade-in) var(--ease-enter), transform var(--dur-panel) var(--ease-enter), visibility 0s;
+}
+
+.nav-sub-link {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+.nav-sub-link:hover { background: var(--surface-hover); }
+.nav-sub-link:active { background: var(--surface-pressed); }
+.nav-sub-title { font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); }
+.nav-sub-note { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+.nav-sub-link[aria-current="page"] { background: var(--accent-soft); }
+.nav-sub-link[aria-current="page"] .nav-sub-title { color: var(--accent-ink); }
 
 .nav-toggle { display: none; }
 
@@ -136,9 +200,31 @@
   }
 
   .nav-list { flex-direction: column; align-items: stretch; gap: 0; }
+  .nav-item { display: block; }
+  .nav-menu-btn { width: 100%; justify-content: space-between; text-align: left; }
+  .nav-menu-btn .nav-chevron { margin-right: 0; }
+  /* In the phone menu the pages open inline under Practice, not as a floating card. */
+  .nav-sub {
+    position: static;
+    display: none;
+    min-width: 0;
+    padding: 0 0 var(--space-1) var(--space-3);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .has-menu.is-open .nav-sub { display: block; }
+  .nav-sub-link { min-height: var(--target-min); align-content: center; }
+  .nav-menu-btn[aria-current="page"] { background: var(--accent-soft); }
   .nav-link { height: var(--target-comfort); padding: 0 var(--space-3); font-size: var(--text-md); color: var(--ink); }
   .nav-link[aria-current="page"] { background: var(--accent-soft); }
   .nav-link[aria-current="page"]::after { display: none; }
+  .nav-icon { width: var(--target-min); height: var(--target-min); }
 }
 
 /* A phone-width menu stays closed on a wide window, whatever state it was left in. */
@@ -147,8 +233,12 @@
 }
 
 :root[data-motion="reduce"] .nav,
+:root[data-motion="reduce"] .nav-sub,
+:root[data-motion="reduce"] .nav-chevron,
 :root[data-motion="reduce"] .nav-toggle-icon path { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .nav,
+  :root:not([data-motion="full"]) .nav-sub,
+  :root:not([data-motion="full"]) .nav-chevron,
   :root:not([data-motion="full"]) .nav-toggle-icon path { transition: none; }
 }

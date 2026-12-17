@@ -7,6 +7,8 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
 <script>
   // Apply a saved or requested theme before first paint, so the page never flashes.
   (function () {
@@ -270,35 +272,15 @@
 </head>
 <body>
 
-<header class="top">
-  <div class="top-in">
-    <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/>
-        <path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>
-      </svg>
-      <b>Design language</b>
-      <span class="tag hide-phone">CB-1 · v1</span>
-    </div>
-    <div class="controls" role="group" aria-label="Preview settings">
-      <div class="control"><span>Interface</span>
-        <div class="seg" data-key="theme" role="group" aria-label="Interface theme">
-          <button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button>
-        </div>
-      </div>
-      <div class="control"><span>Board</span>
-        <div class="seg" data-key="board" role="group" aria-label="Board theme">
-          <button type="button" data-v="stone">Stone</button><button type="button" data-v="tide">Tide</button>
-        </div>
-      </div>
-      <div class="control"><span>Motion</span>
-        <div class="seg" data-key="motion" role="group" aria-label="Motion">
-          <button type="button" data-v="full">Full</button><button type="button" data-v="reduce">Reduced</button>
-        </div>
-      </div>
-    </div>
+<header id="site-header" class="top">
+  <div data-nav-actions>
+    <span class="tag hide-phone">CB-1 · v1</span>
   </div>
 </header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: null });
+</script>
 
 <div class="shell">
   <nav class="nav" aria-label="Sections">
