@@ -97,9 +97,12 @@ test('keyboard: type, Enter submits, Tab reaches Cancel, Enter cancels at once',
 test('site switch by keyboard, and the field remembers the last username', { skip }, async () => {
   const page = await open('?speed=20');
   await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'PGN file');
+  await page.keyboard.press('Shift+Tab');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Lichess');
   await page.keyboard.press('Space');
   assert.equal(await page.getByRole('textbox', { name: 'Your Lichess username' }).count(), 1);
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.type('sample_player');
   await page.keyboard.press('Enter');
@@ -114,7 +117,7 @@ test('screen-reader names and live messages', { skip }, async () => {
   const page = await open('?speed=20');
   assert.equal(await page.getByRole('textbox', { name: 'Your chess.com username' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Find my gaps' }).count(), 1);
-  assert.equal(await page.getByRole('group', { name: 'Your username on' }).count(), 1);
+  assert.equal(await page.getByRole('group', { name: 'Your games from' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: /Use (dark|light) theme/ }).count(), 1);
   assert.equal(await page.getByRole('application', { name: /Example position/ }).count(), 1);
   await page.fill('#username', 'sample_player');

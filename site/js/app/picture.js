@@ -40,6 +40,8 @@ export class Picture {
     this.heroKicker = caption.kicker.textContent;
     this.mode = 'hero';
     this.timer = null;
+    this.loaded = []; // games downloaded so far, shown while nothing has been analysed yet
+    this.cursor = 0;
     el.addEventListener('board:move', () => {
       if (this.mode === 'hero') caption.reset.hidden = false;
     });
@@ -50,6 +52,7 @@ export class Picture {
   showHero({ animate = true } = {}) {
     this._stopReading();
     this.mode = 'hero';
+    this.loaded = [];
     this.el.inert = false;
     this.board.setMovableColor('both');
     this.board.setOrientation('white');
@@ -66,6 +69,8 @@ export class Picture {
     this.username = username;
     this.total = total;
     this.latest = null; // newest game the adapter reported
+    this.loaded = [];
+    this.cursor = 0;
     this.shown = null; // {index, moves, ply, dwell}
     this.board.cancelInteraction();
     this.board.setMovableColor('none');
@@ -78,6 +83,35 @@ export class Picture {
     this.caption.kicker.textContent = 'Your games';
     this.caption.text.textContent = 'Each one appears here as it is checked.';
     this.timer = setInterval(() => this._step(), STEP_MS);
+  }
+
+  /**
+   * Games that finished downloading: [{index, white, black, moves (SAN)}]. They are
+   * what the board shows, in turn, until the analysis has a game of its own to show.
+   */
+  addLoaded(games) {
+    if (this.mode !== 'reading') return;
+    this.loaded.push(...games);
+    if (!this.shown) this._step();
+  }
+
+  /**
+   * Rest on one of the player's own mistakes (the position before the move) with
+   * a line about it. ``color`` is the side the player had.
+   */
+  showMoment({ fen, color, kicker, text }) {
+    this._stopReading();
+    this.mode = 'moment';
+    this.loaded = [];
+    this.board.cancelInteraction();
+    this.board.setMovableColor('none');
+    this.el.inert = false;
+    this.board.setOrientation(color);
+    this.board.setPosition(fen, { animate: false });
+    this.el.setAttribute('aria-label', `Position from your games: ${text}`);
+    this.caption.kicker.textContent = kicker;
+    this.caption.text.textContent = text;
+    this.caption.reset.hidden = true;
   }
 
   /** The adapter's latest word on the game under analysis. */
@@ -96,12 +130,26 @@ export class Picture {
     this.timer = null;
   }
 
+  /** The next of the downloaded games, in turn, while the analysis has none to show. */
+  _nextLoaded() {
+    if (!this.loaded.length) return null;
+    const g = this.loaded[this.cursor % this.loaded.length];
+    this.cursor += 1;
+    return { ...g, fromLoaded: true };
+  }
+
   _step() {
     const s = this.shown;
     const finished = s && s.ply >= s.moves.length;
     const behind = s && this.latest && this.latest.index - s.index > MAX_BEHIND;
-    if (!s || behind || (finished && (s.dwell += 1) > DWELL_STEPS && this.latest && this.latest.index !== s.index)) {
-      if (!this.latest) return;
+    if (!this.latest) {
+      // Waiting for the analysis: show the games already downloaded, one after another.
+      if (!s || (finished && (s.dwell += 1) > DWELL_STEPS && this.loaded.length > 1)) {
+        const g = this._nextLoaded();
+        if (g) this._show(g);
+        return;
+      }
+    } else if (!s || s.fromLoaded || behind || (finished && (s.dwell += 1) > DWELL_STEPS && this.latest.index !== s.index)) {
       this._show(this.latest);
       return;
     }
@@ -114,7 +162,7 @@ export class Picture {
   }
 
   _show(game) {
-    const youAreWhite = game.white === this.username;
+    const youAreWhite = !this.username || String(game.white).toLowerCase() === String(this.username).toLowerCase();
     // Set up the game a few moves before where its known moves end, then play
     // those out, so each game on screen is recent and short.
     const skip = Math.max(0, game.moves.length - SHOWN_PLIES);
@@ -123,11 +171,17 @@ export class Picture {
     for (const san of game.moves.slice(0, skip)) {
       try { last = c.move(san); } catch { break; }
     }
-    this.shown = { index: game.index, moves: game.moves, ply: skip, dwell: 0 };
+    this.shown = { index: game.index, moves: game.moves, ply: skip, dwell: 0, fromLoaded: !!game.fromLoaded };
     this.board.setOrientation(youAreWhite ? 'white' : 'black');
     this.board.setPosition(skip ? c.fen() : START, { animate: true, lastMove: last ? [last.from, last.to] : null });
     const opponent = youAreWhite ? game.black : game.white;
-    this.caption.kicker.textContent = `From game ${game.index + 1} of ${this.total}`;
-    this.caption.text.textContent = `You played ${youAreWhite ? 'White' : 'Black'} against ${opponent}.`;
+    if (game.fromLoaded) {
+      const n = this.loaded.length;
+      this.caption.kicker.textContent = `Your games, loaded: ${n}`;
+      this.caption.text.textContent = `You played ${youAreWhite ? 'White' : 'Black'} against ${opponent}.`;
+    } else {
+      this.caption.kicker.textContent = `From game ${game.index + 1} of ${this.total}`;
+      this.caption.text.textContent = `You played ${youAreWhite ? 'White' : 'Black'} against ${opponent}.`;
+    }
   }
 }

@@ -54,3 +54,6 @@ export const DEFAULT_SITE = 'chesscom';
 
 /** How many recent games one import reads when no depth is chosen (the depth presets are in depth.js). */
 export const GAME_LIMIT = 100;
+
+/** How a developer builds the engine the real analysis runs on (git-ignored output). */
+export const BUILD_COMMAND = 'sh scripts/build_wasm.sh site/engine';

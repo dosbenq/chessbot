@@ -8,8 +8,11 @@
       python -m http.server -d site 8000
       then open http://localhost:8000/
 
-  The import runs against a mock adapter (site/js/app/mock-adapter.js) until the
-  real importers are wired in. Query parameters for trying every state:
+  The page reads your real games: chess.com and Lichess from this browser, or a
+  PGN file or pasted text, checked by the engine in site/engine (build it with
+  `sh scripts/build_wasm.sh site/engine`). With any of the parameters below the
+  made-up mock adapter (site/js/app/mock-adapter.js) runs instead, with no
+  network and no engine, for design review and tests. Query parameters:
 
       state=<name>   jump straight to a state, no animation:
                      idle, typing, invalid, submitting, importing, analysing,
@@ -21,7 +24,8 @@
       dev=1          show a small bar of links to every state
       theme=light|dark, motion=full|reduce, board=stone|tide
 
-  Usernames are made up. Nothing here makes a network request.
+  The finished analysis is kept in this browser only (localStorage, key
+  gapfinder.results.v1) for the report and the plan to read.
 -->
 <html lang="en">
 <head>
@@ -34,10 +38,12 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/live.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="modulepreload" href="js/app/app.js">
 <link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="js/live/live.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
 <link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <script>
@@ -76,10 +82,11 @@
 
       <form class="entry" id="entry" novalidate>
         <div class="entry-site">
-          <span class="entry-label" id="site-label">Your username on</span>
+          <span class="entry-label" id="site-label">Your games from</span>
           <div class="seg" role="group" aria-labelledby="site-label" id="site-switch">
             <button type="button" data-site="chesscom" aria-pressed="true">chess.com</button>
             <button type="button" data-site="lichess" aria-pressed="false">Lichess</button>
+            <button type="button" data-site="pgn" aria-pressed="false">PGN file</button>
           </div>
         </div>
         <div class="entry-row">
@@ -98,7 +105,23 @@
             <span class="go-spinner" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="entry-message" id="entry-message" aria-live="polite" data-tone="hint">Or paste a link to your profile.</p>
+        <div class="pgn" id="pgn-box" hidden>
+          <label class="entry-label" for="pgn-text">Paste your games, or choose a file</label>
+          <textarea class="input pgn-text" id="pgn-text" rows="5" spellcheck="false" autocapitalize="none" autocomplete="off"
+                    placeholder='[White "your_name"]&#10;[Black "opponent"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 ...'
+                    aria-describedby="pgn-status"></textarea>
+          <div class="pgn-row">
+            <label class="btn pgn-file" id="pgn-file-label">
+              <input class="sr-only-input" type="file" id="pgn-file" accept=".pgn,.txt,text/plain,application/x-chess-pgn">
+              <span>Choose a PGN file</span>
+            </label>
+            <p class="t-small pgn-status" id="pgn-status" aria-live="polite">No games yet. Nothing leaves your browser.</p>
+          </div>
+        </div>
+        <div class="entry-foot">
+          <p class="entry-message" id="entry-message" aria-live="polite" data-tone="hint">Or paste a link to your profile.</p>
+          <button type="button" class="link-btn" id="use-other" hidden>Use a different account</button>
+        </div>
         <fieldset class="depth" id="depth" data-status="measuring">
           <legend class="entry-label">How many games should we read?</legend>
           <div class="depth-options">
@@ -207,9 +230,12 @@
       <p class="t-lead lead" id="outcome-lead"></p>
       <ol class="result-list" id="result-list" role="list" hidden></ol>
       <p class="t-small t-subtle result-meta" id="result-meta" hidden></p>
+      <pre class="outcome-code t-mono" id="outcome-code" hidden></pre>
       <div class="actions" id="outcome-actions"></div>
     </section>
   </div>
+
+  <section class="live-host" id="live" aria-label="Live analysis of your games" hidden></section>
 
   <figure class="picture" id="picture">
     <div class="picture-board" id="hero-board"></div>
@@ -222,7 +248,7 @@
 </main>
 
 <footer class="foot">
-  <p class="t-caption">Not affiliated with chess.com or Lichess. Players, games, gaps and time estimates on this page are sample data.</p>
+  <p class="t-caption" id="foot-note">Not affiliated with chess.com or Lichess. Your games are read and checked in this browser and kept there; the only request leaves for the site you choose.</p>
 </footer>
 
 <div class="sr-only" id="announcer" aria-live="polite"></div>

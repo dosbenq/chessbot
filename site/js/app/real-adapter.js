@@ -22,6 +22,7 @@ import { analyseGames, parsePgn } from '../gaps/index.js';
 import { playerColor } from '../gaps/analyse.js';
 import { AdapterError, GAP_TYPES } from './adapter.js';
 import { NODES_PER_POSITION } from './depth.js';
+import { BUILD_COMMAND } from './config.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
 import { buildResults, saveResults, tally } from './results.js';
 
@@ -30,7 +31,6 @@ const aborted = () => new AdapterError('aborted', 'Stopped.');
 /** Where the built engine may live: the build script's output folder, or the prebuilt copy's subfolder. */
 const ENGINE_FOLDERS = ['engine/', 'engine/rva-engine/'];
 
-export const BUILD_COMMAND = 'sh scripts/build_wasm.sh site/engine';
 
 let enginePromise = null;
 
@@ -78,6 +78,33 @@ function summarise(pgn, index) {
   const h = c.getHeaders();
   const moves = c.history();
   return moves.length ? { index, white: h.White || '?', black: h.Black || '?', moves, result: h.Result || '*' } : null;
+}
+
+/** A position without its move counters and en passant square: what the engine's answer depends on. */
+const keyOf = (fen) => fen.split(' ').slice(0, 3).join(' ');
+
+/**
+ * The records of a game for the live view: each carries the engine's score for the
+ * position after the move (``cp`` or ``mate``, from White's side, which the view
+ * shows as a number rather than a bare win) and, when flagged, its gap {label, reason}.
+ * ``scores`` maps keyOf(fen) to the engine's answer for the side to move there.
+ */
+function forLiveView(g, scores) {
+  const byPly = new Map(g.gaps.map((x) => [x.record.ply, x.gap]));
+  return g.moves.map((m) => {
+    const out = { ...m };
+    try {
+      const c = new Chess(m.fen);
+      c.move({ from: m.move.slice(0, 2), to: m.move.slice(2, 4), promotion: m.move[4] });
+      const r = scores.get(keyOf(c.fen()));
+      if (r) {
+        const sign = c.turn() === 'w' ? 1 : -1; // the engine scores for the side to move
+        if (r.mate !== null && r.mate !== undefined) out.mate = sign * r.mate; else out.cp = sign * r.score;
+      }
+    } catch { /* the view recovers the score from expected_after */ }
+    if (byPly.has(m.ply)) out.gap = { label: byPly.get(m.ply).label, reason: byPly.get(m.ply).reason };
+    return out;
+  });
 }
 
 /** Fixed positions timed by calibrate(): the start, a middlegame and a sparse ending. */
@@ -174,6 +201,7 @@ export class RealAdapter {
 
       const expected = Math.max(1, Math.ceil(info.moves.length / 2)) + 1;
       let searches = 0;
+      const scores = new Map();
       const watched = {
         analyse: async (args) => {
           if (signal?.aborted) throw aborted();
@@ -185,7 +213,11 @@ export class RealAdapter {
             total: pgns.length,
             game: { index: i, white: info.white, black: info.black, ply: Math.round(frac * info.moves.length), plies: info.moves.length, moves: info.moves },
           });
-          try { return await engine.analyse(args); } catch (err) {
+          try {
+            const r = await engine.analyse(args);
+            scores.set(keyOf(args.fen), r);
+            return r;
+          } catch (err) {
             if (signal?.aborted) throw aborted();
             throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
           }
@@ -210,7 +242,7 @@ export class RealAdapter {
 
       emit({
         type: 'game',
-        game: { index: i, total: pgns.length, white: info.white, black: info.black, color: g.color, result: g.result, records: g.moves, flagged: g.moves.filter((m) => m.severity).length },
+        game: { index: i, total: pgns.length, white: info.white, black: info.black, color: g.color, result: g.result, records: forLiveView(g, scores), flagged: g.moves.filter((m) => m.severity).length },
       });
       for (const { gap, record } of g.gaps) {
         counts.set(gap.label, (counts.get(gap.label) || 0) + 1);

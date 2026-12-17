@@ -9,11 +9,14 @@
 //   importing, analysing           progress
 //   done, empty, network, cancelled   outcome
 
-import { PRODUCT_NAME, SITES, DEFAULT_SITE, STORAGE_PREFIX } from './config.js';
+import { PRODUCT_NAME, SITES, DEFAULT_SITE, STORAGE_PREFIX, BUILD_COMMAND } from './config.js';
 import { mountNav } from '../nav/nav.js';
 import { PRESETS, DEFAULT_PRESET, FIRST_REPORT_GAMES, createDepthPicker } from './depth.js';
 import { parseInput, validate } from './username.js';
-import { createAdapter, GAP_TYPES } from './adapter.js';
+import { createAdapter, wantsMock, GAP_TYPES } from './adapter.js';
+import { splitPgn } from './importers.js';
+import { createLiveView } from '../live/live.js';
+import { LiveFeeder } from './live-feeder.js';
 import { FETCH_SHARE, trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
 import { Picture } from './picture.js';
 import { devState, mountDevBar } from './dev.js';
@@ -71,6 +74,13 @@ const message = $('#entry-message');
 const goLabel = $('.go-label');
 const views = { home: $('#view-home'), progress: $('#view-progress'), outcome: $('#view-outcome') };
 const announcer = $('#announcer');
+const pgnBox = $('#pgn-box');
+const pgnText = $('#pgn-text');
+const pgnFile = $('#pgn-file');
+const pgnStatus = $('#pgn-status');
+const useOther = $('#use-other');
+const liveHost = $('#live');
+const mock = wantsMock();
 
 mountNav($('#site-header'), { current: 'start', productName: PRODUCT_NAME });
 document.title = `${PRODUCT_NAME} · ${document.title}`;
@@ -85,7 +95,7 @@ const ui = {
   site: DEFAULT_SITE,
   view: 'home',
   run: null,
-  adapterOptions: { scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1, device: params.get('device') || 'ok' },
+  adapterOptions: { mock, scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1, device: params.get('device') || 'ok' },
 };
 
 const savedDepth = store.get('depth');
@@ -105,7 +115,11 @@ async function calibrate(options = ui.adapterOptions) {
     const { msPerGame } = await adapter.calibrate({ signal: mine.signal });
     if (calibration === mine) depth.setStatus('ready', msPerGame);
   } catch (err) {
-    if (calibration === mine && err?.code !== 'aborted') depth.setStatus('failed');
+    if (calibration === mine && err?.code !== 'aborted') {
+      depth.setStatus('failed');
+      // With no engine the cards cannot be timed and a run cannot start: say why, and how to fix it.
+      if (err?.code === 'no-engine') $('#depth-note').textContent = `The analysis engine is not built here. Developers: run ${BUILD_COMMAND}, then reload.`;
+    }
   }
 }
 
@@ -167,12 +181,59 @@ function showView(name, { instant = false, focus = null } = {}) {
 function setSite(id) {
   ui.site = id;
   for (const b of $$('#site-switch button')) b.setAttribute('aria-pressed', String(b.dataset.site === id));
-  $('#username-label').textContent = `Your ${SITES[id].label} username`;
+  const pgn = id === 'pgn';
+  $('#username-label').textContent = pgn ? 'Your name as it appears in the games (optional)' : `Your ${SITES[id].label} username`;
+  input.placeholder = pgn ? 'Your name in the games (optional)' : 'Username or profile link';
+  pgnBox.hidden = !pgn;
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[id].label;
+  showHint();
+  syncOther();
 }
 
-function setMessage(text, tone) {
-  message.textContent = text || HINT;
+/** The line under the field: a hint for the chosen source. */
+function showHint() {
+  if (ui.site === 'pgn') setMessage('', 'hint', 'Leave it empty and we use the name that plays in most of the games.');
+  else setMessage('', 'hint');
+}
+
+/** "Use a different account": only while the field holds a remembered name. */
+function syncOther() {
+  useOther.hidden = !(input.value && !busy() && ui.site !== 'pgn' && ui.view === 'home');
+}
+
+useOther.addEventListener('click', () => {
+  input.value = '';
+  check(false);
+  syncOther();
+  input.focus();
+});
+
+/** Read the games in the box: how many, and whether they are usable. */
+function pgnCount() {
+  return pgnText.value.trim() ? splitPgn(pgnText.value).length : 0;
+}
+
+function syncPgn() {
+  const n = pgnCount();
+  pgnStatus.textContent = n ? `${plural(n, 'game')} found. Nothing leaves your browser.` : 'No games yet. Nothing leaves your browser.';
+}
+pgnText.addEventListener('input', syncPgn);
+pgnFile.addEventListener('change', async () => {
+  const f = pgnFile.files?.[0];
+  if (!f) return;
+  if (f.size > 60 * 1024 * 1024) { pgnStatus.textContent = 'That file is very large. Cut it down to your recent games and try again.'; return; }
+  pgnStatus.textContent = `Reading ${f.name}…`;
+  try {
+    pgnText.value = await f.text();
+    syncPgn();
+  } catch {
+    pgnStatus.textContent = 'We could not read that file.';
+  }
+  pgnFile.value = '';
+});
+
+function setMessage(text, tone, hint = HINT) {
+  message.textContent = text || hint;
   message.dataset.tone = text ? tone : 'hint';
   input.setAttribute('aria-invalid', String(tone === 'error' && !!text));
 }
@@ -181,8 +242,10 @@ function setMessage(text, tone) {
 function check(final) {
   const { username } = parseInput(input.value);
   const v = validate(username, ui.site, { final });
-  setMessage(v.message, final ? 'error' : 'note');
-  if (!busy()) setState(v.message ? 'invalid' : username ? 'typing' : 'idle');
+  if (ui.site === 'pgn') setMessage(v.message, final ? 'error' : 'note', 'Leave it empty and we use the name that plays in most of the games.');
+  else setMessage(v.message, final ? 'error' : 'note');
+  syncOther();
+  if (!busy()) setState(v.message ? 'invalid' : username || ui.site === 'pgn' ? 'typing' : 'idle');
   return { ...v, username };
 }
 
@@ -222,7 +285,15 @@ form.addEventListener('submit', (e) => {
     return;
   }
   input.value = v.username;
-  store.set('last', JSON.stringify({ site: ui.site, username: v.username }));
+  if (ui.site === 'pgn') {
+    if (!pgnCount()) {
+      setMessage('Paste your games or choose a PGN file first.', 'error');
+      pgnText.focus();
+      return;
+    }
+  } else {
+    store.set('last', JSON.stringify({ site: ui.site, username: v.username }));
+  }
   start(v.username);
 });
 
@@ -235,10 +306,13 @@ function setBusy(on) {
   form.setAttribute('aria-busy', String(on));
   input.readOnly = on;
   depth.setDisabled(on);
-  goLabel.textContent = on ? 'Looking up' : 'Find my gaps';
+  pgnText.readOnly = on;
+  pgnFile.disabled = on;
+  goLabel.textContent = on ? (ui.site === 'pgn' ? 'Reading' : 'Looking up') : 'Find my gaps';
+  if (on) syncOther();
   if (on) {
     message.dataset.tone = 'hint';
-    message.textContent = `Looking for ${input.value} on ${SITES[ui.site].label}…`;
+    message.textContent = ui.site === 'pgn' ? 'Reading your games\u2026' : `Looking for ${input.value} on ${SITES[ui.site].label}\u2026`;
     input.setAttribute('aria-invalid', 'false');
   }
 }
@@ -248,12 +322,13 @@ function setBusy(on) {
 let runs = 0;
 
 async function start(username, adapterOptions = ui.adapterOptions, limit = depth.limit) {
+  const pgn = ui.site === 'pgn' ? pgnText.value : '';
   // Answer the press in this frame; the adapter loads while the label already says so.
   const token = {};
   ui.run = token;
   setBusy(true);
   setState('submitting');
-  const adapter = await createAdapter(adapterOptions);
+  const adapter = await createAdapter({ ...adapterOptions, nodes: depth.nodes });
   if (ui.run !== token) return null;
   const run = {
     id: ++runs,
@@ -271,12 +346,13 @@ async function start(username, adapterOptions = ui.adapterOptions, limit = depth
     gaps: 0,
     quarter: 0,
     finished: false,
+    live: null,
   };
   ui.run = run;
   const now = () => (adapter.now ? adapter.now() : performance.now());
   run.now = now;
   adapter
-    .run({ site: run.site, username, limit: run.limit, signal: run.controller.signal }, (ev) => {
+    .run({ site: run.site, username, limit: run.limit, signal: run.controller.signal, pgnText: pgn }, (ev) => {
       if (ui.run === run) onEvent(run, ev);
     })
     .then((summary) => { if (ui.run === run) finish(run, summary); })
@@ -290,8 +366,33 @@ function stepState(name, state, value) {
   if (value !== undefined) li.querySelector('.step-value').textContent = value;
 }
 
+/** Show the live view (once per run, at the first finished game) and swap it in for the picture. */
+function ensureLive(run) {
+  if (run.live) return run.live;
+  liveHost.replaceChildren();
+  const view = createLiveView(liveHost, { total: run.counts.analyseTotal });
+  const scale = params.has('livepace') ? Number(params.get('livepace')) : 1;
+  run.live = { view, feeder: new LiveFeeder(view, { scale: reducedMotion() ? Math.min(scale, 0.5) : scale }) };
+  liveHost.hidden = false;
+  document.body.dataset.live = 'on';
+  announce('Showing your games as they are checked.');
+  return run.live;
+}
+
+/** Back to the picture: the live view comes down. */
+function leaveLive(run) {
+  if (run?.live) {
+    run.live.feeder.stop();
+    run.live = null;
+  }
+  liveHost.hidden = true;
+  liveHost.replaceChildren();
+  document.body.removeAttribute('data-live');
+}
+
 function enterProgress(run) {
-  for (const e of $$('[data-out="user"]')) e.textContent = run.username;
+  leaveLive(null);
+  for (const e of $$('[data-out="user"]')) e.textContent = run.username || 'your games';
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
   $('#progress-title').textContent = 'Downloading your games';
   stepState('lookup', 'done', 'Found');
@@ -381,6 +482,12 @@ function onEvent(run, ev) {
       }
       break;
     }
+    case 'loaded':
+      picture.addLoaded(ev.games);
+      break;
+    case 'game':
+      ensureLive(run).feeder.push(ev.game);
+      break;
     case 'finding':
       addFinding(run, ev.finding);
       break;
@@ -464,6 +571,7 @@ function finish(run, summary) {
   run.counts.analyseDone = run.counts.analyseTotal;
   stepState('analyse', 'done', `${summary.games} of ${summary.games}`);
   picture.stop();
+  run.live?.feeder.flush();
   // Let the bar reach the end, so the last thing seen is 100%, then show the result.
   const show = () => {
     if (ui.run !== run) return;
@@ -478,6 +586,7 @@ function fail(run, err) {
   const code = err?.code || 'network';
   if (code === 'aborted') return;
   picture.stop();
+  leaveLive(run);
   if (code === 'unknown-user') {
     ui.run = null;
     setBusy(false);
@@ -490,7 +599,8 @@ function fail(run, err) {
     return;
   }
   setBusy(false);
-  if (code === 'no-games') return showEmpty(run);
+  if (code === 'no-games') return showEmpty(run, err);
+  if (code === 'no-engine') return showNoEngine(run);
   const failedStep = run.counts.fetched ? 'analyse' : run.counts.fetchTotal ? 'fetch' : 'lookup';
   stepState(failedStep, 'failed');
   return showNetwork(run, err);
@@ -502,6 +612,7 @@ function cancel() {
   run.controller.abort();
   ui.run = null; // anything the adapter still sends is ignored from now on
   picture.stop();
+  leaveLive(run);
   showCancelled(run);
 }
 
@@ -509,8 +620,9 @@ $('#cancel').addEventListener('click', cancel);
 
 // ------------------------------------------------------------------ outcomes
 
-function outcome(run, { state, tone, icon, title, lead, actions, results = null, meta = null }) {
-  for (const e of $$('[data-out="user"]')) e.textContent = run.username;
+function outcome(run, { state, tone, icon, title, lead, actions, results = null, meta = null, code = null, moment = null }) {
+  leaveLive(run);
+  for (const e of $$('[data-out="user"]')) e.textContent = run.username || 'your games';
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
   const mark = $('#outcome-mark');
   mark.dataset.tone = tone;
@@ -523,11 +635,14 @@ function outcome(run, { state, tone, icon, title, lead, actions, results = null,
   const m = $('#result-meta');
   m.textContent = meta || '';
   m.hidden = !meta;
+  const c = $('#outcome-code');
+  c.textContent = code || '';
+  c.hidden = !code;
   const box = $('#outcome-actions');
   box.replaceChildren(...actions);
   setState(state);
   showView('outcome', { focus: $('#outcome-title') });
-  picture.showHero();
+  if (moment) picture.showMoment(moment); else picture.showHero();
 }
 
 function button(text, onClick, { primary = false } = {}) {
@@ -535,6 +650,12 @@ function button(text, onClick, { primary = false } = {}) {
   b.type = 'button';
   b.addEventListener('click', onClick);
   return b;
+}
+
+function link(text, href, { primary = false } = {}) {
+  const a = el('a', primary ? 'btn btn--primary' : 'btn', text);
+  a.href = href;
+  return a;
 }
 
 function backHome({ site = null, clear = false } = {}) {
@@ -548,8 +669,25 @@ function backHome({ site = null, clear = false } = {}) {
   if (!clear) input.select();
 }
 
+/** The player's costliest flagged move, as a line for the picture. Null when there is none. */
+function costliestMoment(results) {
+  if (!results) return null;
+  const top = [...results.report.positions].sort((a, b) => b.record.drop - a.record.drop)[0];
+  if (!top) return null;
+  const r = top.record;
+  const name = GAP_TYPES[top.gap.label]?.label || top.gap.label;
+  const game = results.games.find((g) => g.index === top.game.index);
+  const against = game ? (r.color === 'white' ? game.headers.Black : game.headers.White) : '';
+  return {
+    fen: r.fen,
+    color: r.color,
+    kicker: 'Your costliest moment',
+    text: `Move ${r.move_number}${against ? ` against ${against}` : ''}: you played ${r.san} (${name.toLowerCase()}). This is the position before it.`,
+  };
+}
+
 function showDone(run, summary) {
-  const top = summary.findings.slice(0, 3);
+  const top = summary.findings.filter((f) => f.type !== 'other').slice(0, 3); // "other" is not a habit to work on
   const results = top.map((f, i) => {
     const li = el('li', 'result');
     li.append(
@@ -561,27 +699,43 @@ function showDone(run, summary) {
     return li;
   });
   const none = top.length === 0;
+  if (summary.username) run.username = summary.username;
+  const kept = summary.saved ? summary.saved.ok : true; // the mock keeps nothing and says nothing about it
   outcome(run, {
     state: 'done',
     tone: 'success',
     icon: 'done',
-    title: none ? 'No clear gaps found' : top.length === 3 ? 'Your three biggest gaps' : 'Your biggest gaps',
+    title: 'Your report is ready',
     lead: none
       ? `Nothing stood out across ${plural(summary.games, 'game')}. That is rare; well played.`
       : `Across your last ${plural(summary.games, 'game')}, these cost you the most. Start with the first.`,
     results: none ? null : results,
-    meta: `${plural(summary.games, 'game')} · ${fmt.format(summary.moves)} of your moves checked · ${formatDuration(summary.elapsedMs)}`,
+    meta: `${plural(summary.games, 'game')} · ${fmt.format(summary.moves)} of your moves checked · ${formatDuration(summary.elapsedMs)}${kept ? '' : ' · too large to keep in this browser'}`,
+    moment: costliestMoment(summary.results),
     actions: [
-      button('Analyse another player', () => backHome({ clear: true })),
-      el('p', 't-caption', 'The full report, with positions from your own games to practise, comes next.'),
+      link('See your gaps', 'report.html', { primary: true }),
+      link('Start fixing them', 'plan.html'),
+      el('p', 't-caption', kept
+        ? 'Kept in this browser only. The report compares you with the next rating band; the plan is built from your own positions.'
+        : 'We could not keep the results in this browser (storage is full or blocked), so the report will show its sample until you run this again.'),
     ],
   });
-  announce(none ? 'Done. No clear gaps found.' : `Done. Your biggest gap is ${top[0].label.toLowerCase()}.`);
+  announce(none ? 'Your report is ready. No clear gaps found.' : `Your report is ready. Your biggest gap is ${top[0].label.toLowerCase()}.`);
 }
 
-function showEmpty(run) {
+function showEmpty(run, err) {
+  if (run.site === 'pgn') {
+    return outcome(run, {
+      state: 'empty',
+      tone: 'warning',
+      icon: 'empty',
+      title: 'No games to read there',
+      lead: err?.message || 'We found no games in that text.',
+      actions: [button('Change the games', () => backHome(), { primary: true })],
+    });
+  }
   const other = run.site === 'chesscom' ? 'lichess' : 'chesscom';
-  outcome(run, {
+  return outcome(run, {
     state: 'empty',
     tone: 'warning',
     icon: 'empty',
@@ -594,18 +748,34 @@ function showEmpty(run) {
   });
 }
 
-function showNetwork(run, err) {
+function showNoEngine(run) {
   outcome(run, {
     state: 'network',
     tone: 'danger',
     icon: 'network',
-    title: `Couldn't reach ${SITES[run.site].label}`,
-    lead: `${err?.message || 'The connection dropped.'} Check that you are online, then try again; nothing is lost.`,
-    actions: [
-      button('Try again', () => retry(run), { primary: true }),
-      button('Change username', () => backHome()),
-    ],
+    title: 'The analysis engine is not here',
+    lead: 'Your games are checked by an engine that runs in this browser, and its files are missing from this copy of the site. If you run the site yourself, build them and reload.',
+    code: BUILD_COMMAND,
+    actions: [button('Try again', () => retry(run), { primary: true })],
   });
+}
+
+function showNetwork(run, err) {
+  const code = err?.code;
+  let title = `Couldn't reach ${SITES[run.site].label}`;
+  if (code === 'engine') title = 'The engine stopped';
+  else if (code === 'rate-limit') title = `${SITES[run.site].label} asked us to slow down`;
+  else if (run.site === 'pgn') title = 'Something went wrong';
+  const lead = code === 'engine' || code === 'rate-limit'
+    ? `${err.message} Nothing is lost; try again.`
+    : `${err?.message || 'The connection dropped.'} Check that you are online, then try again; nothing is lost.`;
+  const actions = [
+    button('Try again', () => retry(run), { primary: true }),
+    button(run.site === 'pgn' ? 'Change the games' : 'Change username', () => backHome()),
+  ];
+  // When the browser cannot reach the site, a file is the way round.
+  if (run.site !== 'pgn' && code !== 'engine') actions.push(button('Use a PGN file instead', () => backHome({ site: 'pgn' })));
+  outcome(run, { state: 'network', tone: 'danger', icon: 'network', title, lead, actions });
 }
 
 function showCancelled(run) {
@@ -621,7 +791,7 @@ function showCancelled(run) {
       : 'You stopped before any games were checked. Nothing was kept.',
     actions: [
       button('Start again', () => retry(run), { primary: true }),
-      button('Change username', () => backHome()),
+      button(run.site === 'pgn' ? 'Change the games' : 'Change username', () => backHome()),
     ],
   });
 }
@@ -667,11 +837,13 @@ function restore() {
 const app = { input, form, setSite, check, start, cancel, ui, showView, setState, depth, calibrate };
 
 setSite(ui.site);
+if (mock) $('#foot-note').textContent = 'Not affiliated with chess.com or Lichess. Players, games, gaps and time estimates on this page are sample data (the mock adapter is on).';
 const jump = params.get('state');
 if (jump) {
   devState(jump, app);
 } else {
   restore();
+  syncOther();
   setState(input.value ? 'typing' : 'idle');
   // Desktop only: on a phone the keyboard would cover the page before it is read.
   if (matchMedia('(pointer: fine)').matches) {
