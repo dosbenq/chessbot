@@ -6,12 +6,17 @@
 #include "timeman.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 #include <unordered_map>
+#include <vector>
+
+#include <pthread.h>
 
 namespace core {
 
@@ -180,21 +185,49 @@ std::uint64_t key_hash64(const Key& key) {
     return hash ^ (hash >> 29);
 }
 
-// One entry, 16 bytes. depth 0 is a capture-search result, 1 and up the main search.
+// One entry as the search sees it: 8 bytes. depth 0 is a capture-search result, 1 and up the main search.
 struct TtEntry {
-    std::uint64_t check;
     std::int16_t score;
     std::int16_t eval; // tt_no_eval when unknown
     std::uint16_t move; // from | to << 6 | promotion << 12; 0 for none
     std::int8_t depth;
     std::uint8_t bound; // 0 empty, 1 exact, 2 lower, 3 upper
 };
-static_assert(sizeof(TtEntry) == 16, "a table entry is 16 bytes");
+static_assert(sizeof(TtEntry) == 8, "a table entry's data is 8 bytes");
+// As stored: two 64-bit words, `key` = hash ^ data. A reader accepts an entry only if key ^ data
+// equals the hash it is looking for, so a pair torn by two threads writing the same slot at once
+// (one word from each) is rejected, except with the odds of a 64-bit hash collision. Words are read
+// and written with relaxed atomic operations: no data race, and plain loads and stores on the
+// machines this runs on. This is how several search threads share one table (Threads > 1).
+struct TtSlot {
+    std::uint64_t key;
+    std::uint64_t data;
+};
+static_assert(sizeof(TtSlot) == 16, "a table slot is 16 bytes");
 constexpr int tt_bucket_size = 4;
 struct TtBucket {
-    TtEntry entries[tt_bucket_size];
+    TtSlot entries[tt_bucket_size];
 };
 constexpr std::int16_t tt_no_eval = std::numeric_limits<std::int16_t>::min();
+
+inline std::uint64_t tt_pack(const TtEntry& e) {
+    return static_cast<std::uint64_t>(static_cast<std::uint16_t>(e.score))
+        | static_cast<std::uint64_t>(static_cast<std::uint16_t>(e.eval)) << 16
+        | static_cast<std::uint64_t>(e.move) << 32
+        | static_cast<std::uint64_t>(static_cast<std::uint8_t>(e.depth)) << 48
+        | static_cast<std::uint64_t>(e.bound) << 56;
+}
+inline TtEntry tt_unpack(std::uint64_t d) {
+    TtEntry e;
+    e.score = static_cast<std::int16_t>(d & 0xffff);
+    e.eval = static_cast<std::int16_t>((d >> 16) & 0xffff);
+    e.move = static_cast<std::uint16_t>((d >> 32) & 0xffff);
+    e.depth = static_cast<std::int8_t>((d >> 48) & 0xff);
+    e.bound = static_cast<std::uint8_t>(d >> 56);
+    return e;
+}
+inline std::uint64_t tt_load(const std::uint64_t& word) { return __atomic_load_n(&word, __ATOMIC_RELAXED); }
+inline void tt_save(std::uint64_t& word, std::uint64_t value) { __atomic_store_n(&word, value, __ATOMIC_RELAXED); }
 
 class FixedTable {
 public:
@@ -208,15 +241,20 @@ public:
         }
     }
 
-    // The entry for `hash`, or null.
-    const TtEntry* probe(std::uint64_t hash) const {
+    // The entry for `hash`, if there is one: copied into `out`.
+    bool probe(std::uint64_t hash, TtEntry& out) const {
         const TtBucket& bucket = buckets_[index(hash)];
-        for (const TtEntry& entry : bucket.entries) {
-            if (entry.check == hash && used(entry)) {
-                return &entry;
+        for (const TtSlot& slot : bucket.entries) {
+            const std::uint64_t data = tt_load(slot.data);
+            if ((tt_load(slot.key) ^ data) == hash) {
+                const TtEntry entry = tt_unpack(data);
+                if (entry.bound != 0) {
+                    out = entry;
+                    return true;
+                }
             }
         }
-        return nullptr;
+        return false;
     }
 
     // Replacement: the entry of the same position if there is one (see below; its move and evaluation
@@ -224,42 +262,52 @@ public:
     // otherwise an empty entry, otherwise the shallowest of the bucket (the first on ties).
     void store(std::uint64_t hash, int depth, Bound bound, int score, int eval, Move move) {
         TtBucket& bucket = buckets_[index(hash)];
-        TtEntry* target = nullptr;
-        for (TtEntry& entry : bucket.entries) {
-            if (used(entry) && entry.check == hash) {
-                target = &entry;
+        TtSlot* target = nullptr;
+        TtEntry old{};
+        for (TtSlot& slot : bucket.entries) {
+            const std::uint64_t data = tt_load(slot.data);
+            const TtEntry entry = tt_unpack(data);
+            if (entry.bound != 0 && (tt_load(slot.key) ^ data) == hash) {
+                target = &slot;
+                old = entry;
                 break;
             }
         }
         if (target) {
             // A capture-search result never replaces a main-search one; otherwise the old entry
             // stays only when it is deeper by more than two plies and the new result is a bound.
-            if ((depth == 0 && target->depth > 0) || (bound != Bound::exact && target->depth > depth + 2)) {
+            if ((depth == 0 && old.depth > 0) || (bound != Bound::exact && old.depth > depth + 2)) {
                 return;
             }
-            if (move == Move{} && target->move) {
-                move = decode(target->move);
+            if (move == Move{} && old.move) {
+                move = decode(old.move);
             }
             if (eval == tt_no_eval) {
-                eval = target->eval;
+                eval = old.eval;
             }
         } else {
-            for (TtEntry& entry : bucket.entries) {
-                if (!used(entry)) {
-                    target = &entry;
+            int target_depth = 0;
+            for (TtSlot& slot : bucket.entries) {
+                const TtEntry entry = tt_unpack(tt_load(slot.data));
+                if (entry.bound == 0) {
+                    target = &slot;
                     break;
                 }
-                if (!target || entry.depth < target->depth) {
-                    target = &entry;
+                if (!target || entry.depth < target_depth) {
+                    target = &slot;
+                    target_depth = entry.depth;
                 }
             }
         }
-        target->check = hash;
-        target->score = static_cast<std::int16_t>(score);
-        target->eval = static_cast<std::int16_t>(eval);
-        target->move = encode(move);
-        target->depth = static_cast<std::int8_t>(std::min(depth, 127));
-        target->bound = static_cast<std::uint8_t>(bound == Bound::exact ? 1 : bound == Bound::lower ? 2 : 3);
+        TtEntry entry;
+        entry.score = static_cast<std::int16_t>(score);
+        entry.eval = static_cast<std::int16_t>(eval);
+        entry.move = encode(move);
+        entry.depth = static_cast<std::int8_t>(std::min(depth, 127));
+        entry.bound = static_cast<std::uint8_t>(bound == Bound::exact ? 1 : bound == Bound::lower ? 2 : 3);
+        const std::uint64_t data = tt_pack(entry);
+        tt_save(target->data, data);
+        tt_save(target->key, hash ^ data);
     }
 
     std::size_t capacity() const { return count_ * tt_bucket_size; }
@@ -267,8 +315,8 @@ public:
     std::size_t filled() const {
         std::size_t total = 0;
         for (std::size_t i = 0; i < count_; ++i) {
-            for (const TtEntry& entry : buckets_[i].entries) {
-                total += used(entry);
+            for (const TtSlot& slot : buckets_[i].entries) {
+                total += tt_unpack(tt_load(slot.data)).bound != 0;
             }
         }
         return total;
@@ -293,7 +341,6 @@ private:
     std::unique_ptr<TtBucket[], Free> buckets_;
     std::size_t count_;
 
-    static bool used(const TtEntry& entry) { return entry.bound != 0; }
     std::size_t index(std::uint64_t hash) const {
         __extension__ typedef unsigned __int128 wide;
         return static_cast<std::size_t>((static_cast<wide>(hash) * count_) >> 64);
@@ -353,8 +400,12 @@ public:
 
 class Search {
 public:
+    // `table` is the fixed table of the search (null: the reference table, or none), shared by every
+    // thread of a Threads > 1 search. `stop` (null with one thread) is the flag the main thread raises
+    // to end the helpers; `helper` is 0 for the main thread and 1.. for a helper (see skips_iteration).
     Search(const Board& board, const std::vector<Key>& history, std::uint64_t nodes,
-           const SearchOptions& options)
+           const SearchOptions& options, std::shared_ptr<FixedTable> table = nullptr,
+           std::atomic<bool>* stop = nullptr, int helper = 0)
         : keys_(history),
           selective_(options.selective),
           qs_see_(options.qs_see),
@@ -376,7 +427,11 @@ public:
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
           state_(eval_.start(board)) {
+        fixed_ = std::move(table);
+        stop_ = stop;
+        helper_ = helper;
         timed_ = options.timed;
+        polling_ = timed_ || stop_ != nullptr;
         limits_ = {std::max<std::int64_t>(0, options.soft_ms), std::max<std::int64_t>(0, options.hard_ms)};
         limits_.soft_ms = std::min(limits_.soft_ms, limits_.hard_ms);
         endgame_scale_ = options.endgame_scale;
@@ -384,9 +439,6 @@ public:
             keys_.push_back(board.key());
         }
         need_prev_ = counter_move_ || cont_plies_ > 0;
-        if (options.hash_mb > 0) {
-            fixed_ = std::make_unique<FixedTable>(options.hash_mb);
-        }
         if (lmr_log_) {
             for (int d = 1; d < 64; ++d) {
                 for (int n = 1; n < 64; ++n) {
@@ -403,6 +455,8 @@ public:
         }
     }
 
+    std::uint64_t nodes() const { return nodes_; }
+
     Result run(const Board& board, int depth) {
         const auto root_moves = board.legal_moves();
         if (root_moves.empty()) {
@@ -411,6 +465,14 @@ public:
         Result result{root_moves.front(), 0, 0, 0};
         const int limit = depth ? std::min(depth, max_depth) : max_depth;
         for (int current = 1; current <= limit; ++current) {
+            if (stop_ && current > 1) {
+                if (stop_->load(std::memory_order_relaxed)) {
+                    break;
+                }
+                if (skips_iteration(current)) {
+                    continue;
+                }
+            }
             // Always finish the first pass so even an extremely small budget
             // can return a searched move.
             can_abort_ = current > 1;
@@ -447,7 +509,7 @@ private:
     bool see_order_, threat_order_;
     bool pvs_; // principal variation search (issue #89)
     bool lmr_log_, null_dynamic_, qs_tt_;
-    std::unique_ptr<FixedTable> fixed_; // Hash > 0
+    std::shared_ptr<FixedTable> fixed_; // Hash > 0 (or Threads > 1); shared by the threads of one search
     std::array<std::array<std::int8_t, 64>, 64> lmr_table_{}; // [depth][move number], LmrLog
     bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
     // The depth of the iteration being searched (CheckExt's cap on extended lines).
@@ -471,21 +533,46 @@ private:
     std::array<std::vector<std::int16_t>, 2> cont_; // [0]: one ply back, [1]: two plies back
     std::array<std::array<std::array<Move, 64>, 7>, 2> counters_{}; // [side][prev piece][prev to]
 
-    // ClockSearch (SearchOptions::timed). The clock is read in check_hard_limit() and another_iteration()
-    // and nowhere else; with the option off neither is ever called.
+    // ClockSearch (SearchOptions::timed). The clock is read in poll() and another_iteration()
+    // and nowhere else; with the option off neither reads it.
     bool timed_ = false;
+    std::atomic<bool>* stop_ = nullptr; // Threads > 1: raised by the main thread to end the helpers
+    int helper_ = 0;                    // 0: the main thread (or the only one), 1..: a helper
+    bool polling_ = false;              // timed_ or a stop flag: visit_node calls poll() every 1,024 nodes
     TimeLimits limits_;
     Stopwatch watch_;
     Move last_best_ = no_move;
     int stable_ = -1; // iterations in a row with the same best move; -1 before the second one
 
     std::int64_t elapsed_ms() const { return watch_.elapsed_ms(); }
-    // Called every 1,024 nodes: abandon the running iteration at the hard limit. The first
-    // iteration is never abandoned (can_abort_), so a move always comes back.
-    void check_hard_limit() const {
-        if (can_abort_ && elapsed_ms() >= limits_.hard_ms) {
+    // Called every 1,024 nodes when there is a clock or a stop flag: abandon the running iteration
+    // at the hard limit or when the main thread has finished. The first iteration is never
+    // abandoned (can_abort_), so a move always comes back.
+    void poll() const {
+        if (!can_abort_) {
+            return;
+        }
+        if (stop_ && stop_->load(std::memory_order_relaxed)) {
             throw AbortSearch{};
         }
+        if (timed_ && elapsed_ms() >= limits_.hard_ms) {
+            throw AbortSearch{};
+        }
+    }
+
+    // Lazy SMP depth variation (Threads > 1): helper `h` leaves out some iterations, so that the
+    // helpers are not all at the depth of the main thread and fill the shared table with other work.
+    // The pattern is the one of Stockfish's skip-block tables: helper h skips the iterations d with
+    // ((d + phase[h]) / size[h]) odd, with the sizes and phases cycling over 20 helpers. Iteration 1
+    // is never skipped. Helpers only; the main thread searches every depth.
+    bool skips_iteration(int current) const {
+        if (helper_ == 0) {
+            return false;
+        }
+        static constexpr int skip_size[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+        static constexpr int skip_phase[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
+        const int k = (helper_ - 1) % 20;
+        return ((current + skip_phase[k]) / skip_size[k]) % 2 != 0;
     }
     // After a completed iteration: start another? Not past the soft limit, and not when the
     // position has one legal move (a forced move needs no thought).
@@ -542,8 +629,8 @@ private:
             throw AbortSearch{};
         }
         ++nodes_;
-        if (timed_ && (nodes_ & 1023) == 0) {
-            check_hard_limit();
+        if (polling_ && (nodes_ & 1023) == 0) {
+            poll();
         }
     }
 
@@ -949,18 +1036,18 @@ private:
         if (fixed_) {
             hash = key_hash64(key);
             CORE_STAT(tt_probes);
-            if (const TtEntry* entry = fixed_->probe(hash)) {
+            if (TtEntry entry; fixed_->probe(hash, entry)) {
                 CORE_STAT(tt_hits);
-                tt_move = FixedTable::decode(entry->move);
-                tt_eval = entry->eval;
-                if (entry->depth >= depth) {
-                    int score = entry->score;
+                tt_move = FixedTable::decode(entry.move);
+                tt_eval = entry.eval;
+                if (entry.depth >= depth) {
+                    int score = entry.score;
                     if (score > mate_bound) {
                         score -= ply;
                     } else if (score < -mate_bound) {
                         score += ply;
                     }
-                    const Bound bound = FixedTable::bound_of(*entry);
+                    const Bound bound = FixedTable::bound_of(entry);
                     if (bound == Bound::exact || (bound == Bound::lower && score >= beta)
                         || (bound == Bound::upper && score <= alpha)) {
                         return score;
@@ -1237,12 +1324,12 @@ private:
         if (qs_tt_) {
             hash = key_hash64(board.key());
             CORE_STAT(tt_probes);
-            if (const TtEntry* entry = fixed_->probe(hash)) {
+            if (TtEntry entry; fixed_->probe(hash, entry)) {
                 CORE_STAT(tt_hits);
-                tt_move = FixedTable::decode(entry->move);
-                tt_eval = entry->eval;
-                const int score = from_table(entry->score, ply);
-                const Bound bound = FixedTable::bound_of(*entry);
+                tt_move = FixedTable::decode(entry.move);
+                tt_eval = entry.eval;
+                const int score = from_table(entry.score, ply);
+                const Bound bound = FixedTable::bound_of(entry);
                 if (bound == Bound::exact || (bound == Bound::lower && score >= beta)
                     || (bound == Bound::upper && score <= alpha)) {
                     return score;
@@ -1326,6 +1413,90 @@ private:
     }
 };
 
+constexpr int max_threads = 64;
+constexpr int smp_default_hash_mb = 64;
+
+struct HelperJob {
+    Search* search;
+    const Board* board;
+    int depth;
+};
+
+extern "C" void* run_helper(void* arg) {
+    const HelperJob* job = static_cast<const HelperJob*>(arg);
+    try {
+        job->search->run(*job->board, job->depth);
+    } catch (...) {
+        // A helper that fails (out of memory) simply stops helping; the main thread decides the move.
+    }
+    return nullptr;
+}
+
+// One search, on one thread or (SearchOptions::threads > 1) Lazy SMP. The main thread searches exactly as
+// the single thread does, with a shared table; helpers search the same root with their own history,
+// killers, evaluator state and keys, differing in the iterations they skip, and share nothing else but
+// the table. The main thread alone decides the move, the score and the depth; when it is done it raises
+// the stop flag and waits for the helpers. The node count returned is the sum over all threads.
+Result search_impl(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes,
+                   SearchOptions options) {
+    int threads = std::clamp(options.threads, 1, max_threads);
+#if defined(CORE_ORDER_STATS) || defined(CORE_CHECK_EVAL_STATE)
+    threads = 1; // these builds keep global, non-atomic counters
+#endif
+    if (threads > 1 && options.hash_mb <= 0) {
+        options.hash_mb = smp_default_hash_mb; // helpers can only cooperate through a fixed table
+    }
+    std::shared_ptr<FixedTable> table;
+    if (options.hash_mb > 0) {
+        table = std::make_shared<FixedTable>(options.hash_mb);
+    }
+    if (threads == 1) {
+        return Search(board, history, nodes, options, std::move(table)).run(board, depth);
+    }
+
+    std::atomic<bool> stop{false};
+    Search main_search(board, history, nodes, options, table, &stop, 0);
+    SearchOptions helper_options = options;
+    helper_options.timed = false; // only the main thread reads the clock
+    std::vector<std::unique_ptr<Search>> helpers;
+    std::vector<HelperJob> jobs;
+    for (int i = 1; i < threads; ++i) {
+        helpers.push_back(std::make_unique<Search>(board, history, 0, helper_options, table, &stop, i));
+        jobs.push_back({helpers.back().get(), &board, depth});
+    }
+    std::vector<pthread_t> handles;
+    std::vector<bool> started(jobs.size(), false);
+    handles.resize(jobs.size());
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, std::size_t{16} << 20); // the default of a secondary thread is small
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        started[i] = pthread_create(&handles[i], &attr, run_helper, &jobs[i]) == 0;
+    }
+    pthread_attr_destroy(&attr);
+
+    const auto join_helpers = [&]() {
+        stop.store(true, std::memory_order_relaxed);
+        for (std::size_t i = 0; i < jobs.size(); ++i) {
+            if (started[i]) {
+                pthread_join(handles[i], nullptr);
+            }
+        }
+    };
+    Result result;
+    try {
+        result = main_search.run(board, depth);
+    } catch (...) {
+        join_helpers(); // the helpers refer to this frame
+        throw;
+    }
+    join_helpers();
+    for (const auto& helper : helpers) {
+        result.nodes += helper->nodes();
+    }
+    return result;
+}
+
 } // namespace
 
 const Evaluator& classic_evaluator() {
@@ -1339,7 +1510,7 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     // Measurement builds: with search_stats_to_stderr set (the UCI binary built with
     // CORE_EXTRA_FLAGS=-DCORE_ORDER_STATS sets it), each search prints its own counters to standard error.
     const OrderStats before = order_stats;
-    const Result result = Search(board, history, nodes, options).run(board, depth);
+    const Result result = search_impl(board, history, depth, nodes, options);
     if (search_stats_to_stderr) {
         const OrderStats& a = order_stats;
         std::fprintf(stderr,
@@ -1359,7 +1530,7 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     }
     return result;
 #else
-    return Search(board, history, nodes, options).run(board, depth);
+    return search_impl(board, history, depth, nodes, options);
 #endif
 }
 

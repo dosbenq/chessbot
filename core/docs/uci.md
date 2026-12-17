@@ -110,6 +110,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `QsTt` | check | false | with `Hash` above 0: the capture search probes and stores the table too |
 | `EndgameScale` | check | false | the static evaluation (classic or network, where the search takes it) is scaled towards 0 when the side it favours cannot or can hardly win: no pawns and a small material edge, lone minor, two knights, wrong-coloured bishop with rook pawns, king and rook pawn against a king in the corner, opposite-coloured bishops (half), one pawn against a piece, and a mild pull as the halfmove clock rises; rules in `core/endgame_scale.hpp` |
 | `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
+| `Threads` | spin 1..16 | 1 | **Lichess mode**: search threads (Lazy SMP, see below). 1 is the deterministic single-threaded search; above 1 results depend on timing. Never used for measurements |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
@@ -137,6 +138,30 @@ changed in the last iteration and x0.7 when it has been the same for four iterat
 returned; the first iteration always completes. A position with one legal move is answered after the
 first iteration. An explicit `nodes` or `depth` in the same `go` still applies. At most 40% of the
 remaining time is ever planned, so a clock of one second or more does not flag.
+
+### Threads (Lazy SMP, "Lichess mode")
+
+`Threads` 1 (the default) is the search that existed before the option: the same moves, scores and node counts.
+Above 1 the search is not reproducible and is never used for a measurement or a reported number (AGENTS.md).
+
+* The main thread runs exactly the single-threaded search and alone decides the move, score and depth. The other
+  `Threads - 1` helpers search the same root; when the main thread is done (depth, node or clock limit) it raises
+  a flag, the helpers stop within 1,024 nodes, and it waits for them. Helpers run on 16 MB stacks.
+* The helpers share only the transposition table. It must be the fixed table: with `Hash` 0 a search with more than
+  one thread uses 64 MB. Each thread has its own history, killers, counter moves, continuation history,
+  repetition keys and evaluator state (the incremental accumulators of the integer network and of kb2 are
+  created per thread by `Evaluator::start`; only the immutable weights are shared).
+* The table is lock-free: an entry is two 64-bit words, the second the first's data XOR the position hash, read and
+  written with relaxed atomics. A reader accepts an entry only when the two words fit the hash it looks for, so an
+  entry torn by two writers is simply not found. With one thread the table behaves exactly as before.
+* Depth variation: helper `h` skips the iterations `d` with `((d + phase) / size)` odd, with the size and phase
+  tables of Stockfish's Lazy SMP (iteration 1 is never skipped), so helpers do not repeat the main thread's work.
+* `go nodes N`: the limit counts the main thread's nodes; the `nodes` of the `info` line is the sum over all
+  threads. `go depth N` stops when the main thread has finished depth N.
+* With `ClockSearch` the main thread alone reads the clock (soft and hard limit as above) and ends the helpers.
+* A timed `go` **without** `ClockSearch` (the node-budget path) is always searched on one thread: its budget is
+  planned from one thread's measured speed and it stays deterministic.
+* Builds that keep global counters (`CORE_ORDER_STATS`, `CORE_CHECK_EVAL_STATE`) always search on one thread.
 
 ### Shallow pruning and the check extension (issue 109, stage 2)
 

@@ -135,6 +135,8 @@ struct Engine {
     // "Lichess mode" (AGENTS.md): ClockSearch makes a timed `go` read the clock inside the search
     // instead of turning the time into a node budget in advance. Off by default.
     std::int64_t clock_search = 0;
+    // Lazy SMP search threads (also "Lichess mode"): 1 is the deterministic single-threaded search.
+    std::int64_t threads = 1;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -169,6 +171,7 @@ struct Engine {
             {Option::Check, "QsTt", &qs_tt, 0, 0, 1},
             {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
+            {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -195,6 +198,7 @@ struct Engine {
         options.hash_mb = static_cast<int>(hash_mb);
         options.qs_tt = qs_tt != 0;
         options.endgame_scale = endgame_scale != 0;
+        options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
         return options;
     }
@@ -246,7 +250,7 @@ struct Engine {
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
             // The speed depends on the search being run, so it is measured again.
-            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes && o.value != &clock_search) measured_nps = static_cast<std::uint64_t>(nps);
+            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes && o.value != &clock_search && o.value != &threads) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
@@ -383,11 +387,14 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         search_options.soft_ms = limits.soft_ms;
         search_options.hard_ms = limits.hard_ms;
     } else if (timed) {
+        // A node budget is planned from a single thread's speed, and the search of a budget stays the
+        // deterministic one: Threads applies to ClockSearch and to `go depth` / `go nodes` only.
+        search_options.threads = 1;
         // Speed first, from the fixed benchmark if no option gave it. The
         // benchmark runs here, once, and only for a timed search; the time it
         // takes is already off the clock and is subtracted below.
         if (!engine.measured_nps) {
-            const Bench b = benchmark(engine.search_options());
+            const Bench b = benchmark(search_options);
             engine.measured_nps = std::max<std::uint64_t>(nps_of(b.nodes, b.ns), 1000);
             std::cout << "info string benchmark nodes " << b.nodes << " nps " << engine.measured_nps << '\n';
         }

@@ -5,6 +5,6 @@
 set -eu
 src=$(dirname "$0")/..
 # shellcheck disable=SC2086
-exec "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra -Wpedantic \
+exec "${CXX:-c++}" -std=c++17 -pthread -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra -Wpedantic \
     ${CORE_EXTRA_FLAGS:-} "$src/board.cpp" "$src/evaluate.cpp" "$src/search.cpp" \
     "$src/tools/qs_check.cpp" -o "${1:-$src/tools/qs-check}"

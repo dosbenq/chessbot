@@ -26,5 +26,5 @@ done
 # CORE_EXTRA_FLAGS adds flags after the defaults (tests and measurements use it for
 # -DCORE_CHECK_EVAL_STATE, -DCORE_NETWORK_REFRESH and sanitizers); it is split on spaces.
 # shellcheck disable=SC2086
-exec "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra -Wpedantic \
+exec "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -pthread -ffp-contract=off -Wall -Wextra -Wpedantic \
     ${CORE_EXTRA_FLAGS:-} "$src"/*.cpp -o "$out"

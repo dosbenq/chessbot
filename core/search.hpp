@@ -138,6 +138,11 @@ struct SearchOptions {
     // stable the best move has been, see timeman.hpp) has passed. A node or depth limit still applies.
     bool timed = false;
     std::int64_t soft_ms = 0, hard_ms = 0;
+    // Lazy SMP ("Lichess mode", see AGENTS.md): the number of search threads. 1 (the default) is exactly the
+    // single-threaded search. Above 1 the search is not deterministic: the helper threads share one fixed
+    // table (Hash; 64 MB when Hash is 0) with the main thread, which alone chooses the move, and the
+    // result depends on timing. A node limit applies to the main thread; Result::nodes counts all threads.
+    int threads = 1;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
