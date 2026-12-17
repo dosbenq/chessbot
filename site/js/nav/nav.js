@@ -97,7 +97,9 @@ export function mountNav(host, { current = null, productName = 'Gapfinder', sect
   right.className = 'nav-actions';
   right.append(...actions);
 
-  inner.append(brand, nav, right, toggle);
+  // The toggle comes before the panel it opens, so Tab from the button lands on Start.
+  // On a phone, CSS order keeps the button at the right edge, after the actions.
+  inner.append(brand, toggle, nav, right);
   host.append(inner);
 
   const isOpen = () => host.classList.contains('is-open');

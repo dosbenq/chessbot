@@ -250,6 +250,17 @@ test('header on a phone: a menu that opens, closes with Escape, and returns focu
   await page.keyboard.press('Escape');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.evaluate(() => document.activeElement.className.includes('nav-toggle')), true);
+  // Keyboard: Enter opens, Tab walks the links in order, and the menu stays open.
+  await page.keyboard.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  const walked = [];
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab');
+    walked.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'menu stays open while tabbing its links');
+  }
+  assert.deepEqual(walked, ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  await page.keyboard.press('Escape');
   await toggle.click();
   await page.mouse.click(200, 700);
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'a press outside closes it');
