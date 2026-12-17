@@ -23,10 +23,12 @@ const THEMES = [{ id: 'system', name: 'System' }, { id: 'light', name: 'Light' }
 const MOTIONS = [{ id: 'full', name: 'Full' }, { id: 'reduce', name: 'Reduced' }];
 
 const PIECE_ROOT = new URL('../../assets/pieces/', import.meta.url);
-const root = document.documentElement;
+// Importable without a DOM (the unit tests import SECTIONS from nav.js in Node).
+const root = globalThis.document?.documentElement;
 
 // The panel brings its own styles, so a page that did not link css/settings.css still gets them.
 (function ensureStyles() {
+  if (!globalThis.document) return;
   const href = new URL('../../css/settings.css', import.meta.url).href;
   const has = [...document.querySelectorAll('link[rel="stylesheet"]')].some((l) => l.href === href);
   if (has) return;
@@ -194,4 +196,4 @@ export function openSettings() {
   if (!dialog.open) dialog.showModal();
 }
 
-applySavedSettings();
+if (root) applySavedSettings();
