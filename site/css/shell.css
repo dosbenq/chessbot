@@ -551,6 +551,8 @@
   .entry { margin-top: var(--space-8); }
   .entry-row { flex-direction: column; }
   .entry-go { width: 100%; height: var(--target-comfort); }
+  .link-btn { min-height: var(--control-height); padding: 0 var(--space-1); }
+  .entry-foot { align-items: center; }
   .actions .btn { height: var(--target-comfort); flex: 1 1 0; }
   .caption-reset { height: var(--control-height); }
   .result { grid-template-columns: var(--space-6) minmax(0, 1fr); }
@@ -692,3 +694,112 @@
 }
 
 .depth { margin-top: var(--space-4); }
+
+/* ------------------------------------------------- real games (CB-26, #229) */
+
+/* The line under the field, with the quiet "different account" link beside it. */
+.entry-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.entry-foot .entry-message { flex: 1 1 0; min-width: 0; }
+
+.link-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: var(--space-1);
+  cursor: pointer;
+}
+
+.link-btn:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+/* PGN: paste or choose a file. */
+.pgn { display: grid; gap: var(--space-2); }
+
+.pgn-text {
+  height: auto;
+  min-height: calc(var(--space-16) * 2);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pgn-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.pgn-status { color: var(--ink-muted); }
+.pgn-file { cursor: pointer; }
+.sr-only-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pgn-file:has(.sr-only-input:focus-visible) { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+.pgn-file:has(.sr-only-input:disabled) { opacity: 0.5; cursor: default; }
+
+/* A command to copy, on the "engine is not here" screen. */
+.outcome-code {
+  margin-top: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-x: auto;
+  user-select: all;
+}
+
+/* The live view takes the picture's place once the first games are analysed:
+   progress stays in a narrow column on the left, the games read on the right. */
+.live-host { min-width: 0; }
+
+body[data-live="on"] .shell {
+  grid-template-columns: minmax(0, calc(var(--space-16) * 5)) minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-12);
+}
+
+body[data-live="on"] .picture { display: none; }
+body[data-live="on"] .findings { display: none; }
+body[data-live="on"] #view-progress .title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+body[data-live="on"] .meter { margin-top: var(--space-6); }
+body[data-live="on"] .live-host { padding-top: var(--space-2); }
+
+@media (max-width: 1000px) {
+  body[data-live="on"] .shell {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    row-gap: var(--space-8);
+  }
+  body[data-live="on"] .copy { max-width: none; }
+}
+
+.actions a.btn { text-decoration: none; }
+
+/* In the narrower column the live view gives its side panel a little less, so the board is larger. */
+@media (min-width: 1001px) {
+  body[data-live="on"] .live-host .lv-body { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 4 + var(--space-4))); gap: var(--space-6); }
+}

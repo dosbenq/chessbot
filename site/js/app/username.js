@@ -32,6 +32,7 @@ export function parseInput(raw) {
 export function validate(username, siteId, { final = false } = {}) {
   const site = SITES[siteId];
   const u = username;
+  if (site.free) return u.length > site.max ? { ok: false, message: `Keep the name under ${site.max} characters.` } : { ok: true, message: '' };
   if (!u) return { ok: false, message: final ? `Type your ${site.label} username.` : '' };
   if (/\s/.test(u)) return { ok: false, message: 'Usernames have no spaces.' };
   if (!ALLOWED.test(u)) {

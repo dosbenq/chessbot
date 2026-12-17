@@ -1,0 +1,182 @@
+// The real path in a browser (CB-26, #229): the page's own importers and the real
+// WebAssembly engine, with only the two sites' APIs intercepted and answered with
+// the fixture games. Needs Playwright and the built engine (skipped otherwise):
+//
+//   NODE_PATH="$(npm root -g)" node --test site/js/app/test/real.test.mjs
+//
+// The live network (api.chess.com, lichess.org) is not used here.
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
+import { serve, SITE } from './server.mjs';
+import { stubNetwork, FIXTURE_GAMES, FIXTURE_PGN, FIXTURE_USER } from './real-helpers.mjs';
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { chromium = null; }
+const engineBuilt = existsSync(`${SITE}/engine/chessbot-core.wasm`);
+const skip = !chromium ? 'Playwright is not installed' : !engineBuilt ? 'the engine is not built (sh scripts/build_wasm.sh site/engine)' : false;
+
+let server, browser;
+before(async () => { if (skip) return; server = await serve(); browser = await chromium.launch(); });
+after(async () => { await browser?.close(); server?.close(); });
+
+const GAMES4 = FIXTURE_GAMES.slice(0, 4);
+
+async function open({ stub = {}, query = '', width = 1280, height = 800 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  const log = await stubNetwork(ctx, { games: GAMES4, ...stub });
+  const page = await ctx.newPage();
+  page.log = log;
+  page.problems = [];
+  page.on('pageerror', (e) => page.problems.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
+  await page.goto(`${server.url}?livepace=0.1${query}`);
+  await page.waitForFunction(() => document.querySelector('#depth').dataset.status === 'ready', null, { timeout: 60000 });
+  return page;
+}
+const waitState = (page, s, timeout = 120000) => page.waitForFunction((x) => document.body.dataset.state === x, s, { timeout });
+const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('gapfinder.results.v1')));
+
+test('a chess.com run: real import, live view of the real games, results saved, done leads on', { skip }, async () => {
+  const page = await open();
+  assert.match(await page.textContent('#depth-note'), /Times come from a short test on this device/);
+  await page.fill('#username', FIXTURE_USER);
+  await page.check('#depth input[value="quick"]', { force: true });
+  await page.press('#username', 'Enter');
+  await waitState(page, 'importing');
+  // while the games load, the picture is one of the player's own
+  await page.waitForFunction(() => /Your games, loaded|From game/.test(document.querySelector('#caption-kicker').textContent), null, { timeout: 60000 });
+  assert.match(await page.textContent('#caption-text'), /You played (White|Black) against rook_hunter/);
+  // the live view appears with the first finished game and shows its real moves
+  await page.waitForSelector('.lv', { timeout: 120000 });
+  assert.equal(await page.evaluate(() => document.body.dataset.live), 'on');
+  await page.waitForFunction(() => /vs rook_hunter\d+/.test(document.querySelector('.lv-game').textContent), null, { timeout: 60000 });
+  assert.match(await page.textContent('.lv-game'), /kestrel_fan/);
+  await waitState(page, 'done');
+  assert.equal(await page.evaluate(() => document.body.dataset.live ?? null), null, 'the live view comes down');
+  assert.equal(await page.textContent('#outcome-title'), 'Your report is ready');
+  assert.equal(await page.getByRole('link', { name: 'See your gaps' }).getAttribute('href'), 'report.html');
+  assert.equal(await page.getByRole('link', { name: 'Start fixing them' }).getAttribute('href'), 'plan.html');
+  assert.equal(await page.getByText(/another player/i).count(), 0);
+  assert.match(page.log[0], /api\.chess\.com\/pub\/player\/kestrel_fan\/games\/archives/);
+  const r = await stored(page);
+  assert.equal(r.version, 1);
+  assert.equal(r.report.player.username, FIXTURE_USER);
+  assert.equal(r.report.games.analysed, 4);
+  assert.equal(r.report.engine.nodes, 20000);
+  assert.equal(r.games.length, 4);
+  assert.ok(r.games.every((g) => g.records.length && g.pgn));
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+});
+
+test('Lichess: one streamed request with the right headers and limit, then a report', { skip }, async () => {
+  const page = await open({ query: '' });
+  await page.click('#site-switch [data-site="lichess"]');
+  await page.fill('#username', FIXTURE_USER);
+  await page.check('#depth input[value="quick"]', { force: true });
+  await page.press('#username', 'Enter');
+  await waitState(page, 'done');
+  assert.match(page.log.at(-1), /^https:\/\/lichess\.org\/api\/games\/user\/kestrel_fan\?max=20&pgnInJson=false/);
+  assert.equal((await stored(page)).report.player.site, 'lichess');
+  await page.context().close();
+});
+
+test('a PGN pasted in needs no network and no name', { skip }, async () => {
+  const page = await open();
+  await page.click('#site-switch [data-site="pgn"]');
+  await page.press('#username', 'Enter');
+  assert.match(await page.textContent('#entry-message'), /Paste your games or choose a PGN file first/);
+  await page.fill('#pgn-text', FIXTURE_PGN.split(/\n\n(?=\[Event )/).slice(0, 2).join('\n\n'));
+  assert.match(await page.textContent('#pgn-status'), /2 games found/);
+  await page.press('#username', 'Enter');
+  await waitState(page, 'done');
+  assert.equal(page.log.length, 0, 'no request to either site');
+  const r = await stored(page);
+  assert.equal(r.report.player.username, FIXTURE_USER);
+  assert.equal(r.report.player.site, 'pgn');
+  assert.equal(r.games.length, 2);
+  await page.context().close();
+});
+
+test('a PGN file is read into the box', { skip }, async () => {
+  const page = await open();
+  await page.click('#site-switch [data-site="pgn"]');
+  await page.setInputFiles('#pgn-file', { name: 'games.pgn', mimeType: 'text/plain', buffer: Buffer.from(FIXTURE_PGN) });
+  await page.waitForFunction(() => /12 games found/.test(document.querySelector('#pgn-status').textContent));
+  await page.context().close();
+});
+
+test('cancel stops the analysis at once and keeps nothing', { skip }, async () => {
+  const page = await open();
+  await page.fill('#username', FIXTURE_USER);
+  await page.press('#username', 'Enter');
+  await waitState(page, 'analysing');
+  await page.click('#cancel');
+  assert.equal(await page.evaluate(() => document.body.dataset.state), 'cancelled');
+  assert.equal(await page.evaluate(() => document.body.dataset.live ?? null), null);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.evaluate(() => document.body.dataset.state), 'cancelled');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gapfinder.results.v1')), null);
+  await page.context().close();
+});
+
+test('an unknown player, and a site that cannot be reached, are said plainly', { skip }, async () => {
+  let page = await open();
+  await page.fill('#username', 'no_such_player');
+  await page.press('#username', 'Enter');
+  await waitState(page, 'unknown');
+  assert.match(await page.textContent('#entry-message'), /couldn't find no_such_player on chess\.com/);
+  await page.context().close();
+
+  page = await open({ stub: { status: 500 } });
+  await page.fill('#username', FIXTURE_USER);
+  await page.press('#username', 'Enter');
+  await waitState(page, 'network');
+  assert.match(await page.textContent('#outcome-title'), /Couldn't reach chess\.com/);
+  await page.getByRole('button', { name: 'Use a PGN file instead' }).click();
+  assert.equal(await page.isVisible('#pgn-text'), true);
+  await page.context().close();
+});
+
+test('a rate limit is explained after one wait', { skip }, async () => {
+  const page = await open({ stub: { status: 429 } });
+  await page.fill('#username', FIXTURE_USER);
+  await page.press('#username', 'Enter');
+  await waitState(page, 'network', 30000);
+  assert.match(await page.textContent('#outcome-title'), /asked us to slow down/);
+  assert.equal(page.log.length, 2, 'asked, waited, asked once more');
+  await page.context().close();
+});
+
+test('with no engine files the page says so and offers the build command', { skip: chromium ? false : skip }, async () => {
+  const ctx = await browser.newContext();
+  await ctx.route(/\/engine\//, (r) => r.fulfill({ status: 404, body: 'not found' }));
+  await stubNetwork(ctx, { games: GAMES4 });
+  const page = await ctx.newPage();
+  await page.goto(server.url);
+  await page.waitForFunction(() => document.querySelector('#depth').dataset.status === 'failed', null, { timeout: 30000 });
+  assert.match(await page.textContent('#depth-note'), /sh scripts\/build_wasm\.sh site\/engine/);
+  await page.fill('#username', FIXTURE_USER);
+  await page.press('#username', 'Enter');
+  await waitState(page, 'network', 30000);
+  assert.match(await page.textContent('#outcome-title'), /engine is not here/);
+  assert.match(await page.textContent('#outcome-code'), /sh scripts\/build_wasm\.sh site\/engine/);
+  await ctx.close();
+});
+
+test('390 px during a real run: nothing overflows sideways', { skip }, async () => {
+  const page = await open({ width: 390, height: 844 });
+  await page.fill('#username', FIXTURE_USER);
+  await page.press('#username', 'Enter');
+  await page.waitForSelector('.lv', { timeout: 120000 });
+  await page.waitForTimeout(800);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(over <= 0, `horizontal overflow ${over}px`);
+  const board = await page.evaluate(() => document.querySelector('.lv-board').getBoundingClientRect().width);
+  assert.ok(board >= 200, `the board is ${board}px wide`);
+  await page.context().close();
+});

@@ -55,8 +55,13 @@ export const GAP_TYPES = {
   king_safety: { label: 'King safety', blurb: 'Moves that opened your king to an attack.' },
   threw_win: { label: 'Wins let slip', blurb: 'A winning position that turned into a draw or a loss.' },
   opening: { label: 'Opening trouble', blurb: 'Points lost in the first moves, before the game got going.' },
+  other: { label: 'Other mistakes', blurb: 'Costly moves that fit none of the habits above.' },
   time_trouble: { label: 'Time trouble', blurb: 'Good positions spoiled while the clock ran down.' },
 };
+
+// The classifier (site/js/gaps/classify.js) names two of these differently; same words.
+GAP_TYPES.threw_away_win = GAP_TYPES.threw_win;
+GAP_TYPES.opening_trouble = GAP_TYPES.opening;
 
 export class AdapterError extends Error {
   /**
@@ -72,11 +77,22 @@ export class AdapterError extends Error {
   }
 }
 
+/** True when the URL asks for the made-up data of the mock (design review, screenshots, tests). */
+export function wantsMock(search = typeof location === 'undefined' ? '' : location.search) {
+  const q = new URLSearchParams(search);
+  return ['dev', 'state', 'mock', 'speed', 'device'].some((k) => q.has(k));
+}
+
 /**
- * Pick the adapter. Until the real one exists this always returns the mock;
- * ``options`` are passed through (see MockAdapter for its scenarios).
+ * Pick the adapter: the real one (chess.com, Lichess or a PGN, analysed by the
+ * engine in this browser) unless ``options.mock`` is set or the URL asks for
+ * the mock. ``options`` are passed through to the chosen adapter.
  */
 export async function createAdapter(options = {}) {
-  const { MockAdapter } = await import('./mock-adapter.js');
-  return new MockAdapter(options);
+  if (options.mock ?? wantsMock()) {
+    const { MockAdapter } = await import('./mock-adapter.js');
+    return new MockAdapter(options);
+  }
+  const { RealAdapter } = await import('./real-adapter.js');
+  return new RealAdapter(options);
 }

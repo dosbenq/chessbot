@@ -36,7 +36,24 @@ export const SITES = {
   },
 };
 
+/**
+ * Not a site: games from a PGN file or pasted text, for when the browser cannot
+ * reach the sites (or the player has games from somewhere else). The "username"
+ * is the name as it appears in the games, and may be left empty.
+ */
+SITES.pgn = {
+  id: 'pgn',
+  label: 'PGN file',
+  min: 0,
+  max: 60,
+  edgesAlnum: false,
+  free: true,
+};
+
 export const DEFAULT_SITE = 'chesscom';
 
 /** How many recent games one import reads when no depth is chosen (the depth presets are in depth.js). */
 export const GAME_LIMIT = 100;
+
+/** How a developer builds the engine the real analysis runs on (git-ignored output). */
+export const BUILD_COMMAND = 'sh scripts/build_wasm.sh site/engine';
