@@ -1,0 +1,449 @@
+{
+  "version": 1,
+  "note": "Lesson positions composed for this repository. Each position is a standard textbook setup; the explanations are our own words. scripts/check_endgames.py checks every position.",
+  "engine": {
+    "nodes": 50000,
+    "hintNodes": 200000
+  },
+  "stages": [
+    {
+      "id": "basic-mates",
+      "title": "Basic mates",
+      "blurb": "The two mates every player must be able to give without thinking.",
+      "lessons": [
+        {
+          "id": "queen-mate",
+          "title": "King and queen against king",
+          "minutes": 6,
+          "idea": "Shrink the box with the queen, bring the king up, and check that the lone king still has a move before you play.",
+          "text": [
+            "The queen alone cannot mate. She builds a box that gets smaller; your king walks over to help, and only then does the queen give the last check.",
+            "The one way to spoil it is stalemate: if the lone king has no legal move and is not in check, the game is a draw. Before each move, count the squares the other king can still reach."
+          ],
+          "positions": [
+            {
+              "id": "qm-1",
+              "title": "Walk the king over",
+              "fen": "8/8/8/3k4/8/8/2Q5/4K3 w - - 0 1",
+              "goal": "mate",
+              "moves": 10,
+              "hint": "Keep the queen a knight's move from the king so it cannot slip out, and bring your own king closer."
+            },
+            {
+              "id": "qm-2",
+              "title": "Mind the stalemate",
+              "fen": "7k/5Q2/8/6K1/8/8/8/8 w - - 0 1",
+              "goal": "mate",
+              "moves": 4,
+              "hint": "Before you move, count the squares the black king can reach. If the answer is none and it is not in check, the game is drawn."
+            },
+            {
+              "id": "qm-3",
+              "title": "Now with Black",
+              "fen": "8/8/8/8/4q3/2k5/8/6K1 b - - 0 1",
+              "goal": "mate",
+              "moves": 15,
+              "hint": "Same plan from the other side of the board: tighten the box, then walk your king up."
+            }
+          ]
+        },
+        {
+          "id": "rook-mate",
+          "title": "King and rook against king",
+          "minutes": 8,
+          "idea": "The rook cuts the king off along a line; the kings face each other and the rook checks on the edge.",
+          "text": [
+            "A rook cannot box a king in by itself, so the plan is a staircase. The rook cuts off a rank or a file, the king steps up, and the rook moves to the next line once your king is safe next to it.",
+            "When the kings stand face to face with one empty square between them, the lone king has to give way or be checked. Take that chance, then check on the edge."
+          ],
+          "positions": [
+            {
+              "id": "rm-1",
+              "title": "The staircase",
+              "fen": "8/8/8/4k3/8/8/8/R3K3 w - - 0 1",
+              "goal": "mate",
+              "moves": 20,
+              "hint": "Use the rook to cut the king off, then step your own king up until the kings face each other."
+            },
+            {
+              "id": "rm-2",
+              "title": "The king is already cut off",
+              "fen": "8/8/8/8/8/k7/8/1R2K3 w - - 0 1",
+              "goal": "mate",
+              "moves": 14,
+              "hint": "The rook already holds the b-file. Your king has to come across before the rook can check."
+            },
+            {
+              "id": "rm-3",
+              "title": "With the black rook",
+              "fen": "7r/8/8/8/8/5k2/8/4K3 b - - 0 1",
+              "goal": "mate",
+              "moves": 20,
+              "hint": "Cut the white king off along a rank or a file, then bring your own king close."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "king-pawn",
+      "title": "King and pawn",
+      "blurb": "Most larger endings come down to one of these. They are worth knowing exactly.",
+      "lessons": [
+        {
+          "id": "square",
+          "title": "The rule of the square",
+          "minutes": 5,
+          "idea": "Draw a square from the pawn to the queening rank. If the defending king can step into it, the pawn is caught; if not, it runs.",
+          "text": [
+            "A lone pawn needs one move for each rank it still has to cover. Draw a square whose side is that number of ranks, from the pawn to the promotion rank. A defending king inside the square can catch the pawn; one outside it cannot.",
+            "Mind whose turn it is. If the defender is to move, use the square drawn from where the pawn stands now. If the pawn is to move, use the square drawn from the square the pawn is about to reach."
+          ],
+          "positions": [
+            {
+              "id": "sq-1",
+              "title": "Outside the square",
+              "fen": "8/8/5k2/8/P7/8/8/6K1 w - - 0 1",
+              "goal": "promote",
+              "moves": 8,
+              "hint": "The black king is on the f-file, and the square of the pawn reaches only the d-file. Just push."
+            },
+            {
+              "id": "sq-2",
+              "title": "Inside the square",
+              "fen": "8/8/3k4/8/P7/8/8/6K1 b - - 0 1",
+              "goal": "draw",
+              "moves": 12,
+              "hint": "The king is inside the square. Head towards the pawn's file and catch it."
+            }
+          ]
+        },
+        {
+          "id": "opposition",
+          "title": "Opposition",
+          "minutes": 8,
+          "idea": "Kings face each other with one square between them. The side that does not have to move holds the opposition.",
+          "text": [
+            "When the two kings stand on the same file with exactly one square between them, the player who has to move must step aside. So you want the move to be the other player's.",
+            "In the first position the winning side keeps the king on the sixth rank, beside the black king; stepping back to the fifth rank lets the draw back in. In the other two, the defender has exactly one drawing move: take the opposition."
+          ],
+          "positions": [
+            {
+              "id": "op-1",
+              "title": "Get in front of the pawn",
+              "fen": "3k4/8/3K4/3P4/8/8/8/8 w - - 0 1",
+              "goal": "promote",
+              "moves": 15,
+              "hint": "Step sideways along the sixth rank. Stepping back to the fifth rank draws."
+            },
+            {
+              "id": "op-2",
+              "title": "Hold the opposition (defend)",
+              "fen": "8/8/4k3/8/4PK2/8/8/8 b - - 0 1",
+              "goal": "draw",
+              "moves": 12,
+              "hint": "Only one king move draws here: the one that puts your king on the same file as his with one square between."
+            },
+            {
+              "id": "op-3",
+              "title": "Hold the opposition again",
+              "fen": "8/8/8/4k3/8/3K4/3P4/8 b - - 0 1",
+              "goal": "draw",
+              "moves": 12,
+              "hint": "Again one move keeps the draw. Which square takes the opposition?"
+            }
+          ]
+        },
+        {
+          "id": "key-squares",
+          "title": "Key squares",
+          "minutes": 6,
+          "idea": "Every pawn has squares in front of it; if your king reaches one of them the pawn cannot be stopped.",
+          "text": [
+            "For a pawn on its fifth rank, the key squares are the three squares on the sixth rank next to it and in front of it. If the stronger king gets to one of them, the pawn promotes whoever has the move.",
+            "In both positions the win depends on reaching or keeping a key square. Some king moves throw it away."
+          ],
+          "positions": [
+            {
+              "id": "ks-1",
+              "title": "Reach the sixth rank",
+              "fen": "4k3/8/8/4KP2/8/8/8/8 w - - 0 1",
+              "goal": "promote",
+              "moves": 15,
+              "hint": "Go forward and sideways to a square on the sixth rank next to the pawn's file."
+            },
+            {
+              "id": "ks-2",
+              "title": "Same idea, a different pawn",
+              "fen": "7k/8/5K2/6P1/8/8/8/8 w - - 0 1",
+              "goal": "promote",
+              "moves": 15,
+              "hint": "Do not step back. Which moves keep the king in front of the pawn?"
+            }
+          ]
+        },
+        {
+          "id": "outside-pawn",
+          "title": "The outside passed pawn",
+          "minutes": 7,
+          "idea": "A passed pawn far from the other pawns pulls the defending king away, and your king then takes what is left.",
+          "text": [
+            "A passed pawn on the far side of the board is a decoy. If the defending king has to run to stop it, your king walks to the pawns on the other wing; if he cannot catch it, it simply promotes.",
+            "Count first: can the king reach the pawn's path in time? The two positions are the pure race, and the same race with pawns on the other wing."
+          ],
+          "positions": [
+            {
+              "id": "pp-1",
+              "title": "A pawn the king cannot catch",
+              "fen": "8/8/8/P3k3/8/5K2/8/8 w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "Count the king's moves to the corner against the pawn's."
+            },
+            {
+              "id": "pp-2",
+              "title": "With pawns on the other wing",
+              "fen": "8/5pp1/6k1/8/P7/5K2/5PP1/8 w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "Count the black king's moves to the a-file against the pawn's moves to the last rank."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rook-endings",
+      "title": "Rook endings",
+      "blurb": "The most common endings in real games. Four positions decide most of them.",
+      "lessons": [
+        {
+          "id": "lucena",
+          "title": "The Lucena position (a win)",
+          "minutes": 8,
+          "idea": "With the pawn on its seventh rank, your king in front of it and the enemy king cut off, build a bridge with the rook.",
+          "text": [
+            "Your king stands on the queening square, the pawn on the seventh, and the enemy king is cut off by at least one file. The king cannot leave without letting the rook check it from behind.",
+            "The cure is a bridge: put your rook on the fourth rank, step the king out, and when the checks come, block them with the rook."
+          ],
+          "positions": [
+            {
+              "id": "lu-1",
+              "title": "The classic setup",
+              "fen": "3K4/3P1k2/8/8/8/8/r7/4R3 w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "Look for a check from the side first, then put the rook on the fourth rank as a bridge."
+            },
+            {
+              "id": "lu-2",
+              "title": "A pawn on the b-file",
+              "fen": "1K1k4/1P6/8/8/8/8/r7/5R2 w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "The same bridge, mirrored: get the rook to the fourth rank before you walk the king out."
+            }
+          ]
+        },
+        {
+          "id": "philidor",
+          "title": "The Philidor position (a draw)",
+          "minutes": 8,
+          "idea": "Keep your rook on the sixth rank until the pawn moves there, then check from behind.",
+          "text": [
+            "The defending king sits in front of the pawn, and the rook stays on the sixth rank so that the other king cannot come up. When the pawn finally steps to the sixth, the rook goes behind and checks again and again.",
+            "Every move you make should keep that sixth-rank barrier until the pawn commits."
+          ],
+          "positions": [
+            {
+              "id": "ph-1",
+              "title": "The classic defence",
+              "fen": "4k3/8/r7/3KP3/8/8/8/6R1 b - - 0 1",
+              "goal": "draw",
+              "moves": 20,
+              "hint": "Wait. Keep the king on e8 and the rook on the sixth rank."
+            },
+            {
+              "id": "ph-2",
+              "title": "With a bishop's pawn",
+              "fen": "5k2/8/r7/4KP2/8/8/8/6R1 b - - 0 1",
+              "goal": "draw",
+              "moves": 20,
+              "hint": "The same barrier, one file over."
+            }
+          ]
+        },
+        {
+          "id": "rook-behind",
+          "title": "The rook behind the passed pawn",
+          "minutes": 6,
+          "idea": "A rook belongs behind a passed pawn, yours or theirs, so that it keeps its power as the pawn advances.",
+          "text": [
+            "Behind its own pawn, the rook supports it from the start and covers more squares the further the pawn goes. In front of the pawn, it only gets in the way.",
+            "Both positions show the plan: keep the rook behind the pawn and bring your king up."
+          ],
+          "positions": [
+            {
+              "id": "rb-1",
+              "title": "The rook on the first rank",
+              "fen": "6rk/8/P7/8/2K5/8/8/R7 w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "Keep the rook on the a-file behind the pawn and use your king to shield it."
+            },
+            {
+              "id": "rb-2",
+              "title": "The pawn is further on",
+              "fen": "8/1k6/7P/8/1r6/6K1/8/7R w - - 0 1",
+              "goal": "promote",
+              "moves": 30,
+              "hint": "The pawn is on the sixth. Keep the rook behind it and watch for checks."
+            }
+          ]
+        },
+        {
+          "id": "active-rook",
+          "title": "The active rook cuts the king off",
+          "minutes": 5,
+          "idea": "A rook on an open line keeps the enemy king away from your pawn.",
+          "text": [
+            "A passive rook defends; an active rook decides. When the rook sits on a file between the enemy king and your pawn, the king cannot cross it, and the pawn walks home.",
+            "The two positions show the same idea on two different files."
+          ],
+          "positions": [
+            {
+              "id": "ar-1",
+              "title": "A wall on the d-file",
+              "fen": "8/8/8/4k3/P7/8/8/3R1K2 w - - 0 1",
+              "goal": "promote",
+              "moves": 8,
+              "hint": "The rook already cuts the king off. Just advance the pawn."
+            },
+            {
+              "id": "ar-2",
+              "title": "A wall on the b-file",
+              "fen": "8/3k4/8/8/P7/8/8/1R2K3 w - - 0 1",
+              "goal": "promote",
+              "moves": 8,
+              "hint": "Keep the rook on the b-file, where it keeps the king away, and push the pawn."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "minor-pieces",
+      "title": "Minor pieces",
+      "blurb": "Bishops and knights in the ending: the fortress to know and the race to count.",
+      "lessons": [
+        {
+          "id": "wrong-bishop",
+          "title": "The wrong-coloured bishop",
+          "minutes": 6,
+          "idea": "A rook pawn plus a bishop that does not control the queening square cannot win if the defending king reaches the corner.",
+          "text": [
+            "The h-pawn promotes on h8, a dark square. A dark-squared bishop controls it and the win is simple. A light-squared one does not, so the lone king sits in the corner and cannot be driven out.",
+            "In the first position you defend with the king in the corner. In the second, the bishop is the right colour and the win is there."
+          ],
+          "positions": [
+            {
+              "id": "wb-1",
+              "title": "Hold the corner",
+              "fen": "7k/8/5K1P/8/8/8/8/7B b - - 0 1",
+              "goal": "draw",
+              "moves": 15,
+              "hint": "Keep your king close to the corner. The bishop does not control h8, so the pawn cannot promote while you stay near it."
+            },
+            {
+              "id": "wb-2",
+              "title": "The right bishop",
+              "fen": "7k/8/5K1P/8/8/8/8/6B1 w - - 0 1",
+              "goal": "promote",
+              "moves": 20,
+              "hint": "Here the bishop controls h8. Use it with the king to force the pawn through."
+            }
+          ]
+        },
+        {
+          "id": "knight-pawn",
+          "title": "Knight against a pawn",
+          "minutes": 6,
+          "idea": "A knight stops a far-advanced pawn only from the right square. Look for the one move that covers the queening path.",
+          "text": [
+            "A knight is slow. When the pawn is close to promotion, only one move may stop it, and it is often a quiet one that blocks or attacks the pawn's path.",
+            "In each position below there is a single move that keeps the draw. Find it."
+          ],
+          "positions": [
+            {
+              "id": "np-1",
+              "title": "Only one square",
+              "fen": "8/8/3N4/3k4/6K1/2p5/8/8 w - - 0 1",
+              "goal": "draw",
+              "moves": 14,
+              "hint": "Look for the square from which the knight attacks the pawn."
+            },
+            {
+              "id": "np-2",
+              "title": "The pawn is on the third rank",
+              "fen": "8/8/8/8/k7/p2N1K2/8/8 w - - 0 1",
+              "goal": "draw",
+              "moves": 14,
+              "hint": "The pawn is two moves from queening. Which square lets the knight cover the square in front of it?"
+            },
+            {
+              "id": "np-3",
+              "title": "With a check",
+              "fen": "8/8/5K2/8/8/8/1k1p4/4N3 w - - 0 1",
+              "goal": "draw",
+              "moves": 14,
+              "hint": "A check gains the tempo you need."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "queen-pawn",
+      "title": "Queen against a pawn on the seventh",
+      "blurb": "When the queen wins, how she wins, and why one kind of pawn is different.",
+      "lessons": [
+        {
+          "id": "queen-v-pawn",
+          "title": "The queen against a seventh-rank pawn",
+          "minutes": 9,
+          "idea": "Check the king in front of its own pawn, so your king gains time to come closer.",
+          "text": [
+            "Against a pawn on the seventh rank, the queen wins with a series of checks that force the defending king onto the square in front of the pawn. That costs the pawn a tempo, and your king takes the time to come closer.",
+            "With a central or knight's pawn you win even if your king is far away. With a bishop's pawn you need your king close. With a rook's pawn the defender can often draw by stalemate, so these positions are not included."
+          ],
+          "positions": [
+            {
+              "id": "qp-1",
+              "title": "A central pawn",
+              "fen": "8/8/5K2/8/5Q2/8/4p1k1/8 w - - 0 1",
+              "goal": "mate",
+              "moves": 20,
+              "hint": "Check so that the black king has to step in front of its own pawn, then bring your king closer."
+            },
+            {
+              "id": "qp-2",
+              "title": "A knight's pawn, king far away",
+              "fen": "8/5K2/8/8/7Q/2k5/1p6/8 w - - 0 1",
+              "goal": "mate",
+              "moves": 20,
+              "hint": "Same method. Every check that blocks the pawn is a tempo for your king."
+            },
+            {
+              "id": "qp-3",
+              "title": "A bishop's pawn, king close",
+              "fen": "8/8/8/8/8/K7/2p3Q1/3k4 w - - 0 1",
+              "goal": "mate",
+              "moves": 20,
+              "hint": "Your king is close. Check the black king in front of its pawn, then bring your king closer."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
