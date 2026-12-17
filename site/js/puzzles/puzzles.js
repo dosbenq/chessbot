@@ -18,6 +18,7 @@ import { reasonNodes, moveNumber } from '../report/gallery.js';
 import { durationMs } from '../board/motion.js';
 import { Run } from './solver.js';
 import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
+import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { ownFromStored } from './own.js';
 
@@ -39,6 +40,9 @@ const store = {
 const params = readParams(location.search);
 // The player's own flagged positions when the start page stored them (#232), else the sample's.
 const stored = readResults();
+/** Saved as one small number each: how far the player nudged the band, and how far up it the target has climbed. */
+const savedInt = (k) => { const n = Number.parseInt(store.get(k), 10); return Number.isFinite(n) ? n : 0; };
+const saveBand = () => { store.set('puzzle-nudge', String(S.b.nudge)); store.set('puzzle-climb', String(S.b.climb)); };
 const colorName = (c) => (c === 'w' || c === 'white' ? 'White' : 'Black');
 const split = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
 
@@ -48,7 +52,7 @@ const S = {
   data: null,
   gap: params.gap,
   source: params.source,
-  band: params.band,
+  b: null, // the band state (band.js), set below
   queue: [],
   index: 0,
   puzzle: null,
@@ -113,8 +117,9 @@ function renderTags(p) {
     const o = p.own;
     tags.append(el('span', 'tag tag--accent', 'From your games'));
     tags.append(el('span', 'tag t-mono', `Game ${o.gameNo ?? o.game} · move ${o.moveNumber}`));
+    if (o.label) tags.append(el('span', `tag ${o.difficulty.hard ? 'tag--warning' : ''}`.trim(), o.label));
   } else {
-    const lvl = levelOf(p.rating, S.band, S.bandWidth);
+    const lvl = levelOf(p.rating, bandOf(S.b).target, S.bandWidth);
     tags.append(el('span', 'tag', 'Lichess puzzle'));
     tags.append(el('span', `tag ${lvl.tone === 'accent' ? 'tag--accent' : lvl.tone === 'warning' ? 'tag--warning' : ''}`.trim(),
       `Level ${lvl.range} · ${lvl.relation}`));
@@ -268,6 +273,12 @@ function finish() {
     say('Solved.', `${how} It does not add to your streak.`, 'solved');
   }
   if (p.kind === 'own') showWhy(p);
+  else {
+    // Lichess puzzles move the band: up after a clean solve, down after two misses in a row.
+    S.b = adapt(S.b, run.clean);
+    saveBand();
+    renderBand();
+  }
   later(60, () => $('#btn-next').focus({ preventScroll: true }));
 }
 
@@ -340,6 +351,12 @@ function onShow() {
 
 function onNext() {
   if (S.index >= S.queue.length - 1) return showDone();
+  if (S.puzzle.kind === 'lichess') {
+    // The rest of the set is chosen again for where the target is now.
+    const rest = choose(S.queue.slice(S.index + 1), S.b);
+    S.queue = [...S.queue.slice(0, S.index + 1), ...rest];
+    if (S.index >= S.queue.length - 1) return showDone();
+  }
   startPuzzle(S.index + 1, { animateSetup: true });
 }
 
@@ -394,7 +411,10 @@ async function select({ gap = S.gap, source = S.source, index = 0 } = {}) {
   const l = await S.data.lichess(gap);
   S.source = source || (own.length ? 'own' : 'lichess');
   S.bandWidth = l.bandWidth || 200;
-  S.queue = buildQueue(S.source, S.source === 'own' ? own : l.puzzles, S.band);
+  S.queue = S.source === 'own'
+    ? buildQueue('own', own, S.b.base)
+    : buildQueue('lichess', choose(l.puzzles, S.b), bandOf(S.b).target);
+  renderBand();
   renderPicker();
   renderHeading(l);
   if (!S.queue.length) {
@@ -406,8 +426,11 @@ async function select({ gap = S.gap, source = S.source, index = 0 } = {}) {
          { label: 'Back to your report', href: 'report.html' }]);
     } else {
       empty('No puzzles here yet.',
-        'The puzzle file for this gap has no puzzles in your range. Run scripts/build_puzzles.py on the Lichess database to fill it.',
-        [{ label: 'Back to your report', href: 'report.html' }]);
+        l.sample
+          ? `The built puzzle files are not here yet, and the small sample has nothing near ${bandOf(S.b).low}. Positions from your own games still work.`
+          : 'This gap has no puzzles in your band. Try the easier control, or another gap.',
+        [{ label: 'Your own positions', primary: true, run: () => select({ source: 'own' }) },
+         { label: 'Back to your report', href: 'report.html' }]);
     }
     history.replaceState(null, '', url());
     return;
@@ -423,7 +446,7 @@ function renderHeading(l) {
   $('#pz-title').textContent = g.short;
   $('#pz-lead').textContent = g.name + '. ' + (S.source === 'own'
     ? 'These are positions from your games where the engine found a better move.'
-    : 'Puzzles with the same kind of idea, near your rating band.');
+    : 'Puzzles with the same kind of idea, from your rating up to your next band.');
   const note = $('#sample-note');
   note.textContent = S.source === 'own'
     ? sourceNote(stored, { what: 'these positions', sampleNote: S.data.sample.sampleNote })
@@ -455,6 +478,24 @@ async function renderPicker() {
   for (const b of $('#pick-source').children) b.setAttribute('aria-pressed', String(b.dataset.source === S.source));
 }
 
+// ------------------------------------------------------------------ band
+
+function renderBand() {
+  const { low, high, target } = bandOf(S.b);
+  $('#band-range').textContent = `${low} to ${high}`;
+  const where = params.band ? 'the address of this page' : S.b.fromPlayer ? ratingSource(stored.state === 'real' ? stored.results : null) : 'a typical player, since no rating was found';
+  const moved = S.b.nudge === 0 ? '' : ` ${Math.abs(S.b.nudge)} ${S.b.nudge < 0 ? 'easier' : 'harder'} than that.`;
+  $('#band-note').textContent = `Starts at ${low}, from ${where}.${moved} Now around ${target}.`;
+  $('#band-easier').disabled = S.b.nudge <= -MAX_NUDGE;
+  $('#band-harder').disabled = S.b.nudge >= MAX_NUDGE;
+}
+
+function nudgeBand(dir) {
+  S.b = nudged(S.b, dir);
+  saveBand();
+  select({ index: 0 });
+}
+
 // ------------------------------------------------------------------ start
 
 for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
@@ -476,6 +517,8 @@ $('#btn-hint').addEventListener('click', onHint);
 $('#btn-show').addEventListener('click', onShow);
 $('#btn-next').addEventListener('click', onNext);
 for (const b of $('#pick-source').children) b.addEventListener('click', () => { if (b.dataset.source !== S.source) select({ source: b.dataset.source }); });
+$('#band-easier').addEventListener('click', () => nudgeBand(-1));
+$('#band-harder').addEventListener('click', () => nudgeBand(1));
 renderStreak();
 
 try {
@@ -486,6 +529,9 @@ try {
     [{ label: 'Back to the start', href: 'index.html', primary: true }]);
   throw err;
 }
+
+const rated = params.band ?? playerRating(stored.state === 'real' ? stored.results : null);
+S.b = newBand({ rating: rated, nudge: savedInt('puzzle-nudge'), climb: savedInt('puzzle-climb') });
 
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
 S.board.el.setAttribute('aria-label', 'Puzzle board');

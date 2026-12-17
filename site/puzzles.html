@@ -85,6 +85,15 @@
         <button type="button" data-source="lichess" aria-pressed="false">Lichess puzzles</button>
       </div>
     </div>
+    <div class="pz-pick-block pz-band" id="band">
+      <p class="t-overline" id="lbl-band">Puzzle level</p>
+      <div class="pz-band-row" role="group" aria-labelledby="lbl-band">
+        <button type="button" class="btn btn--ghost" id="band-easier" aria-label="Easier puzzles">Easier</button>
+        <output class="pz-band-range t-mono" id="band-range" aria-live="polite"></output>
+        <button type="button" class="btn btn--ghost" id="band-harder" aria-label="Harder puzzles">Harder</button>
+      </div>
+      <p class="pz-band-note t-caption" id="band-note"></p>
+    </div>
     <div class="pz-pick-block">
       <p class="t-overline" id="lbl-gap">Gap</p>
       <div id="pick-gap" role="group" aria-labelledby="lbl-gap"></div>

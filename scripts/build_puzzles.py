@@ -73,8 +73,12 @@ LICENSE = "CC0 1.0"
 CREDIT = "Puzzles from the Lichess puzzle database (https://database.lichess.org/#puzzles), released under CC0."
 
 UCI = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
-MIN_RATING, MAX_RATING, BAND_WIDTH = 800, 2200, 200
-PER_BAND, MIN_POPULARITY, MIN_PLAYS = 12, 80, 100
+MIN_RATING, MAX_RATING, BAND_WIDTH = 600, 2800, 200
+PER_BAND, MIN_POPULARITY, MIN_PLAYS = 20, 80, 100
+#: The files are shipped with the site, so together they stay small (about 2 MB). One puzzle is
+#: about 300 bytes of JSON, so 6 gaps x 11 bands x 20 puzzles is about 0.4 MB; raise --per-band
+#: to use more of the budget. The script stops with an error when the files exceed --budget-bytes.
+BUDGET_BYTES = 2_000_000
 SPARE = 4  # candidates kept per slot beyond --per-band, in case some fail the legality replay
 
 
@@ -225,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--per-band", type=int, default=PER_BAND, help="puzzles per gap and rating band")
     ap.add_argument("--min-popularity", type=int, default=MIN_POPULARITY)
     ap.add_argument("--min-plays", type=int, default=MIN_PLAYS)
+    ap.add_argument("--budget-bytes", type=int, default=BUDGET_BYTES,
+                    help="fail when the written files are larger than this in total")
     args = ap.parse_args(argv)
     if args.band_width < 1 or args.per_band < 1:
         ap.error("--band-width and --per-band must be at least 1")
@@ -241,6 +247,11 @@ def main(argv: list[str] | None = None) -> int:
           f"{stats['quality']} below the popularity or plays minimum, {stats['illegal']} illegal lines")
     for gap, path in zip(chosen, paths):
         print(f"{path}: {len(chosen[gap])} puzzles")
+    total = sum(p.stat().st_size for p in paths)
+    print(f"total {total} bytes (budget {args.budget_bytes})")
+    if total > args.budget_bytes:
+        print("over budget: lower --per-band", file=sys.stderr)
+        return 1
     return 0
 
 

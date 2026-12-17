@@ -10,6 +10,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from '../../app/test/server.mjs';
+import { storedResults } from '../../plan/test/fixture.mjs';
+
+const KEY = 'gapfinder.results.v1';
+const withRating = (rating) => { const r = storedResults(); r.report.player.rating = rating; return r; };
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -34,13 +38,15 @@ after(async () => {
   if (server) server.close();
 });
 
-async function open(path, opts = {}) {
+async function open(path, { results, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts });
+  if (results) await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(results)]);
   const page = await ctx.newPage();
   const problems = [];
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(e.message));
-  await page.goto(`${base}puzzles.html?${path}`);
+  // The sample on purpose: the built files are not committed, and a missing file is a 404 in the console.
+  await page.goto(`${base}puzzles.html?${path}${path.includes('data=') ? '' : '&data=sample'}`);
   await page.waitForSelector('#stage:not([hidden]), #empty:not([hidden])');
   return { ctx, page, problems };
 }
@@ -139,5 +145,48 @@ test('the page works with the keyboard and has no horizontal scroll on a phone',
   assert.equal(wide, false);
   await page.keyboard.press('Tab'); // skip link
   assert.equal(await page.evaluate(() => document.activeElement.className.includes('skip')), true);
+  await ctx.close();
+});
+
+test('the band comes from the stored rating, and an easier choice is saved', { skip }, async () => {
+  const { ctx, page } = await open('gap=king_safety&source=lichess&motion=reduce', { results: withRating(1000) });
+  assert.equal(await page.locator('#band-range').textContent(), '1000 to 1300');
+  assert.match(await page.locator('#band-note').textContent(), /from your rating in the games/);
+  await page.click('#band-harder');
+  await page.waitForFunction(() => document.querySelector('#band-range').textContent === '1100 to 1400');
+  await page.reload();
+  await page.waitForSelector('#stage:not([hidden])');
+  assert.equal(await page.locator('#band-range').textContent(), '1100 to 1400', 'the choice is kept');
+  await page.click('#band-easier'); await page.click('#band-easier');
+  await page.waitForFunction(() => document.querySelector('#band-range').textContent === '900 to 1200');
+  assert.match(await page.locator('#band-note').textContent(), /100 easier/);
+  await ctx.close();
+});
+
+test('a clean solve moves the target up the band', { skip }, async () => {
+  const { ctx, page } = await open('gap=king_safety&source=lichess&band=850&motion=reduce');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('#stage:not([hidden])');
+  assert.match(await page.locator('#band-note').textContent(), /Now around 850/);
+  await click(page, 'd8', true); await click(page, 'h4', true);
+  await page.waitForFunction(() => /Solved/.test(document.querySelector('#status-head').textContent));
+  assert.match(await page.locator('#band-note').textContent(), /Now around 900/);
+  await ctx.close();
+});
+
+test('a 2000 player: own positions lead with the harder ones, labelled; the small sample has no Lichess puzzle that high', { skip }, async () => {
+  const { ctx, page } = await open('gap=missed_tactic&source=own&motion=reduce', { results: withRating(2000) });
+  assert.equal(await page.locator('#band-range').textContent(), '2000 to 2300');
+  assert.match(await page.locator('.pz-tags').textContent(), /Harder/);
+  await page.click('#pick-source [data-source=lichess]');
+  await page.waitForSelector('#empty:not([hidden])');
+  assert.match(await page.locator('#empty-sub').textContent(), /nothing near 2000/);
+  await ctx.close();
+});
+
+test('a 1000 player: own positions lead with the quick checks', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=own&motion=reduce', { results: withRating(1000) });
+  assert.match(await page.locator('.pz-tags').textContent(), /Quick check/);
   await ctx.close();
 });
