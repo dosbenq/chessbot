@@ -1,0 +1,41 @@
+{
+  "note": "Sample positions for when no analysed games are stored. They are made up for the design; the best move of each was found by the engine at 300,000 positions and checked by hand.",
+  "items": [
+    {
+      "id": "sample-1",
+      "gameNo": null,
+      "ply": 0,
+      "moveNumber": 41,
+      "color": "white",
+      "fen": "3k4/8/3K4/3P4/8/8/8/8 w - - 4 41",
+      "best": "d6e6",
+      "bestSan": "Ke6",
+      "played": "d6e5",
+      "playedSan": "Ke5"
+    },
+    {
+      "id": "sample-2",
+      "gameNo": null,
+      "ply": 0,
+      "moveNumber": 47,
+      "color": "white",
+      "fen": "4k3/8/8/4KP2/8/8/8/8 w - - 2 47",
+      "best": "e5e6",
+      "bestSan": "Ke6",
+      "played": "e5d5",
+      "playedSan": "Kd5"
+    },
+    {
+      "id": "sample-3",
+      "gameNo": null,
+      "ply": 0,
+      "moveNumber": 63,
+      "color": "black",
+      "fen": "4k3/8/r7/3KP3/8/8/8/6R1 b - - 5 63",
+      "best": "e8f7",
+      "bestSan": "Kf7",
+      "played": "a6c6",
+      "playedSan": "Rc6"
+    }
+  ]
+}

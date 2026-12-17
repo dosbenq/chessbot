@@ -370,33 +370,25 @@
           "minutes": 6,
           "idea": "A knight stops a far-advanced pawn only from the right square. Look for the one move that covers the queening path.",
           "text": [
-            "A knight is slow. When the pawn is close to promotion, only one move may stop it, and it is often a quiet one that blocks or attacks the pawn's path.",
-            "In each position below there is a single move that keeps the draw. Find it."
+            "A knight is slow. When the pawn is close to promotion, only one move may stop it, and it is often a check or an attack on the pawn rather than a move that blocks it.",
+            "In each position below, the engine finds exactly one first move that keeps the draw. Find it."
           ],
           "positions": [
             {
               "id": "np-1",
-              "title": "Only one square",
-              "fen": "8/8/3N4/3k4/6K1/2p5/8/8 w - - 0 1",
-              "goal": "draw",
-              "moves": 14,
-              "hint": "Look for the square from which the knight attacks the pawn."
-            },
-            {
-              "id": "np-2",
-              "title": "The pawn is on the third rank",
-              "fen": "8/8/8/8/k7/p2N1K2/8/8 w - - 0 1",
-              "goal": "draw",
-              "moves": 14,
-              "hint": "The pawn is two moves from queening. Which square lets the knight cover the square in front of it?"
-            },
-            {
-              "id": "np-3",
-              "title": "With a check",
+              "title": "A check gains the tempo",
               "fen": "8/8/5K2/8/8/8/1k1p4/4N3 w - - 0 1",
               "goal": "draw",
               "moves": 14,
-              "hint": "A check gains the tempo you need."
+              "hint": "The pawn is one step from queening. A check gains the tempo you need."
+            },
+            {
+              "id": "np-2",
+              "title": "Attack the pawn from afar",
+              "fen": "3K4/8/8/8/8/p1N5/8/k7 w - - 0 1",
+              "goal": "draw",
+              "moves": 14,
+              "hint": "Look for the knight move that attacks the pawn."
             }
           ]
         }
@@ -404,7 +396,7 @@
     },
     {
       "id": "queen-pawn",
-      "title": "Queen against a pawn on the seventh",
+      "title": "Queen against a pawn",
       "blurb": "When the queen wins, how she wins, and why one kind of pawn is different.",
       "lessons": [
         {

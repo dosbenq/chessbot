@@ -220,13 +220,9 @@ def check_position(pos: dict, exact: bool = True) -> list[str]:
     elif goal == "promote":
         if not has_pawn_that_can_promote(board, me, moves if isinstance(moves, int) else MAX_MOVES):
             bad("the side to move has no pawn that can promote within the move limit")
-        if has_pawn_that_can_promote(board, them, 1) and goal == "promote" and board.pieces(chess.PAWN, them):
-            pass  # a race is allowed: the opponent may have a far-advanced pawn too
     elif goal == "draw":
         if not (board.pieces(chess.PAWN, them) or mating_material(board, them)):
             bad("the opponent cannot win, so there is nothing to hold")
-        if board.has_insufficient_material(them) and not board.pieces(chess.PAWN, them):
-            bad("the opponent has no pawn and no mating material")
 
     if exact:
         result = kpk_result(board)
