@@ -29,3 +29,14 @@ export function scaleMax(rows) {
   return Math.max(50, Math.ceil(most / 10) * 10);
 }
 
+
+/** The small label under the band: "now", plus the rating only when there is one. */
+export function nowLabel(player) {
+  return Number.isFinite(player.rating) ? `now · rating ${player.rating}` : 'now';
+}
+
+/** "Your last N games on Site" with the date span only when both dates are known. */
+export function gamesSpan(games, site) {
+  const dates = games.from && games.to ? `, from ${games.from} to ${games.to},` : '';
+  return `Your last ${games.analysed} games on ${site}${dates}`;
+}

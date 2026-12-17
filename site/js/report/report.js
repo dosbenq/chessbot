@@ -1,7 +1,7 @@
 // The gap report page (#201 stage 1, story CB-9).
 //
-// Reads a report (today the sample in sample.js; later the real import and
-// analysis) and lays it out:
+// Reads the player's stored results (results.js; the sample in sample.js when
+// there are none) and lays it out:
 //   1. where you stand: your band now and the next one;
 //   2. the three gap types that separate you from the next band most, ranked
 //      by the distance between your rate and that band's rate, each with one
@@ -14,9 +14,10 @@
 
 import { PRODUCT_NAME, STORAGE_PREFIX, SITES } from '../app/config.js';
 import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
-import { rankGaps, scaleMax } from './data.js';
+import { rankGaps, scaleMax, nowLabel, gamesSpan } from './data.js';
 import { buildGallery } from './gallery.js';
-import { SAMPLE } from './sample.js';
+import { loadResults, practiseHref, findMoveHref } from './results.js';
+import { mountNav } from '../nav/nav.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -55,7 +56,7 @@ function bandBlock(player) {
   const head = el('span', 'bl-arrow');
   head.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2l4 4-4 4"/></svg>';
   line.append(el('span', 'bl-dot'), head);
-  band.append(end(player.band, `now · rating ${player.rating}`), line, end(player.nextBand, 'aiming at', true));
+  band.append(end(player.band, nowLabel(player)), line, end(player.nextBand, 'aiming at', true));
 }
 
 /** The one visual: the next band and you, two dots on one scale. */
@@ -111,7 +112,7 @@ function compareSentence(row, nextBand) {
 
 let galleryCount = 0;
 
-function gapItem(row, rank, max, report) {
+function gapItem(row, rank, max, report, real) {
   const { nextBand } = report.player;
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
@@ -145,7 +146,7 @@ function gapItem(row, rank, max, report) {
     text.appendChild(early);
   }
 
-  // Actions: open the positions; practise them (inert until drills exist).
+  // Actions: open the positions; practise them (the plan's series for this gap).
   const actions = el('div', 'gap-actions');
   const n = row.positions.length;
   const galleryId = `gallery-${++galleryCount}`;
@@ -158,11 +159,10 @@ function gapItem(row, rank, max, report) {
     toggle.innerHTML = `<span class="toggle-text">Show the positions</span><span class="toggle-count">${n}</span>${CHEVRON}`;
     actions.appendChild(toggle);
   }
-  const practise = el('button', 'practise');
-  practise.type = 'button';
-  practise.setAttribute('aria-disabled', 'true');
-  practise.innerHTML = `<span class="practise-label">Practise these positions</span>${ARROW}<span class="soon">Soon</span>`;
-  practise.setAttribute('aria-label', 'Practise these positions. Coming soon.');
+  const practise = el('a', 'practise');
+  practise.href = practiseHref(row.type);
+  practise.innerHTML = `<span class="practise-label">Practise these positions</span>${ARROW}`;
+  practise.setAttribute('aria-label', `Practise these positions: ${g.short.toLowerCase()}`);
   actions.appendChild(practise);
   text.appendChild(actions);
   body.appendChild(text);
@@ -185,7 +185,7 @@ function gapItem(row, rank, max, report) {
       if (!open) return;
       if (!built) {
         built = true;
-        buildGallery(list, row.positions);
+        buildGallery(list, row.positions, findMoveHref);
         // Marks fade in when they are drawn; on first load nothing animates.
         if (!animate) for (const a of gallery.getAnimations({ subtree: true })) a.finish();
       }
@@ -221,7 +221,7 @@ function method(report) {
   const box = $('#method-body');
   const site = SITES[player.site]?.label || player.site;
   const ps = [
-    `Your last ${games.analysed} games on ${site}, from ${games.from} to ${games.to}, were read in this browser. `
+    `${gamesSpan(games, site)} were read in this browser. `
       + `Every one of your moves was scored by this site's own engine at a fixed ${engine.nodes.toLocaleString('en')} nodes, `
       + 'so the same games always give the same report.',
     `A move counts when it lowers your expected score by at least ${engine.threshold.toFixed(2)}, about a pawn in a level position. `
@@ -236,7 +236,7 @@ function method(report) {
 
 // ------------------------------------------------------------------ page
 
-function render(report) {
+function render(report, real) {
   const { player, games } = report;
   const site = SITES[player.site]?.label || player.site;
   for (const e of document.querySelectorAll('[data-out="site"]')) e.textContent = site;
@@ -253,12 +253,18 @@ function render(report) {
   $('#report-lead').textContent = `We checked every move of your last ${games.analysed} games and compared them with games of players rated ${player.nextBand}. `
     + `These are ${counted[top.length]} that stand out most, the largest first.`;
   bandBlock(player);
-  if (report.sample) $('#sample-note').textContent = report.sampleNote;
-  else $('#sample-note').hidden = true;
+  if (!real) {
+    $('#sample-note').textContent = report.sampleNote;
+    $('#start-link').hidden = false;
+  } else if (report.normsSample) {
+    $('#sample-note').textContent = `The figures for players at ${player.band} and ${player.nextBand} are sample figures until real band data exists. Your own counts, games and positions are real.`;
+  } else {
+    $('#sample-note').hidden = true;
+  }
 
   const max = scaleMax(rows);
   const list = $('#gap-list');
-  const items = top.map((row, i) => gapItem(row, i + 1, max, report));
+  const items = top.map((row, i) => gapItem(row, i + 1, max, report, real));
   list.append(...items);
 
   const alsoList = $('#also-list');
@@ -280,8 +286,7 @@ function render(report) {
 
 // ------------------------------------------------------------------ chrome
 
-for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
-$('.brand').setAttribute('aria-label', `${PRODUCT_NAME}, home`);
+mountNav($('#site-header'), { current: 'report', productName: PRODUCT_NAME });
 document.title = `${document.title} · ${PRODUCT_NAME}`;
 
 const themeButton = $('#theme-toggle');
@@ -299,4 +304,6 @@ themeButton.addEventListener('click', () => {
 });
 labelTheme();
 
-render(SAMPLE);
+const results = loadResults();
+if (results.real) root.dataset.results = 'real';
+render(results.report, results.real);

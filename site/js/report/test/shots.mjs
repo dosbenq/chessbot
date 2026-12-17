@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from '../../app/test/server.mjs';
+import { fixture, KEY } from './fixture.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'report-shots');
@@ -17,7 +18,8 @@ const DEVICES = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
-const VARIANTS = { '': 'open=1', '-open': 'open=all' };
+// Sample report (no stored results) and the player's real results (a fixture in localStorage).
+const VARIANTS = { '': 'open=1', '-open': 'open=all', '-real': 'open=1', '-real-open': 'open=all' };
 const only = process.argv.slice(2);
 
 await mkdir(OUT, { recursive: true });
@@ -29,6 +31,7 @@ for (const [suffix, query] of Object.entries(VARIANTS)) {
       const name = `report-${theme}-${device}${suffix}`;
       if (only.length && !only.some((o) => name.includes(o))) continue;
       const ctx = await browser.newContext({ ...opts, colorScheme: theme });
+      if (suffix.startsWith('-real')) await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(fixture())]);
       const page = await ctx.newPage();
       const problems = [];
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });

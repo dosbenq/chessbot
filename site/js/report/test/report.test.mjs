@@ -9,6 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from '../../app/test/server.mjs';
+import { fixture, KEY } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -33,8 +34,9 @@ after(async () => {
 });
 
 /** Open the report; collect console errors, warnings and page errors. */
-async function open(query = '', context = {}) {
+async function open(query = '', context = {}, stored = null) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...context });
+  if (stored !== null) await ctx.addInitScript(([k, v]) => { try { localStorage.setItem(k, v); } catch (e) {} }, [KEY, typeof stored === 'string' ? stored : JSON.stringify(stored)]);
   const page = await ctx.newPage();
   const problems = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
@@ -106,10 +108,12 @@ test('keyboard: Tab reaches the toggle, Enter opens and closes the positions', {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   const id = await toggle.getAttribute('aria-controls');
   assert.equal(await page.locator(`#${id}`).isVisible(), true);
-  // The boards are pictures, not tab stops: the next Tab goes to "Practise".
+  // The boards are pictures, not tab stops: the next Tab goes to "Practise", then to the first position's link.
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.className), 'practise');
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-disabled')), 'true');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'pos-find');
+  await toggle.focus();
   await toggle.focus();
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
@@ -168,5 +172,78 @@ test('nothing animates on first load, even with a gallery open', { skip }, async
   await page.waitForSelector('.pos .cb-board');
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   assert.equal(running, 0);
+  await ctx.close();
+});
+
+test('shared header: Report is current, the logo is normal size', { skip }, async () => {
+  const { ctx, page } = await open();
+  assert.equal(await page.getAttribute('#site-nav a[aria-current="page"]', 'href'), 'report.html');
+  assert.equal(await page.locator('#site-nav a').count(), 5);
+  const box = await page.locator('.brand-mark').boundingBox();
+  assert.ok(box.width <= 32 && box.height <= 32, `logo is ${box.width}x${box.height}`);
+  await ctx.close();
+});
+
+test('sample fallback: note, a link to analyse your games, links lead somewhere', { skip }, async () => {
+  const { ctx, page } = await open('?open=all');
+  assert.match(await page.textContent('#sample-note'), /^Sample report/);
+  assert.equal(await page.getAttribute('#start-link a', 'href'), 'index.html');
+  assert.equal(await page.locator('#start-link').isVisible(), true);
+  assert.equal(await page.locator('.soon').count(), 0);
+  const practise = await page.$$eval('.practise', (as) => as.map((a) => a.getAttribute('href')));
+  assert.deepEqual(practise, ['plan.html#hung_piece', 'plan.html#missed_tactic', 'plan.html#threw_away_win']);
+  assert.equal(await page.locator('button.practise').count(), 0);
+  await ctx.close();
+});
+
+test('corrupt stored results fall back to the sample, no errors', { skip }, async () => {
+  for (const bad of ['{nope', JSON.stringify({ version: 1, report: {} })]) {
+    const { ctx, page, problems } = await open('', {}, bad);
+    assert.match(await page.textContent('#sample-note'), /^Sample report/);
+    assert.equal(await page.locator('.who').first().textContent(), 'sample_player');
+    assert.deepEqual(problems, []);
+    await ctx.close();
+  }
+});
+
+test('real results: the player\'s own report, norms labelled, links per gap and position', { skip }, async () => {
+  const { ctx, page, problems } = await open('?open=all', {}, fixture());
+  await page.waitForSelector('.pos .cb-board');
+  assert.equal(await page.locator('.who').first().textContent(), 'knight_errant');
+  assert.match(await page.textContent('.kicker'), /Lichess · knight_errant · 64 games/);
+  assert.match(await page.textContent('#sample-note'), /sample figures/);
+  assert.doesNotMatch(await page.textContent('#sample-note'), /^Sample report/);
+  assert.equal(await page.locator('#start-link').isVisible(), false);
+  assert.match(await page.textContent('.gap-meta'), /27 of your 64 games/);
+  const first = await page.locator('.pos-find').first();
+  const href = await first.getAttribute('href');
+  assert.match(href, /^replay\.html\?gap=[a-z_]+&game=\d+&ply=\d+$/);
+  assert.equal(await page.locator('.pos-find').count(), await page.locator('.pos').count());
+  assert.deepEqual(problems, []);
+  // The link leads to a page that loads (the replay's own console is its own test's business).
+  const res = await page.goto(new URL(href, page.url()).href);
+  assert.equal(res.status(), 200);
+  await ctx.close();
+});
+
+test('no rating and no dates: the band line says "now", the method has no empty date clause', { skip }, async () => {
+  const stored = fixture();
+  stored.report.player.rating = null;
+  stored.report.games.from = '';
+  stored.report.games.to = '';
+  const { ctx, page, problems } = await open('', {}, stored);
+  const text = await page.textContent('body');
+  assert.doesNotMatch(text, /rating null|null|from\s+to\s*,/);
+  assert.match(await page.textContent('#band'), /now/);
+  assert.doesNotMatch(await page.textContent('#band'), /rating/);
+  assert.match(await page.textContent('#method-body'), /Your last 64 games on Lichess were read/);
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('the Practise link opens the plan at that gap', { skip }, async () => {
+  const { ctx, page } = await open('', {}, fixture());
+  await page.locator('.practise').first().click();
+  await page.waitForURL(/plan\.html#hung_piece$/);
   await ctx.close();
 });

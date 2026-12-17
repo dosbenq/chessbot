@@ -79,8 +79,21 @@ export function reasonNodes(text) {
   return frag;
 }
 
+function ARROW() {
+  const s = document.createElementNS(SVG_NS, 'svg');
+  s.setAttribute('viewBox', '0 0 16 16');
+  s.setAttribute('fill', 'none');
+  s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '1.6');
+  s.setAttribute('stroke-linecap', 'round');
+  s.setAttribute('stroke-linejoin', 'round');
+  s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = '<path d="M3 8h9.5M8.5 4l4 4-4 4"/>';
+  return s;
+}
+
 /** One position: board, the two moves, the reason. Returns the <li>. */
-function positionItem(p, index, total) {
+function positionItem(p, index, total, hrefFor) {
   const { record, gap, game } = p;
   const li = el('li', 'pos');
   const played = `${moveNumber(record.move_number, record.color)}${record.san}`;
@@ -121,6 +134,13 @@ function positionItem(p, index, total) {
   why.appendChild(el('span', 't-overline', 'Checked on the board'));
   why.appendChild(reasonNodes(gap.reason));
   cap.appendChild(why);
+  if (hrefFor) {
+    const find = el('a', 'pos-find');
+    find.href = hrefFor(p);
+    find.append('Find the move', ARROW());
+    find.setAttribute('aria-label', `Find the move: game ${game.index}, ${played}`);
+    cap.appendChild(find);
+  }
   li.appendChild(cap);
 
   return { li, boardEl, p, bestSan };
@@ -131,8 +151,8 @@ function positionItem(p, index, total) {
  * boards are made here, after the list is in the document, so they measure
  * their real size.
  */
-export function buildGallery(listEl, positions) {
-  const items = positions.map((p, i) => positionItem(p, i, positions.length));
+export function buildGallery(listEl, positions, hrefFor) {
+  const items = positions.map((p, i) => positionItem(p, i, positions.length, hrefFor));
   for (const it of items) listEl.appendChild(it.li);
   const boards = [];
   for (const { boardEl, p, bestSan } of items) {
