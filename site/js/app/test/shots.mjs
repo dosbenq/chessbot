@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from './server.mjs';
-import { STATES } from '../dev.js';
+import { STATES, EXTRA_STATES } from '../dev.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'shell-shots');
@@ -21,13 +21,14 @@ const DEVICES = {
 // How to know a state has settled before the picture is taken.
 const READY = {
   importing: () => /games/.test(document.querySelector('[data-out="fetch"]').textContent),
+  firstbatch: () => /^4 of/.test(document.querySelector('[data-out="analyse"]').textContent),
   analysing: () => /^38 of/.test(document.querySelector('[data-out="analyse"]').textContent),
 };
 
 await mkdir(OUT, { recursive: true });
 const server = await serve();
 const browser = await chromium.launch();
-for (const s of only.length ? only : STATES) {
+for (const s of only.length ? only : [...STATES, ...EXTRA_STATES]) {
   for (const theme of ['light', 'dark']) {
     for (const [device, opts] of Object.entries(DEVICES)) {
       const ctx = await browser.newContext({ ...opts, colorScheme: theme });
@@ -36,7 +37,7 @@ for (const s of only.length ? only : STATES) {
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
       page.on('pageerror', (e) => problems.push(e.message));
       await page.goto(`${server.url}?state=${s}&theme=${theme}`);
-      await page.waitForFunction((x) => document.body.dataset.state === x, s, { timeout: 15000 });
+      await page.waitForFunction((x) => document.body.dataset.state === x, s === 'firstbatch' ? 'analysing' : s, { timeout: 15000 });
       if (READY[s]) await page.waitForFunction(READY[s], null, { timeout: 15000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(s === 'analysing' ? 2600 : 1200);

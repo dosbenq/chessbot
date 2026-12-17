@@ -9,10 +9,12 @@
 //   importing, analysing           progress
 //   done, empty, network, cancelled   outcome
 
-import { PRODUCT_NAME, SITES, DEFAULT_SITE, GAME_LIMIT, STORAGE_PREFIX } from './config.js';
+import { PRODUCT_NAME, SITES, DEFAULT_SITE, STORAGE_PREFIX } from './config.js';
+import { mountNav } from '../nav/nav.js';
+import { PRESETS, DEFAULT_PRESET, FIRST_REPORT_GAMES, createDepthPicker } from './depth.js';
 import { parseInput, validate } from './username.js';
 import { createAdapter, GAP_TYPES } from './adapter.js';
-import { trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
+import { FETCH_SHARE, trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
 import { Picture } from './picture.js';
 import { devState, mountDevBar } from './dev.js';
 
@@ -70,8 +72,7 @@ const goLabel = $('.go-label');
 const views = { home: $('#view-home'), progress: $('#view-progress'), outcome: $('#view-outcome') };
 const announcer = $('#announcer');
 
-for (const e of $$('[data-product-name]')) e.textContent = PRODUCT_NAME;
-$('.brand').setAttribute('aria-label', `${PRODUCT_NAME}, home`);
+mountNav($('#site-header'), { current: 'start', productName: PRODUCT_NAME });
 document.title = `${PRODUCT_NAME} · ${document.title}`;
 
 const picture = new Picture($('#hero-board'), {
@@ -84,8 +85,29 @@ const ui = {
   site: DEFAULT_SITE,
   view: 'home',
   run: null,
-  adapterOptions: { scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1 },
+  adapterOptions: { scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1, device: params.get('device') || 'ok' },
 };
+
+const savedDepth = store.get('depth');
+const depth = createDepthPicker($('#depth'), {
+  initial: PRESETS[params.get('depth')] ? params.get('depth') : PRESETS[savedDepth] ? savedDepth : DEFAULT_PRESET,
+  onChange: (id) => store.set('depth', id),
+});
+
+/** Time a small search on this device, once, so the cards can show estimates. */
+let calibration = null;
+async function calibrate(options = ui.adapterOptions) {
+  calibration?.abort();
+  const mine = (calibration = new AbortController());
+  depth.setStatus('measuring');
+  try {
+    const adapter = await createAdapter(options);
+    const { msPerGame } = await adapter.calibrate({ signal: mine.signal });
+    if (calibration === mine) depth.setStatus('ready', msPerGame);
+  } catch (err) {
+    if (calibration === mine && err?.code !== 'aborted') depth.setStatus('failed');
+  }
+}
 
 function setState(name) {
   document.body.dataset.state = name;
@@ -212,6 +234,7 @@ function setBusy(on) {
   form.classList.toggle('is-busy', on);
   form.setAttribute('aria-busy', String(on));
   input.readOnly = on;
+  depth.setDisabled(on);
   goLabel.textContent = on ? 'Looking up' : 'Find my gaps';
   if (on) {
     message.dataset.tone = 'hint';
@@ -224,7 +247,7 @@ function setBusy(on) {
 
 let runs = 0;
 
-async function start(username, adapterOptions = ui.adapterOptions) {
+async function start(username, adapterOptions = ui.adapterOptions, limit = depth.limit) {
   // Answer the press in this frame; the adapter loads while the label already says so.
   const token = {};
   ui.run = token;
@@ -242,6 +265,9 @@ async function start(username, adapterOptions = ui.adapterOptions) {
     smoother: new Smoother(),
     estimator: new Estimator(),
     findings: new Map(),
+    limit,
+    first: FIRST_REPORT_GAMES,
+    firstReached: false,
     gaps: 0,
     quarter: 0,
     finished: false,
@@ -250,7 +276,7 @@ async function start(username, adapterOptions = ui.adapterOptions) {
   const now = () => (adapter.now ? adapter.now() : performance.now());
   run.now = now;
   adapter
-    .run({ site: run.site, username, limit: GAME_LIMIT, signal: run.controller.signal }, (ev) => {
+    .run({ site: run.site, username, limit: run.limit, signal: run.controller.signal }, (ev) => {
       if (ui.run === run) onEvent(run, ev);
     })
     .then((summary) => { if (ui.run === run) finish(run, summary); })
@@ -276,6 +302,7 @@ function enterProgress(run) {
   $('#findings-title').textContent = 'First findings';
   $('[data-out="gaps"]').textContent = '';
   $('#estimate').textContent = formatRemaining(null);
+  setBatch(run, 'waiting');
   $('#pct').textContent = '0%';
   $('#bar').setAttribute('aria-valuenow', '0');
   $('#bar').setAttribute('aria-valuetext', 'Starting');
@@ -283,9 +310,31 @@ function enterProgress(run) {
   setBusy(false);
   setState('importing');
   showView('progress', { focus: $('#progress-title') });
-  picture.startReading(run.username, GAME_LIMIT);
+  picture.startReading(run.username, run.limit);
   announce(`Found ${run.username} on ${SITES[run.site].label}. Downloading games.`);
   loop(run);
+}
+
+/**
+ * The "first report" line and its mark on the bar. The report is built from the
+ * first batch of games and sharpens as the rest finish, so the bar says where
+ * that first batch ends.
+ */
+function setBatch(run, phase) {
+  const note = $('#batch');
+  const text = $('#batch-text');
+  const mark = $('#bar-mark');
+  const total = run.counts.analyseTotal;
+  const first = run.first;
+  const single = phase !== 'waiting' && total <= first;
+  note.hidden = false;
+  note.dataset.reached = String(phase === 'reached' && !single);
+  mark.hidden = phase === 'waiting' || single;
+  if (!mark.hidden) mark.style.left = `${(FETCH_SHARE + (1 - FETCH_SHARE) * (first / total)) * 100}%`;
+  if (phase === 'waiting') text.textContent = `Your first report comes after ${first} games. It sharpens as more games finish.`;
+  else if (single) text.textContent = `Your report is ready when all ${plural(total, 'game')} are checked.`;
+  else if (phase === 'analysing') text.textContent = `First report after ${first} games. It sharpens as the other ${total - first} finish.`;
+  else text.textContent = `First report ready, from ${first} games. It is sharpening as the other ${total - first} finish.`;
 }
 
 function onEvent(run, ev) {
@@ -309,6 +358,8 @@ function onEvent(run, ev) {
       $('#progress-title').textContent = 'Checking every move';
       setState('analysing');
       run.estimator.add(run.now(), 0, ev.games);
+      run.first = Math.min(run.first, ev.games);
+      setBatch(run, 'analysing');
       announce(`${plural(ev.games, 'game')} downloaded. Checking every move.`);
       break;
     case 'analyse': {
@@ -316,6 +367,11 @@ function onEvent(run, ev) {
       c.analyseTotal = ev.total;
       stepState('analyse', 'active', `${Math.floor(c.analyseDone)} of ${ev.total}`);
       run.estimator.add(run.now(), c.analyseDone, ev.total);
+      if (!run.firstReached && c.analyseDone >= run.first) {
+        run.firstReached = true;
+        setBatch(run, 'reached');
+        if (ev.total > run.first) announce(`Your first report is ready, from ${run.first} games. It sharpens as more games finish.`);
+      }
       if (ev.game) picture.feed(ev.game, ev.total);
       const q = Math.floor((c.analyseDone / ev.total) * 4);
       if (q > run.quarter && q < 4) {
@@ -608,7 +664,7 @@ function restore() {
   } catch { /* ignore a damaged entry */ }
 }
 
-const app = { input, form, setSite, check, start, cancel, ui, showView, setState };
+const app = { input, form, setSite, check, start, cancel, ui, showView, setState, depth, calibrate };
 
 setSite(ui.site);
 const jump = params.get('state');
@@ -624,4 +680,5 @@ if (jump) {
     input.setSelectionRange(end, end);
   }
 }
+if (!jump) calibrate(); // dev states start the measuring themselves
 if (params.get('dev')) mountDevBar(jump);

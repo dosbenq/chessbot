@@ -1,0 +1,154 @@
+/*
+ * The shared site header (js/nav/nav.js). Stage of #210 (stories CB-16, CB-17).
+ * Tokens only. Load after tokens.css and base.css. The product mark and the
+ * header's row are styled here so any page can adopt the header with this file
+ * alone; shell.css may repeat the brand rules, with the same values.
+ */
+
+.top {
+  position: relative;
+  z-index: var(--z-popover);
+  min-height: var(--space-16);
+}
+
+.top-in {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--space-16);
+  padding: 0 var(--space-10);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
+.brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+
+.nav-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
+
+.nav { margin-left: var(--space-6); }
+
+.nav-list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--dur-hover) var(--ease-standard), background-color var(--dur-hover) var(--ease-standard);
+}
+
+.nav-link:hover { color: var(--ink); background: var(--surface-hover); }
+.nav-link:active { background: var(--surface-pressed); }
+
+/* The current section: ink text and a short accent rule under it, nothing louder. */
+.nav-link[aria-current="page"] { color: var(--ink); }
+.nav-link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-1);
+  height: calc(var(--border-width) * 2);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.nav-toggle { display: none; }
+
+/* ------------------------------------------------------------ phone: a menu */
+
+@media (max-width: 719.98px) {
+  .top-in { height: var(--space-12); padding: 0 var(--space-5); gap: var(--space-2); }
+  .nav-actions { margin-left: auto; order: 2; }
+
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+    order: 3;
+  }
+
+  .nav-toggle-icon { width: var(--space-5); height: var(--space-5); }
+  .nav-toggle-icon path {
+    transform-box: view-box;
+    transform-origin: center;
+    transition: transform var(--dur-move) var(--ease-standard);
+  }
+  .is-open .nav-toggle-icon .bar-a { transform: translateY(3.5px) rotate(45deg); }
+  .is-open .nav-toggle-icon .bar-b { transform: translateY(-3.5px) rotate(-45deg); }
+
+  .nav {
+    position: absolute;
+    top: 100%;
+    left: var(--space-3);
+    right: var(--space-3);
+    margin: 0;
+    padding: var(--space-2);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-2);
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(calc(var(--space-2) * -1));
+    transition:
+      opacity var(--dur-panel-exit) var(--ease-exit),
+      transform var(--dur-panel-exit) var(--ease-exit),
+      visibility 0s linear var(--dur-panel-exit);
+  }
+
+  .is-open .nav {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity var(--dur-panel) var(--ease-enter),
+      transform var(--dur-panel) var(--ease-enter),
+      visibility 0s;
+  }
+
+  .nav-list { flex-direction: column; align-items: stretch; gap: 0; }
+  .nav-link { height: var(--target-comfort); padding: 0 var(--space-3); font-size: var(--text-md); color: var(--ink); }
+  .nav-link[aria-current="page"] { background: var(--accent-soft); }
+  .nav-link[aria-current="page"]::after { display: none; }
+}
+
+/* A phone-width menu stays closed on a wide window, whatever state it was left in. */
+@media (min-width: 720px) {
+  .nav { visibility: visible; }
+}
+
+:root[data-motion="reduce"] .nav,
+:root[data-motion="reduce"] .nav-toggle-icon path { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .nav,
+  :root:not([data-motion="full"]) .nav-toggle-icon path { transition: none; }
+}

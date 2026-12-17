@@ -12,7 +12,12 @@
 //             'empty'          the user exists but has no games
 //             'network'        the third download fails
 //   speed     time multiplier (default 1: about 3 s to download, 90 s to analyse)
-//   pause     {phase: 'checking'|'fetch'|'analyse', at: number} stop advancing
+//   device    'ok' (default)   calibrate() answers after a moment
+//             'slow'           the same, on a device three times slower
+//             'fail'           calibrate() rejects (the estimates are then left out)
+//   msPerGame how long one game takes on the made-up device (default 1000; the
+//             analysis below really does take about this long a game at speed 1)
+//   pause     {phase: 'calibrate'|'checking'|'fetch'|'analyse', at: number} stop advancing
 //             there and wait (until aborted); ``at`` is requests done for
 //             'fetch' and games done for 'analyse'. For screenshots and tests.
 //   seed      changes the made-up games (default 7)
@@ -41,8 +46,8 @@ const GAP_WEIGHTS = [
   ['threw_win', 2],
 ];
 
-/** Games per monthly archive, newest month first. */
-const MONTHS = [18, 23, 9, 27, 14, 31, 20];
+/** Games per monthly archive, newest month first (enough for the deepest preset). */
+const MONTHS = [18, 23, 9, 27, 14, 31, 20, 26, 19, 24, 17, 22];
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -65,7 +70,9 @@ function pickWeighted(rand, pairs) {
 }
 
 export class MockAdapter {
-  constructor({ scenario = 'ok', speed = 1, pause = null, seed = 7 } = {}) {
+  constructor({ scenario = 'ok', speed = 1, pause = null, seed = 7, device = 'ok', msPerGame = 1000 } = {}) {
+    this.device = device;
+    this.msPerGame = msPerGame;
     this.scenario = scenario;
     this.speed = Math.max(0.01, Number(speed) || 1);
     this.pause = pause;
@@ -97,11 +104,24 @@ export class MockAdapter {
   async _maybePause(phase, at, signal) {
     const p = this.pause;
     if (!p || p.phase !== phase) return;
-    if (phase !== 'checking' && at < p.at) return;
+    if (phase !== 'checking' && phase !== 'calibrate' && at < p.at) return;
     await new Promise((_, reject) => {
       if (signal?.aborted) return reject(aborted());
       signal?.addEventListener('abort', () => reject(aborted()), { once: true });
     });
+  }
+
+  /**
+   * Time a small search on this (made-up) device and say how long one game takes.
+   * The real adapter runs a fixed-node search in the engine worker and scales it;
+   * the mock fakes the wait and the answer. Resolves {msPerGame}; rejects with
+   * code 'unavailable' when it cannot measure (no engine, say) and 'aborted'.
+   */
+  async calibrate({ signal } = {}) {
+    await this._maybePause('calibrate', 0, signal);
+    await this._sleep(900, signal);
+    if (this.device === 'fail') throw new AdapterError('unavailable', 'No engine to time.');
+    return { msPerGame: this.device === 'slow' ? this.msPerGame * 3 : this.msPerGame };
   }
 
   async run({ site, username, limit = 100, signal }, onEvent) {

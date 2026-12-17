@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from './server.mjs';
-import { STATES } from '../dev.js';
+import { STATES, EXTRA_STATES } from '../dev.js';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -46,6 +46,18 @@ async function open(path, { width = 1280, height = 800, reducedMotion = 'no-pref
 
 const state = (page) => page.evaluate(() => document.body.dataset.state);
 const waitState = (page, s, timeout = 10000) => page.waitForFunction((x) => document.body.dataset.state === x, s, { timeout });
+
+test('the extra review views load without console errors', { skip }, async () => {
+  for (const s of EXTRA_STATES) {
+    const page = await open(`?state=${s}`);
+    await page.waitForFunction(() => document.body.dataset.state === 'analysing');
+    await page.waitForTimeout(400);
+    assert.equal(await page.getAttribute('#batch', 'data-reached'), 'false');
+    assert.match(await page.textContent('#batch-text'), /First report after 10 games\. It sharpens as the other 40 finish/);
+    assert.deepEqual(page.problems, [], s);
+    await page.context().close();
+  }
+});
 
 test('every state is reachable from the dev switch, with no console errors', { skip }, async () => {
   for (const theme of ['light', 'dark']) {
@@ -203,6 +215,125 @@ test('reduced motion: no smoothing, no spinning, moves land at once', { skip }, 
   const shown = await p2.evaluate(() => parseFloat(/translateX\((-?[\d.]+)%\)/.exec(document.getElementById('bar-fill').style.transform)[1]) + 100);
   assert.ok(shown > 35, `bar shows the true value at once (${shown})`);
   await p2.context().close();
+});
+
+test('header: five sections, the current one marked, keyboard reachable', { skip }, async () => {
+  const page = await open('');
+  const nav = page.getByRole('navigation', { name: 'Sections' });
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  assert.equal(await nav.locator('[aria-current="page"]').textContent(), 'Start');
+  assert.equal(await page.getByRole('link', { name: /home$/ }).getAttribute('href'), 'index.html');
+  assert.equal(await page.locator('.nav-toggle').isVisible(), false, 'no menu button on a wide window');
+  // Tab order: brand, each section, then the theme button.
+  await page.focus('.brand');
+  const order = [];
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    order.push(await page.evaluate(() => document.activeElement.textContent.trim() || document.activeElement.id));
+  }
+  assert.deepEqual(order, ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board', 'theme-toggle']);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+});
+
+test('header on a phone: a menu that opens, closes with Escape, and returns focus', { skip }, async () => {
+  const page = await open('', { width: 390, height: 844, touch: true });
+  const toggle = page.getByRole('button', { name: 'Menu' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.nav-link').first().isVisible(), false, 'sections are hidden until the menu opens');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.nav-link').last().isVisible(), true);
+  const sizes = await page.locator('.nav-link').evaluateAll((a) => a.map((x) => x.getBoundingClientRect().height));
+  assert.ok(sizes.every((h) => h >= 44), `menu rows under 44 px: ${sizes}`);
+  await page.keyboard.press('Escape');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.className.includes('nav-toggle')), true);
+  // Keyboard: Enter opens, Tab walks the links in order, and the menu stays open.
+  await page.keyboard.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  const walked = [];
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab');
+    walked.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'menu stays open while tabbing its links');
+  }
+  assert.deepEqual(walked, ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  await page.keyboard.press('Escape');
+  await toggle.click();
+  await page.mouse.click(200, 700);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'a press outside closes it');
+  await page.context().close();
+});
+
+test('no page links to the removed How it was built page', { skip }, async () => {
+  for (const f of ['index.html', 'report.html', 'board.html', 'styleguide.html']) {
+    const res = await fetch(server.url + f);
+    assert.doesNotMatch(await res.text(), /built\.(html|css|js)|js\/built|built-shots/, f);
+  }
+  assert.equal((await fetch(server.url + 'built.html')).status, 404);
+});
+
+test('depth picker: three presets, device-measured estimates, remembered, keyboard operable', { skip }, async () => {
+  const page = await open('?speed=40');
+  const group = page.getByRole('group', { name: 'How many games should we read?' });
+  assert.equal(await group.getByRole('radio').count(), 3);
+  await page.waitForFunction(() => document.getElementById('depth').dataset.status === 'ready');
+  const times = await page.locator('[data-time]').allTextContents();
+  assert.deepEqual(times, ['~25 s', '~1 min', '~3 min']);
+  assert.match(await page.textContent('#depth-note'), /short test on this device/);
+  assert.equal(await group.getByRole('radio', { name: /Standard/ }).isChecked(), true);
+  await page.focus('input[value="standard"]');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.inputValue('input[value="deep"]:checked'), 'deep');
+  await page.reload();
+  assert.equal(await page.isChecked('input[value="deep"]'), true, 'the choice is remembered');
+  await page.context().close();
+});
+
+test('depth picker: while measuring, the cards say so and the choice still works', { skip }, async () => {
+  const page = await open('?state=measuring');
+  await waitState(page, 'measuring');
+  assert.equal(await page.getAttribute('#depth', 'data-status'), 'measuring');
+  assert.deepEqual(await page.locator('[data-time]').allTextContents(), ['Measuring', 'Measuring', 'Measuring']);
+  assert.match(await page.textContent('#depth-note'), /Measuring how fast/);
+  await page.check('input[value="quick"]', { force: true });
+  assert.equal(await page.isChecked('input[value="quick"]'), true);
+  await page.context().close();
+});
+
+test('depth picker: a slow device gets longer estimates; failing to measure says so', { skip }, async () => {
+  const slow = await open('?speed=40&device=slow');
+  await slow.waitForFunction(() => document.getElementById('depth').dataset.status === 'ready');
+  assert.deepEqual(await slow.locator('[data-time]').allTextContents(), ['~1 min', '~3 min', '~10 min']);
+  await slow.context().close();
+  const fail = await open('?speed=40&device=fail');
+  await fail.waitForFunction(() => document.getElementById('depth').dataset.status === 'failed');
+  assert.deepEqual(await fail.locator('[data-time]').allTextContents(), ['no estimate', 'no estimate', 'no estimate']);
+  assert.match(await fail.textContent('#depth-note'), /couldn.t time this device/);
+  // The run still works without an estimate.
+  await fail.fill('#username', 'sample_player');
+  await fail.press('#username', 'Enter');
+  await waitState(fail, 'importing');
+  await fail.context().close();
+});
+
+test('the chosen depth sets how many games are read, and progress explains the first report', { skip }, async () => {
+  const page = await open('?speed=60&depth=quick');
+  await page.fill('#username', 'sample_player');
+  await page.press('#username', 'Enter');
+  await waitState(page, 'importing');
+  assert.match(await page.textContent('#batch-text'), /first report (comes )?after 10 games/i);
+  await waitState(page, 'analysing');
+  assert.equal(await page.locator('#bar-mark').isVisible(), true);
+  await page.waitForFunction(() => document.getElementById('batch').dataset.reached === 'true');
+  assert.match(await page.textContent('#batch-text'), /First report ready, from 10 games/);
+  assert.match(await page.textContent('[data-out="analyse"]'), /of 20$/);
+  await waitState(page, 'done', 30000);
+  assert.match(await page.textContent('#result-meta'), /^20 games/);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
 });
 
 test('390 px: nothing overflows and touch targets are big enough', { skip }, async () => {

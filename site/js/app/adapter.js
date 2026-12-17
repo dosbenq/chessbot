@@ -33,6 +33,14 @@
 //       finding: {type, label, game, ply, san}
 //   ...then run() resolves.
 //
+// Before a run, the shell asks for the speed of this device so each analysis depth
+// can show a time estimate:
+//   const {msPerGame} = await adapter.calibrate({signal});
+// It times a small fixed-node search on the visitor's own device and scales it to
+// one whole game. It rejects with an AdapterError (code 'unavailable' when it
+// cannot measure, 'aborted' on abort); the shell then shows no estimates. The
+// shell reads at most ``limit`` games, set by the depth the visitor chose.
+//
 // An adapter may also offer now(): its own clock in ms, which the shell uses to
 // measure the rate of work for the time estimate (the mock runs on simulated
 // time). Without it the shell uses performance.now().

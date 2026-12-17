@@ -29,33 +29,6 @@
   padding: var(--space-8) var(--space-10) var(--space-12);
 }
 
-.top-in {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  height: var(--space-16);
-  padding: 0 var(--space-10);
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-right: auto;
-  color: var(--ink);
-  text-decoration: none;
-  border-radius: var(--radius-sm);
-}
-
-.brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
-
-.brand b {
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-tight);
-}
-
 .icon-btn {
   width: var(--control-height);
   padding: 0;
@@ -567,8 +540,7 @@
   }
 
   .copy { width: 100%; max-width: var(--copy-max); }
-  .top-in, .foot { padding-left: var(--space-5); padding-right: var(--space-5); }
-  .top-in { height: var(--space-12); }
+  .foot { padding-left: var(--space-5); padding-right: var(--space-5); }
 }
 
 @media (max-width: 520px) {
@@ -586,3 +558,137 @@
   .outcome-title-row { align-items: flex-start; }
   .outcome-mark { width: var(--space-8); height: var(--space-8); margin-top: var(--space-1); }
 }
+
+/* ------------------------------------------------------------ depth picker */
+
+.depth {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.depth legend { padding: 0; margin-bottom: var(--space-3); float: left; width: 100%; }
+.depth-options { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+
+.depth-opt { position: relative; display: block; cursor: pointer; }
+
+/* The real radio sits under the card, visually hidden but focusable, so arrow
+   keys, Space and screen readers all work as they do for any radio group. */
+.depth-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.depth-card {
+  display: grid;
+  gap: var(--space-1);
+  height: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  transition:
+    border-color var(--dur-hover) var(--ease-standard),
+    background-color var(--dur-hover) var(--ease-standard),
+    box-shadow var(--dur-hover) var(--ease-standard);
+}
+
+.depth-opt:hover .depth-card { background: var(--surface-hover); }
+.depth-radio:active + .depth-card { background: var(--surface-pressed); }
+
+.depth-radio:checked + .depth-card {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 var(--border-width) var(--accent);
+}
+
+.depth-radio:focus-visible + .depth-card {
+  outline: calc(var(--border-width) * 2) solid var(--focus);
+  outline-offset: calc(var(--border-width) * 2);
+}
+
+.depth-radio:disabled + .depth-card { opacity: 0.6; }
+.depth-opt:has(:disabled) { cursor: default; }
+
+.depth-name {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+.depth-games {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-muted);
+}
+
+.depth-time {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink);
+}
+
+.depth[data-status="measuring"] .depth-time,
+.depth[data-status="failed"] .depth-time { color: var(--ink-subtle); }
+
+.depth-note {
+  min-height: calc(var(--leading-xs) * 2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+  text-wrap: pretty;
+}
+
+/* ------------------------------------------------------- first-report note */
+
+.bar-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--border-width) * 2);
+  margin-left: calc(var(--border-width) * -1);
+  background: var(--surface);
+}
+
+.batch {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.batch-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  border: calc(var(--border-width) * 1.5) solid var(--ink-subtle);
+  transform: translateY(calc(var(--space-1) * -0.5));
+  transition: background-color var(--dur-hover) var(--ease-standard), border-color var(--dur-hover) var(--ease-standard);
+}
+
+.batch[data-reached="true"] { color: var(--ink); }
+.batch[data-reached="true"] .batch-dot { background: var(--accent); border-color: var(--accent); }
+
+@media (max-width: 520px) {
+  .depth-options { gap: var(--space-2); }
+  .depth-card { padding: var(--space-3); }
+  .depth-name { font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .depth-radio { min-height: var(--target-comfort); }
+}
+
+.depth { margin-top: var(--space-4); }

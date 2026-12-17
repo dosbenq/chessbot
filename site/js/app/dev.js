@@ -2,11 +2,15 @@
 // design review, screenshots and tests. index.html lists the parameters.
 //
 //   ?state=analysing     jump to a state (driven through the mock adapter, fast)
+//   ?depth=quick|standard|deep   preselect a depth;  ?device=slow|fail   the made-up device
 //   ?dev=1               a small bar of links to every state
 //
 // The username used here is made up.
 
-export const STATES = ['idle', 'typing', 'invalid', 'submitting', 'importing', 'analysing', 'done', 'unknown', 'empty', 'network', 'cancelled'];
+export const STATES = ['idle', 'typing', 'invalid', 'submitting', 'importing', 'analysing', 'done', 'unknown', 'empty', 'network', 'cancelled', 'measuring', 'deep', 'unmeasured'];
+
+/** More views for review. The body state is the one a view shares with another, so tests skip these. */
+export const EXTRA_STATES = ['firstbatch'];
 
 const NAME = 'sample_player';
 
@@ -35,6 +39,9 @@ export function devState(name, app) {
     case 'importing':
       go(NAME, { speed: 3, pause: { phase: 'fetch', at: 2 } });
       break;
+    case 'firstbatch': // the first games are being checked; the first report is not ready yet
+      go(NAME, { speed: 40, pause: { phase: 'analyse', at: 4.4 } });
+      break;
     case 'analysing':
       go(NAME, { speed: 40, pause: { phase: 'analyse', at: 38.4 } });
       break;
@@ -60,8 +67,22 @@ export function devState(name, app) {
         wait();
       });
       break;
+    case 'measuring': // the depth cards while the device is still being timed
+      app.calibrate({ ...app.ui.adapterOptions, pause: { phase: 'calibrate' } });
+      app.setState('measuring');
+      break;
+    case 'deep': // Deep chosen on a slow device: the longest estimate
+      app.depth.setValue('deep');
+      app.calibrate({ ...app.ui.adapterOptions, speed: 40, device: 'slow' });
+      app.setState('deep');
+      break;
+    case 'unmeasured': // the device could not be timed: no estimates
+      app.calibrate({ ...app.ui.adapterOptions, speed: 40, device: 'fail' });
+      app.setState('unmeasured');
+      break;
     case 'idle':
     default:
+      app.calibrate({ ...app.ui.adapterOptions, speed: 40 });
       if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
       app.setState('idle');
       break;
@@ -76,7 +97,7 @@ export function mountDevBar(current) {
   const title = document.createElement('b');
   title.textContent = 'States (mock)';
   bar.append(title);
-  for (const s of STATES) {
+  for (const s of [...STATES, ...EXTRA_STATES]) {
     const q = new URLSearchParams(location.search);
     q.set('state', s);
     const a = document.createElement('a');

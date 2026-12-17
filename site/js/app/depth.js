@@ -1,0 +1,81 @@
+// The analysis depth picker (#210, story CB-17): three presets, each with a time
+// estimate measured on the visitor's own device. The measuring is the adapter's
+// calibrate() (a small search, timed); this file turns its answer into words and
+// keeps the radio cards in step. The pure parts are checked in test/units.test.mjs.
+
+/** Presets. ``limit`` is how many games are read at most; the card shows the range. */
+export const PRESETS = {
+  quick: { id: 'quick', label: 'Quick', min: 10, limit: 20 },
+  standard: { id: 'standard', label: 'Standard', min: 25, limit: 50 },
+  deep: { id: 'deep', label: 'Deep', min: 100, limit: 200 },
+};
+
+export const DEFAULT_PRESET = 'standard';
+
+/** The first report is built from this many games; it sharpens as more finish. */
+export const FIRST_REPORT_GAMES = 10;
+
+/** Roughly how long the download takes, added to every estimate. */
+const FETCH_MS = 3000;
+
+/** Total time for ``limit`` games when one game takes ``msPerGame`` here. */
+export function estimateMs(limit, msPerGame) {
+  return FETCH_MS + limit * msPerGame;
+}
+
+/** "~20 s", "~1 min", "~4 min": coarse on purpose, an estimate is not a promise. */
+export function formatEstimate(ms) {
+  const s = ms / 1000;
+  if (s < 45) return `~${Math.max(10, Math.round(s / 5) * 5)} s`;
+  if (s < 90) return '~1 min';
+  if (s < 600) return `~${Math.round(s / 60)} min`;
+  return `~${Math.round(s / 300) * 5} min`;
+}
+
+/** The sentence under the cards, by calibration status. */
+export function noteFor(status, msPerGame) {
+  if (status === 'measuring') return 'Measuring how fast this device is\u2026';
+  if (status === 'failed') return 'We couldn\u2019t time this device, so there are no estimates. Every depth still works.';
+  const perGame = msPerGame >= 10000 ? `${Math.round(msPerGame / 1000)} s` : `${(msPerGame / 1000).toFixed(1)} s`;
+  return `Times come from a short test on this device: about ${perGame} a game. Your first report is ready after ${FIRST_REPORT_GAMES} games.`;
+}
+
+/**
+ * Wire the picker. ``root`` is the fieldset (data-status: measuring, ready, failed).
+ * Returns {value, setValue, setStatus(status, msPerGame), setDisabled(on), limit}.
+ */
+export function createDepthPicker(root, { initial = DEFAULT_PRESET, onChange = () => {} } = {}) {
+  const radios = [...root.querySelectorAll('input[name="depth"]')];
+  const note = root.querySelector('.depth-note');
+  let status = 'measuring';
+  let msPerGame = 0;
+
+  const api = {
+    get value() { return radios.find((r) => r.checked)?.value || DEFAULT_PRESET; },
+    get limit() { return PRESETS[api.value].limit; },
+    get msPerGame() { return status === 'ready' ? msPerGame : null; },
+    setValue(id) {
+      const r = radios.find((x) => x.value === id);
+      if (r) r.checked = true;
+    },
+    setDisabled(on) {
+      for (const r of radios) r.disabled = on;
+      root.disabled = on;
+    },
+    setStatus(next, ms = 0) {
+      status = next;
+      msPerGame = ms;
+      root.dataset.status = next;
+      for (const el of root.querySelectorAll('[data-time]')) {
+        const p = PRESETS[el.dataset.time];
+        el.textContent = next === 'ready' ? formatEstimate(estimateMs(p.limit, ms)) : next === 'failed' ? 'no estimate' : 'Measuring';
+      }
+      note.textContent = noteFor(next, ms);
+    },
+  };
+
+  api.setValue(initial);
+  api.setStatus('measuring');
+  for (const r of radios) r.addEventListener('change', () => onChange(api.value));
+  return api;
+}
