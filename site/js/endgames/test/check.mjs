@@ -126,13 +126,15 @@ if (haveEngine) {
     const start = await page.evaluate(() => window.eg.board.fen());
     await play(page, 'd6e5'); // steps back to the fifth rank and lets the draw in
     assert.equal(await page.evaluate(() => window.eg.slipped), true);
-    assert.match(await text(page, '#status-head'), /gave something away/);
-    await page.click('#btn-hint');
-    await page.waitForFunction(() => document.querySelector('#status-head').textContent.includes('engine'));
-    assert.match(await text(page, '#status-sub'), /shown on the board/);
-    assert.ok(await page.locator('.cb-marks *').count() > 0, 'an arrow is drawn');
+    // King and pawn against king: the exact result is known, so the move ends the try at once.
+    assert.equal(await text(page, '#status-head'), 'Not this time.');
+    assert.match(await text(page, '#status-sub'), /gave the win away/);
     await page.click('#btn-back');
     assert.equal(await page.evaluate(() => window.eg.board.fen()), start);
+    await page.click('#btn-hint');
+    await page.waitForFunction(() => /move/.test(document.querySelector('#status-head').textContent) && !/thought/.test(document.querySelector('#status-head').textContent));
+    assert.match(await text(page, '#status-sub'), /shown on the board/);
+    assert.ok(await page.locator('.cb-marks *').count() > 0, 'an arrow is drawn');
     assert.equal(await page.evaluate(() => window.eg.attempt.played), 0);
     assert.deepEqual(problems, []);
     await ctx.close();

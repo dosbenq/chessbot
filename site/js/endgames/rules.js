@@ -8,9 +8,14 @@
 //            within `moves` of your moves; losing the pawn first ends the try.
 //   draw     hold the draw: a draw by rule (stalemate, bare kings, three-fold repetition,
 //            fifty moves) or `moves` of your moves with nothing lost; losing material or
-//            letting a pawn promote ends the try.
+//            letting a pawn promote ends the try. A new queen that can be taken at once does
+//            not end it: the try goes on until the player's next move.
+//
+// In a king and pawn against king position the exact result is known (kpk.js), so a move that
+// throws the win away, or loses the draw, ends the try whatever the engine happens to play.
 
 import { Chess } from '../../vendor/chess.js/chess.js';
+import { kpkResult } from './kpk.js';
 
 export const GOALS = ['mate', 'promote', 'draw'];
 export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -40,7 +45,7 @@ export function startAttempt({ fen, goal, moves }) {
   const me = chess.turn();
   return {
     goal, moves, me, fen,
-    start: { me: tally(chess, me), them: tally(chess, OTHER[me]) },
+    start: { me: tally(chess, me), them: tally(chess, OTHER[me]), exact: kpkResult(chess) },
     played: 0, // the player's moves so far
   };
 }
@@ -85,8 +90,22 @@ export function judge(chess, attempt) {
       : { state: 'fail', kind: 'drawn', why: `${reason} The goal was ${goal === 'mate' ? 'mate' : 'a promotion'}.` };
   }
 
+  // King and pawn against king: the exact result must not get worse for the player.
+  const exactNow = start.exact ? kpkResult(chess) : null;
+  if (exactNow) {
+    const winFor = (r) => r.wins && r.owner === me; // the player wins
+    const lossFor = (r) => r.wins && r.owner !== me; // the player loses
+    if (goal === 'draw' ? (!lossFor(start.exact) && lossFor(exactNow)) : (winFor(start.exact) && !winFor(exactNow))) {
+      return goal === 'draw'
+        ? { state: 'fail', kind: 'result', why: 'That move lost the draw: with best play the pawn now promotes.' }
+        : { state: 'fail', kind: 'result', why: 'That move gave the win away: with best play the game is now a draw.' };
+    }
+  }
+
   if (goal === 'draw') {
     if (theirs.pieces > start.them.pieces) {
+      // A new queen (or rook...) that can be taken at once: the try goes on until the player moves.
+      if (chess.turn() === me && takesBack(chess, me, start.them.pieces)) return { state: 'playing', left };
       return { state: 'fail', kind: 'promoted', why: 'A pawn promoted, so the draw is gone.' };
     }
     if (mine.total < start.me.total) {
@@ -125,6 +144,18 @@ export function judge(chess, attempt) {
     return { state: 'fail', kind: 'moves', why: `Out of moves: ${plural(moves, 'move')} to give mate.` };
   }
   return { state: 'playing', left };
+}
+
+/** Can the player capture something and leave the opponent with no more than `pieces` of piece value? */
+function takesBack(chess, me, pieces) {
+  for (const m of chess.moves({ verbose: true })) {
+    if (!m.captured) continue;
+    chess.move(m);
+    const left = tally(chess, OTHER[me]).pieces;
+    chess.undo();
+    if (left <= pieces) return true;
+  }
+  return false;
 }
 
 /** Can the player take the opponent's last piece (or pawn) right now and be left with a rook or more? */

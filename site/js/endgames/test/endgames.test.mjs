@@ -11,6 +11,7 @@ import { curriculum, allLessons, findLesson, nextLesson, positionIds } from '../
 import { Progress, memoryStorage, parse, PROGRESS_KEY } from '../progress.js';
 import { classify, readPieces, isPassed, ownEndgames, sampleItems, itemFrom } from '../own.js';
 import { courseSummary } from '../summary.js';
+import { kpkTable, kpkResult, movesKeeping } from '../kpk.js';
 
 /** Play moves (SAN) for both sides from a position and judge after each; the player is the side to move. */
 function run(fen, goal, moves, sans) {
@@ -266,4 +267,115 @@ test('courseSummary puts finished lessons last and copes with a missing course',
   assert.equal(typeof empty.headline, 'string');
   const clean = courseSummary({ version: 1, report: { player: {}, positions: [] }, games: [] }, { storage: memoryStorage() });
   assert.match(clean.headline, /No endgame mistakes/);
+});
+
+// ------------------------------------------------------------------ review fixes
+
+test('draw: a new queen that can be taken at once does not end the try (np-1: Nd3+ Kc3 Nf2 d1=Q Nxd1)', () => {
+  const fen = '8/8/5K2/8/8/8/1k1p4/4N3 w - - 0 1';
+  const mid = run(fen, 'draw', 14, ['Nd3+', 'Kc3', 'Nf2', 'd1=Q']);
+  assert.equal(mid.state, 'playing'); // the knight can take the queen
+  const done = run(fen, 'draw', 14, ['Nd3+', 'Kc3', 'Nf2', 'd1=Q', 'Nxd1']);
+  assert.deepEqual([done.state, done.kind], ['success', 'draw']); // king and knight against king: nobody can mate
+  // ... but a queen that cannot be taken, or a move that leaves it, still ends the try
+  const left = run(fen, 'draw', 14, ['Nd3+', 'Kc3', 'Nf2', 'd1=Q', 'Kg5']);
+  assert.deepEqual([left.state, left.kind], ['fail', 'promoted']);
+  const gone = run(fen, 'draw', 14, ['Ng2', 'd1=Q']);
+  assert.deepEqual([gone.state, gone.kind], ['fail', 'promoted']);
+});
+
+test('draw: np-2, taking the pawn with the knight is a draw', () => {
+  assert.equal(run('3K4/8/8/8/8/p1N5/8/k7 w - - 0 1', 'draw', 14, ['Nb5', 'Kb2', 'Nxa3']).state, 'success');
+});
+
+test('kpk: the exact table agrees with the checker and with known positions', () => {
+  const t = kpkTable();
+  let won = 0;
+  for (const v of t) won += v;
+  assert.equal(won, 222558); // the same count as kpk_table() in scripts/check_endgames.py
+  const res = (fen) => kpkResult(new Chess(fen));
+  assert.deepEqual(res('3k4/8/3K4/3P4/8/8/8/8 w - - 0 1'), { owner: 'w', wins: true });
+  assert.deepEqual(res('3k4/8/3K4/3P4/8/8/8/8 b - - 0 1'), { owner: 'w', wins: true });
+  assert.equal(res('3k4/8/8/3PK3/8/8/8/8 b - - 0 1').wins, false); // the opposition is Black's
+  assert.equal(res('8/8/4k3/8/4PK2/8/8/8 b - - 0 1').wins, false);
+  assert.equal(res('8/8/8/8/8/8/8/k1K5 w - - 0 1'), null); // no pawn
+  assert.equal(res('4k3/8/8/8/8/8/4R3/4K3 w - - 0 1'), null); // not a pawn
+});
+
+test('kpk: a rook pawn with its king on b6 is a draw against the corner king, either side to move', () => {
+  assert.equal(kpkResult(new Chess('k7/8/1K6/P7/8/8/8/8 w - - 0 1')).wins, false);
+  assert.equal(kpkResult(new Chess('k7/8/1K6/P7/8/8/8/8 b - - 0 1')).wins, false);
+});
+
+test('kpk: every key square of a pawn on the fifth rank wins, except for a rook pawn', () => {
+  const files = 'abcdefgh';
+  for (let f = 0; f < 8; f++) {
+    let bad = 0;
+    for (const kf of [f - 1, f, f + 1]) {
+      if (kf < 0 || kf > 7) continue;
+      for (let bf = 0; bf < 8; bf++) for (let br = 0; br < 8; br++) {
+        const wk = files[kf] + '6';
+        const bk = files[bf] + (br + 1);
+        const pawn = files[f] + '5';
+        if (bk === pawn || bk === wk || Math.abs(bf - kf) <= 1 && Math.abs(br - 5) <= 1) continue;
+        for (const turn of ['w', 'b']) {
+          if (turn === 'w' && br === 5 && Math.abs(bf - f) === 1) continue; // the pawn would be giving check: not a legal position
+          const c = new Chess();
+          c.clear();
+          c.put({ type: 'p', color: 'w' }, pawn); c.put({ type: 'k', color: 'w' }, wk); c.put({ type: 'k', color: 'b' }, bk);
+          const fen = c.fen().replace(' w ', ` ${turn} `);
+          let r;
+          try { r = kpkResult(new Chess(fen)); } catch { continue; } // an illegal position (a king in check on the wrong turn)
+          if (!r.wins) bad += 1;
+        }
+      }
+    }
+    if (f === 0 || f === 7) assert.ok(bad > 0, `rook pawn ${files[f]}`);
+    else assert.equal(bad, 0, `pawn on ${files[f]}5`);
+  }
+});
+
+test('opposition lessons: losing first moves end the try, the only drawing move holds (op-2, op-3)', () => {
+  const op3 = '8/8/8/4k3/8/3K4/3P4/8 b - - 0 1';
+  const op2 = '8/8/4k3/8/4PK2/8/8/8 b - - 0 1';
+  for (const san of ['Kd6', 'Kf6', 'Ke6', 'Kf5', 'Kf4']) {
+    const v = run(op3, 'draw', 12, [san]);
+    assert.deepEqual([v.state, v.kind], ['fail', 'result'], `op-3 ${san}`);
+  }
+  assert.equal(run(op3, 'draw', 12, ['Kd5']).state, 'playing');
+  for (const san of ['Kd6', 'Kf7', 'Ke7', 'Kd7']) {
+    const v = run(op2, 'draw', 12, [san]);
+    assert.deepEqual([v.state, v.kind], ['fail', 'result'], `op-2 ${san}`);
+  }
+  assert.equal(run(op2, 'draw', 12, ['Kf6']).state, 'playing');
+  assert.match(run(op3, 'draw', 12, ['Kd6']).why, /lost the draw/);
+  // the hint shows a move that keeps the result
+  for (const [fen, only] of [[op3, 'Kd5'], [op2, 'Kf6']]) {
+    const c = new Chess(fen);
+    const keep = movesKeeping(c, kpkResult(c)).map((m) => m.san);
+    assert.deepEqual(keep, [only]);
+  }
+});
+
+test('opposition lessons: a win thrown away ends the try (op-1)', () => {
+  const op1 = '3k4/8/3K4/3P4/8/8/8/8 w - - 0 1';
+  for (const san of ['Ke5', 'Kc5']) {
+    const v = run(op1, 'promote', 15, [san]);
+    assert.deepEqual([v.state, v.kind], ['fail', 'result'], san);
+    assert.match(v.why, /gave the win away/);
+  }
+  for (const san of ['Kc6', 'Ke6']) assert.equal(run(op1, 'promote', 15, [san]).state, 'playing', san);
+});
+
+test('courseSummary names the lesson with the most flagged moves, finished or not, with its count', () => {
+  const rook = (ply) => record({ ply, fen: `4k3/8/r7/3KP3/8/8/8/6R1 b - - 5 ${ply}`, color: 'black', move: 'a6c6', best: 'e8f7', san: 'Rc6' });
+  const pawn = (ply) => record({ ply });
+  const results = { version: 1, report: { player: {}, positions: [] }, games: [{ index: 0, color: 'black', pgn: '', records: [rook(60), rook(62), rook(64), pawn(80), pawn(82)] }] };
+  const store = memoryStorage();
+  const p = new Progress(store, positionIds());
+  for (const pos of findLesson('philidor').positions) p.solve(pos.id); // the lesson with most is finished
+  const s = courseSummary(results, { storage: store });
+  assert.match(s.headline, /5 flagged endgame moves, 3 of them in the lesson \u201cThe Philidor/);
+  assert.equal(s.steps.at(-1).id, 'endgames-philidor'); // finished lessons still go last
+  assert.doesNotMatch(s.headline, /most of them/);
 });

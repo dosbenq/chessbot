@@ -59,10 +59,12 @@ export function courseSummary(results, options = {}) {
   } else if (!own.length) {
     headline = 'No endgame mistakes were flagged in your games, so the course goes in teaching order.';
   } else {
-    const top = rows.find((r) => r.n);
+    // The lesson with the most matched moves, finished or not; ties go to the earlier lesson.
+    let top = null;
+    for (const r of rows) if (r.n && (!top || r.n > top.n || (r.n === top.n && r.l.index < top.l.index))) top = r;
     const general = own.filter((it) => !it.lesson).length;
     headline = `Your games have ${plural(own.length, 'flagged endgame move')}`
-      + (top ? `, most of them in the lesson \u201c${top.l.title}\u201d` : '')
+      + (top ? `, ${top.n === own.length ? 'all' : top.n} of them in the lesson \u201c${top.l.title}\u201d` : '')
       + (general && !top ? ', none that fit a lesson yet' : '') + '.';
   }
   return { ...base, headline, steps };

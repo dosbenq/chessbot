@@ -125,12 +125,12 @@
           "idea": "Kings face each other with one square between them. The side that does not have to move holds the opposition.",
           "text": [
             "When the two kings stand on the same file with exactly one square between them, the player who has to move must step aside. So you want the move to be the other player's.",
-            "In the first position the winning side keeps the king on the sixth rank, beside the black king; stepping back to the fifth rank lets the draw back in. In the other two, the defender has exactly one drawing move: take the opposition."
+            "In the first position the winning side keeps the king on the sixth rank and steps sideways to c6 or e6; stepping back to the fifth rank lets the draw back in. In the other two, the defender has exactly one drawing move: take the opposition."
           ],
           "positions": [
             {
               "id": "op-1",
-              "title": "Get in front of the pawn",
+              "title": "Stay on the sixth rank",
               "fen": "3k4/8/3K4/3P4/8/8/8/8 w - - 0 1",
               "goal": "promote",
               "moves": 15,
@@ -160,7 +160,7 @@
           "minutes": 6,
           "idea": "Every pawn has squares in front of it; if your king reaches one of them the pawn cannot be stopped.",
           "text": [
-            "For a pawn on its fifth rank, the key squares are the three squares on the sixth rank next to it and in front of it. If the stronger king gets to one of them, the pawn promotes whoever has the move.",
+            "For a pawn on its fifth rank that is not a rook\u2019s pawn, the key squares are the three squares on the sixth rank beside it and in front of it. If the stronger king gets to one of them, the pawn promotes whoever has the move. A rook\u2019s pawn is different: with the pawn on a5 and the king on b6, the game is still a draw if the defending king sits in the corner on a8.",
             "In both positions the win depends on reaching or keeping a key square. Some king moves throw it away."
           ],
           "positions": [
@@ -170,7 +170,7 @@
               "fen": "4k3/8/8/4KP2/8/8/8/8 w - - 0 1",
               "goal": "promote",
               "moves": 15,
-              "hint": "Go forward and sideways to a square on the sixth rank next to the pawn's file."
+              "hint": "Go forward to a sixth-rank square beside or in front of the pawn."
             },
             {
               "id": "ks-2",
@@ -223,7 +223,7 @@
           "minutes": 8,
           "idea": "With the pawn on its seventh rank, your king in front of it and the enemy king cut off, build a bridge with the rook.",
           "text": [
-            "Your king stands on the queening square, the pawn on the seventh, and the enemy king is cut off by at least one file. The king cannot leave without letting the rook check it from behind.",
+            "Your king stands on the queening square and the pawn on the seventh. The enemy king must be cut off from the pawn by at least one file: if it is not yet, a check along a file with your rook cuts it off first. Then your king cannot leave without letting the enemy rook check it from behind.",
             "The cure is a bridge: put your rook on the fourth rank, step the king out, and when the checks come, block them with the rook."
           ],
           "positions": [
@@ -241,7 +241,7 @@
               "fen": "1K1k4/1P6/8/8/8/8/r7/5R2 w - - 0 1",
               "goal": "promote",
               "moves": 30,
-              "hint": "The same bridge, mirrored: get the rook to the fourth rank before you walk the king out."
+              "hint": "Cut the black king off first with a rook check along the d-file, then get the rook to the fourth rank before you walk the king out."
             }
           ]
         },
@@ -370,8 +370,8 @@
           "minutes": 6,
           "idea": "A knight stops a far-advanced pawn only from the right square. Look for the one move that covers the queening path.",
           "text": [
-            "A knight is slow. When the pawn is close to promotion, only one move may stop it, and it is often a check or an attack on the pawn rather than a move that blocks it.",
-            "In each position below, the engine finds exactly one first move that keeps the draw. Find it."
+            "A knight is slow. When the pawn is close to promotion, only a few moves may stop it, and they are often a check or an attack on the pawn rather than a move that blocks it.",
+            "In the first position only one first move keeps the draw; in the second there are two. Find one."
           ],
           "positions": [
             {
@@ -388,7 +388,7 @@
               "fen": "3K4/8/8/8/8/p1N5/8/k7 w - - 0 1",
               "goal": "draw",
               "moves": 14,
-              "hint": "Look for the knight move that attacks the pawn."
+              "hint": "Two knight moves keep the draw. Both can reach c3 next, and from c3 the knight attacks a2."
             }
           ]
         }

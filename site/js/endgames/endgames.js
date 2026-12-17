@@ -14,6 +14,7 @@ import { readResults, sourceNote } from '../plan/stored.js';
 import { loadEngine } from '../play/engine.js';
 import { curriculum, allLessons, findLesson, nextLesson, positionIds } from './curriculum.js';
 import { Progress, browserStorage } from './progress.js';
+import { movesKeeping } from './kpk.js';
 import { startAttempt, judge, goalSentence, goalLabel, isSlip, scoreOf, sideOf } from './rules.js';
 import { ownEndgames, sampleItems, squares } from './own.js';
 
@@ -404,9 +405,18 @@ async function onHint() {
   if (token !== S.token) return;
   $('#btn-hint').disabled = false;
   if (!best || best.uci === '0000') { say('No hint here.', 'There is no move to show.', 'hint'); return; }
-  const m = split(best.uci);
+  let uci = best.uci;
+  let who = 'The engine\u2019s move.';
+  // King and pawn against king: show a move that keeps the exact result, the engine's own when it does.
+  const exact = S.attempt.start.exact;
+  if (exact && S.board.chess.turn() === S.attempt.me) {
+    const keep = movesKeeping(S.board.chess, exact)
+      .map((k) => k.from + k.to + (k.promotion || ''));
+    if (keep.length && !keep.includes(uci)) { uci = keep[0]; who = 'A move that keeps the result.'; }
+  }
+  const m = split(uci);
   S.marks.add({ from: m.from, to: m.to, color: 'green' });
-  say('The engine\u2019s move.', `${sanOf(fen, best.uci)} is shown on the board.`, 'hint');
+  say(who, `${sanOf(fen, uci)} is shown on the board.`, 'hint');
 }
 
 // ------------------------------------------------------------------ own mistakes

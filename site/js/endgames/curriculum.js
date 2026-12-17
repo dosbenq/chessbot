@@ -5,6 +5,9 @@
 // (the page, the course summary, the tests) can use it as a plain value. In a browser the file is
 // fetched from next to the site; in Node it is read from disk.
 
+// Note for whoever adds a data file: .gitignore has a rule for `data/`, so a new file under
+// site/data/endgames/ is silently left out of a commit unless it is added with `git add -f`
+// (lessons.json and sample-own.json are already tracked; see issue #256).
 const FILE = new URL('../../data/endgames/lessons.json', import.meta.url);
 
 async function read() {
