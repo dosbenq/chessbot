@@ -38,7 +38,7 @@ function cleanStep(s) {
   if (!str(s.id) || !str(s.title) || !str(s.href)) return null;
   const minutes = Number.isFinite(+s.minutes) && +s.minutes > 0 ? clamp(Math.round(+s.minutes), 1, 60) : 10;
   const priority = Number.isFinite(+s.priority) ? +s.priority : 99;
-  return { id: s.id, title: s.title, why: typeof s.why === 'string' ? s.why : '', href: s.href, minutes, priority, doneKey: str(s.doneKey) ? s.doneKey : null };
+  return { id: s.id, title: s.title, why: typeof s.why === 'string' ? s.why : '', href: s.href, minutes, priority, doneKey: str(s.doneKey) ? s.doneKey : null, done: s.done === true };
 }
 
 /** A course summary as the path uses it, or null when it is not one. */
@@ -204,8 +204,9 @@ export function buildPath({ report, results = null, summaries = {}, pace = DEFAU
   return { stages, steps: stages.flatMap((s) => s.steps), sessions, weeks, losses, pace };
 }
 
-/** True when a step's own page says it is done: ``doneKey`` names a localStorage key with a truthy value. */
+/** True when a step's own page says it is done: the summary set ``done: true``, or ``doneKey`` names a localStorage key with a truthy value. */
 export function externallyDone(step, storage) {
+  if (step.done === true) return true;
   if (!step.doneKey || !storage) return false;
   try {
     const v = storage.getItem(step.doneKey);

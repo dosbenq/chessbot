@@ -138,6 +138,16 @@ test('a step is also done when its own page says so (doneKey), otherwise by tick
   assert.equal(externallyDone(sum.steps[1], st), false);
 });
 
+test('a step the summary reports as done is done without a tick or a key', () => {
+  const sum = cleanSummary({ steps: [{ id: 'a', title: 'A', href: 'a.html', done: true }, { id: 'b', title: 'B', href: 'b.html', done: 'yes' }, { id: 'c', title: 'C', href: 'c.html' }] }, 'endgames');
+  const p = buildPath({ report: SAMPLE, summaries: { endgames: sum } });
+  const d = doneSet(p, new Set(), memoryStorage());
+  assert.ok(d.has('endgames:a'));
+  assert.ok(!d.has('endgames:b') && !d.has('endgames:c'));
+  assert.equal(count(p.steps.filter((s) => s.stage === 'endgames'), d).done, 1);
+  assert.ok(doneSet(p, new Set(['endgames:c']), null).has('endgames:c'));
+});
+
 test('newer results are noticed once, with how many more games', () => {
   const r = storedResults();
   const snap = { savedAt: '2026-12-10T00:00:00Z', games: 3 };
