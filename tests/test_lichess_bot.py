@@ -792,6 +792,61 @@ def test_warm_up_measures_speed_before_the_first_move():
         proc.stop()
 
 
+# ---------------------------------------------------------------- Lichess mode (ClockSearch, Threads)
+@needs_core
+def test_setup_options_are_off_unless_asked_for():
+    plain = EngineSetup()
+    try:
+        assert "ClockSearch" not in plain.options and "Threads" not in plain.options
+        assert plain.new_engine().warm_up  # the speed measurement of the node budget
+    finally:
+        plain.cleanup()
+    on = EngineSetup(clock_search=True, threads=3)
+    try:
+        assert on.options["ClockSearch"] is True and on.options["Threads"] == 3
+        assert not on.new_engine().warm_up  # nothing to measure when the core reads the clock
+    finally:
+        on.cleanup()
+    one = EngineSetup(clock_search=True)
+    try:
+        assert one.options["ClockSearch"] is True and "Threads" not in one.options
+    finally:
+        one.cleanup()
+
+
+@needs_core
+@pytest.mark.parametrize("kwargs", [{"threads": 2}, {"threads": 0, "clock_search": True},
+                                    {"threads": 17, "clock_search": True}])
+def test_setup_refuses_threads_without_clock_search_or_out_of_range(kwargs):
+    with pytest.raises(EngineError, match="--threads"):
+        EngineSetup(**kwargs)
+
+
+@pytest.mark.parametrize("args", [["--threads", "4"], ["--threads", "0", "--clock-search"],
+                                  ["--threads", "99", "--clock-search"]])
+def test_cli_refuses_a_bad_threads_flag_before_doing_anything(fake, args, capsys):
+    assert run_cli(fake, "run", *args) == 2
+    assert "--threads" in capsys.readouterr().err
+    assert fake.paths("POST", "/accept") == []
+
+
+@needs_core
+@pytest.mark.parametrize("threads", [1, 3])
+def test_clock_search_game_sends_the_real_clock_and_no_node_budget(threads):
+    setup = EngineSetup(clock_search=True, threads=threads, move_overhead_ms=100)
+    proc = setup.new_engine()
+    try:
+        proc.start()
+        started = time.monotonic()
+        move = proc.best_move([], 3000, 3000, 100, 100)
+        assert time.monotonic() - started < 3.0
+        assert move in {m.uci() for m in chess.Board().legal_moves}
+        assert proc.go_log == ["go wtime 3000 btime 3000 winc 100 binc 100"]  # no nodes, no warm-up
+    finally:
+        proc.stop()
+        setup.cleanup()
+
+
 # ---------------------------------------------------------------- secrets
 def test_token_is_never_shown():
     token = Token(SECRET)

@@ -18,7 +18,7 @@ from chessbot.lichess.client import (
     StreamDropped,
     load_token,
 )
-from chessbot.lichess.engine import EngineError, EngineSetup
+from chessbot.lichess.engine import MAX_THREADS, EngineError, EngineSetup
 
 log = logging.getLogger("chessbot.lichess")
 UPGRADE_FLAG = "--upgrade-account-permanently"
@@ -56,7 +56,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--move-overhead-ms", type=int, default=300, help="milliseconds kept back per move for network delay (default 300)")
     run.add_argument("--max-games", type=int, default=1, help="games at the same time (default 1)")
     run.add_argument("--speeds", default=",".join(DEFAULT_SPEEDS),
-                     help="comma list of speeds to accept: bullet,blitz,rapid (default), also classical, ultraBullet")
+                     help="comma list of speeds to accept: bullet,blitz,rapid (default), also classical, ultraBullet. "
+                          "Without --clock-search the engine plans a node budget from a speed measurement, which is "
+                          "the weaker choice on a bullet clock: use --speeds blitz,rapid to decline bullet")
+    run.add_argument("--clock-search", action="store_true",
+                     help="Lichess mode: the core searches against the real clock (ClockSearch) instead of a node budget. "
+                          "Off by default; never used for any measurement (AGENTS.md)")
+    run.add_argument("--threads", type=int, default=1, metavar="N",
+                     help="Lichess mode: search threads (the core's Threads option, 1 to 16; default 1). Needs --clock-search")
     run.add_argument("--no-rated", action="store_true", help="decline rated challenges")
     run.add_argument("--no-casual", action="store_true", help="decline casual challenges")
     run.add_argument("--no-bots", action="store_true", help="decline challenges from bots")
@@ -147,7 +154,11 @@ def cmd_run(args, client: Client) -> int:
     if not speeds or not set(speeds) <= valid:
         print("error: --speeds takes a comma list of " + ", ".join(sorted(valid)), file=sys.stderr)
         return 2
-    setup = EngineSetup(binary=args.core, eval_file=args.eval_file, move_overhead_ms=args.move_overhead_ms)
+    if not 1 <= args.threads <= MAX_THREADS or (args.threads > 1 and not args.clock_search):
+        print(f"error: --threads takes 1 to {MAX_THREADS}, and above 1 needs --clock-search", file=sys.stderr)
+        return 2
+    setup = EngineSetup(binary=args.core, eval_file=args.eval_file, move_overhead_ms=args.move_overhead_ms,
+                        clock_search=args.clock_search, threads=args.threads)
     try:
         policy = Policy(speeds=speeds, accept_rated=not args.no_rated, accept_casual=not args.no_casual,
                         accept_bots=not args.no_bots, accept_humans=not args.no_humans, max_games=args.max_games)
