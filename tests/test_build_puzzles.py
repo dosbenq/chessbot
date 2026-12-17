@@ -199,3 +199,24 @@ def test_sample_file_is_well_formed_and_every_line_is_legal():
             assert chess.Move.from_uci(o["best"]) in board.legal_moves
             assert chess.Move.from_uci(o["played"]) in board.legal_moves
             assert o["best"] != o["played"]
+
+
+def test_default_range_covers_bands_600_to_2800():
+    assert (bp.MIN_RATING, bp.MAX_RATING) == (600, 2800)
+    lines = [HEADER] + [row(f"r{r}", "fork", rating=r) for r in (599, 600, 1450, 2799, 2800, 2801)]
+    chosen, _ = bp.select(rows(*lines[1:]))
+    assert sorted(p["rating"] for p in chosen["missed_tactic"]) == [600, 1450, 2799, 2800]
+
+
+def test_files_over_the_size_budget_fail(tmp_path, capsys):
+    src = tmp_path / "db.csv"
+    src.write_text("\n".join([HEADER, row("f1", "fork")]) + "\n")
+    assert bp.main([str(src), "--out", str(tmp_path / "ok")]) == 0
+    assert bp.main([str(src), "--out", str(tmp_path / "big"), "--budget-bytes", "10"]) == 1
+    assert "over budget" in capsys.readouterr().err
+
+
+def test_built_files_in_the_site_stay_within_the_budget():
+    built = Path(__file__).resolve().parents[1] / "site" / "data" / "puzzles"
+    if built.is_dir():
+        assert sum(p.stat().st_size for p in built.glob("*.json")) <= bp.BUDGET_BYTES

@@ -82,6 +82,17 @@
 
 .pz-pick { display: grid; gap: var(--space-4); }
 .pz-pick-block { display: grid; gap: var(--space-2); justify-items: start; }
+.pz-pick-block[hidden] { display: none; }
+
+.pz-band-row { display: inline-flex; align-items: center; gap: var(--space-3); }
+.pz-band-range {
+  min-width: 9ch;
+  text-align: center;
+  font-size: var(--text-lg, 1.125rem);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.pz-band-note { margin: 0; max-width: 46ch; color: var(--ink-muted, var(--ink)); text-wrap: pretty; }
 
 #pick-gap {
   display: flex;

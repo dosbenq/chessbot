@@ -25,9 +25,9 @@ python -m http.server -d site 8000        # ES modules need http, not file://
 |---|---|
 | `gap` | `hung_piece`, `missed_tactic`, `king_safety`, `threw_away_win`, `opening_trouble`, `time_trouble` (default `hung_piece`) |
 | `source` | `own` (your flagged moves) or `lichess`; default `own` when the gap has any |
-| `band` | your rating band, default 1450; Lichess puzzles are ordered by distance from it |
+| `band` | override the rating the band starts at (normally taken from your stored results, else 1450) |
 | `n` | start at the n-th puzzle (the page keeps `gap`, `source` and `n` in the address) |
-| `data=puzzles` | read the built files in `site/data/puzzles/` instead of the sample |
+| `data=sample` | use the small composed sample instead of the built files in `site/data/puzzles/` (the built files are used by default when present; without them the sample is used) |
 | `theme`, `board`, `motion` | as on the other pages |
 
 How a puzzle plays:
@@ -64,11 +64,16 @@ uv run python scripts/build_puzzles.py lichess_db_puzzle.csv --out site/data/puz
 zstdcat lichess_db_puzzle.csv.zst | uv run python scripts/build_puzzles.py - --out site/data/puzzles
 ```
 
-It writes `puzzles-<gap>.json` for the six gaps into the folder (`site/data/` is
-git-ignored, so the built files are not committed) and prints how many rows it left
-out and why. Options: `--min-rating` (800), `--max-rating` (2200), `--band-width` (200),
-`--per-band` (12), `--min-popularity` (80), `--min-plays` (100). Then open the page with
-`&data=puzzles`. The same input always gives the same files.
+It writes `puzzles-<gap>.json` for the six gaps into the folder and prints how many rows it left
+out and why. Options: `--min-rating` (600), `--max-rating` (2800), `--band-width` (200),
+`--per-band` (20), `--budget-bytes` (2000000; the script fails when the files are larger), `--min-popularity` (80), `--min-plays` (100). The page then uses the files by default. The same input always gives the same files.
+
+`site/data/` is git-ignored (see #256), so commit the built files with `git add -f`,
+as the sample is tracked, or the site keeps serving only the small 800 to 1500 sample:
+
+```sh
+git add -f site/data/puzzles/*.json
+```
 
 ### Which puzzles a gap gets
 
@@ -118,3 +123,24 @@ NODE_PATH="$(npm root -g)" node site/js/puzzles/test/shots.mjs                  
 
 Wiring into other pages and the shared header, the new piece set (CB-24), real
 rating-band data, and using the engine to accept other good moves in own-mistake puzzles.
+
+
+## Your level (#240)
+
+* **Band:** from your rating (`report.player.rating` in the stored results; else the
+  average of your own side's `WhiteElo`/`BlackElo` in the stored game headers; else
+  1450) up 300. The target starts at the bottom, goes up 50 after a puzzle solved
+  clean and down 50 after two misses in a row (a wrong move, a hint or a shown move
+  is a miss), staying inside the band. Lichess puzzles only; the rest of the set is
+  chosen again for the new target after each puzzle. `band.js`.
+* **Easier / Harder** moves the whole band by 100 (at most 800 either way). It is
+  shown for Lichess puzzles only: positions from your own games are ranked by how hard
+  they are, which the control does not change. The nudge and the climb are kept in `localStorage` (`gf-puzzle-nudge`, `gf-puzzle-climb`).
+* **Floor:** no puzzle more than 400 below the band's bottom is shown; an easier nudge
+  lowers the band and so the floor with it. A visitor with no rating gets no floor (the
+  default band is only a guess). The count next to each gap is the number in range. With no built files the small sample may
+  have nothing in range, and the page says so.
+* **Your games:** ranked and labelled by `rank.js` from what was checked: length of
+  how soon the engine's line pays off (the first ply at which the mover is ahead in
+  material or mates; never within the line counts as hardest), whether its move is a
+  capture or check, and the size of the swing. "Quick check" or "Harder"; quick checks first up to 1600, harder first above.

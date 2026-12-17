@@ -8,6 +8,10 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from '../../app/test/server.mjs';
+import { storedResults } from '../../plan/test/fixture.mjs';
+
+const KEY = 'gapfinder.results.v1';
+const withRating = (rating) => { const r = storedResults(); r.report.player.rating = rating; return r; };
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'puzzles-shots');
@@ -29,6 +33,11 @@ const SCENES = {
     act: async (page) => { await page.click('#btn-hint'); await page.waitForTimeout(400); },
   },
   '-empty': { query: 'gap=king_safety&source=own', empty: true },
+  // The band from the stored rating (#240): a 1000 player, and a 2000 player whose own positions lead with the harder ones.
+  '-rated1000': { query: 'gap=missed_tactic&source=lichess', rating: 1000 },
+  '-rated1000-own': { query: 'gap=hung_piece&source=own', rating: 1000 },
+  '-rated2000-own': { query: 'gap=missed_tactic&source=own', rating: 2000 },
+  '-rated2000': { query: 'gap=missed_tactic&source=lichess', rating: 2000, empty: true },
 };
 const only = process.argv.slice(2);
 
@@ -45,7 +54,9 @@ for (const [suffix, scene] of Object.entries(SCENES)) {
       const problems = [];
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
       page.on('pageerror', (e) => problems.push(e.message));
-      await page.goto(`${server.url}puzzles.html?${scene.query}&theme=${theme}`);
+      if (scene.rating) await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(withRating(scene.rating))]);
+      // The sample on purpose: the built files are not committed.
+      await page.goto(`${server.url}puzzles.html?${scene.query}&theme=${theme}&data=sample`);
       await page.waitForSelector(scene.empty ? '#empty:not([hidden])' : '#stage:not([hidden])');
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(500);

@@ -7,11 +7,11 @@ import { readParams, buildQueue, levelOf, GAP_ORDER } from '../data.js';
 const sample = JSON.parse(readFileSync(new URL('../../../data/puzzles-sample.json', import.meta.url)));
 
 test('parameters are checked and defaulted', () => {
-  assert.deepEqual(readParams(''), { gap: 'hung_piece', source: null, band: 1450, n: 1, real: false });
-  const p = readParams('?gap=king_safety&source=lichess&band=1700&n=3&data=puzzles');
-  assert.deepEqual(p, { gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: true });
+  assert.deepEqual(readParams(''), { gap: 'hung_piece', source: null, band: null, n: 1, real: true });
+  const p = readParams('?gap=king_safety&source=lichess&band=1700&n=3&data=sample');
+  assert.deepEqual(p, { gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: false });
   assert.equal(readParams('?gap=nope&source=x&band=12&n=-1').gap, 'hung_piece');
-  assert.equal(readParams('?band=12').band, 1450);
+  assert.equal(readParams('?band=12').band, null);
 });
 
 test('the sample has puzzles for every gap and own positions that match their moves', () => {
@@ -27,10 +27,11 @@ test('lichess puzzles are ordered by distance from your band', () => {
   assert.equal(q[0].steps[0].who, 'opp');
 });
 
-test('own positions keep their order and have one step', () => {
+test('own positions are ranked and labelled, each with one step', () => {
   const q = buildQueue('own', sample.own.hung_piece, 1450);
   assert.equal(q.length, sample.own.hung_piece.length);
-  assert.deepEqual(q[0].steps, [{ who: 'me', uci: sample.own.hung_piece[0].best }]);
+  assert.ok(q.every((p) => p.steps.length === 1 && ['Quick check', 'Harder'].includes(p.own.label)));
+  assert.deepEqual(q[0].steps, [{ who: 'me', uci: q[0].own.best }]);
 });
 
 test('level labels', () => {

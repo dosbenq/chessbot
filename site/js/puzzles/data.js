@@ -7,11 +7,13 @@
 //            sample data); later from the real analysis.
 //   lichess  puzzles from the Lichess puzzle database, built per gap by
 //            scripts/build_puzzles.py into data/puzzles/puzzles-<gap>.json.
-//            Until that has been run, the sample file's puzzles are used.
+//            Used by default when present; until the build has been run (or
+//            with ?data=sample) the sample file's puzzles are used.
 //
 // Nothing here is used by the engine to choose a move.
 
 import { stepsFromLichess, stepsFromOwn } from './solver.js';
+import { rankOwn } from './rank.js';
 
 export const GAP_ORDER = [
   'hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble',
@@ -31,9 +33,9 @@ export function readParams(search) {
   return {
     gap,
     source,
-    band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : DEFAULT_BAND,
+    band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : null, // null: from the player's results
     n: Number.isFinite(n) && n >= 1 ? n : 1,
-    real: q.get('data') === 'puzzles',
+    real: q.get('data') !== 'sample',
   };
 }
 
@@ -45,7 +47,7 @@ async function getJson(url) {
 
 /** The data for the page: the sample file, and the built files when asked for. */
 export class PuzzleData {
-  /** ``mine`` is {gap: [item]} from the player's stored results (see own.js), or null for the sample's. */
+  /** ``real``: try the built files first. ``mine`` is {gap: [item]} from the player's stored results (see own.js), or null for the sample's. */
   constructor(sample, real, mine = null) {
     this.sample = sample;
     this.real = real;
@@ -76,7 +78,7 @@ export class PuzzleData {
         const doc = await getJson(REAL_URL(gap));
         out = { puzzles: doc.puzzles, sample: false, credit: doc.credit, note: '', bandWidth: doc.bandWidth };
       } catch {
-        out.note = `Could not read data/puzzles/puzzles-${gap}.json (run scripts/build_puzzles.py first). Showing the sample instead.`;
+        // Not built yet: the sample's own note already says these are composed puzzles.
       }
     }
     this.cache.set(gap, out);
@@ -95,10 +97,12 @@ export class PuzzleData {
  * {id, kind, fen, steps, rating?, own?}. ``fen`` is the position before the
  * opponent's setup move (Lichess) or before your flagged move (own).
  * Lichess puzzles are ordered by distance from your band, easier first on a tie.
+ * Own positions are ranked by difficulty and labelled (rank.js); ``band`` is
+ * then the player's rating, which decides whether the harder ones lead.
  */
 export function buildQueue(kind, items, band) {
   if (kind === 'own') {
-    return items.map((o) => ({ id: o.id, kind, fen: o.fen, steps: stepsFromOwn(o.best), own: o }));
+    return rankOwn(items, band).map((o) => ({ id: o.id, kind, fen: o.fen, steps: stepsFromOwn(o.best), own: o }));
   }
   return items
     .map((p, i) => ({ p, i }))
