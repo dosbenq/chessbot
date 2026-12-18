@@ -113,6 +113,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `Aspiration` | check | false | from iteration 5 the root is searched with the window (score - 16, score + 16) around the previous iteration's score, widened by half again after each fail low or fail high; the full window after a mate score |
 | `ContHistory2` | check | false | `ContHistory` with a second table keyed by the move two plies back (own previous move); on its own it turns both tables on |
 | `Improving` | check | false | a node whose static evaluation is above that of two plies earlier (same side; never in check) is "improving": reverse futility then uses a margin of 200 x (depth - 1), late-move pruning (Lmp) keeps half the quiet moves at a node that is not improving, and late-move reductions (LmrLog) are one ply deeper there |
+| `Iir` | check | false | internal iterative reduction (needs `Hash` > 0): a node of depth 4 or more with no table move is searched one ply less |
 | `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
 | `Threads` | spin 1..16 | 1 | **Lichess mode**: search threads (Lazy SMP, see below). 1 is the deterministic single-threaded search; above 1 results depend on timing. Never used for measurements |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |

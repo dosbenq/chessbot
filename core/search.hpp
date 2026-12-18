@@ -158,6 +158,9 @@ struct SearchOptions {
     // its margin at an improving node, late-move pruning keeps half the quiet moves at a node that is not
     // improving, and late-move reductions (LmrLog) are one ply deeper there.
     bool improving = false;
+    // iir (needs hash_mb > 0): internal iterative reduction: a node of depth 4 or more with no table move
+    // (no entry, or an entry without a move) is searched one ply less.
+    bool iir = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

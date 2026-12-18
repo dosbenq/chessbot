@@ -144,6 +144,8 @@ constexpr int hist_bonus_cap = 1'600;
 constexpr int asp_min_depth = 5;
 constexpr int asp_delta = 16;
 constexpr int asp_open = 300;
+// Iir: nodes of at least this depth with no table move are searched one ply less.
+constexpr int iir_min_depth = 4;
 // A node tries at most this many quiet moves into its malus list (HistoryMalus, ContHistory); later ones are not penalised.
 constexpr int tried_max = 64;
 
@@ -431,6 +433,7 @@ public:
           partial_root_(options.partial_root),
           aspiration_(options.aspiration),
           improving_(options.improving),
+          iir_(options.iir && options.hash_mb > 0),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -523,7 +526,7 @@ private:
     bool pvs_; // principal variation search (issue #89)
     bool lmr_log_, null_dynamic_;
     bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
-    bool improving_;
+    bool improving_, iir_;
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
     std::array<int, max_ply + 4> evals_;     // static evaluation of the node at each ply (Improving)
     bool qs_tt_;
@@ -1130,6 +1133,10 @@ private:
                     return score;
                 }
             }
+        }
+
+        if (iir_ && depth >= iir_min_depth && tt_move == no_move) {
+            --depth;
         }
 
         const auto moves = board.legal_moves();
