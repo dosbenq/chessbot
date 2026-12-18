@@ -29,7 +29,7 @@ request; do not add a local value.
 
 What we avoid on purpose: purple gradients, neon on black, cream paper with serif
 and rust, generic blue-grey dashboards, and anything that looks like a copy of
-chess.com (saturated green board) or Lichess (brown board, cburnett pieces).
+Lichess (brown board). The default board is a green and cream one, by the product owner's choice (#317), with Cburnett pieces; the art is free, not chess.com's.
 
 ## Colour
 
@@ -59,12 +59,13 @@ shown, both themes side by side, in the style guide.
   `data-theme="light"` forces light; with no attribute the system preference
   decides. A user's choice is stored by the app and written to `<html>` before first
   paint (see the inline script at the top of `styleguide.html`).
-* **Board:** `stone` (default) and `tide`. Set `data-board="tide"` on the board or any
-  ancestor. In the dark UI both board themes are dimmed by about 10% lightness so a
+* **Board:** `green` (default, defined in `board.css`), `stone` and `tide`. Set `data-board="tide"` on the board or any
+  ancestor; with no attribute the board is green. In the dark UI both board themes are dimmed by about 10% lightness so a
   bright board does not glare; the swap is automatic.
 
 | Board | Light UI: light / dark square | Dark UI: light / dark square | Character |
 |---|---|---|---|
+| Green | `#eeeed2` / `#769656` | `#d4d4bb` / `#69864d` | The default: classic cream and green, with its own last-move tint and arrow green. |
 | Stone | `#e8e4db` / `#a89d88` | `#cfcac0` / `#958a75` | Warm, neutral, quiet under every colour of mark. |
 | Tide | `#dde6e4` / `#7a9c99` | `#c6d1cf` / `#6a8a87` | Cool sea-glass; for people who prefer a cool board. |
 

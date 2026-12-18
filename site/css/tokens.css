@@ -8,8 +8,9 @@
  * Themes
  *   UI:     light is the default. Dark applies with [data-theme="dark"] on <html>,
  *           or with the system preference when <html> has no data-theme.
- *   Board:  "stone" is the default. [data-board="tide"] on any ancestor switches
- *           a board to the alternative theme. Each board theme has a dimmed
+ *   Board:  green is the default (its colours live in board.css, #317); stone and
+ *           tide are choices. [data-board="stone"|"tide"|"green"] on any ancestor
+ *           switches a board to that theme. Each board theme has a dimmed
  *           variant that the dark UI uses automatically.
  *   Motion: full by default. prefers-reduced-motion, or [data-motion="reduce"]
  *           on <html>, applies the reduced set.
@@ -234,7 +235,7 @@
 
 }
 
-/* Board themes in the light UI. Stone is the default. */
+/* Board themes in the light UI. Green (board.css) is the default; stone is the base set here. */
 :root,
 [data-board="stone"] {
   --board-light: #e8e4db;

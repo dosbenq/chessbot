@@ -98,7 +98,7 @@
 .st-card:has(.st-radio:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .st-card > .st-mini, .st-card > .st-swatch { grid-column: 1 / -1; }
 .st-name { font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--ink); padding-left: var(--space-1); }
-.st-default { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-regular); color: var(--ink-subtle); }
+.st-default { grid-column: 1 / -1; padding-left: var(--space-1); margin-top: calc(var(--space-1) * -1); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-regular); color: var(--ink-subtle); }
 .st-meta { white-space: nowrap; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); padding-right: var(--space-1); }
 
 /* The selected card also carries a tick badge, so the state is not colour alone. */

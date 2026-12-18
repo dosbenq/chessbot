@@ -75,3 +75,10 @@ test('board.js falls back to the same set', () => {
   assert.match(js, /getAttribute\('data-pieces'\) \|\| SETS\[0\]/);
   assert.ok(!js.includes("|| 'chessnut'"));
 });
+
+test('Stone and Tide boards get the stock last-move tint and arrow green back, and dark coordinates pass 4.5:1', () => {
+  const css = here('../../../css/board.css');
+  assert.match(css, /\[data-board="stone"\],\s*\[data-board="tide"\]\s*\{[^}]*--hl-last-move: rgb\(255 217 90 \/ 0\.5\);[^}]*--mark-green: #147a3a;/);
+  assert.equal((css.match(/--board-coord-on-dark: #050a02;/g) || []).length, 2);
+  assert.ok(!css.includes('--board-coord-on-dark: #0f1808'));
+});

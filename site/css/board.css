@@ -32,7 +32,7 @@
   --board-light: #d4d4bb;
   --board-dark: #69864d;
   --board-coord-on-light: #34481f;
-  --board-coord-on-dark: #0f1808;
+  --board-coord-on-dark: #050a02;
   --hl-last-move: rgb(255 214 0 / 0.58);
   --mark-green: #0a4a1f;
 }
@@ -44,10 +44,18 @@
     --board-light: #d4d4bb;
     --board-dark: #69864d;
     --board-coord-on-light: #34481f;
-    --board-coord-on-dark: #0f1808;
+    --board-coord-on-dark: #050a02;
     --hl-last-move: rgb(255 214 0 / 0.58);
     --mark-green: #0a4a1f;
   }
+}
+
+/* A stone or tide board inside a green page gets the stock tint and arrow green back:
+   the overrides above are inherited from :root, so they must be undone on the element. */
+[data-board="stone"],
+[data-board="tide"] {
+  --hl-last-move: rgb(255 217 90 / 0.5);
+  --mark-green: #147a3a;
 }
 
 .cb-board {
@@ -117,8 +125,8 @@
 }
 
 .cb-sq.is-dark .cb-coord { color: var(--board-coord-on-dark); }
-.cb-coord--rank { top: 6%; left: 6%; }
-.cb-coord--file { bottom: 6%; right: 7%; }
+.cb-coord--rank { top: 3%; left: 4%; }
+.cb-coord--file { bottom: 3%; right: 4%; }
 
 /* ------------------------------------------------------------- highlights */
 

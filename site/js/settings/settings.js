@@ -130,14 +130,13 @@ function group(legend, hint, key, options, kind) {
     label.append(input);
     if (kind === 'pieces') label.append(preview(o.id));
     if (kind === 'board') label.append(swatch(o.id));
-    const name = el('span', 'st-name', o.name);
-    if (o === options[0] && (kind === 'pieces' || kind === 'board')) name.append(el('span', 'st-default', 'Default'));
-    label.append(name);
+    label.append(el('span', 'st-name', o.name));
     if (kind === 'pieces') {
       const m = el('span', 'st-meta', o.licence);
       label.append(m);
       label.title = `${o.name} by ${o.credit}, ${o.licence}`;
     }
+    if (o === options[0] && (kind === 'pieces' || kind === 'board')) label.append(el('span', 'st-default', 'Default'));
     list.append(label);
   }
   fs.append(list);
