@@ -7,11 +7,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 if ! command -v em++ >/dev/null 2>&1 && [ -z "${EMSDK:-}" ]; then
-    if [ ! -x .emsdk/emsdk ]; then
+    # Vercel restores .emsdk from its build cache, sometimes only in part (#282): reuse it
+    # when it holds the emsdk script, otherwise start again from a fresh clone.
+    if [ ! -f .emsdk/emsdk ] || [ ! -f .emsdk/emsdk.py ]; then
+        rm -rf .emsdk
         git clone --depth 1 https://github.com/emscripten-core/emsdk.git .emsdk
     fi
-    ./.emsdk/emsdk install latest
-    ./.emsdk/emsdk activate latest
+    sh ./.emsdk/emsdk install latest
+    sh ./.emsdk/emsdk activate latest
     EMSDK="$root/.emsdk"
     export EMSDK
 fi
