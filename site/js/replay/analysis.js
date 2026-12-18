@@ -10,6 +10,12 @@
 //   const p = await analysis.prepare(moment);   // {best, line, gap, loss, critical}
 //   await analysis.judge(fen, best, answer);     // {accepted, loss}
 //   await analysis.alsoGood(fen, best, [answer]) // ['g1f3', 'd2d4']
+//   await analysis.evaluate(fen, answer)         // {points, cp, mate, line}: what a move is worth, and the line after it
+//   await analysis.rank(fen)                     // the candidates with their values, best first
+//
+// The page keeps two: a quick one (NODES) that screens which positions are worth asking about, and a
+// deep one (DEEP_NODES) for the positions that are asked. Everything the player is told about such a
+// position (best move, verdict, evaluations, lines) comes from the deep one.
 //
 // Every move is valued the same way: the expected points of the side that moves it, from a
 // search of the position after it (so the best move and an answer are compared like with like).
@@ -18,10 +24,14 @@
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { expectedPoints, classifyLoss, secondBestGap } from '../engine/score.js';
 
-/** Nodes per search. */
+/** Nodes per search when screening which positions are worth asking about. */
 export const NODES = 20000;
+/** Nodes per search for a position that is asked: the best move, the verdict and the lines shown (#311). */
+export const DEEP_NODES = 500000;
 /** Lines of the search of the position itself: the best move and its closest rivals. */
 export const MULTIPV = 5;
+/** The same for the deep search: the best move and up to three other good moves to show. */
+export const DEEP_MULTIPV = 4;
 /** A move is correct when it gives up no more than this much expected score against the best move ("good" or better). */
 export const GOOD_LOSS = 0.05;
 /** Ask about a position when the best move is better than the second by at least this much. */
@@ -36,31 +46,56 @@ const parseUci = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promoti
 
 export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {}) {
   const roots = new Map();
-  const values = new Map();
+  const afters = new Map();
 
-  /** The search of the position itself, with its best lines. */
-  const root = (fen) => {
-    if (!roots.has(fen)) roots.set(fen, analyse({ fen, nodes, multipv }));
+  /** The search of the position itself, with its best lines. ``priority`` ('low' for a prefetch) only orders the queue. */
+  const root = (fen, priority) => {
+    if (!roots.has(fen)) roots.set(fen, analyse({ fen, nodes, multipv, priority }));
     return roots.get(fen);
   };
 
-  /** Expected points for the side that plays ``uci`` in ``fen``, from a search of the position after it. */
-  const value = (fen, uci) => {
+  /** The search of the position after ``uci`` (or what ends the game there): {terminal, result, fen}. Run once. */
+  const after = (fen, uci, priority) => {
     const key = `${fen}|${uci}`;
-    if (!values.has(key)) {
-      values.set(key, (async () => {
+    if (!afters.has(key)) {
+      afters.set(key, (async () => {
         const chess = new Chess(fen);
         chess.move(parseUci(uci));
-        if (chess.isCheckmate()) return 1;
-        if (chess.isDraw() || chess.isStalemate()) return 0.5;
-        return 1 - expectedPoints(await analyse({ fen: chess.fen(), nodes }));
+        if (chess.isCheckmate()) return { terminal: 'mate', fen: chess.fen() };
+        if (chess.isDraw() || chess.isStalemate()) return { terminal: 'draw', fen: chess.fen() };
+        return { terminal: null, fen: chess.fen(), result: await analyse({ fen: chess.fen(), nodes, priority }) };
       })());
     }
-    return values.get(key);
+    return afters.get(key);
+  };
+
+  /** Expected points for the side that plays ``uci`` in ``fen``, from a search of the position after it. */
+  const value = async (fen, uci, priority) => {
+    const a = await after(fen, uci, priority);
+    if (a.terminal === 'mate') return 1;
+    if (a.terminal === 'draw') return 0.5;
+    return 1 - expectedPoints(a.result);
+  };
+
+  /**
+   * What the move is worth, for the side that plays it: {points, cp, mate, line}. ``cp`` is centipawns
+   * (null with a mate), ``mate`` is K when the mover mates in K of their own moves (this one included)
+   * and -K when the mover is mated after K moves of the opponent; ``line`` is the move and the line
+   * the engine expects after it (UCI).
+   */
+  const evaluate = async (fen, uci, priority) => {
+    const a = await after(fen, uci, priority);
+    if (a.terminal === 'mate') return { points: 1, cp: null, mate: 1, line: [uci] };
+    if (a.terminal === 'draw') return { points: 0.5, cp: 0, mate: null, line: [uci] };
+    const r = a.result;
+    const line = [uci, ...(r.pv || [])];
+    const points = 1 - expectedPoints(r);
+    if (r.mate !== null && r.mate !== undefined) return { points, cp: null, mate: r.mate <= 0 ? -r.mate + 1 : -r.mate, line };
+    return { points, cp: -r.score, mate: null, line };
   };
 
   /** What it costs to play ``uci`` rather than ``best`` in ``fen``: expected points, never below 0. */
-  const lossOf = async (fen, best, uci) => (uci === best ? 0 : Math.max(0, (await value(fen, best)) - (await value(fen, uci))));
+  const lossOf = async (fen, best, uci, priority) => (uci === best ? 0 : Math.max(0, (await value(fen, best, priority)) - (await value(fen, uci, priority))));
 
   /** The line of ``best`` as the engine reports it (the candidate line that starts with it), starting with the best move. */
   const lineOf = (r, best) => {
@@ -69,32 +104,45 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
     return r.pv?.[0] === best && r.pv.length ? r.pv : [best];
   };
 
+  /** The candidates of a position, best valued first: [{uci, points, cp, mate, line}]. Ties keep the engine's order. */
+  const rank = async (fen, priority) => {
+    const r = await root(fen, priority);
+    const cands = [...new Set([r.bestmove, ...(r.lines || []).map((l) => l.pv?.[0])])].filter(Boolean);
+    const vals = await Promise.all(cands.map(async (uci) => {
+      const e = await evaluate(fen, uci, priority);
+      return { uci, points: e.points, cp: e.cp, mate: e.mate, line: lineOf(r, uci) };
+    }));
+    return vals.map((v, i) => ({ v, i })).sort((x, y) => (Math.abs(y.v.points - x.v.points) > EPS ? y.v.points - x.v.points : x.i - y.i)).map((x) => x.v);
+  };
+
   return {
     root,
     value,
+    evaluate,
+    rank,
     lossOf,
 
     /**
      * What the page needs to know about a flagged moment before it asks: the engine's best move and
      * line, how far the best move stands out, what the move played cost, and whether this is a
-     * critical position (one clear best move, or a Mistake or Blunder was played).
+     * critical position (one clear best move, or a Mistake or Blunder was played). ``ranked`` is
+     * every candidate with its value. ``priority: 'low'`` only lets other searches go first.
      */
-    async prepare(moment) {
+    async prepare(moment, { priority, skipLoss = false } = {}) {
       const { fen, move } = moment.record;
-      const r = await root(fen);
+      const r = await root(fen, priority);
       // The best move is the highest valued candidate (every move is valued the same way, from the
-      // search after it), so the move shown is never one that another candidate beats. Ties keep the engine's choice.
-      const cands = [...new Set([r.bestmove, ...(r.lines || []).map((l) => l.pv?.[0])])].filter(Boolean);
-      const vals = await Promise.all(cands.map(async (u) => ({ u, v: await value(fen, u) })));
-      const top = vals.reduce((b, c) => (c.v > b.v + EPS ? c : b), vals[0]);
-      const best = top.u;
-      const rest = vals.filter((c) => c.u !== best).map((c) => c.v).sort((a, b) => b - a);
-      const gap = rest.length ? Math.max(0, top.v - rest[0]) : secondBestGap(r);
-      const loss = await lossOf(fen, best, move);
-      const cls = classifyLoss(loss);
+      // search after it), so the move shown is never one that another candidate beats.
+      const ranked = await rank(fen, priority);
+      const top = ranked[0];
+      const best = top.uci;
+      const gap = ranked.length > 1 ? Math.max(0, top.points - ranked[1].points) : secondBestGap(r);
+      // ``skipLoss``: the deep pass already knows the position is asked; it does not need to value the move played.
+      const loss = skipLoss ? null : await lossOf(fen, best, move, priority);
+      const cls = loss === null ? null : classifyLoss(loss);
       const clear = gap !== null && gap >= CRITICAL_GAP - EPS;
       const wrong = cls === 'mistake' || cls === 'blunder';
-      return { best, line: lineOf(r, best), gap, loss, critical: clear || wrong, why: clear && wrong ? 'both' : clear ? 'gap' : wrong ? 'loss' : null };
+      return { best, line: top.line, gap, loss, ranked, critical: clear || wrong, why: clear && wrong ? 'both' : clear ? 'gap' : wrong ? 'loss' : null };
     },
 
     /** Is ``uci`` correct in ``fen``? The best move always is; any other when it is within GOOD_LOSS of it. */
