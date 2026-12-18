@@ -459,3 +459,89 @@
   }
   .pos { scroll-snap-align: start; }
 }
+
+/* ------------------------------------------------------------ wide screens
+ *
+ * From 1024 px the page stops being one narrow column, inside the same
+ * --content-max and side padding as every other page (so the header and footer
+ * stay where they are). The answer and the band sit side by side, each gap puts
+ * its words on the left and its example on the right, and the two closing
+ * sections share a row. Below 1280 px the example's moves and reason go under
+ * its board, so the board takes the whole column.
+ */
+
+@media (min-width: 1024px) {
+  .report {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-16);
+    align-items: start;
+  }
+
+  .r-intro, .gaps { grid-column: 1 / -1; }
+  .also, .method { max-width: none; }
+  .also[hidden] + .method { grid-column: 1 / -1; max-width: var(--text-col); }
+
+  /* The answer on the left, where you stand on the right. */
+  .r-intro {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 7));
+    column-gap: var(--space-16);
+    align-items: end;
+  }
+  .r-intro > * { grid-column: 1; }
+  .r-intro .band, .r-intro .band-none {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    align-self: end;
+    max-width: none;
+    margin-top: 0;
+  }
+  .r-lead, .r-sample { max-width: var(--text-col); }
+
+  /* A gap: its words and actions on the left, its example on the right. The
+     spare height goes to the row under the actions, so they sit under the words. */
+  .gap { padding: var(--space-12) 0; }
+  .gap-body {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      "text    example"
+      "actions example"
+      "gallery gallery";
+    column-gap: var(--space-12);
+    align-items: start;
+  }
+  .gap-body > .gap-text { grid-area: text; max-width: none; }
+  .gap-body > .gap-actions { grid-area: actions; }
+  .gap-body > .example { grid-area: example; margin-top: 0; }
+  .gap-body > .gallery { grid-area: gallery; }
+
+  /* The example: the board over its moves and reason. */
+  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+
+  /* More examples: three boards in a row, always smaller than the main one. */
+  .gallery-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* From 1280 px the reason fits beside the board and the board is still over 320 px. */
+@media (min-width: 1280px) {
+  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 4)); gap: var(--space-8); }
+  .gallery-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gap-body { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+}
+
+/* Past 1440 px there is room for a bigger board and a larger name. */
+@media (min-width: 1440px) {
+  .gap-body { column-gap: var(--space-16); }
+  .gap-name { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 5)); }
+}
+
+/* Between a phone and a laptop the single example is a column, not a row,
+   so the board is as wide as the text and no wider than is comfortable. */
+@media (min-width: 601px) and (max-width: 880px) {
+  .gallery-list--one .pos { grid-template-columns: minmax(0, calc(var(--space-16) * 8)); }
+}

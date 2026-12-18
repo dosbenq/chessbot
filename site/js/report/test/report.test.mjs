@@ -297,3 +297,21 @@ test('the Practise link opens the plan at that gap', { skip }, async () => {
   await page.waitForURL(/plan\.html#[a-z_]+$/);
   await ctx.close();
 });
+
+for (const width of [1024, 1280, 1440]) {
+  test(`wide screen: the first example board is at least 320 px wide at ${width} px, and the header sits where it does on the plan page`, { skip }, async () => {
+    const { ctx, page } = await open('', { viewport: { width, height: 900 } });
+    await page.waitForSelector('.gap .pos .cb-board');
+    const w = await page.$eval('.gap .pos .pos-board', (b) => b.getBoundingClientRect().width);
+    assert.ok(w >= 320, `board is ${w} px wide`);
+    const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.equal(sw, width);
+    // Same header geometry as a page that does not override it (the report adds no header rules).
+    const logo = await page.$eval('.top-in', (e) => { const c = getComputedStyle(e); return [c.maxWidth, c.paddingLeft]; });
+    const plan = await ctx.newPage();
+    await plan.goto(page.url().replace('report.html', 'plan.html'));
+    await plan.waitForSelector('.top-in');
+    assert.deepEqual(await plan.$eval('.top-in', (e) => { const c = getComputedStyle(e); return [c.maxWidth, c.paddingLeft]; }), logo);
+    await ctx.close();
+  });
+}
