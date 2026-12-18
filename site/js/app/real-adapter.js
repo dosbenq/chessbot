@@ -1,5 +1,5 @@
 // The real import adapter (CB-26, #229): chess.com and Lichess in the browser,
-// or a PGN file, analysed by the engine (WebAssembly in a worker) game by game.
+// or a PGN file, analysed by Stockfish (WebAssembly in a worker, #285) game by game.
 // It follows the contract in adapter.js; the mock (mock-adapter.js) stays for
 // ?dev=1 and the tests of the shell.
 //
@@ -13,7 +13,7 @@
 // run() options beyond the contract: pgnText (site 'pgn'). The constructor takes
 // injectable parts, for tests: fetch, sleep, engine, storage, timer, nodes.
 //
-// The analysis uses analyseGames from site/js/gaps/ over ChessbotEngine. The only
+// The analysis uses analyseGames from site/js/gaps/ over StockfishEngine (site/js/engine/). The only
 // limit on a search is a node count (NODES_PER_POSITION); the clock is read in
 // calibrate() alone, to tell the visitor how long a run will take, never by the search.
 
@@ -22,63 +22,24 @@ import { analyseGames, parsePgn } from '../gaps/index.js';
 import { playerColor } from '../gaps/analyse.js';
 import { AdapterError, GAP_TYPES } from './adapter.js';
 import { NODES_PER_POSITION } from './depth.js';
-import { BUILD_COMMAND } from './config.js';
+import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
 import { buildResults, saveResults, tally } from './results.js';
 
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
-/** Where the built engine may live: the build script's output folder, or the prebuilt copy's subfolder. */
-const ENGINE_FOLDERS = ['engine/'];
-
+/** Start one more engine worker (Stockfish, same files and options as every other). */
+export async function startEngine() {
+  try {
+    return await startStockfish();
+  } catch (err) {
+    throw new AdapterError('no-engine', err?.code === 'engine-start' ? `${err.message} Developers: run ${FETCH_COMMAND} and reload.` : err?.message || 'The analysis engine is not here.');
+  }
+}
 
 let enginePromise = null;
-let enginePage = null; // the promise of the one <script> that defines ChessbotEngine
 
-/** Load a script once: not again when ChessbotEngine already exists or the same tag is on the page. */
-function injectScript(src) {
-  if (globalThis.window?.ChessbotEngine) return Promise.resolve();
-  if (enginePage) return enginePage;
-  const same = [...document.querySelectorAll('script[src]')].find((t) => new URL(t.src, document.baseURI).href === src);
-  enginePage = new Promise((resolve, reject) => {
-    const s = same || document.createElement('script');
-    const done = () => (window.ChessbotEngine ? resolve() : reject(new Error(`${src} did not define ChessbotEngine`)));
-    s.addEventListener('load', done, { once: true });
-    s.addEventListener('error', () => reject(new Error(`could not load ${src}`)), { once: true });
-    if (!same) { s.src = src; document.head.append(s); } else if (window.ChessbotEngine) resolve();
-  });
-  enginePage.catch(() => { enginePage = null; });
-  return enginePage;
-}
-
-let engineUrl = null;
-
-async function findEngineUrl() {
-  if (engineUrl) return engineUrl;
-  for (const folder of ENGINE_FOLDERS) {
-    const candidate = new URL(`${folder}engine-worker.js`, document.baseURI).href;
-    try {
-      const res = await fetch(candidate);
-      if (res.ok && (await res.text()).includes('ChessbotEngine')) { engineUrl = candidate; return engineUrl; }
-    } catch { /* try the next folder */ }
-  }
-  throw new AdapterError('no-engine', `The analysis engine is not built here. Developers: run ${BUILD_COMMAND} and reload.`);
-}
-
-/** Start one more engine worker (same script, options and network as every other). */
-export async function startEngine() {
-  const url = await findEngineUrl();
-  await injectScript(url);
-  try {
-    const engine = new window.ChessbotEngine({ url });
-    await engine.ready;
-    return engine;
-  } catch (err) {
-    throw new AdapterError('no-engine', `The analysis engine would not start (${err?.message || err}). Developers: run ${BUILD_COMMAND} and reload.`);
-  }
-}
-
-/** Start (once) the engine worker from the site's engine folder. Rejects with 'no-engine' when it is not there. */
+/** Start (once) the engine worker from the site's engine-sf folder. Rejects with 'no-engine' when it is not there. */
 export function loadEngine() {
   if (!enginePromise) {
     enginePromise = startEngine();
@@ -288,6 +249,7 @@ export class RealAdapter {
       let searches = 0;
       const scores = new Map();
       const watched = {
+        engine: worker.engine, // its name, for the report
         analyse: async (args) => {
           if (stopped()) throw aborted();
           searches += 1;

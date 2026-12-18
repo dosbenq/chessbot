@@ -4,12 +4,12 @@
 // keeps the radio cards in step. The pure parts are checked in test/units.test.mjs.
 
 /**
- * Engine nodes searched per position. The same for every preset on purpose: the
+ * Engine (Stockfish, #285) nodes searched per position. The same for every preset on purpose: the
  * estimates on the cards come from one timing, and a preset differs in how many
  * games it reads, not in how hard it looks at each move. Nodes, never time, so
  * the same games give the same answer on any device.
  */
-export const NODES_PER_POSITION = 20000;
+export const NODES_PER_POSITION = 12000;
 
 /** Presets. ``limit`` is how many games are read at most; the card shows the range. */
 export const PRESETS = {

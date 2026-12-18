@@ -177,7 +177,7 @@ test('the end to end run: events, the contract shape of the stored results, dete
   assert.ok(stored.report.player.rating >= 1380);
   assert.equal(stored.report.games.analysed, summary.games);
   assert.match(stored.report.games.from, /\d+ (November|December)/);
-  assert.equal(stored.report.engine.nodes, 20000);
+  assert.equal(stored.report.engine.nodes, 12000);
   assert.deepEqual(stored.report.norms, SAMPLE.norms);
   for (const g of Object.values(stored.report.gaps)) assert.ok(g.games <= g.measured && g.measured <= summary.games);
   assert.ok(stored.report.gaps.time_trouble, 'the fixtures carry clocks');

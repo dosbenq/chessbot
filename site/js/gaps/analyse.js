@@ -3,7 +3,8 @@
 // order of engine calls. See docs/site/gaps-js.md for how to keep the two in step.
 //
 // The engine is any object with `analyse({fen, nodes}) -> Promise<{bestmove, score, mate}>`
-// (the ChessbotEngine of core/wasm/engine-worker.js); `score` is centipawns and `mate` moves to
+// (the StockfishEngine of site/js/engine/stockfish.js, or the ChessbotEngine of
+// core/wasm/engine-worker.js); `score` is centipawns and `mate` moves to
 // mate, both from the side to move, exactly one of them null. Limits are node counts, never time.
 
 import {
@@ -102,7 +103,8 @@ export class EngineAnalyzer {
     if (!(nodes >= 1)) throw new RangeError('nodes must be at least 1');
     this.engine = engine;
     this.nodes = nodes;
-    this.description = description ?? `compiled core in the browser, ${nodes.toLocaleString('en-US')} nodes per position`;
+    const name = typeof engine?.engine === 'string' ? engine.engine : 'compiled core'; // a StockfishEngine knows its name and version
+    this.description = description ?? `${name} in the browser, ${nodes.toLocaleString('en-US')} nodes per position`;
   }
 
   async evaluate(position) {
@@ -111,7 +113,8 @@ export class EngineAnalyzer {
     const r = await this.engine.analyse({ fen: position.fen(), nodes: this.nodes });
     const white = position.turn === WHITE ? 1 : -1; // the engine scores for the side to move
     const best = r.bestmove && r.bestmove !== '0000' ? r.bestmove : null;
-    const pv = r.pv && r.pv.length ? r.pv : (best ? [best] : []);
+    // Stockfish reports a long line; the report spells the first move and LINE_PLIES replies, as the Python does.
+    const pv = r.pv && r.pv.length ? r.pv.slice(0, LINE_PLIES + 1) : (best ? [best] : []);
     const isMate = r.mate !== null && r.mate !== undefined;
     return makeEvaluation({
       cp: isMate ? null : white * r.score,

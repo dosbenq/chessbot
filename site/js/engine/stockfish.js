@@ -1,0 +1,330 @@
+// Stockfish in a Web Worker, behind the promise API the site's analysis code already uses (#285).
+//
+//   import { StockfishEngine } from './js/engine/stockfish.js';
+//   const engine = new StockfishEngine();              // starts the worker
+//   await engine.ready;
+//   const r = await engine.analyse({ fen, nodes: 30000 });             // or { depth: 12 }
+//   const top3 = await engine.analyse({ fen, depth: 10, multipv: 3 });
+//   engine.terminate();
+//
+// It is a drop-in for ChessbotEngine (core/wasm/engine-worker.js): analyse() resolves to
+//   { bestmove, score, mate, depth, nodes, pv, lines, engine }
+// where `score` is centipawns and `mate` moves to mate (negative: the side to move is mated;
+// 0: it is mated now), both from the side to move, exactly one of them null, and `bestmove`
+// and `pv` are UCI. On top of that, `lines` holds the best `multipv` lines, best first:
+//   [{ multipv: 1, score, mate, depth, nodes, pv: ['e2e4', ...] }, ...]
+// The top-level fields are those of lines[0]. A position with fewer legal moves than `multipv`
+// returns fewer lines; a finished position returns bestmove null, no lines, score 0.
+//
+// Limits are depth or node counts, never time (AGENTS.md fair-play rules). A request must give
+// at least one of them; with both, the search stops at whichever is reached first. Nothing here
+// reads a clock. Every request starts from `ucinewgame` (which clears the hash table), runs
+// single-threaded, and so gives the same answer for the same position and limits, in any order
+// and on any machine. Requests are queued: a worker never runs two searches at once.
+//
+// The build is the lite single-threaded WebAssembly of the `stockfish` npm package, fetched by
+// scripts/fetch_stockfish.sh into site/engine-sf/ (docs/site/stockfish.md). It needs no special
+// headers. Stockfish is GPL-3.0: the licence file is kept next to the engine and credited in the
+// site's footer.
+
+import { addStockfishCredit } from './credit.js';
+
+/** Where the fetched engine lives, relative to this file (site/engine-sf/stockfish.js). */
+export const STOCKFISH_URL = new URL('../../engine-sf/stockfish.js', import.meta.url).href;
+
+/** Hash table size in MB. Small on purpose: it is cleared for every request. */
+export const HASH_MB = 16;
+
+/** Highest multipv a request may ask for. */
+export const MAX_MULTIPV = 16;
+
+const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'aborted' });
+
+/**
+ * parseInfo: one UCI `info` line as {depth, multipv, score, mate, bound, nodes, pv}, or null
+ * when it carries no score (currmove, string, refutation lines and so on).
+ * `bound` is 'lower' or 'upper' for an unfinished iteration's fail-high or fail-low, else null.
+ */
+export function parseInfo(line) {
+  const t = line.trim().split(/\s+/);
+  if (t[0] !== 'info' || t[1] === 'string') return null;
+  const out = { depth: 0, multipv: 1, score: null, mate: null, bound: null, nodes: null, pv: [] };
+  let seen = false;
+  for (let i = 1; i < t.length; i += 1) {
+    switch (t[i]) {
+      case 'depth': out.depth = Number(t[++i]); break;
+      case 'multipv': out.multipv = Number(t[++i]); break;
+      case 'nodes': out.nodes = Number(t[++i]); break;
+      case 'score': {
+        const kind = t[++i];
+        const value = Number(t[++i]);
+        if (kind === 'cp') out.score = value; else if (kind === 'mate') out.mate = value; else return null;
+        seen = true;
+        if (t[i + 1] === 'lowerbound') { out.bound = 'lower'; i += 1; } else if (t[i + 1] === 'upperbound') { out.bound = 'upper'; i += 1; }
+        break;
+      }
+      case 'pv': out.pv = t.slice(i + 1); i = t.length; break;
+      default: break;
+    }
+  }
+  return seen ? out : null;
+}
+
+/** parseBestmove: the move of a `bestmove` line in UCI, or null for "(none)" (a finished position). */
+export function parseBestmove(line) {
+  const m = /^bestmove\s+(\S+)/.exec(line.trim());
+  if (!m) return undefined;
+  return m[1] === '(none)' || m[1] === '0000' ? null : m[1];
+}
+
+/** The lines of a finished search from the `info` lines seen, best first. Exact scores win over bounds. */
+function collectLines(infos, multipv) {
+  const lines = [];
+  for (let k = 1; k <= multipv; k += 1) {
+    const mine = infos.filter((x) => x.multipv === k);
+    if (!mine.length) continue;
+    const exact = mine.filter((x) => x.bound === null);
+    const pick = (exact.length ? exact : mine).reduce((a, b) => (b.depth >= a.depth ? b : a));
+    lines.push({
+      multipv: k,
+      score: pick.mate === null ? pick.score : null,
+      mate: pick.mate,
+      depth: pick.depth,
+      nodes: pick.nodes,
+      pv: pick.pv,
+    });
+  }
+  return lines;
+}
+
+/** Check a request and return the `go` command for it. Throws RangeError for anything but depth or nodes. */
+export function goCommand({ nodes, depth }) {
+  const parts = [];
+  if (nodes !== undefined && nodes !== null) {
+    if (!Number.isInteger(nodes) || nodes < 1) throw new RangeError('nodes must be a whole number of at least 1');
+    parts.push(`nodes ${nodes}`);
+  }
+  if (depth !== undefined && depth !== null) {
+    if (!Number.isInteger(depth) || depth < 1 || depth > 99) throw new RangeError('depth must be a whole number from 1 to 99');
+    parts.push(`depth ${depth}`);
+  }
+  if (!parts.length) throw new RangeError('give a nodes or depth limit: searches are never limited by time');
+  return `go ${parts.join(' ')}`;
+}
+
+export class StockfishEngine {
+  /**
+   * @param {object} [o]
+   * @param {string} [o.url]            the engine script; default STOCKFISH_URL
+   * @param {Function} [o.createWorker] (url) => worker; anything with postMessage, terminate and onmessage/onerror
+   *                                    properties. For tests; default `new Worker(url)`.
+   * @param {number} [o.hash]           hash table in MB
+   */
+  constructor({ url = STOCKFISH_URL, createWorker = (u) => new Worker(u), hash = HASH_MB } = {}) {
+    this.url = url;
+    this.name = 'Stockfish';
+    this.queue = [];
+    this.current = null; // {resolve, reject, infos, multipv, ...} of the search in flight
+    this.dead = null; // an Error once the worker has failed or been ended
+    this.waiting = []; // {test, resolve} for lines the protocol waits on (uciok, readyok)
+
+    this.worker = createWorker(url);
+    this.worker.onmessage = (event) => this._line(event?.data);
+    this.worker.onerror = (event) => this._fail(new Error(event?.message || `could not start ${url}`));
+
+    this.ready = (async () => {
+      this._send('uci');
+      const lines = await this._expect((l) => l === 'uciok', 'collect');
+      const id = lines.find((l) => l.startsWith('id name '));
+      if (id) this.name = id.slice('id name '.length);
+      this._send('setoption name Threads value 1');
+      this._send(`setoption name Hash value ${hash}`);
+      await this._sync();
+      return this;
+    })();
+    this.ready.catch(() => {}); // callers see the failure through their own await
+  }
+
+  /** The engine's name and version from its `uci` answer, e.g. "Stockfish 19 (lite)". */
+  get engine() { return this.name; }
+
+  /**
+   * Search one position.
+   * @param {object} request
+   * @param {string} request.fen
+   * @param {number} [request.nodes]    node limit
+   * @param {number} [request.depth]    depth limit (give nodes, depth or both)
+   * @param {number} [request.multipv]  how many lines, default 1
+   * @param {string[]} [request.moves]  UCI moves played from `fen` before the search
+   * @param {AbortSignal} [request.signal]  aborting ends the search (the engine is stopped) and rejects with an AbortError
+   */
+  analyse({ fen, nodes, depth, multipv = 1, moves = [], signal } = {}) {
+    let go;
+    try {
+      if (typeof fen !== 'string' || !fen.trim()) throw new TypeError('fen is required');
+      if (!Number.isInteger(multipv) || multipv < 1 || multipv > MAX_MULTIPV) throw new RangeError(`multipv must be a whole number from 1 to ${MAX_MULTIPV}`);
+      go = goCommand({ nodes, depth });
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    if (this.dead) return Promise.reject(this.dead);
+    if (signal?.aborted) return Promise.reject(abortError());
+    return new Promise((resolve, reject) => {
+      const job = { fen: fen.trim(), moves, multipv, go, resolve, reject, signal, infos: [], started: false };
+      if (signal) {
+        job.onAbort = () => this._abort(job);
+        signal.addEventListener('abort', job.onAbort, { once: true });
+      }
+      this.queue.push(job);
+      this._pump();
+    });
+  }
+
+  /** End the worker. Searches in flight and queued reject. */
+  terminate() {
+    this._fail(Object.assign(new Error('the engine was ended'), { code: 'terminated' }));
+    try { this.worker.terminate(); } catch { /* already gone */ }
+  }
+
+  // ---------------------------------------------------------------- protocol
+
+  _send(command) { this.worker.postMessage(command); }
+
+  /** Wait for a line matching `test`; with 'collect', resolve to every line from now up to and including it. */
+  _expect(test, mode) {
+    return new Promise((resolve, reject) => {
+      if (this.dead) { reject(this.dead); return; }
+      this.waiting.push({ test, resolve, reject, collect: mode === 'collect' ? [] : null });
+    });
+  }
+
+  async _sync() {
+    const done = this._expect((l) => l === 'readyok');
+    this._send('isready');
+    await done;
+  }
+
+  _line(data) {
+    if (typeof data !== 'string') return; // download progress and other objects are not UCI
+    const line = data.trim();
+    if (!line) return;
+    const wait = this.waiting[0];
+    if (wait) {
+      wait.collect?.push(line);
+      if (wait.test(line)) {
+        this.waiting.shift();
+        wait.resolve(wait.collect ?? line);
+      }
+      return;
+    }
+    const job = this.current;
+    if (!job) return;
+    if (line.startsWith('info')) {
+      const info = parseInfo(line);
+      if (info) job.infos.push(info);
+      return;
+    }
+    const best = parseBestmove(line);
+    if (best !== undefined) this._finish(job, best);
+  }
+
+  _pump() {
+    if (this.current || this.dead || !this.queue.length) return;
+    const job = this.queue.shift();
+    this.current = job;
+    this._run(job).catch((error) => this._settle(job, error));
+  }
+
+  async _run(job) {
+    await this.ready;
+    if (job.aborted) { this._settle(job, abortError()); return; }
+    this._send('ucinewgame'); // clears the hash table: the answer depends on the position and the limits only
+    this._send(`setoption name MultiPV value ${job.multipv}`);
+    this._send(`position fen ${job.fen}${job.moves.length ? ` moves ${job.moves.join(' ')}` : ''}`);
+    await this._sync();
+    if (job.aborted) { this._settle(job, abortError()); return; }
+    job.started = true;
+    this._send(job.go);
+  }
+
+  _finish(job, bestmove) {
+    if (job.aborted) { this._settle(job, abortError()); return; }
+    const lines = collectLines(job.infos, job.multipv);
+    const top = lines[0];
+    const last = job.infos.length ? job.infos[job.infos.length - 1] : null;
+    this._settle(job, null, bestmove === null && !top
+      ? { bestmove: null, score: 0, mate: null, depth: 0, nodes: 0, pv: [], lines: [], engine: this.name }
+      : {
+        bestmove: bestmove ?? top?.pv[0] ?? null,
+        score: top ? top.score : 0,
+        mate: top ? top.mate : null,
+        depth: top ? top.depth : 0,
+        nodes: last?.nodes ?? 0,
+        pv: top ? top.pv : [],
+        lines,
+        engine: this.name,
+      });
+  }
+
+  _settle(job, error, result) {
+    if (job.done) return;
+    job.done = true;
+    job.signal?.removeEventListener('abort', job.onAbort);
+    if (this.current === job) this.current = null;
+    if (error) job.reject(error); else job.resolve(result);
+    this._pump();
+  }
+
+  _abort(job) {
+    if (job.done) return;
+    const index = this.queue.indexOf(job);
+    if (index >= 0) { // not started: just leave the queue
+      this.queue.splice(index, 1);
+      this._settle(job, abortError());
+      return;
+    }
+    // Running. The engine answers `stop` with a bestmove, which ends the job; one still being set up
+    // is ended when its setup is done. Either way the next job starts only after this one has ended.
+    job.aborted = true;
+    if (job.started) this._send('stop');
+  }
+
+  _fail(error) {
+    if (this.dead) return;
+    this.dead = error;
+    for (const w of this.waiting.splice(0)) w.reject(error);
+    for (const job of [this.current, ...this.queue.splice(0)]) if (job) this._settle(job, error);
+  }
+}
+
+// ------------------------------------------------------------------ starting it on a page
+
+/** The command that fetches the engine, for messages to developers. */
+export const FETCH_COMMAND = 'sh scripts/fetch_stockfish.sh';
+
+/**
+ * startStockfish: a ready StockfishEngine, or a rejection whose `code` says why not:
+ *   'no-engine'     the engine files are not on this server (or the page is open from disk)
+ *   'engine-start'  the files are there but the worker would not start
+ * The message names FETCH_COMMAND, so a developer sees what to run.
+ * The GPL credit line goes in the page's footer, or in `creditIn` (an element) for a page without one.
+ */
+export async function startStockfish({ url = STOCKFISH_URL, creditIn, ...options } = {}) {
+  const missing = (why) => Object.assign(new Error(`${why} Developers: run ${FETCH_COMMAND} and reload.`), { code: 'no-engine' });
+  if (globalThis.location?.protocol === 'file:') throw missing('Stockfish cannot start from a file: open the site over http, because a Web Worker does not start from disk.');
+  try {
+    // the loader finds its .wasm next to the script, under the same name
+    const [js, wasm] = await Promise.all([url, url.replace(/\.js$/, '.wasm')].map((u) => fetch(u, { method: 'HEAD' })));
+    if (!js.ok || !wasm.ok) throw new Error('missing');
+  } catch {
+    throw missing('The Stockfish files are not here.');
+  }
+  try {
+    const engine = new StockfishEngine({ url, ...options });
+    await engine.ready;
+    addStockfishCredit(globalThis.document, creditIn); // GPL-3.0 software: say so on the page that uses it
+    return engine;
+  } catch (error) {
+    throw Object.assign(new Error(`Stockfish would not start (${error?.message || error}).`), { code: 'engine-start' });
+  }
+}
