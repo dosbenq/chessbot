@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createModel, normalise, shape } from '../markstate.js';
+import { createModel, normalise, resolveOptions, shape } from '../markstate.js';
 
 const player = (m) => normalise(m, 'player');
 const page = (m) => normalise(m, 'page');
@@ -95,4 +95,15 @@ test('list filters by owner', () => {
   assert.equal(m.list('page').length, 1);
   assert.equal(m.list('player').length, 1);
   assert.equal(m.list().length, 2);
+});
+
+test('resolveOptions: a move clears page marks by default, a press does not', () => {
+  assert.deepEqual(resolveOptions(), { clearPageOnPress: false, clearPageOnMove: true });
+  assert.deepEqual(resolveOptions({}), { clearPageOnPress: false, clearPageOnMove: true });
+});
+
+test('resolveOptions: the old names are honoured, the new names win', () => {
+  assert.deepEqual(resolveOptions({ clearOnPress: false, clearOnMove: false }), { clearPageOnPress: false, clearPageOnMove: false });
+  assert.deepEqual(resolveOptions({ clearOnPress: true }), { clearPageOnPress: true, clearPageOnMove: true });
+  assert.deepEqual(resolveOptions({ clearOnMove: false, clearPageOnMove: true }), { clearPageOnPress: false, clearPageOnMove: true });
 });

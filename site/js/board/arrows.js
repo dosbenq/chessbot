@@ -42,9 +42,10 @@
 //   clearing            a left press (click or tap) on the board, any move, a new
 //                       position or a take-back fades out what the player drew,
 //                       together, over --dur-fade with --ease-exit. The page's own
-//                       marks (marks.add, marks.set) stay; the page clears those
-//                       itself, or with createMarks(board, {clearPageOnPress: true,
-//                       clearPageOnMove: true}). Fading marks are already gone from
+//                       marks (marks.add, marks.set) stay on a press; the page clears those
+//                       itself, or with createMarks(board, {clearPageOnPress: true}); on a move they
+//                       go too unless the page passes {clearPageOnMove: false} (the
+//                       old clearOnMove and clearOnPress still work). Fading marks are already gone from
 //                       the model, so a mark drawn during the fade is not affected.
 //   owners              see markstate.js. A player's arrow and a page's arrow on
 //                       the same squares are two marks.
@@ -65,7 +66,7 @@
 // 0 0 8 8), so they scale with the board for free and are redrawn on a flip.
 
 import { number, durationMs, token } from './motion.js';
-import { COLORS, createModel, isRing, normalise, shape } from './markstate.js';
+import { COLORS, createModel, isRing, normalise, resolveOptions, shape } from './markstate.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export { COLORS };
@@ -146,8 +147,9 @@ export function createMarks(board, options = {}) {
   const root = board.el;
   const layer = board.marksLayer;
   // A left press and a move always clear what the player drew. The page's own marks
-  // stay unless the page asks for them to go too.
-  const opts = { clearPageOnPress: false, clearPageOnMove: false, ...options };
+  // go on a move (a hint is stale once the move is made) but stay on a press, unless
+  // the page says otherwise. The old names clearOnPress and clearOnMove still work.
+  const opts = resolveOptions(options);
 
   // Sub-layers, bottom to top.
   const fadingG = group('cb-marks-fading');
@@ -224,6 +226,7 @@ export function createMarks(board, options = {}) {
       fadeIn(el);
     } else {
       el.setAttribute('class', `cb-mark cb-mark--${m.color}${isRing(m) ? ' cb-mark--ring' : ''}`);
+      el.dataset.key = m.key; // a promoted preview was drawn as a page mark
     }
     els.set(m.key, el);
     place(el, m);

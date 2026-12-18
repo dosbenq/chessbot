@@ -99,3 +99,14 @@ export function createModel() {
     },
   };
 }
+
+/**
+ * The clearing options of createMarks. A move clears the page's marks by default; a
+ * press does not. The old names (clearOnPress, clearOnMove) are aliases.
+ */
+export function resolveOptions(o = {}) {
+  return {
+    clearPageOnPress: o.clearPageOnPress ?? o.clearOnPress ?? false,
+    clearPageOnMove: o.clearPageOnMove ?? o.clearOnMove ?? true,
+  };
+}
