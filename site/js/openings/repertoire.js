@@ -10,6 +10,7 @@
 
 import { parsePgn } from '../gaps/pgn.js';
 import { moveUci } from '../gaps/board.js';
+import { derived } from '../app/derived.js';
 import { defaultNamer, familyOf, variationOf, slug } from './names.js';
 
 /** Plies of a game that are read to name its opening and walk the usual line. */
@@ -36,20 +37,25 @@ export function fromStoredGame(stored, limit = NAMING_PLIES) {
   let parsed;
   try { parsed = parsePgn(stored.pgn); } catch { return null; }
   if (!parsed || !parsed.moves.length) return null;
-  const sans = [];
-  const ucis = [];
-  let board = parsed.board();
-  for (const node of parsed.moves.slice(0, limit)) {
-    sans.push(board.san(node.move));
-    ucis.push(moveUci(node.move));
-    board = board.pushed(node.move);
-  }
+  const first = parsed.moves.slice(0, limit); // each move carries its notation, so no position is built here
+  const sans = first.map((node) => node.san);
+  const ucis = first.map((node) => moveUci(node.move));
   const result = (stored.headers && stored.headers.Result) || parsed.headers.Result;
   return { index: stored.index, color: stored.color, sans, ucis, score: scoreOf(result, stored.color), records: Array.isArray(stored.records) ? stored.records : [] };
 }
 
 export function gamesFromStored(results) {
-  return results.games.map((g) => fromStoredGame(g)).filter(Boolean);
+  // The moves are the slow part and only change with the analysis, so they are kept (see ../app/derived.js);
+  // the records are the stored ones and are attached each time.
+  const moves = derived('openings.games', results, (r) => r.games.map((g) => {
+    const game = fromStoredGame(g);
+    return game && { index: game.index, color: game.color, sans: game.sans, ucis: game.ucis, score: game.score };
+  }));
+  const out = [];
+  results.games.forEach((g, i) => {
+    if (moves[i]) out.push({ ...moves[i], records: Array.isArray(g.records) ? g.records : [] });
+  });
+  return out;
 }
 
 // ------------------------------------------------------------------ numbers

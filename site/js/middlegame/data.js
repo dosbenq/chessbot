@@ -7,6 +7,7 @@
 
 import { tagMove, THEME_IDS, MIN_DROP } from '../gaps/themes.js';
 import { SAMPLE_GAMES } from '../replay/sample.js';
+import { derived } from '../app/derived.js';
 
 /** Below this expected score (0 to 1) a game is lost for practical purposes. */
 export const LOST = 0.35;
@@ -77,10 +78,22 @@ function gamesOf(results) {
  * with at least one tagged move. Each theme: {id, lostGames, games, moves, examples}.
  */
 export function buildMiddlegame(results) {
-  const games = gamesOf(results).map((g) => {
-    const found = g.lost ? decisiveMistake(g.records) : null;
-    const decisive = found && { ...found, tags: tagMove(found.record) };
-    const tagged = g.flagged.map((record) => ({ record, tags: tagMove(record) })).filter((t) => t.tags.length);
+  const found = gamesOf(results).map((g) => ({ g, found: g.lost ? decisiveMistake(g.records) : null }));
+  // tagMove reads the position of every flagged move, which is the slow part and only changes with
+  // the analysis: the tags are kept (see ../app/derived.js) as {game id: {ply: tags}}.
+  const table = derived('middlegame.tags', results, () => {
+    const out = {};
+    for (const { g, found: f } of found) {
+      const mine = {};
+      for (const record of [...(f ? [f.record] : []), ...g.flagged]) if (!(record.ply in mine)) mine[record.ply] = tagMove(record);
+      out[g.id] = mine;
+    }
+    return out;
+  });
+  const tagsOf = (g, record) => (table[g.id] && table[g.id][record.ply]) || tagMove(record);
+  const games = found.map(({ g, found: f }) => {
+    const decisive = f && { ...f, tags: tagsOf(g, f.record) };
+    const tagged = g.flagged.map((record) => ({ record, tags: tagsOf(g, record) })).filter((t) => t.tags.length);
     return { ...g, decisive, tagged };
   });
   const themes = THEME_IDS.map((id) => {

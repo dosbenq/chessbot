@@ -12,6 +12,7 @@
 
 import { buildPlan } from './build.js';
 import { KINDS, PHASES } from './copy.js';
+import { derived } from '../app/derived.js';
 
 export const COURSES = ['openings', 'middlegame', 'endgames'];
 
@@ -70,7 +71,13 @@ export async function loadSummaries(results, importers) {
   await Promise.all(COURSES.map(async (c) => {
     try {
       const mod = await importers[c]();
-      out[c] = typeof mod?.courseSummary === 'function' ? cleanSummary(mod.courseSummary(results), c) : null;
+      if (typeof mod?.courseSummary !== 'function') { out[c] = null; return; }
+      // Openings and middlegame are functions of the results alone, so they are kept
+      // for the visit (see ../app/derived.js). Endgames also reads the lesson
+      // progress in localStorage, which the cache key does not cover: always compute.
+      out[c] = c === 'endgames'
+        ? cleanSummary(mod.courseSummary(results), c)
+        : derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
     } catch {
       out[c] = null;
     }
