@@ -101,8 +101,10 @@ export function legalFen(fen) {
  *    fen     the position (spaces as + or %20)
  *    side    white | black: who the player is (default: the side to move)
  *    goal    keep | convert | hold | try
- *    rating  the player's rating, for the bot's budget
- *    nodes   override the budget (between MIN_NODES and MAX_NODES)
+ *    rating  the player's rating: picks the opponent's level (and our engine's budget)
+ *    level   the opponent's level: an id from levels.js, or 1 to 8
+ *    engine  stockfish (default) | chessbot: our own engine, not offered in the page
+ *    nodes   override the node limit (between MIN_NODES and MAX_NODES)
  *    before  the engine's score for the player at the start, in centipawns
  *    moves   how many of the player's moves before the note is offered */
 export function parseParams(search, sideOfFen = sideToMoveOf) {
@@ -123,7 +125,7 @@ export function parseParams(search, sideOfFen = sideToMoveOf) {
   const rating = int(q.get('rating'));
   let nodes = int(q.get('nodes'));
   if (nodes != null && (nodes < MIN_NODES || nodes > MAX_NODES)) {
-    notes.push(`The bot's node budget must be between ${MIN_NODES} and ${MAX_NODES}; the rating was used instead.`);
+    notes.push(`The node limit must be between ${MIN_NODES} and ${MAX_NODES}; the opponent's level was used instead.`);
     nodes = null;
   }
   const before = int(q.get('before'));
@@ -133,6 +135,8 @@ export function parseParams(search, sideOfFen = sideToMoveOf) {
     sample,
     side,
     goal: goalFor(q.get('goal')),
+    engine: q.get('engine') === 'chessbot' ? 'chessbot' : 'stockfish',
+    level: q.get('level'),
     rating: rating != null && rating > 0 && rating < 4000 ? rating : null,
     nodes: nodes ?? nodesForRating(rating != null && rating > 0 ? rating : DEFAULT_RATING),
     nodesFromLink: nodes != null,
