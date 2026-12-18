@@ -4,7 +4,10 @@
 // Variations, NAGs and ";" or "{}" comments are skipped. Reading stops at the first move that
 // is not legal, as python-chess does, keeping the moves before it.
 
-import { Position } from './board.js';
+import { Chess } from '../../vendor/chess.js/chess.js';
+import { Position, parseSquare } from './board.js';
+
+const PROMOTION = { q: 5, r: 4, b: 3, n: 2 };
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const CLOCK = /\[%clk\s(\d+):(\d+):(\d+(?:\.\d*)?)\]/;
@@ -26,7 +29,28 @@ function moveFromSan(position, token) {
 }
 
 /**
- * parsePgn: {headers, board(), moves: [{move, comment, clock}], result}. Returns null if there is no text.
+ * The walker: one chess.js game that follows the PGN, so a move is read by chess.js applying its
+ * notation instead of writing the notation of every legal move. Strict, so it only takes moves it
+ * would write itself; anything else (lenient spelling, an illegal move) is left to moveFromSan.
+ * Returns null when chess.js cannot start from the position.
+ */
+function startWalker(start) {
+  try { return new Chess(start._chessJsFen()); } catch { return null; }
+}
+
+/** The move chess.js reads from `san` and plays, as {move, san}, or null when it refuses. */
+function walkerMove(walker, san) {
+  try {
+    const m = walker.move(san, { strict: true });
+    if (!m) return null;
+    return { move: { from: parseSquare(m.from), to: parseSquare(m.to), promotion: m.promotion ? PROMOTION[m.promotion] : null }, san: m.san };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * parsePgn: {headers, board(), moves: [{move, san, comment, clock}], result}. Returns null if there is no text.
  * `board()` gives the starting position (the FEN header if there is one).
  */
 export function parsePgn(text) {
@@ -50,6 +74,7 @@ export function parsePgn(text) {
   let result = null;
   let position = start;
   let broken = false;
+  let walker = startWalker(start);
   let depth = 0;
   const n = movetext.length;
   let p = 0;
@@ -74,9 +99,18 @@ export function parsePgn(text) {
       if (token.startsWith('$')) continue;
       const san = token.replace(/^\d+\.+/, '');
       if (san === '') continue;
-      const move = moveFromSan(position, san);
-      if (move === null) { broken = true; continue; }
-      moves.push({ move, comment: '', clock: null });
+      let move = null;
+      let written = null;
+      if (walker) {
+        const hit = walkerMove(walker, san);
+        if (hit) { move = hit.move; written = hit.san; } else walker = null; // out of step from here on
+      }
+      if (move === null) {
+        move = moveFromSan(position, san);
+        if (move === null) { broken = true; continue; }
+        written = position.san(move);
+      }
+      moves.push({ move, san: written, comment: '', clock: null });
       position = position.pushed(move);
     }
   }
