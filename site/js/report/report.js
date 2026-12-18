@@ -242,7 +242,7 @@ async function renderTypes(report, games) {
   const section = $('#types');
   const rows = groupMistakes(report.positions);
   if (!rows.length) return;
-  $('#types-lead').textContent = `Each of the ${report.positions.length} flagged moves, sorted by what happened on the board. `
+  $('#types-lead').textContent = `The ${report.positions.length} flagged ${report.positions.length === 1 ? 'move' : 'moves'} kept for this report (up to 12 of each kind of gap, the costliest first), sorted by what happened on the board. `
     + 'Points are the percent of your chance to score each one cost, added up; the biggest type comes first. A type is named only when the board shows it.';
   let repair = null;
   if (rows.some((r) => TYPES[r.type].repair) && games.length) {

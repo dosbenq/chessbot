@@ -15,7 +15,7 @@
 //
 // The records are the stored ones (snake_case, see site/js/report/sample.js).
 
-import { Position, moveFromUci, squareRank, KING, PAWN, WHITE } from '../gaps/board.js';
+import { Position, moveFromUci, parseSquare, square, squareFile, squareRank, KING, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, WHITE } from '../gaps/board.js';
 import { Line, moveFacts } from '../gaps/facts.js';
 import { evalsOf, tagMove } from '../gaps/themes.js';
 import { parsePgn } from '../gaps/pgn.js';
@@ -32,6 +32,9 @@ export const WAS_FINE = 0.4;
 
 const VALUE = [0, 0, 3, 3, 5, 9, 0];
 
+/** The puzzle page's own themes tab: the link when no single theme fits (or a theme has no puzzles yet). */
+export const THEMES_TAB = 'tab=themes';
+
 /**
  * The types, in the order cards break ties. ``theme`` is the Lichess puzzle theme id for "Themed puzzles"
  * (null: none fits); ``endgames`` and ``repair`` say which other pages fit the type.
@@ -46,7 +49,7 @@ export const TYPES = {
     explain: 'One move attacks two things at once and the other side can only save one. The fork was on the board and was not played.',
   },
   missed_pin: {
-    name: 'Missed pins', theme: 'pin',
+    name: 'Missed pins', theme: THEMES_TAB,
     explain: 'A piece cannot move without exposing something worth more behind it. The pin was there, and the move played did not use it.',
   },
   missed_skewer: {
@@ -62,7 +65,7 @@ export const TYPES = {
     explain: 'The move let the other side attack two of your pieces with one move. Ask where their knights, queen and pawns could land.',
   },
   allowed_pin: {
-    name: 'Walked into pins', theme: 'pin',
+    name: 'Walked into pins', theme: THEMES_TAB,
     explain: 'The move left a piece lined up with something worth more behind it, and the other side pinned it and won material.',
   },
   allowed_skewer: {
@@ -74,11 +77,11 @@ export const TYPES = {
     explain: 'The other side moved one piece and uncovered an attack from another, winning material. Watch the lines behind their moving pieces.',
   },
   missed_mate: {
-    name: 'Missed mates', theme: 'mate',
+    name: 'Missed mates', theme: THEMES_TAB,
     explain: 'A forcing line ended in checkmate and the move played did not start it. Before each move, look at every check.',
   },
   allowed_mate: {
-    name: 'Allowed mates', theme: 'mate',
+    name: 'Allowed mates', theme: THEMES_TAB,
     explain: 'The move let the other side force checkmate. Count their checks and the squares around your king before you commit.',
   },
   back_rank: {
@@ -86,11 +89,11 @@ export const TYPES = {
     explain: 'The king had no square to step to on its own back rank, and a rook or queen gave mate along it. Give the king a flight square early.',
   },
   lost_ending: {
-    name: 'Trades into a lost ending', theme: 'endgame', endgames: true,
-    explain: 'A trade left an ending with little but pawns that the engine scores as lost. Check what the ending looks like before you simplify.',
+    name: 'Trades into a lost ending', theme: THEMES_TAB, endgames: true,
+    explain: 'A trade left an ending with few pieces that the engine scores as lost. Check what the ending looks like before you simplify.',
   },
   missed_ending_win: {
-    name: 'Missed wins in the ending', theme: 'endgame', endgames: true,
+    name: 'Missed wins in the ending', theme: THEMES_TAB, endgames: true,
     explain: 'A winning ending slipped away with one move. Endings are won by king activity, passed pawns and the right trades.',
   },
   opening: {
@@ -127,11 +130,53 @@ function mateIn(line, mater) {
   const king = line.end.king(!mater);
   const home = mater === WHITE ? 7 : 0; // the victim's own back rank
   const back = king !== null && squareRank(king) === home
-    && [4, 5].includes(lastBoard.pieceTypeAt(last.from)) && squareRank(last.to) === squareRank(king);
+    && [ROOK, QUEEN].includes(lastBoard.pieceTypeAt(last.from)) && squareRank(last.to) === squareRank(king)
+    && boxedIn(line.end, king, !mater);
   return { length, back };
 }
 
+/** The puzzle theme of a mate in ``length`` moves (Lichess mateIn1..3); the themes tab for a longer one. */
+const mateTheme = (length) => (length >= 1 && length <= 3 ? `mateIn${length}` : THEMES_TAB);
+
+/** The endgame theme the pieces on ``board`` fit (pawn, rook, bishop, knight, queen, queen and rook); else the themes tab. */
+export function endgameTheme(board) {
+  const kinds = new Set();
+  for (const [, p] of board.pieceMap()) if (p.type !== PAWN && p.type !== KING) kinds.add(p.type);
+  if (!kinds.size) return 'pawnEndgame';
+  const only = (...types) => [...kinds].every((k) => types.includes(k));
+  if (only(ROOK)) return 'rookEndgame';
+  if (only(BISHOP)) return 'bishopEndgame';
+  if (only(KNIGHT)) return 'knightEndgame';
+  if (only(QUEEN)) return 'queenEndgame';
+  if (only(QUEEN, ROOK) && kinds.has(QUEEN) && kinds.has(ROOK)) return 'queenRookEndgame';
+  return THEMES_TAB;
+}
+
+/**
+ * A back-rank mate: the king is on its home rank, a rook or queen gives mate along that rank, and every square in front
+ * of the king (the next rank, from the file before it to the file after it) is off the board or held by the king's own pieces.
+ */
+function boxedIn(end, kingSq, victim) {
+  const rank = squareRank(kingSq) + (victim === WHITE ? 1 : -1);
+  for (let f = squareFile(kingSq) - 1; f <= squareFile(kingSq) + 1; f += 1) {
+    if (f < 0 || f > 7) continue;
+    const p = end.pieceAt(square(f, rank));
+    if (p === null || p.color !== victim) return false;
+  }
+  return true;
+}
+
+/**
+ * A pin is claimed only when it pays: the side that pins takes the pinned piece or the one behind it in the line.
+ * (A pin that happens to line up while the line wins something else is not the reason for the gain.)
+ */
+function pinPays(fact, line, side) {
+  const squares = [parseSquare(fact.data.pinned), parseSquare(fact.data.behind)];
+  return line.moves.some((m, i) => line.boards[i].turn === side && squares.includes(m.to));
+}
+
 const sameMove = (a, b) => a.from === b.from && a.to === b.to && a.promotion === b.promotion;
+const aOf = (kind) => (kind === 'discovered' ? 'a discovered attack' : `a ${kind}`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const fixed2 = (n) => Number(n).toFixed(2);
 
@@ -165,14 +210,14 @@ function classify(record) {
   const missed = differs ? mateIn(better, mover) : null;
   if (missed) {
     return {
-      type: 'missed_mate', theme: missed.length === 1 ? 'mateIn1' : missed.length === 2 ? 'mateIn2' : 'mate',
+      type: 'missed_mate', theme: mateTheme(missed.length),
       reason: `${san} missed mate in ${missed.length}: ${better.numbered()}.`,
     };
   }
   const allowed = mateIn(reply, !mover);
   if (allowed) {
     return {
-      type: allowed.back ? 'back_rank' : 'allowed_mate', theme: allowed.back ? 'backRankMate' : 'mate',
+      type: allowed.back ? 'back_rank' : 'allowed_mate', theme: allowed.back ? 'backRankMate' : mateTheme(allowed.length),
       reason: `${san} allowed ${allowed.back ? 'a back-rank mate' : 'mate'}: ${reply.numbered()}.`,
     };
   }
@@ -180,17 +225,17 @@ function classify(record) {
   // Tactics, only with the material they win checked on the board (the facts of gaps/facts.js).
   const wins = betterFacts.find((f) => f.kind === 'wins_material');
   if (differs && wins) {
-    const kind = TACTICS.find((k) => betterFacts.some((f) => f.kind === k));
+    const kind = TACTICS.find((k) => betterFacts.some((f) => f.kind === k && (k !== 'pin' || pinPays(f, better, mover))));
     if (kind) {
-      return { type: `missed_${kind}`, theme: TYPES[`missed_${kind}`].theme, reason: `${san} missed a ${kind}: ${better.numbered()} wins ${plural(wins.data.gain, 'pawn')} of material.` };
+      return { type: `missed_${kind}`, theme: TYPES[`missed_${kind}`].theme, reason: `${san} missed ${aOf(kind)}: ${better.numbered()} wins ${plural(wins.data.gain, 'pawn')} of material.` };
     }
   }
   const lost = played.find((f) => f.kind === 'loses_material');
   if (lost) {
-    const kind = TACTICS.find((k) => played.some((f) => f.kind === k));
+    const kind = TACTICS.find((k) => played.some((f) => f.kind === k && (k !== 'pin' || pinPays(f, reply, !mover))));
     if (kind) {
       const by = played.find((f) => f.kind === kind).data.by;
-      return { type: `allowed_${kind}`, theme: TYPES[`allowed_${kind}`].theme, reason: `${san} allowed a ${kind}: ${by} (${reply.numbered()}) wins ${plural(lost.data.loss, 'pawn')} of material.` };
+      return { type: `allowed_${kind}`, theme: TYPES[`allowed_${kind}`].theme, reason: `${san} allowed ${aOf(kind)}: ${by} (${reply.numbered()}) wins ${plural(lost.data.loss, 'pawn')} of material.` };
     }
   }
 
@@ -201,15 +246,15 @@ function classify(record) {
   // Endings, from the material on the board and the expected scores.
   if (isEnding(board) && record.expected_before >= WON && record.expected_after <= STILL_WINNING) {
     return {
-      type: 'missed_ending_win', theme: 'endgame',
-      reason: `${san} was played in an ending with little left but pawns and took the expected score from ${fixed2(record.expected_before)} to ${fixed2(record.expected_after)}.`,
+      type: 'missed_ending_win', theme: endgameTheme(board),
+      reason: `${san} was played in an ending with few pieces left and took the expected score from ${fixed2(record.expected_before)} to ${fixed2(record.expected_after)}.`,
     };
   }
   if (!isEnding(board) && reply.moves.length && isEnding(reply.boards[1]) && record.expected_before >= WAS_FINE && record.expected_after <= LOST
-    && (board.isCapture(move) || after.isCapture(reply.moves[0]))) {
+    && board.isCapture(move) && after.isCapture(reply.moves[0])) {
     return {
-      type: 'lost_ending', theme: 'endgame',
-      reason: `${san} and the reply ${reply.sans[0]} trade into an ending with little left but pawns, and the expected score fell from ${fixed2(record.expected_before)} to ${fixed2(record.expected_after)}.`,
+      type: 'lost_ending', theme: endgameTheme(reply.boards[1]),
+      reason: `${san} and the reply ${reply.sans[0]} trade into an ending with few pieces left, and the expected score fell from ${fixed2(record.expected_before)} to ${fixed2(record.expected_after)}.`,
     };
   }
 
@@ -277,8 +322,8 @@ export function openingRepairId(positions, games, namer, { slug, familyOf }, pli
 export function actionsFor(row, { repair = null } = {}) {
   const t = TYPES[row.type];
   const gap = encodeURIComponent(row.typical.gap.label);
-  const out = [{ id: 'positions', label: 'Your positions', href: `replay.html?${row.type === 'other' ? '' : `type=${row.type}&`}gap=${gap}` }];
-  if (row.theme) out.push({ id: 'puzzles', label: 'Themed puzzles', href: `puzzles.html?theme=${encodeURIComponent(row.theme)}` });
+  const out = [{ id: 'positions', label: 'Your positions', href: row.type === 'other' ? 'replay.html' : `replay.html?type=${row.type}&gap=${gap}` }];
+  if (row.theme) out.push({ id: 'puzzles', label: 'Themed puzzles', href: row.theme === THEMES_TAB ? `puzzles.html?${THEMES_TAB}` : `puzzles.html?theme=${encodeURIComponent(row.theme)}` });
   if (t.repair) out.push({ id: 'repair', label: 'Opening repair', href: repair ? `openings.html?repair=${encodeURIComponent(repair)}` : 'openings.html' });
   if (t.endgames) out.push({ id: 'endgames', label: 'Endgames', href: 'endgames.html' });
   return out;
