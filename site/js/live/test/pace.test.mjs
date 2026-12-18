@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planGame, MOVE_MS, HOLD_MS, LEAD, TAIL } from '../pace.js';
+import { planGame, MOVE_MS, HOLD_MS, REPLY_MS, END_MS, LEAD, TAIL } from '../pace.js';
 
 const game = (n, flags = []) => Array.from({ length: n }, (_, i) => (flags.includes(i) ? { severity: 'mistake' } : {}));
 const shown = (steps) => steps.filter((s) => s.wait > 0).map((s) => s.i);
@@ -18,8 +18,12 @@ test('starts a few moves before the first flagged moment; the opening is fed at 
 
 test('about a move a second, and a flagged moment is held longer', () => {
   const steps = planGame(game(40, [20]));
-  assert.equal(steps.find((s) => s.i === 19).wait, MOVE_MS);
-  assert.equal(steps.find((s) => s.i === 20).wait, HOLD_MS);
+  const beat = (i) => { const s = steps.find((x) => x.i === i); return s.reply + s.wait; };
+  assert.equal(beat(19), MOVE_MS); // the opponent's reply and the move share the second
+  assert.equal(beat(20), HOLD_MS);
+  assert.equal(steps.find((s) => s.i === 19).reply, REPLY_MS);
+  assert.equal(steps[0].reply, 0); // context moves are fed at once, no reply beat
+  assert.ok(END_MS >= 1800 && END_MS <= 2500);
   assert.ok(HOLD_MS >= 2000 && HOLD_MS <= 3000);
 });
 

@@ -74,7 +74,7 @@ export function createLiveView(container, options = {}) {
       </div>
       <div class="lv-progress" aria-hidden="true"><i data-ref="progress"></i></div>
       <p class="lv-game" data-ref="game"></p>
-      <p class="lv-pace" data-ref="pace" hidden>Analysis is ahead of the board, so some games are skipped here. Every game is in your report.</p>
+      <p class="lv-pace" data-ref="pace" aria-hidden="true">Analysis is ahead of the board, so some games are skipped here. Every game is in your report.</p>
     </header>
     <div class="lv-body">
       <div class="lv-stage">
@@ -124,6 +124,7 @@ export function createLiveView(container, options = {}) {
     done: 0,
     external: false, // the owner counts the analysed games (setAnalysed), not finishGame
     shown: 0, // games started, so how many the board has shown
+    skipped: 0, // analysed games the board never showed
     game: null,
     entries: [],
     view: -1,
@@ -142,7 +143,11 @@ export function createLiveView(container, options = {}) {
     const t = state.total;
     ref.count.innerHTML = `<b>${state.done}</b><span> / ${t || '?'}</span>`;
     ref.count.setAttribute('aria-label', `${state.done} of ${t || 'an unknown number of'} games analysed`);
-    ref.pace.hidden = !(state.external && state.done > state.shown);
+    // Always takes its line, so showing it never moves the board; it is only
+    // said once a game has really been skipped.
+    const skipped = state.external && state.skipped > 0;
+    ref.pace.classList.toggle('is-on', skipped);
+    ref.pace.setAttribute('aria-hidden', String(!skipped));
     ref.progress.style.transform = `scaleX(${t ? Math.min(1, state.done / t) : 0})`;
     const g = state.game;
     let text = 'Waiting for the first game.';
@@ -150,6 +155,7 @@ export function createLiveView(container, options = {}) {
       const n = g.id != null ? `Game ${g.id}` : 'This game';
       const who = g.white || g.black ? ` · ${esc(g.white || '?')} vs ${esc(g.black || '?')}` : '';
       text = `${g.finished ? `${n} done` : state.external ? `Showing ${n.toLowerCase()}` : `${n}${t ? ` of ${t}` : ''}`}${who}`;
+      if (!g.finished && g.from > 1) text += ` · From move ${g.from}`;
       if (g.finished && g.summary) {
         const s = g.summary;
         const bits = [];
@@ -316,6 +322,7 @@ export function createLiveView(container, options = {}) {
     if (Number.isFinite(meta.total)) state.total = meta.total;
     state.game = { ...meta, finished: false, summary: null };
     state.shown += 1;
+    if (Number.isFinite(meta.skipped)) state.skipped += meta.skipped;
     state.entries = [];
     state.view = -1;
     state.follow = true;
@@ -336,6 +343,32 @@ export function createLiveView(container, options = {}) {
     if (record.severity) addCard(entry, index);
     if (state.follow) show(index, { animate: true });
     else { drawGraph(); drawNow(); }
+  }
+
+  /**
+   * Show the opponent's reply before the analysed player's move: the position
+   * the record starts from, with the reply highlighted. Returns false (and
+   * draws nothing) when there is no single reply to show: the first move of a
+   * game played as White, a jump over skipped moves, or a person stepping
+   * through the game by hand.
+   */
+  function reply(record) {
+    if (!state.game || !state.follow || state.view !== state.entries.length - 1) return false;
+    const prev = state.entries.length ? state.entries[state.entries.length - 1].after : START;
+    const key = (f) => f.split(' ').slice(0, 2).join(' ');
+    if (key(prev) === key(record.fen)) return false;
+    let found = null;
+    try {
+      const chess = new Chess(prev);
+      for (const m of chess.moves({ verbose: true })) {
+        const c = new Chess(prev);
+        c.move(m);
+        if (key(c.fen()) === key(record.fen)) { found = m; break; }
+      }
+    } catch { return false; }
+    if (!found) return false;
+    board.setPosition(record.fen, { animate: true, lastMove: [found.from, found.to] });
+    return true;
   }
 
   function finishGame(summary = {}) {
@@ -359,6 +392,7 @@ export function createLiveView(container, options = {}) {
     state.game = null;
     state.external = false;
     state.shown = 0;
+    state.skipped = 0;
     state.entries = [];
     state.view = -1;
     state.follow = true;
@@ -433,5 +467,5 @@ export function createLiveView(container, options = {}) {
   show(-1, { animate: false });
   drawCount();
 
-  return { startGame, move, finishGame, setAnalysed, reset, destroy, board, element: root };
+  return { startGame, move, reply, finishGame, setAnalysed, reset, destroy, board, element: root };
 }

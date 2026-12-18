@@ -12,7 +12,8 @@
 
 export const MOVE_MS = 1000; // one move per second
 export const HOLD_MS = 2500; // a flagged moment stays this long
-export const END_MS = 1200; // a finished game stays on screen before the next one starts
+export const REPLY_MS = 500; // the opponent's reply is on the board this long before the player's move
+export const END_MS = 2000; // a finished game stays on screen before the next one starts
 export const LEAD = 3; // moves shown before a flagged moment
 export const TAIL = 2; // moves shown after the last one
 export const MAX_QUIET = 6; // longest quiet stretch between two flagged moments that is played, not skipped
@@ -52,8 +53,8 @@ export function planGame(records) {
 
   const steps = [];
   for (let i = 0; i <= to; i++) {
-    if (i < from || skipped.has(i)) steps.push({ i, wait: 0 });
-    else steps.push({ i, wait: records[i] && records[i].severity ? HOLD_MS : MOVE_MS });
+    if (i < from || skipped.has(i)) steps.push({ i, reply: 0, wait: 0 });
+    else steps.push({ i, reply: REPLY_MS, wait: (records[i] && records[i].severity ? HOLD_MS : MOVE_MS) - REPLY_MS });
   }
   return steps;
 }

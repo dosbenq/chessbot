@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveFeeder } from '../live-feeder.js';
-import { HOLD_MS, MOVE_MS, END_MS } from '../../live/pace.js';
+import { HOLD_MS, MOVE_MS, END_MS, REPLY_MS } from '../../live/pace.js';
 
 // A fake clock: timers run only when the test moves time forward.
 function clock() {
@@ -147,4 +147,52 @@ test('scale 0 shows moves at once', () => {
   clk.advance(0);
   assert.equal(view.log.at(-1).e, 'finish');
   assert.equal(clk.now, 0);
+});
+
+test('shows the opponent reply as its own beat before the move, within the same second', () => {
+  const clk = clock();
+  const view = fakeView(clk);
+  view.reply = (r) => { view.log.push({ t: clk.now, e: 'reply', i: r.i }); return true; };
+  const feeder = new LiveFeeder(view, { timers: clk });
+  feeder.push(mkGame(0, 40, [20]));
+  clk.advance(0);
+  const at = (e, i) => view.log.find((x) => x.e === e && x.i === i).t;
+  clk.advance(MOVE_MS * 2);
+  assert.equal(at('reply', 17), 0); // the first move worth reading starts with a reply
+  assert.equal(at('move', 17), REPLY_MS);
+  assert.equal(at('reply', 18), MOVE_MS);
+  assert.equal(at('move', 18), MOVE_MS + REPLY_MS);
+  assert.ok(!view.log.some((x) => x.e === 'reply' && x.i < 17)); // context moves have no reply beat
+});
+
+test('a move with no reply to show keeps the whole beat; the game start says where it begins', () => {
+  const clk = clock();
+  const view = fakeView(clk);
+  view.reply = () => false;
+  const starts = [];
+  view.startGame = (m) => starts.push(m);
+  const feeder = new LiveFeeder(view, { timers: clk });
+  const g = mkGame(0, 40, [20]);
+  g.records.forEach((r, i) => { r.ply = i + 1; });
+  feeder.push(g);
+  clk.advance(0);
+  clk.advance(MOVE_MS * 3);
+  assert.deepEqual(moves(view).slice(-3).map((m) => [m.i, m.t]), [[18, 1000], [19, 2000], [20, 3000]]);
+  assert.equal(starts[0].from, 9); // record 17 is ply 18, move 9
+  assert.equal(starts[0].skipped, 0);
+});
+
+test('reports how many analysed games were skipped when the view jumps ahead', () => {
+  const clk = clock();
+  const view = fakeView(clk);
+  const starts = [];
+  view.startGame = (m) => starts.push(m);
+  const feeder = new LiveFeeder(view, { timers: clk });
+  feeder.push(mkGame(0, 10));
+  clk.advance(0);
+  feeder.push(mkGame(1, 10));
+  feeder.push(mkGame(2, 10));
+  feeder.push(mkGame(3, 10));
+  clk.advance(60000);
+  assert.deepEqual(starts.map((s) => s.skipped), [0, 2]);
 });

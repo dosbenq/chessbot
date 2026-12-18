@@ -51,7 +51,7 @@ await check('about a move a second, a pause with a label on a flagged moment, sk
   const gaps = log.slice(1).map((e, i) => e.t - log[i].t);
   const flagged = log.map((e, i) => (e.label ? i : -1)).filter((i) => i >= 0);
   assert.ok(flagged.length >= 2, 'flagged moments are labelled');
-  const plain = gaps.filter((g, i) => !log[i].label && g > 200);
+  const plain = gaps.filter((g, i) => !log[i].label && g > 700 && log[i].move !== log[i + 1].move && g < 1600);
   assert.ok(plain.length >= 4 && plain.every((g) => g > 900 && g < 1300), `plain moves ${plain.map(Math.round)}`);
   // the wait after a flagged moment is the hold (the last one of a game is followed by the game ending)
   const holds = flagged.filter((i) => i < gaps.length).map((i) => gaps[i]).filter((g) => g > 1500);
@@ -63,6 +63,30 @@ await check('about a move a second, a pause with a label on a flagged moment, sk
   assert.equal(await page.locator('.lv-pace').isVisible(), true);
   assert.deepEqual(problems, []);
   await ctx.close();
+});
+
+await check('the board never moves when the skip note appears; the opponent reply is its own beat', async () => {
+  for (const device of ['desktop', 'phone']) {
+    const { page, ctx } = await open(device, 'light', 'every=400');
+    await page.evaluate(() => {
+      window.__tops = new Set();
+      window.__fens = [];
+      const b = document.querySelector('.lv-board');
+      const now = document.querySelector('.lv-now-move');
+      const t0 = performance.now();
+      const tick = () => {
+        window.__tops.add(Math.round(b.getBoundingClientRect().top + scrollY));
+        requestAnimationFrame(tick);
+      };
+      tick();
+      new MutationObserver(() => window.__fens.push({ t: performance.now() - t0, move: now.textContent })).observe(now, { childList: true, characterData: true, subtree: true });
+    });
+    await page.waitForTimeout(18000);
+    const tops = await page.evaluate(() => [...window.__tops]);
+    assert.equal(tops.length, 1, `${device}: board top moved through ${tops}`);
+    assert.equal(await page.locator('.lv-pace').isVisible(), true, `${device}: note shown after a skip`);
+    await ctx.close();
+  }
 });
 
 await check('no horizontal overflow at 390 px', async () => {

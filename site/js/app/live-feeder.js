@@ -47,11 +47,16 @@ export class LiveFeeder {
   }
 
   _begin() {
+    const skipped = Math.max(0, this.queue.length - 1);
     const game = this.queue.pop(); // the newest; the older ones are skipped
     this.queue = [];
     if (!game) return false;
-    this.view.startGame({ id: game.index + 1, total: game.total, white: game.white, black: game.black, color: game.color });
-    this.current = { game, steps: planGame(game.records), next: 0 };
+    const steps = planGame(game.records);
+    const first = steps.find((s) => s.wait > 0);
+    const rec = first && game.records[first.i];
+    const from = rec && Number.isFinite(rec.ply) ? Math.ceil(rec.ply / 2) : 0; // the move number the board starts at
+    this.view.startGame({ id: game.index + 1, total: game.total, white: game.white, black: game.black, color: game.color, from, skipped });
+    this.current = { game, steps, next: 0, replied: false };
     return true;
   }
 
@@ -66,9 +71,23 @@ export class LiveFeeder {
     if (!this.current && !this._begin()) return;
     const cur = this.current;
     while (cur.next < cur.steps.length) {
-      const step = cur.steps[cur.next++];
-      this.view.move(cur.game.records[step.i]);
-      if (step.wait > 0) { this._schedule(step.wait); return; }
+      const step = cur.steps[cur.next];
+      const record = cur.game.records[step.i];
+      let wait = step.wait;
+      if (step.reply > 0 && !cur.replied) {
+        // The opponent's reply goes on the board first, as a beat of its own.
+        if (typeof this.view.reply === 'function' && this.view.reply(record)) {
+          cur.replied = true;
+          this._schedule(step.reply);
+          return;
+        }
+        wait += step.reply; // nothing to show: the move keeps the whole beat
+      }
+      cur.replied = false;
+      cur.next++;
+      if (cur.next >= cur.steps.length && step.reply > 0 && wait === step.wait) wait += step.reply; // the last move keeps its whole beat
+      this.view.move(record);
+      if (wait > 0) { this._schedule(wait); return; }
     }
     this._finish();
     if (this.queue.length) this._schedule(END_MS);

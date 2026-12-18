@@ -66,7 +66,8 @@
   line-height: var(--leading-xs);
   color: var(--ink-subtle);
 }
-.lv-pace[hidden] { display: none; }
+.lv-pace { visibility: hidden; } /* holds its line from the start, so the board never moves when it shows */
+.lv-pace.is-on { visibility: visible; }
 
 .lv-progress {
   grid-column: 1 / -1;
