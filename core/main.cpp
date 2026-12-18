@@ -133,7 +133,7 @@ struct Engine {
     // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
     std::int64_t endgame_scale = 0;
     // Root upgrades (search-upgrades branch): check options (0 or 1).
-    std::int64_t partial_root = 0, aspiration = 0;
+    std::int64_t partial_root = 0, aspiration = 0, cont_history2 = 0;
     // "Lichess mode" (AGENTS.md): ClockSearch makes a timed `go` read the clock inside the search
     // instead of turning the time into a node budget in advance. Off by default.
     std::int64_t clock_search = 0;
@@ -174,6 +174,7 @@ struct Engine {
             {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
             {Option::Check, "PartialRoot", &partial_root, 0, 0, 1},
             {Option::Check, "Aspiration", &aspiration, 0, 0, 1},
+            {Option::Check, "ContHistory2", &cont_history2, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
@@ -193,7 +194,7 @@ struct Engine {
         options.check_ext = check_ext != 0;
         options.history_malus = history_malus != 0;
         options.counter_move = counter_move != 0;
-        options.cont_history = cont_history != 0 ? 1 : 0;
+        options.cont_history = cont_history2 != 0 ? 2 : cont_history != 0 ? 1 : 0;
         options.see_order = see_order != 0;
         options.threat_order = threat_order != 0;
         options.pvs = pvs != 0;
