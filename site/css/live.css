@@ -60,6 +60,14 @@
 }
 .lv-game.is-error { color: var(--danger); }
 
+.lv-pace {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+.lv-pace[hidden] { display: none; }
+
 .lv-progress {
   grid-column: 1 / -1;
   height: var(--space-1);
@@ -160,6 +168,14 @@
   letter-spacing: var(--tracking-tight);
 }
 .lv-now-note { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); min-height: var(--leading-sm); }
+
+.lv-moment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: var(--space-6);
+  margin-top: var(--space-2);
+}
 
 .lv-controls { display: flex; align-items: center; gap: var(--space-2); }
 .lv-controls .lv-live { margin-left: auto; }
@@ -282,7 +298,8 @@
   .lv { gap: var(--space-4); }
   .lv-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .lv-count-num { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
-  .lv-count-label { display: none; }
+  .lv-head { grid-template-columns: minmax(0, 1fr); }
+  .lv-game { justify-self: start; text-align: left; }
   .lv-stage { --lv-bar: var(--space-8); }
   .lv-card { padding: var(--space-3); padding-left: var(--space-4); }
   .lv-cards { max-height: none; }

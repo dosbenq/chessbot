@@ -7,6 +7,7 @@
 //   view.startGame({ id, total, white, black, color, result })
 //   view.move(record)             // once per analysed move, in play order
 //   view.finishGame({ result, flagged, moves, error })
+//   view.setAnalysed(n)           // games analysed so far, when the owner shows only some of them
 //   view.reset()                  // back to the empty state
 //   view.destroy()
 //
@@ -31,6 +32,8 @@
 //                   card. `fen` is the position before the move, `move` is UCI.
 //                   The record carries only the analysed player's moves; the
 //                   moves between them are shown by jumping to `fen`.
+// setAnalysed(n)    the counter then follows n (every analysed game), and the
+//                   view says it skips games; without it, each finishGame is one.
 // finishGame(s)     counts the game as done. s.flagged, s.moves, s.result and
 //                   s.error (a string: the game could not be finished) are shown.
 // Following: the view shows the newest move until the person steps back with
@@ -71,6 +74,7 @@ export function createLiveView(container, options = {}) {
       </div>
       <div class="lv-progress" aria-hidden="true"><i data-ref="progress"></i></div>
       <p class="lv-game" data-ref="game"></p>
+      <p class="lv-pace" data-ref="pace" hidden>Analysis is ahead of the board, so some games are skipped here. Every game is in your report.</p>
     </header>
     <div class="lv-body">
       <div class="lv-stage">
@@ -85,6 +89,7 @@ export function createLiveView(container, options = {}) {
           <div class="lv-now-text">
             <p class="lv-now-move t-mono" data-ref="nowMove"></p>
             <p class="lv-now-note" data-ref="nowNote"></p>
+            <p class="lv-moment" data-ref="moment"></p>
           </div>
           <div class="lv-controls" role="group" aria-label="Step through the game">
             <button type="button" class="btn btn--ghost lv-icon" data-ref="prev" aria-label="Previous move" title="Previous move (Left arrow)">${ICON.prev}</button>
@@ -117,6 +122,8 @@ export function createLiveView(container, options = {}) {
   const state = {
     total: options.total || 0,
     done: 0,
+    external: false, // the owner counts the analysed games (setAnalysed), not finishGame
+    shown: 0, // games started, so how many the board has shown
     game: null,
     entries: [],
     view: -1,
@@ -134,14 +141,15 @@ export function createLiveView(container, options = {}) {
   function drawCount() {
     const t = state.total;
     ref.count.innerHTML = `<b>${state.done}</b><span> / ${t || '?'}</span>`;
-    ref.count.setAttribute('aria-label', `${state.done} of ${t || 'an unknown number of'} games`);
+    ref.count.setAttribute('aria-label', `${state.done} of ${t || 'an unknown number of'} games analysed`);
+    ref.pace.hidden = !(state.external && state.done > state.shown);
     ref.progress.style.transform = `scaleX(${t ? Math.min(1, state.done / t) : 0})`;
     const g = state.game;
     let text = 'Waiting for the first game.';
     if (g) {
       const n = g.id != null ? `Game ${g.id}` : 'This game';
       const who = g.white || g.black ? ` · ${esc(g.white || '?')} vs ${esc(g.black || '?')}` : '';
-      text = `${g.finished ? `${n} done` : `${n}${t ? ` of ${t}` : ''}`}${who}`;
+      text = `${g.finished ? `${n} done` : state.external ? `Showing ${n.toLowerCase()}` : `${n}${t ? ` of ${t}` : ''}`}${who}`;
       if (g.finished && g.summary) {
         const s = g.summary;
         const bits = [];
@@ -207,15 +215,23 @@ export function createLiveView(container, options = {}) {
     return e ? `${moveLabel(e.record)}  ${scoreLabel(e.score)}` : '';
   }
 
+  // The label of a flagged move, in words, where the person is looking.
+  function drawMoment(e) {
+    const r = e && e.record;
+    if (!r || !r.severity) { ref.moment.innerHTML = ''; return; }
+    const name = r.gap && r.gap.label ? gapName(r.gap.label) : '';
+    ref.moment.innerHTML = `<span class="tag ${r.severity === 'blunder' ? 'tag--danger' : 'tag--warning'}">${r.severity === 'blunder' ? 'Blunder' : 'Mistake'}</span>${name ? `<span class="tag">${esc(name)}</span>` : ''}`;
+  }
+
   function drawNow() {
     const e = state.entries[state.view];
     ref.nowMove.textContent = e ? moveLabel(e.record) : state.entries.length ? 'Start' : '\u2014';
     let note = 'No moves scored yet.';
     if (e) {
       note = scoreSpeech(e.score);
-      if (e.record.severity) note += ` \u00b7 ${e.record.severity === 'blunder' ? 'a blunder' : 'a mistake'}`;
     } else if (state.entries.length) note = 'Before the first scored move.';
     ref.nowNote.textContent = note;
+    drawMoment(e);
     ref.graphRead.textContent = readout(state.view);
     ref.prev.disabled = state.view < 0;
     ref.next.disabled = state.view >= state.entries.length - 1;
@@ -299,6 +315,7 @@ export function createLiveView(container, options = {}) {
     if (state.game && !state.game.finished) state.game.finished = true;
     if (Number.isFinite(meta.total)) state.total = meta.total;
     state.game = { ...meta, finished: false, summary: null };
+    state.shown += 1;
     state.entries = [];
     state.view = -1;
     state.follow = true;
@@ -325,14 +342,23 @@ export function createLiveView(container, options = {}) {
     if (!state.game || state.game.finished) return;
     state.game.finished = true;
     state.game.summary = summary;
-    state.done += 1;
+    if (!state.external) state.done += 1;
     drawCount();
     drawNow();
     ref.announce.textContent = `Game ${state.game.id != null ? state.game.id : ''} done. ${state.done} of ${state.total || 'unknown'} games analysed.`;
   }
 
+  /** The owner says how many games are analysed so far; the count follows the analysis, not the board. */
+  function setAnalysed(n) {
+    state.external = true;
+    state.done = Math.max(0, n);
+    drawCount();
+  }
+
   function reset() {
     state.game = null;
+    state.external = false;
+    state.shown = 0;
     state.entries = [];
     state.view = -1;
     state.follow = true;
@@ -407,5 +433,5 @@ export function createLiveView(container, options = {}) {
   show(-1, { animate: false });
   drawCount();
 
-  return { startGame, move, finishGame, reset, destroy, board, element: root };
+  return { startGame, move, finishGame, setAnalysed, reset, destroy, board, element: root };
 }

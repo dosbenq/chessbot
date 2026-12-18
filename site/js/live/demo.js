@@ -3,16 +3,39 @@
 //
 //   live.html?upto=N&pause=1   show the first N events at once (and stop there),
 //                              for screenshots and review.
+//   live.html?paced=1          the real pace (#286): eight sample games are
+//                              "analysed" one every `every` ms (default 2500) and
+//                              shown by the same feeder the app uses, one game at
+//                              a time, skipping ahead when analysis is faster.
 
 import { createLiveView } from './live.js';
 import { GAMES, buildRecords } from './sample.js';
+import { LiveFeeder } from '../app/live-feeder.js';
 
 const q = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const STEP_MS = 1100;
 
-const view = createLiveView($('#view'), { total: GAMES.length });
+const paced = q.get('paced') === '1';
+const PACED_TOTAL = 8;
+const view = createLiveView($('#view'), { total: paced ? PACED_TOTAL : GAMES.length });
 window.liveView = view; // for the console and the measurement scripts
+
+if (paced) {
+  // Analysis finishes a game every `every` ms, whatever the board is showing.
+  const every = Number(q.get('every')) || 2500;
+  const feeder = new LiveFeeder(view);
+  window.liveFeeder = feeder;
+  for (const id of ['#pause', '#restart']) $(id).hidden = true;
+  for (let k = 0; k < PACED_TOTAL; k++) {
+    const game = { ...GAMES[k % GAMES.length], id: k + 1 };
+    const records = buildRecords(game);
+    setTimeout(() => feeder.push({
+      index: k, total: PACED_TOTAL, white: game.white, black: game.black, color: game.color,
+      result: game.result, records, flagged: records.filter((r) => r.severity).length,
+    }), k * every);
+  }
+}
 
 function script() {
   const events = [];
@@ -25,7 +48,7 @@ function script() {
   return events;
 }
 
-let events = script();
+let events = paced ? [] : script();
 let next = 0;
 let timer = 0;
 let paused = false;
