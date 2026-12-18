@@ -8,7 +8,7 @@
 // data-nav-actions (a page's own tag or control) is kept and placed at the right edge.
 // The header always ends with a theme button (#theme-toggle) and the Settings button
 // (js/settings/settings.js); a page that already supplies #theme-toggle keeps its own.
-// Pair it with css/nav.css and css/settings.css. From 720 px up the sections sit in a row; below that
+// Pair it with css/nav.css and css/settings.css. From 860 px up the sections sit in a row; below that
 // they fold into a menu button that opens a panel under the header.
 
 import { openSettings, applySavedSettings } from '../settings/settings.js';
@@ -243,11 +243,11 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   host.addEventListener('focusout', (e) => { if (isOpen() && e.relatedTarget && !host.contains(e.relatedTarget)) set(false); });
   nav.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
   // Growing the window past the breakpoint leaves nothing open behind it.
-  matchMedia('(min-width: 720px)').addEventListener('change', (m) => { if (m.matches) set(false); });
+  matchMedia('(min-width: 860px)').addEventListener('change', (m) => { if (m.matches) set(false); });
 
   // The Practice menu: a click opens it, Escape closes it and returns to its button,
   // Arrow Down from the button goes to the first page. A press elsewhere closes it.
-  const phone = matchMedia('(max-width: 719.98px)');
+  const phone = matchMedia('(max-width: 859.98px)');
   for (const m of menus) {
     const setSub = (open, { restore = false } = {}) => {
       m.li.classList.toggle('is-open', open);

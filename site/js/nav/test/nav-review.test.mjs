@@ -64,3 +64,20 @@ test('phone: a tap on the board does not follow a hidden Practice link (#305)', 
   assert.equal(p.url(), start, 'the tap stayed on the page');
   await ctx.close();
 });
+
+for (const width of [720, 768, 859, 860, 1024]) {
+  test(`the header never makes the page scroll sideways at ${width} px`, { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+    const p = await ctx.newPage();
+    for (const page of ['review.html', 'index.html']) {
+      await p.goto(`${server.url}${page}`);
+      await p.waitForSelector('.nav', { state: 'attached' });
+      const w = await p.evaluate(() => document.documentElement.scrollWidth);
+      assert.equal(w, width, `${page} at ${width} px`);
+      // The theme and Settings buttons stay on screen.
+      const right = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.top button')].map((b) => b.getBoundingClientRect().right)));
+      assert.ok(right <= width, `buttons end at ${right}`);
+    }
+    await ctx.close();
+  });
+}

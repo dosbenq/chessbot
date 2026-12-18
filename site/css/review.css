@@ -371,12 +371,12 @@
 .rv-game-opp { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-game-rating { color: var(--ink-subtle); font-size: var(--text-xs); }
 .rv-game-date { grid-area: date; font-size: var(--text-xs); line-height: var(--leading-xs); }
-.rv-game-result { grid-area: result; font-weight: var(--weight-medium); min-width: calc(var(--space-6) * 2); }
+.rv-game-result { grid-area: result; justify-self: end; text-align: right; font-weight: var(--weight-medium); min-width: calc(var(--space-6) * 2); }
 .rv-game-result[data-tone="won"] { color: var(--success); }
 .rv-game-result[data-tone="lost"] { color: var(--danger); }
 .rv-game-result[data-tone="drawn"] { color: var(--ink-muted); }
 .rv-game-acc { grid-area: acc; text-align: right; min-width: calc(var(--space-12) * 2); font-size: var(--text-sm); }
-.rv-game-acc .t-subtle { font-family: inherit; font-size: var(--text-xs); }
+.rv-game-acc .t-subtle { font-family: var(--font-sans); font-size: var(--text-xs); }
 
 .rv-foot { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-10) var(--space-8); color: var(--ink-subtle); }
 
