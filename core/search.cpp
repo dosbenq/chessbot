@@ -139,6 +139,11 @@ constexpr int losing_capture_base = -1'000'000;
 constexpr int hist_max = 16'384;
 constexpr int hist_bonus_per_depth_sq = 16;
 constexpr int hist_bonus_cap = 1'600;
+// Aspiration: from this iteration on the root window is (score - delta, score + delta), delta 16 growing
+// by half after each failure; once delta passes asp_open the failing bound is opened to infinity.
+constexpr int asp_min_depth = 5;
+constexpr int asp_delta = 16;
+constexpr int asp_open = 300;
 // A node tries at most this many quiet moves into its malus list (HistoryMalus, ContHistory); later ones are not penalised.
 constexpr int tried_max = 64;
 
@@ -423,6 +428,8 @@ public:
           pvs_(options.pvs),
           lmr_log_(options.selective && options.lmr_log),
           null_dynamic_(options.null_dynamic),
+          partial_root_(options.partial_root),
+          aspiration_(options.aspiration),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -477,11 +484,15 @@ public:
             // can return a searched move.
             can_abort_ = current > 1;
             iter_depth_ = current;
+            partial_valid_ = false;
             try {
-                result = search_root(board, root_moves, current,
-                                     current > 1 ? result.move : no_move);
+                result = search_iteration(board, root_moves, current, current > 1 ? result : Result{no_move, 0, 0, 0});
             } catch (const AbortSearch&) {
                 pvs_stat_abort();
+                if (partial_root_ && partial_valid_) {
+                    result.move = partial_move_;
+                    result.score = partial_score_;
+                }
                 break;
             }
             if (budget_spent()) {
@@ -508,7 +519,13 @@ private:
     int cont_plies_;
     bool see_order_, threat_order_;
     bool pvs_; // principal variation search (issue #89)
-    bool lmr_log_, null_dynamic_, qs_tt_;
+    bool lmr_log_, null_dynamic_;
+    bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
+    bool qs_tt_;
+    // PartialRoot: the best move of the iteration under way that is proved better than the earlier ones.
+    bool partial_valid_ = false;
+    Move partial_move_ = no_move;
+    int partial_score_ = 0;
     std::shared_ptr<FixedTable> fixed_; // Hash > 0 (or Threads > 1); shared by the threads of one search
     std::array<std::array<std::int8_t, 64>, 64> lmr_table_{}; // [depth][move number], LmrLog
     bool need_prev_ = false; // the node's previous move is recorded (CounterMove, ContHistory)
@@ -868,7 +885,34 @@ private:
         }
     }
 
-    Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move) {
+    // One iteration. Without Aspiration, or before iteration 5, or when the last score is a mate
+    // score: the full window. Otherwise a window around the last score, widened after each failure
+    // until the score is inside it (the first completed iteration's score is `previous.score`).
+    Result search_iteration(const Board& board, const std::vector<Move>& moves, int depth, const Result& previous) {
+        if (!aspiration_ || depth < asp_min_depth || std::abs(previous.score) >= mate_bound) {
+            return search_root(board, moves, depth, previous.move);
+        }
+        int delta = asp_delta;
+        int alpha = previous.score - delta, beta = previous.score + delta;
+        Move pv_move = previous.move;
+        for (;;) {
+            const Result result = search_root(board, moves, depth, pv_move, alpha, beta);
+            if (result.score <= alpha && alpha > -inf) {
+                delta += delta / 2;
+                beta = (alpha + beta) / 2;
+                alpha = delta > asp_open ? -inf : result.score - delta;
+            } else if (result.score >= beta && beta < inf) {
+                delta += delta / 2;
+                beta = delta > asp_open ? inf : result.score + delta;
+                pv_move = result.move;
+            } else {
+                return result;
+            }
+        }
+    }
+
+    Result search_root(const Board& board, const std::vector<Move>& moves, int depth, Move pv_move,
+                       int alpha0 = -inf, int beta0 = inf) {
         int best_score = -inf;
         Move best_move = no_move;
         bool first = true;
@@ -883,26 +927,35 @@ private:
             const StatePop pop(state_.get());
             // The first root move is the principal line (the previous iteration's best move).
             line_push(move);
+            const int alpha = std::max(alpha0, best_score);
             int score;
             if (pvs_ && !first) {
                 // Pvs at the root: the window of a move after the first is (best, best + 1) from the
                 // root's side; a score above best is searched again with the full window (beta is
                 // open at the root, so "inside the window" is just "above best").
-                score = -negamax(child, depth - 1, -best_score - 1, -best_score, 1, true, false);
+                score = -negamax(child, depth - 1, -alpha - 1, -alpha, 1, true, false);
                 pvs_stat_scout();
-                if (score > best_score) {
+                if (score > alpha) {
                     pvs_stat_research();
-                    score = -negamax(child, depth - 1, -inf, -best_score, 1, true, false);
+                    score = -negamax(child, depth - 1, -beta0, -alpha, 1, true, false);
                     pvs_stat_research_done();
                 }
             } else {
-                score = -negamax(child, depth - 1, -inf, -best_score, 1, true, first);
+                score = -negamax(child, depth - 1, -beta0, -alpha, 1, true, first);
             }
             line_pop();
             first = false;
+            if (score > alpha && partial_root_) {
+                partial_valid_ = true;
+                partial_move_ = move;
+                partial_score_ = score;
+            }
             if (score > best_score) {
                 best_score = score;
                 best_move = move;
+            }
+            if (score >= beta0) {
+                break;
             }
         }
         trace_exit(0, false, no_move);

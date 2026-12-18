@@ -143,6 +143,16 @@ struct SearchOptions {
     // table (Hash; 64 MB when Hash is 0) with the main thread, which alone chooses the move, and the
     // result depends on timing. A node limit applies to the main thread; Result::nodes counts all threads.
     int threads = 1;
+    // Root search upgrades (search-upgrades branch). All off by default; with all off the search is exactly
+    // what it was before they existed.
+    // partial_root: when the node budget (or the clock) ends an iteration, the best move the unfinished
+    // iteration had already proved better than the first root move (its score above the window, found
+    // by a full-window search at the iteration's depth) is the result, instead of the last completed
+    // iteration's move.
+    bool partial_root = false;
+    // aspiration: from iteration 5 the root is searched with the window (score - 16, score + 16) around
+    // the previous iteration's score, widened by half again after each fail low or fail high.
+    bool aspiration = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

@@ -132,6 +132,8 @@ struct Engine {
     std::int64_t lmr_log = 0, null_dynamic = 0, qs_tt = 0, hash_mb = 0;
     // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
     std::int64_t endgame_scale = 0;
+    // Root upgrades (search-upgrades branch): check options (0 or 1).
+    std::int64_t partial_root = 0, aspiration = 0;
     // "Lichess mode" (AGENTS.md): ClockSearch makes a timed `go` read the clock inside the search
     // instead of turning the time into a node budget in advance. Off by default.
     std::int64_t clock_search = 0;
@@ -170,6 +172,8 @@ struct Engine {
             {Option::Spin, "Hash", &hash_mb, 0, 0, 4096},
             {Option::Check, "QsTt", &qs_tt, 0, 0, 1},
             {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
+            {Option::Check, "PartialRoot", &partial_root, 0, 0, 1},
+            {Option::Check, "Aspiration", &aspiration, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
@@ -198,6 +202,8 @@ struct Engine {
         options.hash_mb = static_cast<int>(hash_mb);
         options.qs_tt = qs_tt != 0;
         options.endgame_scale = endgame_scale != 0;
+        options.partial_root = partial_root != 0;
+        options.aspiration = aspiration != 0;
         options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
         return options;
