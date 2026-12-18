@@ -144,6 +144,9 @@ constexpr int hist_bonus_cap = 1'600;
 constexpr int asp_min_depth = 5;
 constexpr int asp_delta = 16;
 constexpr int asp_open = 300;
+// HistPrune: depth limit and the ordering score per ply of depth below which a quiet move is skipped.
+constexpr int hp_max_depth = 3;
+constexpr int hp_per_depth = 2'500;
 // SeePrune: depth limit and margins (a capture: per ply of depth; a quiet move: per ply of depth squared).
 constexpr int sp_max_depth = 6;
 constexpr int sp_capture = 100;
@@ -444,6 +447,7 @@ public:
           singular_(options.singular && options.hash_mb > 0),
           cutnode_(options.selective && options.lmr_log && options.cut_node),
           see_prune_(options.see_prune),
+          hist_prune_(options.hist_prune && options.history_malus),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -538,6 +542,7 @@ private:
     bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
     bool improving_, iir_, singular_;
     bool cutnode_, see_prune_;
+    bool hist_prune_;
     std::array<bool, max_ply + 4> cut_{}; // CutNode: the node at each ply is searched as an expected cut node
     std::array<Move, max_ply + 4> excluded_{}; // Singular: the move left out of the verification search running at each ply
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
@@ -1269,6 +1274,8 @@ private:
             && -mate_bound < alpha && alpha < mate_bound
             && node_eval() + futility_base + futility_per_depth * depth <= alpha;
         const bool late = lmp_ && prunable && depth <= lmp_max_depth;
+        const bool hist_prunable = hist_prune_ && !pv && depth <= hp_max_depth && !board.in_check()
+            && not_mate_bound(alpha) && not_mate_bound(beta);
         const bool see_prunable = see_prune_ && !pv && depth <= sp_max_depth && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
         const int quiet_limit = (lmp_base + depth * depth) / (improving_ && !improving ? 2 : 1);
@@ -1297,6 +1304,13 @@ private:
                     ++index;
                     continue;
                 }
+            }
+            if (hist_prunable && quiet && !move.promotion && index > 0 && move != tt_move && best_score > -mate_bound
+                && ordered.score > -100'000 && ordered.score <= history_cap && ordered.score < -hp_per_depth * depth
+                && !quiet_move_gives_check(board, move)) {
+                // HistPrune: only a plain history score (a killer, counter move or threat escape scores above it).
+                ++index;
+                continue;
             }
             if (see_prunable && index > 0 && move != tt_move && !move.promotion && best_score > -mate_bound) {
                 // SeePrune: a move that loses material by static exchange beyond the margin of its depth.

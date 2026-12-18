@@ -133,7 +133,7 @@ struct Engine {
     // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
     std::int64_t endgame_scale = 0;
     // Root upgrades (search-upgrades branch): check options (0 or 1).
-    std::int64_t partial_root = 0, aspiration = 0, cont_history2 = 0, improving = 0, iir = 0, singular = 0, cut_node = 0, see_prune = 0;
+    std::int64_t partial_root = 0, aspiration = 0, cont_history2 = 0, improving = 0, iir = 0, singular = 0, cut_node = 0, see_prune = 0, hist_prune = 0;
     // "Lichess mode" (AGENTS.md): ClockSearch makes a timed `go` read the clock inside the search
     // instead of turning the time into a node budget in advance. Off by default.
     std::int64_t clock_search = 0;
@@ -180,6 +180,7 @@ struct Engine {
             {Option::Check, "Singular", &singular, 0, 0, 1},
             {Option::Check, "CutNode", &cut_node, 0, 0, 1},
             {Option::Check, "SeePrune", &see_prune, 0, 0, 1},
+            {Option::Check, "HistPrune", &hist_prune, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
@@ -215,6 +216,7 @@ struct Engine {
         options.singular = singular != 0;
         options.cut_node = cut_node != 0;
         options.see_prune = see_prune != 0;
+        options.hist_prune = hist_prune != 0;
         options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
         return options;

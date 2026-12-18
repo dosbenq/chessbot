@@ -177,6 +177,11 @@ struct SearchOptions {
     // first whose static exchange value is below -100 * depth (a capture) or -16 * depth^2 (a quiet move that
     // does not give check) is skipped; never the table move, a promotion, or when the best score is a mated one.
     bool see_prune = false;
+    // hist_prune (acts only with history_malus, which lets a history go negative): at a node that is not
+    // principal and not in check, at depth 3 or less, a quiet move after the first, not the table move, a
+    // killer, the counter move or a threat escape, that gives no check and whose ordering score (history,
+    // plus the continuation history) is below -2,500 * depth is skipped.
+    bool hist_prune = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
