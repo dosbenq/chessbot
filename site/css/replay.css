@@ -321,7 +321,7 @@ kbd {
   position: relative;
   overflow: hidden;
   display: grid;
-  grid-template-columns: var(--space-16) minmax(0, 1fr) auto auto auto;
+  grid-template-columns: calc(var(--space-16) * 2.5) minmax(0, 1fr) auto auto auto;
   gap: var(--space-3);
   align-items: center;
   width: 100%;
@@ -341,6 +341,7 @@ kbd {
 .rp-more-row:disabled { cursor: default; color: var(--ink-subtle); }
 .rp-more-row.is-running { color: var(--ink); border-color: var(--accent); }
 .rp-more-row:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+.rp-more-date { white-space: nowrap; }
 .rp-more-opp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-more-colm { display: none; color: var(--ink-muted); }
 .rp-more-act { color: var(--accent); font-variant-numeric: tabular-nums; }
