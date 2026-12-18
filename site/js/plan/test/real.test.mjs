@@ -40,7 +40,7 @@ test('plan: built from the stored report, says whose games, links to stored game
   const hrefs = await page.locator('.sess-open').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
   const replays = hrefs.filter((h) => h.startsWith('replay.html'));
   assert.ok(replays.length >= 3);
-  for (const h of replays) assert.match(h, /game=[0-3]&ply=\d+$/);
+  for (const h of replays) assert.match(h, /game=[0-3]&ply=\d+&from=plan&step=\w+&item=/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

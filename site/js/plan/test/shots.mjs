@@ -1,11 +1,11 @@
-// Screenshots of the plan page, light and dark, desktop (1280 px) and phone (390 px), at device
+// Screenshots of the plan page, light and dark, at 1920, 1280 and 390 px wide, at device
 // scale 1, into site/plan-shots/. For review only.
 //
 //   NODE_PATH="$(npm root -g)" node site/js/plan/test/shots.mjs [filter]
 //
 // "" is a fresh plan on the sample report; "-started" has the gap steps finished (the next exercise is a lesson);
-// "-soon" has two course modules missing; "-pace" has the pace control open; "-own-replan" is a player's own
-// games, with the re-plan note.
+// "-soon" has two course modules missing; "-more" has the re-scan, pace and ticks section open; "-own-replan"
+// is a player's own games, with the re-plan note; "-fold" is only what shows without scrolling.
 
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -18,6 +18,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'plan-shots');
 
 const DEVICES = {
+  wide: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 },
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true },
 };
@@ -34,7 +35,8 @@ const STATES = {
   '': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored([]) },
   '-started': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS) },
   '-soon': { stubs: { openings: 3 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 3)) },
-  '-pace': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 5)), pace: true },
+  '-more': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 5)), more: true },
+  '-fold': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored([]), fold: true },
   '-own-replan': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: lost(), key: OWN_KEY, store: stored(GAPS.slice(0, 4), { snapshot: { savedAt: '2026-12-10T00:00:00Z', games: 2 } }) },
 };
 const only = process.argv.slice(2);
@@ -61,11 +63,11 @@ for (const [suffix, st] of Object.entries(STATES)) {
       await page.addInitScript(([rk, rv, k, v]) => { try { if (localStorage.getItem(k) !== null || localStorage.getItem('__seeded')) return; localStorage.setItem('__seeded', '1'); if (rv) localStorage.setItem(rk, rv); localStorage.setItem(k, v); } catch {} }, [RESULTS_KEY, st.results, st.key, st.store]);
       await page.goto(`${server.url}plan.html?theme=${theme}`);
       await page.waitForSelector('.pstep');
-      if (st.pace) await page.locator('.pace-head').click();
+      if (st.more) await page.locator('.more-head').click();
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
       const file = join(OUT, `${name}.png`);
-      await page.screenshot({ path: file, fullPage: true });
+      await page.screenshot({ path: file, fullPage: !st.fold });
       console.log(file.slice(SITE.length + 1), problems.length ? problems : '');
       await ctx.close();
     }

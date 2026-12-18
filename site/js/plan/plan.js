@@ -1,10 +1,13 @@
 // The plan page (#288; the learning path before that was #244, the plan #216).
 //
 // Builds the path from the player's stored results (else the sample report) and
-// the three course summaries, then shows what to do: the next exercise with its
-// position and one button, and the plan as an ordered list of steps with what
-// each contains and its progress. The ticks and the (collapsed) pace are kept in
-// the browser. A tick redraws the list and puts the keyboard focus back on the
+// the three course summaries, then shows one thing to do: the "Today" card with
+// the next exercise, its position and one button, and the path as a vertical
+// timeline of steps with the current one open. Every exercise link carries
+// ?from=plan&step=&item= and the route (route.js) is saved so an exercise page
+// can lead on to the next one (handoff.js). The ticks and the (closed) pace are
+// kept in the browser; when the player comes back from an exercise the plan
+// re-reads them. A tick redraws the list and puts the keyboard focus back on the
 // same control.
 
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
@@ -18,6 +21,7 @@ import { readResults, sourceNote } from './stored.js';
 import { PACE_LIMITS, buildPath, loadSummaries, doneSet, newerResults } from './path.js';
 import { planSteps, nextExercise } from './steps.js';
 import { createPathStore } from './pathstore.js';
+import { withPlan, writeRoute } from './route.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -52,7 +56,9 @@ const real = stored.state === 'real';
 const results = real ? stored.results : null;
 const report = real ? results.report : SAMPLE;
 // One key per player, so a new analysis keeps the finished steps.
-const store = createPathStore(browserStorage(), `${STORAGE_PREFIX}path-${report.player.site || 'sample'}-${report.player.username}`);
+const storage = browserStorage();
+const storeKey = `${STORAGE_PREFIX}path-${report.player.site || 'sample'}-${report.player.username}`;
+let store = createPathStore(storage, storeKey);
 const ticked = () => store.ticked();
 const localStore = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
 
@@ -80,8 +86,22 @@ let announce = '';
 
 function rebuild() {
   path = buildPath({ report, results, summaries, pace: store.pace, gameBase: real ? 1 : 0 });
+  replan();
+}
+
+function replan() {
   done = doneSet(path, ticked(), localStore);
   steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
+  // The exercise links carry where they were opened from, so the page can lead back.
+  for (const st of steps) for (const it of st.items) it.href = withPlan(it.href, st.id, it.id);
+}
+
+/** Save the order of the exercises for the exercise pages (handoff.js). */
+function saveRoute() {
+  writeRoute(storage, {
+    key: storeKey,
+    items: steps.filter((s) => !s.soon).flatMap((s) => s.items.map((x) => ({ step: s.id, id: x.id, title: x.title, href: x.href, label: x.open, done: x.done }))),
+  });
 }
 
 // ------------------------------------------------------------------- pieces
@@ -175,13 +195,14 @@ function nextCard(next) {
   body.replaceChildren();
   body.className = `next-in${next && next.fen ? ' has-board' : ''}`;
   if (!next) {
-    body.append(el('p', 't-overline', 'Do this next'));
+    body.append(el('p', 't-overline', 'Today'));
     const h = el('h2', 'next-title', steps.length ? 'Every exercise is done.' : 'Nothing to do yet.');
     h.id = 'next-title';
     body.append(h, el('p', 'next-why', 'The last step is to analyse your newest games and compare them with this report.'));
     const actions = el('div', 'next-actions');
     const a = el('a', 'btn btn--primary btn--lg', 'Go to the re-scan');
     a.href = '#rescan';
+    a.addEventListener('click', () => { $('#more').open = true; });
     actions.append(a);
     body.append(actions);
     return;
@@ -199,7 +220,7 @@ function nextCard(next) {
     b.setAttribute('role', 'img');
   }
   const text = el('div', 'next-text');
-  text.append(el('p', 't-overline', 'Do this next'));
+  text.append(el('p', 't-overline', 'Today'));
   const h = el('h2', 'next-title', item.title);
   h.id = 'next-title';
   text.append(h);
@@ -230,12 +251,13 @@ function refresh() {
   $('#progress').dataset.complete = String(total > 0 && doneN === total);
 
   const { perWeek, minutes } = store.pace;
-  $('#pace-now').textContent = `${perWeek} sessions a week, ${minutes} minutes each`;
+  $('#pace-now').textContent = `Now ${perWeek} sessions a week, ${minutes} minutes each.`;
   $('#pace-sum').textContent = `${plural(path.sessions.length, 'session', 'sessions')} over about ${plural(path.weeks.length, 'week', 'weeks')}.`;
-  $('#path-sub').textContent = 'Work through the steps in this order. Open one to see what is in it; tick an exercise when you have done it.';
+  $('#path-sub').textContent = 'Do these in order. Open a step to see what is in it.';
 
   $('#step-list').replaceChildren(...steps.map((s) => stepItem(s, !!next && next.step.id === s.id)));
   nextCard(next);
+  saveRoute();
   $('#reset').hidden = doneN === 0;
   $('#keep-note').textContent = store.saved ? '' : 'Ticks cannot be kept in this browser, so they last until you leave this page.';
   $('#live').textContent = announce;
@@ -253,12 +275,21 @@ function restoreFocus(fid) {
 
 function toggle(item, on) {
   store.setDone([item.id], on);
-  done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
+  replan();
   const next = nextExercise(steps);
   announce = on
     ? `Done: ${item.title}. ${next ? `Next: ${next.item.title}, step ${next.step.n}, ${next.step.title}.` : 'That was the last exercise.'}`
     : `Not done: ${item.title}.`;
+  refresh();
+}
+
+// Back from an exercise (or ticked in another tab): read the progress again and redraw.
+function resync() {
+  const before = [...ticked()].sort().join();
+  store = createPathStore(storage, storeKey);
+  if ([...ticked()].sort().join() === before) return;
+  replan();
+  announce = 'Your progress was updated.';
   refresh();
 }
 
@@ -325,6 +356,9 @@ function render() {
 
   $('#reset').addEventListener('click', onReset);
   refresh();
+  addEventListener('pageshow', (e) => { if (e.persisted) resync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
+  addEventListener('storage', (e) => { if (e.key === storeKey) resync(); });
   window.addEventListener('hashchange', () => focusGap(false));
   focusGap(true);
 }
@@ -357,8 +391,7 @@ function onReset() {
   }
   disarm();
   store.clear();
-  done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
+  replan();
   announce = 'Ticks cleared.';
   refresh();
 }
