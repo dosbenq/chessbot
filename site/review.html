@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<!--
+  Game review (#291): every move of a game classified the way chess.com's Game Review does it
+  (brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder), an accuracy
+  for each side, an evaluation graph and a summary of the turning points. The engine is Stockfish
+  (site/engine-sf, fetched with `sh scripts/fetch_stockfish.sh`); its answers are kept per game in
+  localStorage under gapfinder.review.v1.<game>, so reopening a review is instant.
+
+  ES modules and workers do not load from file:// URLs. Serve the site folder over HTTP:
+
+      python -m http.server -d site 8000
+      then open http://localhost:8000/review.html
+
+  Query parameters:
+      game=<id>      which game (the number shown in the list, or sample-1..sample-4); no game shows the list
+      ply=N          open the moves view at move N (paused)
+      theme=light|dark, board=stone|tide, motion=full|reduce
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game review</title>
+<meta name="description" content="Every move of a game marked as brilliant, great, best, a mistake or a blunder, with an accuracy for each side and the turning points.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/review.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="modulepreload" href="js/nav/nav.js">
+<link rel="modulepreload" href="js/review/review.js">
+<link rel="modulepreload" href="js/board/board.js">
+<link rel="modulepreload" href="vendor/chess.js/chess.js">
+<link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "board", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip btn" href="#side">Skip to the review</a>
+
+<header id="site-header" class="top">
+</header>
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: 'practice', child: 'replay' });
+</script>
+
+<main id="main" class="rv">
+  <div class="rv-head">
+    <p class="t-overline rv-kicker" id="kicker">Game review</p>
+    <h1 class="rv-title">Game review</h1>
+    <p class="rv-note" id="source-note"></p>
+  </div>
+
+  <div class="rv-grid" id="grid">
+    <section class="rv-stage" aria-label="Board">
+      <div class="rv-player rv-player--top" id="p-top"></div>
+      <div class="rv-boardrow">
+        <div class="rv-bar" id="bar" role="img" aria-label="Evaluation bar"><span class="rv-bar-fill" id="bar-fill"></span><span class="rv-bar-num t-mono" id="bar-num"></span></div>
+        <div class="rv-boardwrap">
+          <div class="rv-board" id="board"></div>
+          <div class="rv-badges" id="badges" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="rv-player rv-player--bottom" id="p-bottom"></div>
+
+      <div class="rv-transport" id="transport">
+        <button type="button" class="btn btn--ghost rv-icon" id="t-start" aria-label="Back to the start">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v12M15 4.5v11L8 10z"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rv-icon" id="t-back" aria-label="Previous move">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+        </button>
+        <button type="button" class="btn rv-play" id="t-play" aria-label="Play the game through">
+          <svg class="i-play" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 4.2v11.6a.6.6 0 0 0 .9.5l9-5.8a.6.6 0 0 0 0-1L7.4 3.7a.6.6 0 0 0-.9.5Z"/></svg>
+          <svg class="i-pause" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1"/><rect x="11.5" y="4" width="3.5" height="12" rx="1"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rv-icon" id="t-fwd" aria-label="Next move">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost rv-icon" id="t-end" aria-label="Forward to the end">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4v12M5 4.5v11L12 10z"/></svg>
+        </button>
+        <span class="rv-eval t-mono" id="eval" aria-live="off"></span>
+        <button type="button" class="btn btn--ghost rv-icon rv-flip" id="t-flip" aria-label="Flip the board">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v13M6 3.5 3 6.5M6 3.5l3 3M14 16.5v-13M14 16.5l-3-3M14 16.5l3-3"/></svg>
+        </button>
+      </div>
+
+      <div class="rv-graph" id="graph" role="slider" tabindex="0" aria-label="Evaluation graph: pick a move" aria-valuemin="0" aria-valuenow="0">
+        <div class="rv-graph-art" id="graph-art"></div>
+        <div class="rv-graph-dots" id="graph-dots"></div>
+        <span class="rv-graph-now" id="graph-now"></span>
+      </div>
+    </section>
+
+    <section class="rv-side" id="side" tabindex="-1" aria-label="Review">
+      <div class="rv-tabs seg" role="group" aria-label="View" id="tabs">
+        <button type="button" aria-pressed="true" data-view="summary">Summary</button>
+        <button type="button" aria-pressed="false" data-view="moves">Moves</button>
+      </div>
+      <div class="rv-view" id="view-summary"></div>
+      <div class="rv-view" id="view-moves" hidden></div>
+    </section>
+  </div>
+
+  <section class="rv-list" id="list" hidden></section>
+</main>
+
+<footer class="rv-foot">
+  <p class="t-caption" id="engine-note"></p>
+</footer>
+
+<script type="module" src="js/review/review.js"></script>
+</body>
+</html>
