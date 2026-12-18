@@ -29,6 +29,9 @@ export const CRITICAL_GAP = 0.10;
 
 const EPS = 1e-9;
 
+/** A loss in expected points as points to show, one decimal, rounded up so a rejected move never reads as 5 or less. */
+export const costPoints = (loss) => Math.ceil(loss * 1000 - 1e-6) / 10;
+
 const parseUci = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.length > 4 ? uci[4] : undefined });
 
 export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {}) {
@@ -59,8 +62,12 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
   /** What it costs to play ``uci`` rather than ``best`` in ``fen``: expected points, never below 0. */
   const lossOf = async (fen, best, uci) => (uci === best ? 0 : Math.max(0, (await value(fen, best)) - (await value(fen, uci))));
 
-  /** The best move's own line, as the engine reports it, starting with the best move. */
-  const lineOf = (r) => (r.lines?.[0]?.pv?.length ? r.lines[0].pv : r.pv?.length ? r.pv : [r.bestmove]);
+  /** The line of ``best`` as the engine reports it (the candidate line that starts with it), starting with the best move. */
+  const lineOf = (r, best) => {
+    const own = r.lines?.find((l) => l.pv?.[0] === best)?.pv;
+    if (own?.length) return own;
+    return r.pv?.[0] === best && r.pv.length ? r.pv : [best];
+  };
 
   return {
     root,
@@ -75,20 +82,26 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
     async prepare(moment) {
       const { fen, move } = moment.record;
       const r = await root(fen);
-      const best = r.bestmove;
-      const gap = secondBestGap(r);
+      // The best move is the highest valued candidate (every move is valued the same way, from the
+      // search after it), so the move shown is never one that another candidate beats. Ties keep the engine's choice.
+      const cands = [...new Set([r.bestmove, ...(r.lines || []).map((l) => l.pv?.[0])])].filter(Boolean);
+      const vals = await Promise.all(cands.map(async (u) => ({ u, v: await value(fen, u) })));
+      const top = vals.reduce((b, c) => (c.v > b.v + EPS ? c : b), vals[0]);
+      const best = top.u;
+      const rest = vals.filter((c) => c.u !== best).map((c) => c.v).sort((a, b) => b - a);
+      const gap = rest.length ? Math.max(0, top.v - rest[0]) : secondBestGap(r);
       const loss = await lossOf(fen, best, move);
       const cls = classifyLoss(loss);
       const clear = gap !== null && gap >= CRITICAL_GAP - EPS;
       const wrong = cls === 'mistake' || cls === 'blunder';
-      return { best, line: lineOf(r), gap, loss, critical: clear || wrong, why: clear && wrong ? 'both' : clear ? 'gap' : wrong ? 'loss' : null };
+      return { best, line: lineOf(r, best), gap, loss, critical: clear || wrong, why: clear && wrong ? 'both' : clear ? 'gap' : wrong ? 'loss' : null };
     },
 
     /** Is ``uci`` correct in ``fen``? The best move always is; any other when it is within GOOD_LOSS of it. */
     async judge(fen, best, uci) {
-      if (uci === best) return { accepted: true, best: true, loss: 0 };
+      if (uci === best) return { accepted: true, best: true, loss: 0, engine: true };
       const loss = await lossOf(fen, best, uci);
-      return { accepted: loss <= GOOD_LOSS + EPS, best: false, loss };
+      return { accepted: loss <= GOOD_LOSS + EPS, best: false, loss, engine: true };
     },
 
     /**

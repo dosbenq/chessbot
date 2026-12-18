@@ -272,6 +272,7 @@ kbd {
 .rp-res-gap { color: var(--ink-muted); }
 .rp-res-word { color: var(--ink-subtle); }
 
+.rp-actions [data-act=played][aria-pressed="true"] { background: var(--surface-hover); color: var(--ink); }
 .rp-more { font-size: var(--text-sm); color: var(--ink-muted); }
 .rp-more summary { cursor: pointer; padding: var(--space-2) 0; }
 
@@ -279,7 +280,7 @@ kbd {
 
 .rp-game {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   gap: var(--space-3);
   align-items: center;
   padding: var(--space-3);
@@ -394,6 +395,7 @@ kbd {
 .rp-card-body { display: grid; align-content: start; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: var(--leading-sm); }
 .rp-card-top { display: flex; align-items: center; gap: var(--space-2); }
 .rp-card-best { color: var(--ink); }
+.rp-card-best .t-mono { white-space: nowrap; }
 .rp-card-why {
   color: var(--ink-muted);
   font-size: var(--text-xs);

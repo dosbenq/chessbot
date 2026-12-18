@@ -74,7 +74,8 @@ for (const theme of ['light', 'dark']) {
     // A wrong move is taken back and explained.
     await play(page, m1.record.move);
     await page.waitForSelector('.rp-note.is-bad', { timeout: 8000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/fail.png' }); console.log(await page.textContent('#note')); throw e; });
-    assert.match(await page.textContent('#note'), /gives up|not good enough/);
+    assert.match(await page.textContent('#note'), /gives up (\d+(\.\d)?) points/);
+    assert.ok(Number(/gives up ([\d.]+) points/.exec(await page.textContent('#note'))[1]) > 5, 'a rejected move never costs 5 points or less');
     await shot('2-ask');
 
     await play(page, best);
@@ -90,6 +91,7 @@ for (const theme of ['light', 'dark']) {
     await page.waitForSelector('.rp-score');
     const counts = await page.$$eval('.rp-score dd', (n) => n.map((e) => Number(e.textContent)));
     assert.deepEqual(counts, [0, 1, 0]);
+    assert.match(await page.textContent('.rp-h2'), /Every moment found/);
     await page.waitForSelector('.rp-mini .cb-board, .rp-mini');
     await shot('4-summary');
     // Looking at a position again from the summary, and back.
@@ -112,6 +114,25 @@ for (const theme of ['light', 'dark']) {
   await page.goto(`${server.url}replay.html?gap=${m.gap.label}&game=12&ply=${m.record.ply}`);
   await page.waitForSelector('text=Find the move', { timeout: 60000 });
   assert.doesNotMatch(await page.textContent('#panel'), /There is no game called/);
+  await ctx.close();
+}
+// A link to a position that is not asked shows that position and says so; it never asks about another one.
+{
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const quiet = game.moments[0];
+  for (const q of [`ply=${quiet.record.ply}`, 'moment=1']) {
+    await page.goto(`${server.url}replay.html?game=sample-1&${q}`);
+    await page.waitForSelector('text=Several moves work here', { timeout: 60000 });
+    assert.doesNotMatch(await page.textContent('#panel'), /Find the move/);
+  }
+  // Nothing critical: the page does not send the player back to the same game.
+  await page.goto(`${server.url}replay.html?game=sample-4`);
+  await page.waitForSelector('.rp-h2', { timeout: 60000 });
+  if ((await page.textContent('.rp-h2')).includes('Nothing critical')) {
+    assert.equal(await page.locator('.rp-game[href="?game=sample-4"]').count(), 0);
+    assert.doesNotMatch(await page.textContent('#panel'), /flagged/);
+  }
   await ctx.close();
 }
 await browser.close();

@@ -9,7 +9,7 @@ import { GAPS } from '../report/copy.js';
 import { SAMPLE_GAMES } from './sample.js';
 import { niceDate } from './stored.js';
 import { createSession, chooseFromQuery, listMoments, nearestMoment, spellLine, parseUci } from './session.js';
-import { GOOD_LOSS, CRITICAL_GAP } from './analysis.js';
+import { GOOD_LOSS, CRITICAL_GAP, costPoints } from './analysis.js';
 import { loadEngine } from './engine.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { gamesFromStored, replayGame } from './stored.js';
@@ -50,7 +50,9 @@ const GAMES = own ? gamesFromStored(stored.results) : SAMPLE_GAMES;
 const choice = chooseFromQuery(GAMES, location.search, { own });
 const gameLabel = (g) => (own ? `Game ${Number(g.id) + 1}` : g.id);
 const replayable = () => GAMES.filter((g) => g.moments.length);
-const gameList = () => `<ul class="rp-games" role="list">${replayable().map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span><span class="t-subtle">${g.moments.length} flagged ${g.moments.length === 1 ? 'moment' : 'moments'}</span></a></li>`).join('')}</ul>`;
+// Other games to open. No counts: how many positions a game will ask about is only known once it is checked.
+const otherGames = (except = null) => replayable().filter((g) => g.id !== except);
+const gameList = (except = null) => `<ul class="rp-games" role="list">${otherGames(except).map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span></a></li>`).join('')}</ul>`;
 const noteEl = $('#sample-note');
 noteEl.textContent = sourceNote(stored, {
   what: 'the games on this page',
@@ -177,6 +179,7 @@ const engine = await loadEngine();
 
 const fromRecord = () => flagged.filter((m) => m.record.drop >= CRITICAL_GAP - 1e-9);
 
+const quiet = []; // flagged positions that are not asked, with their analysis: a link to one still shows it
 async function chooseMoments() {
   if (!engine) return fromRecord();
   const out = [];
@@ -186,8 +189,10 @@ async function chooseMoments() {
         <p class="rp-text" role="status">Stockfish is looking at position ${i + 1} of ${flagged.length} to find the ones worth asking about.</p>`;
       const p = await engine.analysis.prepare(m);
       if (p.critical) out.push({ ...m, prep: p, record: { ...m.record, best: p.best, best_line: p.line.slice(0, LINE_PLIES) } });
+      else quiet.push({ ...m, prep: p });
     }
   } catch {
+    quiet.length = 0;
     return fromRecord(); // a broken engine must not stop the page
   }
   return out;
@@ -197,8 +202,8 @@ const chosen = await chooseMoments();
 if (!chosen.length) {
   $('#transport').hidden = true;
   $('#track').hidden = true;
-  const left = replayable().length;
-  panel.innerHTML = `<h2 class="rp-h2">Nothing critical in this game</h2><p class="rp-text">None of the flagged positions needs a find-the-move question: there are several good moves in each, or the move played was fine.${left > 1 ? ' Try another game.' : ''}</p>${left > 1 ? gameList() : ''}`;
+  const left = otherGames(game.id).length;
+  panel.innerHTML = `<h2 class="rp-h2">Nothing critical in this game</h2><p class="rp-text">None of the flagged positions needs a find-the-move question: there are several good moves in each, or the move played was fine.${left ? ' Try another game.' : ''}</p>${left ? gameList(game.id) : ''}`;
   $('#engine-note').textContent = '';
   await new Promise(() => {});
 }
@@ -244,7 +249,7 @@ function drawTrack() {
   const s = session.summary();
   el.innerHTML = `<span class="rp-fill" style="width:${pct(cursor)}"></span>` + session.moments.map((m, i) => {
     const o = s.items[i].outcome;
-    return `<span class="rp-mark rp-mark--${o}${i === session.index && mode !== 'replay' && mode !== 'done' ? ' is-now' : ''}" style="left:${pct(m.ply)}"></span>`;
+    return `<span class="rp-mark rp-mark--${o}${i === session.index && mode !== 'replay' && mode !== 'done' && mode !== 'quiet' ? ' is-now' : ''}" style="left:${pct(m.ply)}"></span>`;
   }).join('');
   const where = cursor ? `Move ${Math.ceil(cursor / 2)} of ${Math.ceil(total / 2)}` : 'Start of the game';
   el.setAttribute('aria-label', `${where}. ${session.moments.length} critical ${session.moments.length === 1 ? 'moment' : 'moments'}, ${s.items.filter((it) => it.outcome !== 'open').length} answered.`);
@@ -345,7 +350,7 @@ function hintsHtml() {
   <div class="rp-actions">
     <button type="button" class="btn" data-act="hint" ${done || judging ? 'disabled' : ''}>${done ? 'No more hints' : `Show hint ${shown.length + 1} of 3`}</button>
     <button type="button" class="btn btn--ghost" data-act="giveup" ${judging ? 'disabled' : ''}>Show the answer</button>
-    <button type="button" class="btn btn--ghost" data-act="played" aria-pressed="${showPlayed}">${showPlayed ? 'Hide what was played' : 'What was played?'}</button>
+    <button type="button" class="btn btn--ghost" data-act="played" aria-pressed="${showPlayed}">What was played?</button>
   </div>`;
 }
 
@@ -409,13 +414,50 @@ async function onUserMove(m) {
   board.undo();
   board.setMovableColor(color);
   const where = useEngine ? '' : ' Without the engine only the recorded move is accepted.';
-  const cost = r.engine && Number.isFinite(r.loss) ? `: it gives up ${Math.max(1, Math.round(r.loss * 100))} points of expected score against the best move` : '';
+  const cost = r.engine && Number.isFinite(r.loss) ? `: it gives up ${costPoints(r.loss)} points of expected score against the best move` : '';
   setNote(`${r.verdict === 'played' ? 'That is the move played in the game, and it is not good enough' : 'That is not it'}${cost}.${where} Try again, or ask for a hint.`, 'is-bad');
 }
 
 function onGiveUp() {
   session.giveUp();
   enterReview({ verdict: 'missed' });
+}
+
+// ---------------------------------------------------------------- panel: a position that is not asked
+
+/** A linked position that has several good moves: show it with the good moves, and offer the replay. */
+async function enterQuiet(m) {
+  mode = 'quiet';
+  setPlaying(false);
+  board.setMovableColor('none');
+  marks.clear({ fade: false });
+  showPly(m.ply, false);
+  syncTransport();
+  const { record } = m;
+  const side = record.color === 'white' ? 'White' : 'Black';
+  const render = (list) => {
+    panel.innerHTML = `
+      <p class="t-overline rp-over">Move ${record.move_number} · not asked</p>
+      <h2 class="rp-h2">Several moves work here</h2>
+      <p class="rp-text">${side} to move. ${list
+        ? `Good moves: <span class="t-mono">${list.map((u) => esc(sanOf(record.fen, u))).join(', ')}</span>. None of them is clearly better than the others, so this position is not a find-the-move question.`
+        : 'This position is not a find-the-move question: nothing in it is clearly better than the rest.'}</p>
+      <div class="rp-actions"><button type="button" class="btn btn--primary btn--lg" data-act="critical">${session.moments.length === 1 ? 'Replay to the critical moment' : 'Replay to the critical moments'}</button></div>`;
+    panel.querySelector('[data-act=critical]').addEventListener('click', () => {
+      session.restart();
+      mode = 'replay';
+      showPly(0, false);
+      syncTransport();
+      panel.focus({ preventScroll: true });
+    });
+  };
+  render(null);
+  panel.focus({ preventScroll: true });
+  if (!useEngine || !m.prep) return;
+  try {
+    const list = [m.prep.best, ...(await engine.analysis.alsoGood(record.fen, m.prep.best))];
+    if (mode === 'quiet') render(list);
+  } catch { /* the plain text stays */ }
 }
 
 // ---------------------------------------------------------------- panel: review
@@ -510,7 +552,7 @@ async function fillAlsoGood(v, answer) {
   if (!useEngine) return;
   const { record } = v.moment;
   let list;
-  try { list = await engine.analysis.alsoGood(record.fen, record.best, answer ? [answer] : []); } catch { return; }
+  try { list = (await engine.analysis.alsoGood(record.fen, record.best)).filter((u) => u !== answer); } catch { return; } // the verdict already names the answer
   const el = $('#also');
   if (viewing !== v || !el || !list.length) return;
   el.innerHTML = `Also good: <span class="t-mono">${list.map((u) => esc(sanOf(record.fen, u))).join(', ')}</span>`;
@@ -562,9 +604,9 @@ function enterDone() {
   };
   panel.innerHTML = `
     <p class="t-overline rp-over">Summary</p>
-    <h2 class="rp-h2">${s.found === s.total ? 'Every moment found' : `${s.found + s.hinted} of ${s.total} found`}</h2>
+    <h2 class="rp-h2">${s.found + s.hinted === s.total ? 'Every moment found' : `${s.found + s.hinted} of ${s.total} found`}</h2>
     <dl class="rp-score">
-      <div class="is-found"><dt>Found</dt><dd class="t-num">${s.found}</dd></div>
+      <div class="is-found"><dt>No hints</dt><dd class="t-num">${s.found}</dd></div>
       <div class="is-hinted"><dt>With hints</dt><dd class="t-num">${s.hinted}</dd></div>
       <div class="is-missed"><dt>Missed</dt><dd class="t-num">${s.missed}</dd></div>
     </dl>
@@ -574,7 +616,7 @@ function enterDone() {
       ${own ? `<a class="btn" href="review.html?game=${encodeURIComponent(game.id)}">Full game review</a>` : ''}
       <a class="btn btn--ghost" href="report.html">Back to the report</a>
     </div>
-    <details class="rp-more"><summary>${own ? 'Other games of yours' : 'Other sample games'}</summary>${gameList()}</details>`;
+    ${otherGames(game.id).length ? `<details class="rp-more"><summary>${own ? 'Other games of yours' : 'Other sample games'}</summary>${gameList(game.id)}</details>` : ''}`;
   for (const m of minis) m.destroy();
   minis = [];
   for (const el of panel.querySelectorAll('.rp-mini')) {
@@ -612,13 +654,19 @@ $('#engine-note').textContent = useEngine
 
 // ---------------------------------------------------------------- start
 
-const startAt = !choice.jump ? 0 : choice.ply !== null ? nearestMoment(session.moments, choice.ply) + 1 : choice.start + 1;
+// A link names a position: ``ply`` directly, or ``moment`` as the n-th flagged moment. Open that position.
+// If it is one that is not asked, show it and say why; never ask about a different position instead.
+const linkedPly = !choice.jump ? null : choice.ply !== null ? choice.ply : flagged[Math.min(choice.start, flagged.length - 1)]?.ply ?? null;
+const linked = linkedPly === null ? null : flagged[nearestMoment(flagged, linkedPly)];
+const askedAt = linked ? session.moments.findIndex((m) => m.ply === linked.ply) : -1;
 showPly(0, false);
-if (startAt >= 1) {
-  session.jump(startAt - 1);
+if (askedAt >= 0) {
+  session.jump(askedAt);
   showPly(stop(), false);
   enterAsk();
   syncTransport();
+} else if (linked) {
+  enterQuiet(linked);
 } else {
   syncTransport();
 }

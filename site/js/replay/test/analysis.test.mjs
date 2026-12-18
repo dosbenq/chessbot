@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
-import { createAnalysis, GOOD_LOSS, CRITICAL_GAP } from '../analysis.js';
+import { createAnalysis, GOOD_LOSS, CRITICAL_GAP, costPoints } from '../analysis.js';
 import { createSession, listMoments } from '../session.js';
 import { SAMPLE_GAMES } from '../sample.js';
 import { StockfishEngine } from '../../engine/stockfish.js';
@@ -35,7 +35,7 @@ const moment = (move) => ({ record: { fen: START, move, best: 'e2e4' } });
 test('the best move is always accepted; moves within 0.05 are accepted, worse ones are not', async () => {
   const { analyse } = fakeEngine({ e2e4: 30, d2d4: 25, g1f3: 10, a2a3: -80, h2h4: -300 });
   const a = createAnalysis(analyse);
-  assert.deepEqual(await a.judge(START, 'e2e4', 'e2e4'), { accepted: true, best: true, loss: 0 });
+  assert.deepEqual(await a.judge(START, 'e2e4', 'e2e4'), { accepted: true, best: true, loss: 0, engine: true });
   assert.equal((await a.judge(START, 'e2e4', 'd2d4')).accepted, true);
   assert.equal((await a.judge(START, 'e2e4', 'g1f3')).accepted, true); // 20 cp is about 0.03
   assert.equal((await a.judge(START, 'e2e4', 'a2a3')).accepted, false);
@@ -43,6 +43,31 @@ test('the best move is always accepted; moves within 0.05 are accepted, worse on
   assert.ok(h4.loss > GOOD_LOSS);
   assert.deepEqual(await a.alsoGood(START, 'e2e4'), ['d2d4', 'g1f3']);
   assert.deepEqual(await a.alsoGood(START, 'e2e4', ['g1f3', 'a2a3']), ['d2d4', 'g1f3'], 'an answer is listed only when it is good');
+});
+
+test('a rejected move reports a cost the footer agrees with', async () => {
+  const a = createAnalysis(fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -80 }).analyse);
+  const r = await a.judge(START, 'e2e4', 'a2a3');
+  assert.deepEqual([r.accepted, r.engine], [false, true]);
+  assert.ok(costPoints(r.loss) > 5);
+  assert.equal(costPoints(0.0506), 5.1);
+  assert.equal(costPoints(0.0543), 5.5);
+  assert.equal(costPoints(0.06), 6);
+  assert.equal(costPoints(0.0500001), 5.1);
+});
+
+test('the best move is the highest valued candidate, with its own line', async () => {
+  // the root prefers e2e4 (deeper search), but the search after d2d4 values it higher
+  const { analyse } = fakeEngine({ e2e4: 30, d2d4: 30, g1f3: 0 });
+  const wrap = async (req) => {
+    const r = await analyse(req);
+    if (req.fen === START) return { ...r, bestmove: 'e2e4', lines: [{ ...r.lines[0], pv: ['e2e4', 'e7e5'] }, { ...r.lines[1], pv: ['d2d4', 'd7d5'] }, ...r.lines.slice(2)] };
+    return r.bestmove === 'e7e5' && req.fen === after(START, 'd2d4') ? { ...r, score: r.score - 20 } : r;
+  };
+  const p = await createAnalysis(wrap).prepare(moment('e2e4'));
+  assert.equal(p.best, 'd2d4');
+  assert.deepEqual(p.line, ['d2d4', 'd7d5']);
+  assert.equal((await createAnalysis(wrap).judge(START, p.best, p.best)).accepted, true);
 });
 
 test('the same position and the same answer give the same verdict every time, whatever was searched between', async () => {
