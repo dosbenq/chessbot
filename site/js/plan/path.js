@@ -71,8 +71,13 @@ export async function loadSummaries(results, importers) {
   await Promise.all(COURSES.map(async (c) => {
     try {
       const mod = await importers[c]();
-      // Kept for the visit (see ../app/derived.js): a summary reads every stored game.
-      out[c] = typeof mod?.courseSummary === 'function' ? derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c)) : null;
+      if (typeof mod?.courseSummary !== 'function') { out[c] = null; return; }
+      // Openings and middlegame are functions of the results alone, so they are kept
+      // for the visit (see ../app/derived.js). Endgames also reads the lesson
+      // progress in localStorage, which the cache key does not cover: always compute.
+      out[c] = c === 'endgames'
+        ? cleanSummary(mod.courseSummary(results), c)
+        : derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
     } catch {
       out[c] = null;
     }

@@ -24,3 +24,20 @@ test('course summaries are kept per analysis', async () => {
   await loadSummaries(withStamp(base, 'ps-2'), importers);
   assert.equal(calls, 2);
 });
+
+test('the endgames summary is not kept: a change in lesson progress shows on the next call', async () => {
+  const base = withStamp(storedResults(), 'ps-3');
+  let progress = 0;
+  let calls = 0;
+  const importers = {
+    openings: async () => null,
+    middlegame: async () => null,
+    endgames: async () => ({ courseSummary: () => { calls += 1; return { steps: [{ id: 'queen-mate', title: 'Queen mate', href: 'endgames.html', done: progress > 0 }] }; } }),
+  };
+  const one = await loadSummaries(base, importers);
+  assert.equal(one.endgames.steps[0].done, false);
+  progress = 1;
+  const two = await loadSummaries(base, importers);
+  assert.equal(calls, 2);
+  assert.equal(two.endgames.steps[0].done, true);
+});
