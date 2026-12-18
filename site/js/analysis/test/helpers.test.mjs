@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   START_FEN, looksLikeFen, readInput, withMove, moveRows, whiteScore, scoreText, barShare, scoreWords,
   passFen, describeFact, describeFacts, dropWords, buildGame, scoreFor, expectedOf,
+  moveValue, bestVerdict, isRealThreat, threatText,
 } from '../helpers.js';
 import { runAnalysis, CachedEngine } from '../analysis.js';
 
@@ -84,12 +85,15 @@ test('sentences come from facts only; an unknown kind has none', () => {
 /** Answers from a table of FEN prefix (placement + side) to a move; scores are for the side to move. */
 function scripted(table, log = []) {
   return {
-    async analyse({ fen, nodes }) {
+    async analyse({ fen, nodes, multipv }) {
       log.push(fen);
       const key = fen.split(' ').slice(0, 2).join(' ');
       const row = table[key];
       if (!row) return { bestmove: '0000', score: 0, mate: null, nodes: 0, pv: [] };
-      return { bestmove: row[0], score: row[1], mate: row[2] ?? null, nodes, pv: [row[0]] };
+      // row[3]: more lines, [[uci, score], ...], for a multipv search
+      const lines = [{ multipv: 1, score: row[1], mate: row[2] ?? null, pv: [row[0]] },
+        ...(row[3] ?? []).map(([uci, score], i) => ({ multipv: i + 2, score, mate: null, pv: [uci] }))];
+      return { bestmove: row[0], score: row[1], mate: row[2] ?? null, nodes, pv: [row[0]], lines: lines.slice(0, multipv ?? 1) };
     },
   };
 }
@@ -117,7 +121,7 @@ test('runAnalysis: best line, threat and the why of a blunder, with checked fact
   assert.deepEqual(best.score, { cp: null, mate: 1 });
   assert.equal(threat.available, true);
   assert.equal(threat.moveSan, 'Nxh5');
-  assert.ok(threat.sentences.some((t) => /wins 9 pawns/.test(t)));
+  assert.equal(threat.sentence, 'Black threatens Nxh5, winning a queen.');
   assert.equal(why.playedSan, 'Nf6');
   assert.equal(why.bestSan, 'g6');
   assert.ok(why.playedSentences.includes('It allows mate in 1.'));
@@ -185,4 +189,88 @@ test('runAnalysis: a mate that is not the first choice is not a blunder', async 
   assert.equal(why.expectedAfter, 1);
   assert.equal(dropWords(why.expectedBefore - why.expectedAfter), null);
   assert.equal(scoreText(why.after), '1-0');
+});
+
+// ------------------------------------------------------------------ best move and threat only when they matter
+
+const mv = (uci, value) => ({ uci, san: uci, value });
+const START_KEY = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+test('best move: clear only when 30 centipawns ahead of the second, else several', () => {
+  assert.equal(bestVerdict([]), null);
+  assert.equal(bestVerdict([mv('e2e4', 20)]).kind, 'only');
+  const clear = bestVerdict([mv('g1f3', 120), mv('e2e4', 60), mv('d2d4', 10)]);
+  assert.equal(clear.kind, 'clear');
+  assert.deepEqual(clear.moves.map((m) => m.uci), ['g1f3']);
+  const several = bestVerdict([mv('e2e4', 30), mv('d2d4', 20), mv('g1f3', 0)]);
+  assert.equal(several.kind, 'several');
+  assert.deepEqual(several.moves.map((m) => m.uci), ['e2e4', 'd2d4'], 'the third is 30 behind: not listed');
+  assert.equal(bestVerdict([mv('a', 30), mv('b', 0)]).kind, 'clear', 'exactly the gap counts as clear');
+  assert.equal(bestVerdict([mv('a', 30), mv('b', 1)]).kind, 'several');
+  // moves that all win are equal: past +10 pawns nothing is picked out
+  assert.equal(bestVerdict([mv('a', moveValue({ score: 1500 })), mv('b', moveValue({ score: 4000 }))]).kind, 'several');
+  assert.ok(moveValue({ mate: 1 }) > moveValue({ mate: 3 }));
+  assert.ok(moveValue({ mate: -2 }) < -9000);
+  assert.equal(bestVerdict([mv('a', moveValue({ mate: 2 })), mv('b', moveValue({ score: 800 }))]).kind, 'clear');
+});
+
+test('a threat is a mate or a swing of 1.5 pawns, not every pass', () => {
+  assert.equal(isRealThreat({ hereValue: 20, thereValue: 25 }), false, 'the start position');
+  assert.equal(isRealThreat({ hereValue: 0, thereValue: 149 }), false);
+  assert.equal(isRealThreat({ hereValue: 0, thereValue: 150 }), true);
+  assert.equal(isRealThreat({ hereValue: -300, thereValue: 500 }), true, 'already worse, and it gets much worse');
+  assert.equal(isRealThreat({ hereValue: -900, thereValue: 950 }), false, 'already lost: no news');
+  assert.equal(isRealThreat({ hereValue: 0, thereValue: moveValue({ mate: 2 }) }), true);
+  assert.equal(isRealThreat({ hereValue: moveValue({ mate: -2 }), thereValue: moveValue({ mate: 2 }) }), false, 'the mate is already on the board');
+});
+
+test('threat wording says what it does', () => {
+  assert.equal(threatText({ attacker: false, san: 'Nxe4', gain: 1, taken: 'pawn', swing: 1.6 }), 'Black threatens Nxe4, winning a pawn.');
+  assert.equal(threatText({ attacker: true, san: 'Bxf6', gain: 3, taken: 'knight', swing: 3 }), 'White threatens Bxf6, winning a knight.');
+  assert.equal(threatText({ attacker: true, san: 'Rxd5', gain: 2, taken: 'pawn', swing: 2 }), 'White threatens Rxd5, winning 2 pawns of material.');
+  assert.equal(threatText({ attacker: true, san: 'Qxf7#', mateIn: 1, swing: 99 }), 'White threatens Qxf7#, checkmate.');
+  assert.equal(threatText({ attacker: false, san: 'Qh4', mateIn: 2, swing: 99 }), 'Black threatens Qh4, with mate in 2.');
+  assert.equal(threatText({ attacker: true, san: 'Nd5', gain: 0, swing: 2.4 }), 'White threatens Nd5, which would be worth about 2 pawns to White.');
+});
+
+test('runAnalysis: the start position and 1.e4 have no threat to show', async () => {
+  const after = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b';
+  const table = {
+    [`${START_KEY} w`]: ['e2e4', 30, null, [['d2d4', 28], ['g1f3', 26]]],
+    [`${START_KEY} b`]: ['e7e5', -30], // the pass: Black would play e5, nothing is threatened
+    [after]: ['e7e5', -30, null, [['c7c5', -35], ['e7e6', -40]]],
+    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w': ['d2d4', 30],
+  };
+  for (const fen of [START_FEN, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1']) {
+    const updates = [];
+    await runAnalysis({ engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
+    const threat = updates.find((u) => u.type === 'threat');
+    assert.equal(threat.available, false, fen);
+    assert.equal(threat.sentence, undefined);
+    assert.equal(updates.find((u) => u.type === 'best').verdict.kind, 'several', 'the three moves are about equal');
+  }
+});
+
+test('runAnalysis: a clear best move, and a real threat is worded', async () => {
+  // White to move, a knight on f3 attacks nothing; the pass would let Black take a pawn on e4 with a big swing.
+  const fen = 'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1';
+  const table = {
+    'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b': ['f6e4', -10, null, [['b8c6', -80], ['d7d6', -90]]],
+    'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w': ['f3e5', 250],
+  };
+  const updates = [];
+  await runAnalysis({ engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
+  const best = updates.find((u) => u.type === 'best');
+  assert.equal(best.verdict.kind, 'clear');
+  assert.equal(best.bestSan, 'Nxe4');
+  const threat = updates.find((u) => u.type === 'threat');
+  assert.equal(threat.available, true);
+  assert.equal(threat.sentence, 'White threatens Nxe5, winning a pawn.');
+});
+
+test('runAnalysis asks for three lines in the position and one for the pass', async () => {
+  const asked = [];
+  const engine = { async analyse(r) { asked.push(r.multipv); return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1, pv: ['e2e4'] }; } };
+  await runAnalysis({ engine, fen: START_FEN, onUpdate: () => {} });
+  assert.deepEqual(asked, [3, 1]);
 });

@@ -6,14 +6,15 @@
 // A run is stale as soon as `isStale()` says so (the person moved on). A stale run asks the
 // engine nothing more and ends by throwing an AbortError, which `runAnalysis` swallows.
 
-import { Position, moveFromUci, moveUci, sameMove } from '../gaps/board.js';
-import { EngineAnalyzer, spellLine } from '../gaps/analyse.js';
-import { Line, moveFacts, threats, withTurn, exchangeGain, motifAfter, sanOf } from '../gaps/facts.js';
-import { passFen, describeFacts, expectedOf } from './helpers.js';
+import { Position, moveFromUci, moveUci, sameMove, WHITE } from '../gaps/board.js';
+import { gameOverEvaluation, makeEvaluation } from '../gaps/analyse.js';
+import { Line, moveFacts, exchangeGain, motifAfter, sanOf } from '../gaps/facts.js';
+import { passFen, describeFacts, expectedOf, moveValue, bestVerdict, isRealThreat, threatText } from './helpers.js';
 
 export const NODES = 100000;
-export const LINE_NODES = 20000;
-export const LINE_PLIES = 4; // the engine's move and four replies
+export const LINE_NODES = 20000; // the pass search that looks for a threat
+export const LINE_PLIES = 4; // the engine's line: its move and four replies, cut from Stockfish's own line
+export const MULTIPV = 3; // the lines asked for in the position itself
 
 const abort = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 
@@ -25,11 +26,11 @@ export class CachedEngine {
     this.cache = new Map();
   }
 
-  analyse({ fen, nodes }) {
-    const key = `${nodes}|${fen}`;
+  analyse({ fen, nodes, multipv = 1 }) {
+    const key = `${nodes}|${multipv}|${fen}`;
     if (!this.cache.has(key)) {
       if (this.cache.size >= this.limit) this.cache.delete(this.cache.keys().next().value);
-      const p = this.engine.analyse({ fen, nodes });
+      const p = this.engine.analyse({ fen, nodes, multipv });
       p.catch(() => this.cache.delete(key));
       this.cache.set(key, p);
     }
@@ -37,13 +38,30 @@ export class CachedEngine {
   }
 }
 
-/** The engine's answer for the position: the score from white's side, the best move and its line. */
-async function lookup(analyzer, fen, lineNodes) {
+/**
+ * The engine's answer for the position: its score from white's side, and its best `multipv` moves,
+ * each with the line Stockfish gave for it. `moves[0]` is the engine's choice; `line` is its line.
+ */
+async function lookup(engine, fen, nodes, multipv) {
   const board = Position.fromFen(fen);
-  const evaluation = await analyzer.evaluate(board);
-  let line = [];
-  if (evaluation.best) line = await spellLine(analyzer, board, evaluation.best, LINE_PLIES, lineNodes);
-  return { board, evaluation, line };
+  const name = typeof engine.engine === 'string' ? engine.engine : 'Stockfish';
+  const done = gameOverEvaluation(board, name);
+  if (done !== null) return { board, evaluation: done, line: [], moves: [] };
+  const r = await engine.analyse({ fen, nodes, multipv });
+  const sign = board.turn === WHITE ? 1 : -1; // the engine scores for the side to move
+  const lines = r.lines?.length ? r.lines : [{ score: r.score, mate: r.mate, pv: r.pv?.length ? r.pv : (r.bestmove && r.bestmove !== '0000' ? [r.bestmove] : []) }];
+  const moves = [];
+  for (const l of lines) {
+    if (!l.pv?.length || !board.isLegal(moveFromUci(l.pv[0]))) continue;
+    const isMate = l.mate !== null && l.mate !== undefined;
+    moves.push({
+      uci: l.pv[0], san: board.san(moveFromUci(l.pv[0])), line: l.pv.slice(0, LINE_PLIES + 1), value: moveValue(l),
+      score: { cp: isMate ? null : sign * l.score, mate: isMate ? sign * l.mate : null },
+    });
+  }
+  const top = moves[0];
+  const evaluation = makeEvaluation({ cp: top ? top.score.cp : 0, mate: top ? top.score.mate : null, nodes: r.nodes ?? 0, engine: name, best: top?.uci ?? null, pv: top?.line ?? [] });
+  return { board, evaluation, line: top?.line ?? [], moves };
 }
 
 // A checkmated position has no cp and no mate; it carries the winner ('white' or 'black') instead.
@@ -72,54 +90,57 @@ export async function runAnalysis({ engine, fen, previous = null, isStale = () =
       return engine.analyse(request);
     },
   };
-  const analyzer = new EngineAnalyzer(guarded, nodes, 'the compiled core in your browser');
   const emit = (update) => { if (!isStale()) onUpdate(update); };
   try {
-    const here = await lookup(analyzer, fen, lineNodes);
+    const here = await lookup(guarded, fen, nodes, MULTIPV);
     const board = here.board;
     const score = scoreOf(here.evaluation);
     emit({
       type: 'best', fen, score, over: board.isGameOver(), checkmate: board.isCheckmate(), turn: board.turn,
-      best: here.line[0] ?? null, bestSan: here.line.length ? Line.fromUcis(board, here.line).sans[0] : null,
+      verdict: bestVerdict(here.moves), best: here.line[0] ?? null, bestSan: here.line.length ? Line.fromUcis(board, here.line).sans[0] : null,
       line: here.line, text: here.line.length ? numberedLine(board, here.line) : '', nodes: here.evaluation.nodes,
     });
-    emit(await threatOf(analyzer, board, here));
-    if (previous) emit(await whyOf(analyzer, here, previous, lineNodes));
+    emit(await threatOf(guarded, board, here, lineNodes));
+    if (previous) emit(await whyOf(guarded, here, previous, nodes));
   } catch (error) {
     if (error?.name === 'AbortError') return;
     emit({ type: 'error', message: String(error?.message ?? error) });
   }
 }
 
-/** The null-move idea: what would the other side do if it were their move? Only checked facts are reported. */
-async function threatOf(analyzer, board, here) {
-  const out = { type: 'threat', available: false, facts: [], reason: null };
+/**
+ * The null-move idea: what would the other side do if it were their move? It is reported only when
+ * that is a real threat (a mate, or a swing of THREAT_CP or more); otherwise `available` is false and
+ * the page shows nothing. Only checked facts are reported.
+ */
+async function threatOf(engine, board, here, nodes) {
+  const out = { type: 'threat', available: false, facts: [] };
   const fen = passFen(board.fen());
-  if (fen === null) {
-    out.reason = board.isGameOver() ? 'The game is over.' : 'You are in check, so there is no pass to compare with.';
-    return out;
-  }
+  if (fen === null) return out; // in check, or the game is over: there is no pass to compare with
   const turned = Position.fromFen(fen);
-  const there = await lookup(analyzer, fen, LINE_NODES);
+  const there = await lookup(engine, fen, nodes, 1);
   const best = there.evaluation.best;
-  if (!best) { out.reason = 'The other side has no move.'; return out; }
-  const move = moveFromUci(best);
+  const top = there.moves[0];
+  if (!best || !top) return out;
   const attacker = turned.turn;
+  const hereTop = here.moves[0];
+  if (!hereTop || !isRealThreat({ hereValue: hereTop.value, thereValue: top.value })) return out;
+  const move = moveFromUci(best);
   const facts = [];
-  const san = turned.san(move);
   const mate = there.evaluation.mate; // from white's side
-  if (mate !== null && mate !== 0 && (mate > 0) === attacker) facts.push({ kind: 'forces_mate', side: 'threat', in: Math.abs(mate) });
+  const mateIn = mate !== null && mate !== 0 && (mate > 0) === attacker ? Math.abs(mate) : null;
+  if (mateIn !== null) facts.push({ kind: 'forces_mate', side: 'threat', in: mateIn });
   const gain = turned.isCapture(move) ? exchangeGain(turned, move) : 0;
   if (gain > 0) facts.push({ kind: 'wins_material', side: 'threat', gain, takes: moveUci(move).slice(2, 4), taken: describeVictim(turned, move) });
-  for (const fact of motifAfter(turned, move, 'threat')) facts.push(fact.public());
-  // What the pass would put in danger: pieces of the side to move that the other side could win.
-  const danger = [...threats(turned, !attacker)].map(([sq, loss]) => ({ sq, loss })).sort((a, b) => b.loss - a.loss);
-  const line = there.line;
+  const motifs = motifAfter(turned, move, 'threat').map((fact) => fact.public());
+  facts.push(...motifs);
+  const moveSan = turned.san(move);
+  const swing = (top.value - -hereTop.value) / 100; // in pawns, for the attacker
   Object.assign(out, {
-    available: true, attacker, best, san: sanOf(turned, move), moveSan: san, line,
-    text: numberedLine(turned, line), score: scoreOf(there.evaluation), facts,
-    danger: danger.length, sentences: describeFacts(facts),
-    // how much the pass would be worth to the other side, as an expected score for them
+    available: true, attacker, best, san: sanOf(turned, move), moveSan, line: there.line,
+    text: numberedLine(turned, there.line), score: scoreOf(there.evaluation), facts,
+    sentence: threatText({ attacker, san: moveSan, mateIn, gain, taken: gain > 0 ? describeVictim(turned, move) : null, swing }),
+    sentences: describeFacts(motifs),
     worth: expectedOf(scoreOf(there.evaluation), attacker),
     now: expectedOf(scoreOf(here.evaluation), attacker),
   });
@@ -132,8 +153,8 @@ function describeVictim(board, move) {
 }
 
 /** The move played against the engine's choice in the position it was played from. */
-async function whyOf(analyzer, here, previous, lineNodes) {
-  const before = await lookup(analyzer, previous.fen, lineNodes);
+async function whyOf(engine, here, previous, nodes) {
+  const before = await lookup(engine, previous.fen, nodes, MULTIPV);
   const move = moveFromUci(previous.move);
   const mover = before.board.turn;
   const playedSan = before.board.san(move);
