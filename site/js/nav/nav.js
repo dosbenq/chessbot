@@ -12,7 +12,6 @@
 // they fold into a menu button that opens a panel under the header.
 
 import { openSettings, applySavedSettings } from '../settings/settings.js';
-import { createPill, attachPill } from './background-pill.js';
 
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
@@ -115,9 +114,14 @@ function settingsButton() {
   return b;
 }
 
-/** Reading localStorage can throw (blocked storage): then there is nothing to analyse. */
-function storageUsable() {
-  try { return typeof localStorage !== 'undefined' && !!localStorage; } catch { return false; }
+/** Keys of the old always-on background runner (CB-34): nothing reads them any more, so a page load removes them. */
+export const STALE_KEYS = ['gapfinder.background.v1', 'gapfinder.background.lock', 'gapfinder.background.paused'];
+
+/** Remove the stale background keys (a queue of games could hold hundreds of kilobytes). Never throws. */
+export function removeStaleKeys(storage = null) {
+  try { storage ||= globalThis.localStorage; } catch { return; }
+  if (!storage) return;
+  for (const k of STALE_KEYS) { try { storage.removeItem(k); } catch { /* blocked storage */ } }
 }
 
 /**
@@ -126,12 +130,11 @@ function storageUsable() {
  * @param {{current?: string, child?: string, productName?: string, sections?: typeof SECTIONS}} [options]
  *        current: a section id; its link is highlighted and marked aria-current="page".
  *        child: the page inside a menu section (practice: replay, puzzles, play, openings, middlegame or endgames).
- *        background: false leaves out background analysis; options.backgroundOptions goes to createBackground (tests).
- *        The start page ('start') only shows the progress: it runs its own analysis.
  * @returns {{close(): void, isOpen(): boolean}}
  */
-export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS, background = true, backgroundOptions = {} } = {}) {
+export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
   applySavedSettings();
+  removeStaleKeys();
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
   const ownTheme = host.querySelector('#theme-toggle');
   host.classList.add('top');
@@ -215,8 +218,6 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   const right = document.createElement('div');
   right.className = 'nav-actions';
   right.append(...actions);
-  const pill = createPill();
-  right.append(pill.el);
   if (!ownTheme) right.append(themeButton());
   right.append(settingsButton());
 
@@ -274,10 +275,6 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
     for (const m of menus) if (!phone.matches && m.li.classList.contains('is-open') && !m.li.contains(e.target)) m.setSub(false);
   });
   phone.addEventListener('change', () => { for (const m of menus) m.setSub(false); });
-
-  if (background && storageUsable()) {
-    attachPill(pill, { passive: current === 'start', options: backgroundOptions }).catch(() => {});
-  }
 
   return { close: () => { set(false); for (const m of menus) m.setSub(false); }, isOpen };
 }

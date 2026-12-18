@@ -7,10 +7,13 @@ import { createMarks } from '../board/arrows.js';
 import { PRODUCT_NAME } from '../app/config.js';
 import { GAPS } from '../report/copy.js';
 import { SAMPLE_GAMES } from './sample.js';
+import { niceDate } from './stored.js';
 import { createSession, chooseFromQuery, spellLine, parseUci, playOut, MARGIN } from './session.js';
 import { loadEngine } from './engine.js';
 import { readResults, sourceNote } from '../plan/stored.js';
-import { gamesFromStored } from './stored.js';
+import { gamesFromStored, replayGame } from './stored.js';
+import { loadMoreGames, createAnalyser } from '../app/background.js';
+import { loadResults } from '../app/results.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -51,6 +54,89 @@ noteEl.textContent = sourceNote(stored, {
   what: 'the games on this page',
   sampleNote: 'Sample games: the players, ratings and dates are made up. The positions and their checked reasons are real output of the gap classifier.',
 });
+
+// ---------------------------------------------------------------- more of your games (#273)
+// Other recent games of an account import, listed from a cached list; one is analysed only when it is clicked.
+
+const dateText = (d) => (d ? niceDate(d.replace(/-/g, '.')) : 'No date');
+const RESULT_WORD = { win: 'Won', loss: 'Lost', draw: 'Drew', unknown: 'No result' };
+const sectionEl = $('#more-games');
+const analyser = createAnalyser();
+let more = null; // {games, fetchedAt, stale}
+let moreProblem = '';
+let loading = false;
+let rowNote = new Map(); // pgn -> message under a row
+const analysedHere = new Set(); // games added on this visit that have nothing to replay: the row stays, marked
+
+function renderMore() {
+  if (!more && !loading && !moreProblem) { sectionEl.hidden = true; return; }
+  sectionEl.hidden = false;
+  const s = analyser.state;
+  const busy = analyser.busy;
+  const rows = (more?.games || []).map((g, i) => {
+    const mine = busy && s.pgn === g.pgn;
+    const note = rowNote.get(g.pgn) || '';
+    const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+    const label = `${esc(g.opponent)}${g.color ? `, you played ${g.color}` : ''}`;
+    return `<li><button type="button" class="rp-more-row${mine ? ' is-running' : ''}" data-i="${i}" ${busy || analysedHere.has(g.pgn) ? 'disabled' : ''} aria-label="Analyse the game against ${label}">
+      <span class="rp-more-date t-mono">${esc(dateText(g.date))}</span>
+      <span class="rp-more-opp">${esc(g.opponent)}<span class="rp-more-colm">${g.color ? ` · ${g.color === 'white' ? 'White' : 'Black'}` : ''}</span></span>
+      <span class="rp-more-col t-subtle">${g.color ? (g.color === 'white' ? 'White' : 'Black') : ''}</span>
+      <span class="rp-more-res rp-more-res--${g.result}">${RESULT_WORD[g.result]}</span>
+      <span class="rp-more-act">${mine ? `Move ${Math.max(1, s.done)} of ${s.total}` : analysedHere.has(g.pgn) ? 'Analysed' : 'Analyse'}</span>
+      ${mine ? `<span class="rp-more-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.total}" aria-valuenow="${s.done}"><span style="width:${pct}%"></span></span>` : ''}
+    </button>${note ? `<p class="rp-more-note t-caption" role="status">${esc(note)}</p>` : ''}</li>`;
+  }).join('');
+  const status = loading ? 'Looking for more of your games.'
+    : moreProblem ? moreProblem
+    : !more.games.length ? 'No other recent games to add.'
+    : `${more.games.length - analysedHere.size} more ${more.games.length - analysedHere.size === 1 ? 'game' : 'games'}, newest first. Pick one to analyse it; it joins your path and opens here.${more.stale ? ' Could not refresh just now, so this list may be out of date.' : ''}`;
+  sectionEl.innerHTML = `<div class="rp-more-head"><h2 class="rp-h2" id="more-h">More of your games</h2>
+    <button type="button" class="btn btn--ghost" data-act="refresh" ${loading || busy ? 'disabled' : ''}>Refresh</button></div>
+    <p class="rp-text" id="more-status" role="status">${esc(status)}</p>
+    ${rows ? `<ul class="rp-more-list" role="list">${rows}</ul>` : ''}`;
+}
+
+async function refreshMore(force = false) {
+  loading = true;
+  moreProblem = '';
+  renderMore();
+  try {
+    const r = await loadMoreGames({ force });
+    more = r.applicable ? r : null;
+  } catch (err) {
+    moreProblem = `Could not fetch more of your games just now: ${err?.message || 'offline'}`;
+  }
+  loading = false;
+  renderMore();
+}
+
+sectionEl.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-act=refresh]')) return refreshMore(true);
+  const row = e.target.closest('.rp-more-row');
+  if (!row || analyser.busy || !more) return;
+  const g = more.games[Number(row.dataset.i)];
+  if (!g) return;
+  rowNote.delete(g.pgn);
+  const unsub = analyser.subscribe(renderMore);
+  const run = analyser.analyse(g.pgn);
+  renderMore();
+  try {
+    const r = await run;
+    const results = loadResults();
+    const added = results?.games.find((x) => x.index === r.index);
+    const game = added && replayGame(added, results.report.positions);
+    if (game?.moments.length) { location.href = `?game=${r.index}`; return; }
+    rowNote.set(g.pgn, 'Analysed and added to your path. No flagged moments in this game, so there is nothing to replay.');
+    analysedHere.add(g.pgn);
+  } catch (err) {
+    rowNote.set(g.pgn, err?.code === 'space' ? 'The browser has no room left to keep this game. Your other games are unchanged.' : `Could not analyse this game: ${err?.message || err}`);
+  }
+  unsub();
+  renderMore();
+});
+
+if (own) refreshMore(false);
 
 if (!choice.game) {
   $('#transport').hidden = true;
