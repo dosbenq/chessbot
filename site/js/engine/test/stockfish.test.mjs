@@ -69,7 +69,7 @@ test('analyse sends one clean search and reads the answer', async () => {
   assert.equal(e.engine, 'Stockfish 19 (lite)');
   const r = await e.analyse({ fen: 'startfen', nodes: 100 });
   assert.deepEqual(r, {
-    bestmove: 'e2e4', score: 31, mate: null, depth: 2, nodes: 80, pv: ['e2e4', 'e7e5'], engine: 'Stockfish 19 (lite)',
+    bestmove: 'e2e4', engineBestmove: 'e2e4', score: 31, mate: null, depth: 2, nodes: 80, pv: ['e2e4', 'e7e5'], engine: 'Stockfish 19 (lite)',
     lines: [{ multipv: 1, score: 31, mate: null, depth: 2, nodes: 80, pv: ['e2e4', 'e7e5'] }],
   });
   assert.deepEqual(w.log.slice(0, 3), ['uci', 'setoption name Threads value 1', 'setoption name Hash value 16']);
@@ -96,6 +96,38 @@ test('multipv returns the lines best first and the top-level fields are the firs
   assert.ok(w.log.includes('setoption name MultiPV value 3'));
   assert.ok(w.log.includes('position fen f moves e2e4 e7e5'));
   assert.ok(w.log.includes('go depth 4'));
+});
+
+test('an unfinished last iteration is not mixed into the answer, and bestmove is the first line\'s move', async () => {
+  const w = fakeWorker((command, reply) => {
+    if (command.startsWith('go ')) {
+      reply('info depth 10 multipv 1 score cp 29 nodes 100 pv g1f3 d7d5');
+      reply('info depth 10 multipv 2 score cp 20 nodes 110 pv e2e4 e7e5');
+      reply('info depth 11 multipv 1 score cp 30 upperbound nodes 150 pv h2h4');
+      reply('info depth 11 multipv 1 score cp 35 nodes 160 pv e2e4 e7e5'); // depth 11 stops before line 2
+      reply('bestmove h2h4');
+    }
+  });
+  const r = await engineOver(w).analyse({ fen: 'f', nodes: 160, multipv: 2 });
+  assert.deepEqual(r.lines.map((l) => [l.depth, l.pv[0], l.score]), [[10, 'g1f3', 29], [10, 'e2e4', 20]]);
+  assert.equal(r.bestmove, 'g1f3');
+  assert.equal(r.engineBestmove, 'h2h4');
+  assert.equal(r.score, 29);
+  assert.equal(r.depth, 10);
+});
+
+test('a position with fewer moves than multipv still returns its complete block', async () => {
+  const w = fakeWorker((command, reply) => {
+    if (command.startsWith('go ')) {
+      reply('info depth 3 multipv 1 score cp 10 nodes 10 pv a1a2');
+      reply('info depth 3 multipv 2 score cp -50 nodes 10 pv a1b1');
+      reply('info depth 4 multipv 1 score cp 12 nodes 20 pv a1a2');
+      reply('info depth 4 multipv 2 score cp -40 nodes 20 pv a1b1');
+      reply('bestmove a1a2');
+    }
+  });
+  const r = await engineOver(w).analyse({ fen: 'f', depth: 4, multipv: 5 });
+  assert.deepEqual(r.lines.map((l) => [l.depth, l.pv[0]]), [[4, 'a1a2'], [4, 'a1b1']]);
 });
 
 test('a finished position gives no move and no lines', async () => {
@@ -210,6 +242,33 @@ test('real Stockfish: the same position and limit give the same answer twice, in
     // a second engine process, same answer
     const other = real();
     try { assert.deepEqual(await other.analyse({ fen: MIDDLE, nodes: 20000, multipv: 3 }), first); } finally { other.terminate(); }
+  } finally { e.terminate(); }
+});
+
+test('real Stockfish: with node limits the lines are one consistent iteration', { skip: SKIP }, async () => {
+  const e = real();
+  try {
+    const fens = [
+      MIDDLE, START,
+      'r5nr/pp3k1p/n2p1qp1/P1p1pQ2/1Pb4P/N1b2N2/R2PPP2/2B1KB1R w K - 2 17',
+      'rnbqkbnr/ppppp2p/6p1/5p2/3P4/N7/PPP1PPPP/R1BQKBNR w KQkq - 0 3',
+      'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 4 5',
+      '2rq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2QR1K1 w - - 0 11',
+      'r4rk1/1pp2ppp/p1np1n2/2b1p1B1/2B1P1b1/2NP1N2/PPP2PPP/R2Q1RK1 w - - 0 9',
+      '8/5pk1/6p1/3R4/5P2/6P1/5K2/3r4 w - - 0 40',
+    ];
+    for (const fen of fens) {
+      for (const nodes of [3000, 12000]) {
+        for (const multipv of [1, 3]) {
+          const r = await e.analyse({ fen, nodes, multipv });
+          const tag = `${fen} nodes ${nodes} multipv ${multipv}`;
+          assert.equal(r.bestmove, r.lines[0].pv[0], tag);
+          assert.equal(new Set(r.lines.map((l) => l.pv[0])).size, r.lines.length, `distinct first moves, ${tag}`);
+          assert.equal(new Set(r.lines.map((l) => l.depth)).size, 1, `one depth, ${tag}`);
+          for (let i = 1; i < r.lines.length; i += 1) assert.ok((r.lines[i - 1].score ?? 1e5) >= (r.lines[i].score ?? 1e5), `scores not increasing, ${tag}`);
+        }
+      }
+    }
   } finally { e.terminate(); }
 });
 
