@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addStockfishCredit, LICENCE_URL } from '../credit.js';
+import { addStockfishCredit, LICENCE_URL, BUILD_SOURCE_URL, UPSTREAM_SOURCE_URL } from '../credit.js';
 
 /** Just enough DOM for the credit line: elements that remember their children, a footer and a marker lookup. */
 function fakeDocument({ footer = true } = {}) {
@@ -23,8 +23,14 @@ test('the credit line names Stockfish, the build and the licence, with links', (
   const doc = fakeDocument();
   const p = addStockfishCredit(doc);
   const links = p.children.filter((c) => typeof c === 'object');
-  assert.deepEqual(links.map((a) => a.text), ['Stockfish', 'stockfish.js', 'GPL-3.0 licence']);
-  assert.equal(links[2].href, LICENCE_URL);
+  assert.deepEqual(links.map((a) => a.text), ['Stockfish 19', 'GPL-3.0 licence', 'stockfish.js 19.0.2', 'Stockfish 19']);
+  assert.equal(links[1].href, LICENCE_URL);
+  // the source of the exact version we serve, by release tag (GPL-3 section 6(d)), not the repository roots
+  assert.equal(links[2].href, BUILD_SOURCE_URL);
+  assert.equal(links[3].href, UPSTREAM_SOURCE_URL);
+  assert.match(BUILD_SOURCE_URL, /nmrugg\/stockfish\.js\/tree\/v19\.0\.2$/);
+  assert.match(UPSTREAM_SOURCE_URL, /official-stockfish\/Stockfish\/tree\/sf_19$/);
+  assert.match(p.children.filter((c) => typeof c === 'string').join(''), /19\.0\.2/);
   assert.match(LICENCE_URL, /\/engine-sf\/Copying\.txt$/);
   assert.ok(links.every((a) => /^(https?|file):/.test(a.href)));
   assert.equal(p.className, 't-caption');
