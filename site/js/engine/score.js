@@ -38,11 +38,12 @@ export function winPercentFromCp(cp) {
 }
 
 /**
- * winPercent: win probability, 0 to 100, for the side the evaluation is from. A mate for that side
- * is 100, a mate against it (or being mated now, mate 0) is 0.
+ * winPercent: win probability, 0 to 100, for the side the evaluation is from. Like Lichess
+ * (WinPercent.fromMate), a mate is worth +-1000 centipawns: 97.54 for the side mating, 2.46 for the
+ * side mated (mate 0, mated now, included), not 100 and 0.
  */
 export function winPercent(evaluation) {
-  if (has(evaluation.mate)) return evaluation.mate > 0 ? 100 : 0;
+  if (has(evaluation.mate)) return winPercentFromCp(evaluation.mate > 0 ? CP_CLAMP : -CP_CLAMP);
   return winPercentFromCp(cpOf(evaluation));
 }
 
@@ -108,12 +109,16 @@ export function materialBalance(fen, color = 'w') {
 // ------------------------------------------------------------------ accuracy
 
 /**
- * moveAccuracy: Lichess's accuracy of one move, 0 to 100, from the mover's win% before the move
- * and after it (the mover's point of view both times, so after = 100 - the opponent's win%).
+ * moveAccuracy: Lichess's accuracy of one move (AccuracyPercent.fromWinPercents), 0 to 100, from the
+ * mover's win% before the move and after it (the mover's point of view both times, so
+ * after = 100 - the opponent's win%). 100 when the win% did not drop; otherwise
+ * 103.1668100711649 * exp(-0.04354415386753951 * drop) - 3.166924740191411 + 1, where the +1 is Lichess's
+ * "uncertainty bonus", clamped to 0..100.
  */
 export function moveAccuracy(winBefore, winAfter) {
-  const drop = Math.max(0, winBefore - winAfter);
-  return clamp(103.1668 * Math.exp(-0.04354 * drop) - 3.1669, 0, 100);
+  if (winAfter >= winBefore) return 100;
+  const drop = winBefore - winAfter;
+  return clamp(103.1668100711649 * Math.exp(-0.04354415386753951 * drop) - 3.166924740191411 + 1, 0, 100);
 }
 
 /** meanAccuracy: the plain mean of move accuracies; null for none. */
@@ -151,13 +156,14 @@ export function gameAccuracy(whiteWinPercents, color, { weighted = true } = {}) 
   if (!weighted) return meanAccuracy(accuracies);
 
   // one window per move: the first windows repeat the opening one, then it slides
-  const size = clamp(Math.floor(whiteWinPercents.length / 10), 2, 8);
+  const size = clamp(Math.floor(moves / 10), 2, 8); // moves = plies played, as in Lichess
   const windows = [];
   for (let i = 0; i < Math.min(whiteWinPercents.length, size) - 2; i += 1) windows.push(whiteWinPercents.slice(0, size));
+  if (whiteWinPercents.length < size) windows.push(whiteWinPercents); // a short game: one window of everything
   for (let i = 0; i + size <= whiteWinPercents.length; i += 1) windows.push(whiteWinPercents.slice(i, i + size));
   const weights = plies.map((ply) => clamp(stdev(windows[Math.min(ply, windows.length - 1)]), 0.5, 12));
 
   const weightedMean = accuracies.reduce((s, a, i) => s + a * weights[i], 0) / weights.reduce((a, b) => a + b, 0);
-  const harmonic = accuracies.length / accuracies.reduce((s, a) => s + 1 / Math.max(a, 0.01), 0);
+  const harmonic = accuracies.length / accuracies.reduce((s, a) => s + 1 / Math.max(1, a), 0);
   return (weightedMean + harmonic) / 2;
 }

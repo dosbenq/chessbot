@@ -257,7 +257,7 @@ export class RealAdapter {
           inflight.set(i, frac);
           progress({ game: { index: i, white: info.white, black: info.black, ply: Math.round(frac * info.moves.length), plies: info.moves.length, moves: info.moves } });
           try {
-            const r = await worker.analyse(args);
+            const r = await worker.analyse({ ...args, signal: args?.signal ?? stop.signal }); // Cancel ends the search at once
             scores.set(keyOf(args.fen), r);
             return r;
           } catch (err) {

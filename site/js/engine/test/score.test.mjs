@@ -21,18 +21,18 @@ test('centipawns are clamped at 1000 so a huge lead is not a bigger one', () => 
   assert.ok(winPercentFromCp(1000) < 100);
 });
 
-test('mate is 100 for the side mating and 0 for the side mated', () => {
-  assert.equal(winPercent({ score: null, mate: 3 }), 100);
-  assert.equal(winPercent({ score: null, mate: -2 }), 0);
-  assert.equal(winPercent({ score: null, mate: 0 }), 0); // mated now
+test('mate is worth +-1000 centipawns, as in Lichess: 97.54 and 2.46', () => {
+  near(winPercent({ score: null, mate: 3 }), 97.54474363414323, 1e-9);
+  near(winPercent({ score: null, mate: -2 }), 2.4552563658567763, 1e-9);
+  assert.equal(winPercent({ score: null, mate: 0 }), winPercent({ mate: -1 })); // mated now
   assert.equal(winPercent({ cp: 0, mate: null }), 50);
   assert.equal(winPercent({ score: 100, mate: null }), winPercentFromCp(100));
 });
 
 test('expected points are the win percent as a fraction', () => {
   near(expectedPoints({ score: 0, mate: null }), 0.5);
-  assert.equal(expectedPoints({ mate: 1 }), 1);
-  assert.equal(expectedPoints({ mate: -1 }), 0);
+  near(expectedPoints({ mate: 1 }), 0.9754474363414323); // Lichess's mate = 1000 cp
+  near(expectedPoints({ mate: -1 }), 0.024552563658567763);
 });
 
 test('loss compares the position before with the opponent-side evaluation after, and is never negative', () => {
@@ -46,7 +46,7 @@ test('loss compares the position before with the opponent-side evaluation after,
   // a "gain" caused by search noise is not a negative loss
   assert.equal(expectedPointsLoss({ score: 0 }, { score: -200 }), 0);
   // walking into a mate
-  near(expectedPointsLoss({ score: 0 }, { mate: 1 }), 0.5);
+  near(expectedPointsLoss({ score: 0 }, { mate: 1 }), 0.5 - 0.024552563658567763);
 });
 
 test('the six classes and their limits', () => {
@@ -76,7 +76,7 @@ test('the gap to the second line says whether a move was the only one', () => {
   near(secondBestGap([{ score: 50 }, { score: 50 }]), 0);
   const only = secondBestGap({ lines: [{ score: 300 }, { score: -200 }] });
   assert.ok(only > 0.4, String(only));
-  assert.equal(secondBestGap([{ mate: 2 }, { score: 0 }]), 0.5);
+  near(secondBestGap([{ mate: 2 }, { score: 0 }]), 0.4754474363414323);
 });
 
 test('material balance counts pawns, minors, rooks and queens', () => {
@@ -90,10 +90,12 @@ test('material balance counts pawns, minors, rooks and queens', () => {
 });
 
 test('move accuracy from the win drop', () => {
-  near(moveAccuracy(60, 60), 103.1668 - 3.1669);
-  assert.ok(moveAccuracy(60, 60) > 99.99 && moveAccuracy(60, 60) <= 100);
+  assert.equal(moveAccuracy(60, 60), 100); // Lichess: no drop is 100 exactly
+  assert.equal(moveAccuracy(60, 61), 100);
   assert.equal(moveAccuracy(50, 70), moveAccuracy(50, 50)); // a gain is not a drop
-  near(moveAccuracy(80, 60), 103.1668 * Math.exp(-0.04354 * 20) - 3.1669);
+  near(moveAccuracy(80, 60), 103.1668100711649 * Math.exp(-0.04354415386753951 * 20) - 3.166924740191411 + 1, 1e-9); // incl. Lichess's +1
+  near(moveAccuracy(80, 79), 103.1668100711649 * Math.exp(-0.04354415386753951) - 3.166924740191411 + 1, 1e-9);
+  assert.equal(moveAccuracy(100, 0), 0);
   assert.ok(moveAccuracy(90, 10) < 5);
   assert.equal(moveAccuracy(100, 0) >= 0, true);
   assert.ok(moveAccuracy(80, 70) > moveAccuracy(80, 60));
@@ -132,4 +134,27 @@ test('the weighted game accuracy lies between the harmonic and the arithmetic me
   assert.equal(gameAccuracy([50], 'white'), null);
   assert.equal(gameAccuracy([50, 50], 'black'), null); // black never moved
   assert.ok(gameAccuracy([50, 50], 'white') > 99.9);
+});
+
+// Golden numbers: computed with an independent transcription of lila's AccuracyPercent.scala and
+// scalalib Maths.scala (win% with mate = +-1000 cp, the +1 uncertainty bonus, window floor(plies / 10)
+// squeezed to 2..8, harmonic mean with 1 / max(1, v)). `cps` are white's centipawns after each ply.
+const percents = (cps) => [0, ...cps].map((cp) => winPercentFromCp(cp));
+
+test('golden: a game with a 0% move (white throws away +800)', () => {
+  const cps = [20, 15, 25, 30, 40, 60, 80, 100, 200, 800, -1000, -900, -950, -1000, -1000, -1000, -1000, -1000, -1000, -1000];
+  near(gameAccuracy(percents(cps), 'white'), 26.111555146060688, 1e-6);
+  near(gameAccuracy(percents(cps), 'black'), 64.65112104953548, 1e-6);
+});
+
+test('golden: a game with a mate on the board (mate counts as 1000 cp, so leaving it costs little)', () => {
+  const cps = [30, 20, 30, 40, 30, 50, 60, 50, 70, 60, 1000, 1000, 1000, 1000, 90, 90, 100, 80, 90, 100, 90, 100, 90, 100];
+  near(gameAccuracy(percents(cps), 'white'), 68.30929000631289, 1e-6);
+  near(gameAccuracy(percents(cps), 'black'), 98.29700824049874, 1e-6);
+});
+
+test('the volatility window is floor(plies / 10): 29 plies use 2 (the PR once used 3)', () => {
+  const cps = Array.from({ length: 29 }, (_, i) => (i === 14 ? -300 : i % 3 === 0 ? 40 : 10));
+  near(gameAccuracy(percents(cps), 'white'), 76.13680375249743, 1e-6);
+  near(gameAccuracy(percents(cps), 'black'), 73.19445455022918, 1e-6);
 });
