@@ -239,7 +239,7 @@ test('header: six sections, the current one marked, keyboard reachable', { skip 
   // Tab order: brand, each section (Practice is a button, its pages are skipped while closed), then the theme button.
   await page.focus('.brand');
   const order = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     await page.keyboard.press('Tab');
     order.push(await page.evaluate(() => document.activeElement.textContent.trim() || document.activeElement.id));
   }
@@ -266,7 +266,7 @@ test('header on a phone: a menu that opens, closes with Escape, and returns focu
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   const walked = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.keyboard.press('Tab');
     walked.push(await page.evaluate(() => document.activeElement.textContent.trim()));
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'menu stays open while tabbing its links');
