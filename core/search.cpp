@@ -430,6 +430,7 @@ public:
           null_dynamic_(options.null_dynamic),
           partial_root_(options.partial_root),
           aspiration_(options.aspiration),
+          improving_(options.improving),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -446,6 +447,7 @@ public:
             keys_.push_back(board.key());
         }
         need_prev_ = counter_move_ || cont_plies_ > 0;
+        evals_.fill(eval_none);
         if (lmr_log_) {
             for (int d = 1; d < 64; ++d) {
                 for (int n = 1; n < 64; ++n) {
@@ -521,6 +523,9 @@ private:
     bool pvs_; // principal variation search (issue #89)
     bool lmr_log_, null_dynamic_;
     bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
+    bool improving_;
+    static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
+    std::array<int, max_ply + 4> evals_;     // static evaluation of the node at each ply (Improving)
     bool qs_tt_;
     // PartialRoot: the best move of the iteration under way that is proved better than the earlier ones.
     bool partial_valid_ = false;
@@ -1145,11 +1150,21 @@ private:
             }
             return eval;
         };
+        // Improving: the static evaluation is above that of two plies earlier (same side to move).
+        bool improving = false;
+        if (improving_) {
+            if (board.in_check()) {
+                evals_[ply] = eval_none;
+            } else {
+                evals_[ply] = node_eval();
+                improving = ply >= 2 && evals_[ply - 2] != eval_none && evals_[ply] > evals_[ply - 2];
+            }
+        }
         // Shallow pruning: not on the principal line, not in check, no mate-score bounds.
         const bool prunable = (rfp_ || futility_ || lmp_) && !pv && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
         if (rfp_ && prunable && depth <= rfp_max_depth && -mate_bound < beta && beta < mate_bound) {
-            const int margin = rfp_margin_per_depth * depth;
+            const int margin = rfp_margin_per_depth * (depth - (improving ? 1 : 0));
             if (node_eval() - margin >= beta) {
                 return eval - margin;
             }
@@ -1203,7 +1218,7 @@ private:
             && -mate_bound < alpha && alpha < mate_bound
             && node_eval() + futility_base + futility_per_depth * depth <= alpha;
         const bool late = lmp_ && prunable && depth <= lmp_max_depth;
-        const int quiet_limit = lmp_base + depth * depth;
+        const int quiet_limit = (lmp_base + depth * depth) / (improving_ && !improving ? 2 : 1);
         int quiet_seen = 0;
         std::array<std::uint16_t, tried_max> tried; // HistoryMalus: quiet moves searched, no cut-off yet
         int tried_count = 0;
@@ -1243,6 +1258,9 @@ private:
                         if (history_malus_) {
                             r -= history_[board.turn][history_index(move)] / lmr_history_step;
                         }
+                    }
+                    if (quiet && improving_ && !improving) {
+                        ++r;
                     }
                     if (pv) {
                         --r;

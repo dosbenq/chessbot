@@ -153,6 +153,11 @@ struct SearchOptions {
     // aspiration: from iteration 5 the root is searched with the window (score - 16, score + 16) around
     // the previous iteration's score, widened by half again after each fail low or fail high.
     bool aspiration = false;
+    // improving: a node is "improving" when its static evaluation is higher than that of the same side two plies
+    // earlier (never when in check or when that node was in check). Reverse futility uses (depth - 1) * 200 as
+    // its margin at an improving node, late-move pruning keeps half the quiet moves at a node that is not
+    // improving, and late-move reductions (LmrLog) are one ply deeper there.
+    bool improving = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
