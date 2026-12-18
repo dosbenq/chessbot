@@ -32,8 +32,8 @@ test('plan: built from the stored report, says whose games, links to stored game
   await page.waitForSelector('.sess');
   assert.match(await page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
   assert.equal(await page.locator('[data-out=user]').first().textContent(), 'hana_chess');
-  assert.equal(await page.locator('.g').count(), 3);
-  const compares = await page.locator('.g-compare').allInnerTexts();
+  assert.equal(await page.locator('.pstep--todo[id]').filter({ has: page.locator('.pstep-count') }).count() >= 3, true);
+  const compares = await page.locator('.pstep-because', { hasText: 'Showed up' }).allTextContents();
   assert.equal(compares.length, 3);
   for (const c of compares) assert.match(c, /^Showed up in \d of your 4 games\./);
   assert.ok(!compares.some((c) => /100 games\./.test(c.split('Players')[0])));
@@ -46,18 +46,18 @@ test('plan: built from the stored report, says whose games, links to stored game
 });
 
 test('plan: missing and corrupt results fall back to the sample with a note', { skip }, async () => {
-  for (const [text, want] of [[null, /^Sample path.*Analyse your games on the start page/], ['{broken', /could not be read/]]) {
+  for (const [text, want] of [[null, /^Sample plan.*Analyse your games on the start page/], ['{broken', /could not be read/]]) {
     const { page, errors, ctx } = await open(text, 'plan.html');
     await page.waitForSelector('.sess');
     assert.match(await page.locator('#sample-note').innerText(), want);
     assert.equal(await page.locator('[data-out=user]').first().textContent(), 'sample_player');
-    assert.equal(await page.locator('#stage-gaps .sess').count(), 12);
+    assert.equal(await page.locator('#hung_piece .sess, #missed_tactic .sess, #threw_away_win .sess').count(), 12);
     assert.deepEqual(errors, []);
     await ctx.close();
   }
 });
 
-test('plan: #<gap> scrolls to that series and marks it, also when the hash changes', { skip }, async () => {
+test('plan: #<gap> scrolls to that step and marks it, also when the hash changes', { skip }, async () => {
   const { page, ctx } = await open(storedText(), 'plan.html#opening_trouble');
   await page.waitForSelector('.sess');
   await page.waitForFunction(() => document.querySelector('#opening_trouble.is-target'));

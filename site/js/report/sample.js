@@ -41,7 +41,7 @@ export const SAMPLE = {
     missed_tactic: { measured: 100, games: 35 },
     king_safety: { measured: 100, games: 12 },
     threw_away_win: { measured: 21, games: 9 },
-    opening_trouble: { measured: 100, games: 18 },
+    opening_trouble: { measured: 100, games: 12 },
     time_trouble: { measured: 100, games: 9 },
   },
 

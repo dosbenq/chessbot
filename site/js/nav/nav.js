@@ -23,6 +23,7 @@ export const SECTIONS = [
     label: 'Practice',
     href: 'replay.html',
     children: [
+      { id: 'lessons', label: 'Lessons', note: 'Guided openings with a coach', href: 'lessons.html' },
       { id: 'replay', label: 'Replay', note: 'Walk back through a game', href: 'replay.html' },
       { id: 'puzzles', label: 'Puzzles', note: 'Positions from your gaps', href: 'puzzles.html' },
       { id: 'play', label: 'Play it out', note: 'Take a position and play on', href: 'play.html' },
@@ -129,7 +130,7 @@ export function removeStaleKeys(storage = null) {
  * @param {HTMLElement} host
  * @param {{current?: string, child?: string, productName?: string, sections?: typeof SECTIONS}} [options]
  *        current: a section id; its link is highlighted and marked aria-current="page".
- *        child: the page inside a menu section (practice: replay, puzzles, play, openings, middlegame or endgames).
+ *        child: the page inside a menu section (practice: lessons, replay, puzzles, play, openings, middlegame or endgames).
  * @returns {{close(): void, isOpen(): boolean}}
  */
 export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {

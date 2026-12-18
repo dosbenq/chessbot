@@ -1,0 +1,125 @@
+// The plan as things to do (#288). No DOM, so Node can test it.
+//
+// planSteps(path, done) turns the learning path (path.js) into an ordered list of
+// steps, each saying what it asks of the player: "Stop leaving pieces undefended",
+// with what it contains ("2 positions to solve, then 1 set of puzzles, then 1
+// position to play out") and how far along it is. Everything comes from the gap
+// plan (build.js) and the course summaries; nothing is invented, and no wording
+// depends on the player remembering a game.
+//
+// nextExercise(steps) is the first exercise not done yet, with the board to show.
+
+import { GAPS } from '../report/copy.js';
+import { chooseFromQuery, listMoments } from '../replay/session.js';
+import { ACTIONS, COURSE_ACTIONS, FOCUS, OPEN_LABEL } from './copy.js';
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "2 positions to solve, then 1 set of puzzles, then 1 position to play out" for the sessions of one gap. */
+export function gapContents(sessions) {
+  const n = (kind) => sessions.filter((s) => s.kind === kind).length;
+  const parts = [];
+  if (n('replay')) parts.push(`${plural(n('replay'), 'position', 'positions')} to solve`);
+  if (n('puzzles')) parts.push(`${plural(n('puzzles'), 'set', 'sets')} of puzzles`);
+  if (n('play')) parts.push(`${plural(n('play'), 'position', 'positions')} to play out`);
+  return parts.join(', then ');
+}
+
+/** The exercise's own title: what to do on the board, with the side to move and the move number for a position. */
+function exerciseTitle(item) {
+  const at = item.position && item.position.moveNumber ? `, move ${item.position.moveNumber}` : '';
+  if (item.kind === 'replay' && item.position) return `Find the best move for ${cap(item.position.color)}${at}`;
+  if (item.kind === 'play' && item.position) return `Play on as ${cap(item.position.color)}${at}`;
+  return item.title;
+}
+
+/**
+ * The position the replay page will actually open for a replay link when it is
+ * given the sample games (it falls back to another game for a link that names
+ * a game the sample set does not have, #228). Null when it opens nothing.
+ */
+export function sampleReplayPosition(href, sampleGames) {
+  const choice = chooseFromQuery(sampleGames, href.slice(href.indexOf('?')));
+  if (!choice.game) return null;
+  const m = listMoments(choice.game, choice.gap)[choice.start];
+  if (!m) return null;
+  return { game: choice.game.id, ply: m.record.ply, moveNumber: m.record.move_number, color: m.record.color, fen: m.record.fen };
+}
+
+function gapStep(g, path, doneSet, sampleGames) {
+  const sessions = path.stages[0].steps.filter((s) => s.gap === g.type);
+  const items = sessions.map((s) => {
+    let position = s.position || null;
+    let detail = s.why;
+    // With the sample report the replay link opens one of the sample games: draw that position, not the report's.
+    if (sampleGames && s.kind === 'replay' && position) {
+      const at = sampleReplayPosition(s.href, sampleGames);
+      position = at;
+      detail = at ? `Move ${at.moveNumber}, ${at.color} to move.` : '';
+    }
+    return {
+      id: s.id, kind: s.kind, title: exerciseTitle({ kind: s.kind, title: s.title, position }), detail, href: s.href, position,
+      done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
+    };
+  });
+  return { id: g.type, kind: 'gap', title: ACTIONS[g.type] || GAPS[g.type].name, contents: gapContents(sessions), because: GAPS[g.type].name, focus: FOCUS[g.type], items };
+}
+
+function courseStep(stage, doneSet) {
+  const items = stage.steps.map((s) => ({
+    id: s.id, kind: stage.id, title: s.title, detail: s.why, href: s.href, position: null,
+    done: doneSet.has(s.id), open: OPEN_LABEL[stage.id], minutes: s.minutes,
+  }));
+  let contents;
+  if (stage.state === 'soon') contents = 'Coming soon';
+  else if (stage.id === 'progress') contents = 'Analyse your newest games, then compare them with this report';
+  else contents = `${plural(items.length, 'lesson', 'lessons')}${stage.headline ? `. ${stage.headline.replace(/\.$/, '')}` : ''}`;
+  const o = stage.order;
+  const because = o && o.games > 0 ? `${o.games} of your ${plural(o.of, 'lost game', 'lost games')} turned in the ${stage.title.toLowerCase()}` : '';
+  return { id: stage.id, kind: stage.id === 'progress' ? 'check' : 'course', title: COURSE_ACTIONS[stage.id], contents, because, focus: '', items, soon: stage.state === 'soon' };
+}
+
+/**
+ * @param path  from buildPath()
+ * @param done  Set of finished step ids (doneSet())
+ * @param opts  {sampleGames}: the replay page's sample games, given only when the plan is built from the sample report
+ * @returns [{id, n, kind: 'gap'|'course'|'check', title, contents, items: [{id, kind, title, detail, href, position, done (true when finished), open, minutes}],
+ *            done (how many items are finished), total, state: 'todo'|'doing'|'done'|'soon'}]  numbered from 1 in the order to work in
+ */
+export function planSteps(path, done, { sampleGames = null } = {}) {
+  const doneSet = done instanceof Set ? done : new Set(done);
+  const out = [];
+  const gaps = path.stages[0];
+  for (const g of gaps.gaps || []) out.push(gapStep(g, path, doneSet, sampleGames));
+  for (const st of path.stages.slice(1)) out.push(courseStep(st, doneSet));
+  out.forEach((s, i) => {
+    s.n = i + 1;
+    s.total = s.items.length;
+    s.done = s.items.filter((x) => x.done).length;
+    s.state = s.soon ? 'soon' : s.total && s.done === s.total ? 'done' : s.done ? 'doing' : 'todo';
+  });
+  return out;
+}
+
+/**
+ * The first exercise not done yet, in plan order, and the step it belongs to.
+ * @returns {{step, item, label, why, fen, orientation} | null} null when everything is done;
+ *   fen is null for an exercise that has no single position (puzzles, a lesson)
+ */
+export function nextExercise(steps) {
+  for (const step of steps) {
+    if (step.soon) continue;
+    const item = step.items.find((x) => !x.done);
+    if (!item) continue;
+    const pos = item.position;
+    return {
+      step, item,
+      label: item.open,
+      why: step.focus || item.detail,
+      fen: pos ? pos.fen : null,
+      orientation: pos ? pos.color : 'white',
+    };
+  }
+  return null;
+}
