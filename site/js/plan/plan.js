@@ -77,6 +77,7 @@ const summaries = await loadSummaries(results, {
   endgames: () => import('../endgames/summary.js'),
 });
 
+const MAX_PIPS = 8;
 let path = null;
 let done = new Set();
 let steps = [];
@@ -166,7 +167,8 @@ function stepItem(st, current) {
     const prog = el('span', 'pstep-prog');
     const pips = el('span', 'pips');
     pips.setAttribute('aria-hidden', 'true');
-    pips.append(...st.items.map((x) => el('i', x.done ? 'on' : '')));
+    // Past eight exercises the dashes would crowd the summary: the count alone says it.
+    if (st.items.length <= MAX_PIPS) pips.append(...st.items.map((x) => el('i', x.done ? 'on' : '')));
     prog.append(pips, el('span', 'pstep-count t-num', `${st.done} of ${st.total}`));
     sum.append(prog);
   }
@@ -285,9 +287,11 @@ function toggle(item, on) {
 
 // Back from an exercise (or ticked in another tab): read the progress again and redraw.
 function resync() {
-  const before = [...ticked()].sort().join();
+  // Compare what counts as done, including exercises finished on their own pages (their doneKey), not only the plan's ticks.
+  const key = (set) => [...set].sort().join();
+  const before = key(done);
   store = createPathStore(storage, storeKey);
-  if ([...ticked()].sort().join() === before) return;
+  if (key(doneSet(path, ticked(), localStore)) === before) return;
   replan();
   announce = 'Your progress was updated.';
   refresh();
@@ -358,7 +362,7 @@ function render() {
   refresh();
   addEventListener('pageshow', (e) => { if (e.persisted) resync(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
-  addEventListener('storage', (e) => { if (e.key === storeKey) resync(); });
+  addEventListener('storage', () => resync());
   window.addEventListener('hashchange', () => focusGap(false));
   focusGap(true);
 }

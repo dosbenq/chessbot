@@ -46,7 +46,7 @@ test('the first screen is the next exercise: a board, why, one button, no time q
   assert.equal(await page.locator('#next .cb-board').count(), 1);
   assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
   assert.equal(await page.locator('#next .btn--primary').count(), 1);
-  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=[\w-]+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
   assert.match(await page.locator('.next-why').innerText(), /^Check what each piece/);
   assert.equal(await page.locator('#next select').count(), 0);
   assert.doesNotMatch(await page.locator('#next').innerText(), /\bgame \d|minutes a session/i);
@@ -142,7 +142,7 @@ test('every exercise link carries from=plan, the step and the exercise', { skip 
   const hrefs = await page.locator('#next .btn--primary, .sess-open').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
   assert.equal(hrefs.length > 10, true);
   for (const h of hrefs) assert.match(h, /[?&]from=plan&step=[\w%]+&item=[\w%.-]+/);
-  assert.match(hrefs[0], /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
+  assert.match(hrefs[0], /^replay\.html\?gap=hung_piece&game=[\w-]+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
   assert.equal(hrefs.some((h) => /^openings\.html\?from=plan&step=openings&item=openings%3As1#s1$/.test(h)), true);
   await ctx.close();
 });
@@ -262,7 +262,7 @@ test('a player with no rating (band null, norms empty) sees their own plan, with
   const note = await page.locator('#sample-note').innerText();
   assert.doesNotMatch(note, /could not be read|sample data/i);
   assert.match(note, /hana_chess/);
-  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=\d+&ply=\d+&from=plan&step=\w+&item=/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=[\w-]+&ply=\d+&from=plan&step=\w+&item=/);
   const text = await page.locator('body').innerText();
   assert.doesNotMatch(text, /Players at|\bat \d{4}:/);
   assert.deepEqual(errors, []);

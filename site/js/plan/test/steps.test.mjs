@@ -123,6 +123,11 @@ test('with the sample report the board is the position the replay link opens, no
     const c = chooseFromQuery(SAMPLE_GAMES, it.href.slice(it.href.indexOf('?')));
     const m = listMoments(c.game, c.gap)[c.start];
     assert.equal(it.position.fen, m.record.fen, it.href);
+    // The link names the game and ply the replay page really opens (#314), so finishing it can be matched.
+    const q = new URLSearchParams(it.href.slice(it.href.indexOf('?')));
+    assert.equal(Number(q.get('ply')), it.position.ply, it.href);
+    assert.equal(q.get('game'), String(it.position.game), it.href);
+    assert.equal(m.record.ply, it.position.ply, it.href);
     assert.equal(it.position.color, m.record.color);
     assert.equal(it.title, `Find the best move for ${m.record.color === 'white' ? 'White' : 'Black'}, move ${m.record.move_number}`);
     assert.equal(it.detail, `Move ${m.record.move_number}, ${m.record.color} to move.`);
