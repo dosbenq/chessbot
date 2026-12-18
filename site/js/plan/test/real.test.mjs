@@ -77,7 +77,8 @@ test('replay: a stored game by index, stopped at its flagged moment', { skip }, 
   await page.waitForSelector('#panel h2');
   assert.match(await page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
   assert.match(await page.locator('#kicker').textContent(), /Game 3 .* hana_chess v opp_okafor/);
-  assert.match(await page.locator('#panel h2').innerText(), /Find a better move/);
+  await page.waitForFunction(() => !/Checking the positions/.test(document.querySelector('#panel h2').textContent), null, { timeout: 60000 });
+  assert.match(await page.locator('#panel h2').innerText(), /Find the move/);
   assert.match(await page.locator('#panel .rp-over').textContent(), /Moment 1 of 1 · move 12/);
   assert.deepEqual(errors, []);
   await ctx.close();
