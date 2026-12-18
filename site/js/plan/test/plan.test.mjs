@@ -42,7 +42,7 @@ test('the first screen is the next exercise: a board, why, one button, no time q
   withNoise(page, errors);
   await page.goto(URL_());
   await page.waitForSelector('.pstep');
-  assert.match(await page.locator('#next-title').innerText(), /^Find the best move for (White|Black)$/);
+  assert.match(await page.locator('#next-title').innerText(), /^Find the best move for (White|Black), move \d+$/);
   assert.equal(await page.locator('#next .cb-board').count(), 1);
   assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
   assert.equal(await page.locator('#next .btn--primary').count(), 1);
@@ -200,5 +200,39 @@ test('plan.html#<gap> opens that step and scrolls to it', { skip }, async () => 
   await page.waitForSelector('.pstep');
   await page.waitForFunction(() => document.querySelector('#missed_tactic.is-target'));
   assert.equal(await page.locator('#missed_tactic details').evaluate((d) => d.open), true);
+  await ctx.close();
+});
+
+test('a player with no rating (band null, norms empty) sees their own plan, with no invented comparison', { skip }, async () => {
+  const r = storedResults();
+  Object.assign(r.report.player, { band: null, nextBand: null, rating: null });
+  r.report.norms = {};
+  const ctx = await browser.newContext();
+  await stubs(ctx);
+  await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [RESULTS_KEY, JSON.stringify(r)]);
+  const page = await ctx.newPage();
+  const errors = [];
+  withNoise(page, errors);
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const note = await page.locator('#sample-note').innerText();
+  assert.doesNotMatch(note, /could not be read|sample data/i);
+  assert.match(note, /hana_chess/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=\d+&ply=\d+$/);
+  const text = await page.locator('body').innerText();
+  assert.doesNotMatch(text, /Players at|\bat \d{4}:/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('on a phone each step still shows its progress', { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  await stubs(ctx);
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const count = page.locator('.pstep-count').first();
+  assert.equal(await count.isVisible(), true);
+  assert.match(await count.innerText(), /^0 of \d+$/);
   await ctx.close();
 });

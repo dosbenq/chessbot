@@ -8,6 +8,8 @@ import { SAMPLE } from '../../report/sample.js';
 import { buildPath, cleanSummary } from '../path.js';
 import { planSteps, nextExercise, gapContents } from '../steps.js';
 import { storedResults } from './fixture.mjs';
+import { SAMPLE_GAMES } from '../../replay/sample.js';
+import { chooseFromQuery, listMoments } from '../../replay/session.js';
 
 const stub = (stage, n) => cleanSummary({
   stage, title: `Your ${stage}`, headline: `Headline for ${stage}.`,
@@ -85,7 +87,7 @@ test('the next exercise is the first one not done, with its board', () => {
   assert.equal(first.label, 'Find the move');
   assert.match(first.fen, /^[\w/]+ [wb] /);
   assert.equal(first.orientation, first.item.position.color);
-  assert.match(first.item.title, /^Find the best move for (White|Black)$/);
+  assert.match(first.item.title, /^Find the best move for (White|Black), move \d+$/);
   assert.equal(first.why, 'Check what each piece can be taken by before you move.');
   assert.match(first.item.href, /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
 
@@ -108,4 +110,37 @@ test('no wording depends on remembering a game', () => {
   const steps = planSteps(path(), new Set());
   const words = JSON.stringify(steps.map((s) => [s.title, s.contents, s.focus, s.items.map((i) => [i.title, i.detail])]));
   assert.doesNotMatch(words, /\bgame \d|this game|your game\b|that game|you played/i);
+});
+
+test('with the sample report the board is the position the replay link opens, not the report record', () => {
+  const p = path();
+  const steps = planSteps(p, new Set(), { sampleGames: SAMPLE_GAMES });
+  const replays = steps.flatMap((s) => s.items).filter((i) => i.kind === 'replay');
+  assert.ok(replays.length >= 3);
+  for (const it of replays) {
+    // The sample set has no game with this gap, so the replay page opens nothing: no board is drawn for it.
+    if (/gap=threw_away_win/.test(it.href)) { assert.equal(it.position, null); assert.match(it.title, /^Find (the|another) move$/); assert.equal(it.detail, ''); continue; }
+    const c = chooseFromQuery(SAMPLE_GAMES, it.href.slice(it.href.indexOf('?')));
+    const m = listMoments(c.game, c.gap)[c.start];
+    assert.equal(it.position.fen, m.record.fen, it.href);
+    assert.equal(it.position.color, m.record.color);
+    assert.equal(it.title, `Find the best move for ${m.record.color === 'white' ? 'White' : 'Black'}, move ${m.record.move_number}`);
+    assert.equal(it.detail, `Move ${m.record.move_number}, ${m.record.color} to move.`);
+  }
+  const first = nextExercise(steps);
+  assert.equal(first.fen, replays[0].position.fen);
+});
+
+test('an unrated player still gets their own steps', () => {
+  const r = storedResults();
+  Object.assign(r.report.player, { band: null, nextBand: null }); r.report.norms = {};
+  const steps = planSteps(buildPath({ report: r.report, results: r, summaries: ALL, gameBase: 1 }), new Set());
+  assert.equal(steps[0].kind, 'gap');
+  assert.ok(steps[0].items.some((i) => i.position && i.position.fen));
+});
+
+test('consecutive exercise titles differ by move number', () => {
+  const steps = planSteps(path(), new Set());
+  const titles = steps[0].items.filter((i) => i.kind === 'replay').map((i) => i.title);
+  assert.equal(new Set(titles).size, titles.length);
 });

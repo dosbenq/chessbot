@@ -10,16 +10,6 @@ import { GAPS, UNITS } from '../report/copy.js';
 
 export const PLAN_DAYS = 14;
 
-/**
- * The gap's figure as the report counts it: per 100 games, or per 100 games in
- * which the player was winning (UNITS in the report's copy). One wording for
- * both so the two pages never disagree.
- */
-export function compareLine(g, nextBand) {
-  const unit = UNITS[GAPS[g.type].unit];
-  return `${unit.yours(g.games, g.measured)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
-}
-
 /** The three exercise types, easiest first. ``level`` orders them. */
 export const KINDS = {
   replay: {

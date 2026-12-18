@@ -428,7 +428,6 @@
 .rs-list dt { font-weight: var(--weight-medium); }
 .rs-list dd { text-align: right; color: var(--ink-muted); }
 .rs-list dd b { color: var(--ink); font-weight: var(--weight-semibold); }
-.rs-vs { color: var(--ink-subtle); }
 
 .rs-note, .rs-caution {
   margin-top: var(--space-3);
@@ -516,7 +515,8 @@
   .p-progress { width: 100%; }
   .pstep-head { padding: var(--space-3) var(--space-4); gap: var(--space-3); align-items: flex-start; }
   .pstep-n { margin-top: var(--space-1); }
-  .pstep-prog { display: none; }
+  .pstep-prog { margin-top: var(--space-1); }
+  .pstep-prog .pips { display: none; }
   .pstep-body { padding: 0 var(--space-3) var(--space-4); }
 
   /* The row keeps tick and text on one line; the link drops under the text. */

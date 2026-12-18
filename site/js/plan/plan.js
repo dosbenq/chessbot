@@ -11,7 +11,8 @@ import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
 import { SAMPLE } from '../report/sample.js';
 import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
 import { Board } from '../board/board.js';
-import { RESCAN, compareLine } from './copy.js';
+import { RESCAN } from './copy.js';
+import { SAMPLE_GAMES } from '../replay/sample.js';
 import { browserStorage } from './progress.js';
 import { readResults, sourceNote } from './stored.js';
 import { PACE_LIMITS, buildPath, loadSummaries, doneSet, newerResults } from './path.js';
@@ -80,7 +81,7 @@ let announce = '';
 function rebuild() {
   path = buildPath({ report, results, summaries, pace: store.pace, gameBase: real ? 1 : 0 });
   done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done);
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
 }
 
 // ------------------------------------------------------------------- pieces
@@ -155,7 +156,7 @@ function stepItem(st, current) {
   if (st.because) body.append(el('p', 'pstep-because', cap(st.because) + '.'));
   if (st.kind === 'gap') {
     const g = path.stages[0].gaps.find((x) => x.type === st.id);
-    body.append(el('p', 'pstep-because', compareLine(g, report.player.nextBand)));
+    body.append(el('p', 'pstep-because', `${UNITS[GAPS[g.type].unit].yours(g.games, g.measured)}.`));
   }
   const ol = el('ol', 'sess-list');
   ol.setAttribute('role', 'list');
@@ -253,7 +254,7 @@ function restoreFocus(fid) {
 function toggle(item, on) {
   store.setDone([item.id], on);
   done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done);
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
   const next = nextExercise(steps);
   announce = on
     ? `Done: ${item.title}. ${next ? `Next: ${next.item.title}, step ${next.step.n}, ${next.step.title}.` : 'That was the last exercise.'}`
@@ -315,7 +316,7 @@ function render() {
     const wrap = el('div');
     wrap.append(el('dt', '', g.short));
     const dd = el('dd', 't-num');
-    dd.append(el('b', '', String(g.you)), ` ${unit}`, el('span', 'rs-vs', ` · at ${report.player.nextBand}: ${g.next}`));
+    dd.append(el('b', '', String(g.you)), ` ${unit}`);
     wrap.append(dd);
     dl.append(wrap);
   }
@@ -357,7 +358,7 @@ function onReset() {
   disarm();
   store.clear();
   done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done);
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
   announce = 'Ticks cleared.';
   refresh();
 }

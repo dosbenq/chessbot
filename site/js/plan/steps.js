@@ -10,6 +10,7 @@
 // nextExercise(steps) is the first exercise not done yet, with the board to show.
 
 import { GAPS } from '../report/copy.js';
+import { chooseFromQuery, listMoments } from '../replay/session.js';
 import { ACTIONS, COURSE_ACTIONS, FOCUS, OPEN_LABEL } from './copy.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -25,19 +26,43 @@ export function gapContents(sessions) {
   return parts.join(', then ');
 }
 
-/** The exercise's own title: what to do on the board, with the side to move for a position. */
+/** The exercise's own title: what to do on the board, with the side to move and the move number for a position. */
 function exerciseTitle(item) {
-  if (item.kind === 'replay' && item.position) return `Find the best move for ${cap(item.position.color)}`;
-  if (item.kind === 'play' && item.position) return `Play on as ${cap(item.position.color)}`;
+  const at = item.position && item.position.moveNumber ? `, move ${item.position.moveNumber}` : '';
+  if (item.kind === 'replay' && item.position) return `Find the best move for ${cap(item.position.color)}${at}`;
+  if (item.kind === 'play' && item.position) return `Play on as ${cap(item.position.color)}${at}`;
   return item.title;
 }
 
-function gapStep(g, path, doneSet) {
+/**
+ * The position the replay page will actually open for a replay link when it is
+ * given the sample games (it falls back to another game for a link that names
+ * a game the sample set does not have, #228). Null when it opens nothing.
+ */
+export function sampleReplayPosition(href, sampleGames) {
+  const choice = chooseFromQuery(sampleGames, href.slice(href.indexOf('?')));
+  if (!choice.game) return null;
+  const m = listMoments(choice.game, choice.gap)[choice.start];
+  if (!m) return null;
+  return { game: choice.game.id, ply: m.record.ply, moveNumber: m.record.move_number, color: m.record.color, fen: m.record.fen };
+}
+
+function gapStep(g, path, doneSet, sampleGames) {
   const sessions = path.stages[0].steps.filter((s) => s.gap === g.type);
-  const items = sessions.map((s) => ({
-    id: s.id, kind: s.kind, title: exerciseTitle(s), detail: s.why, href: s.href, position: s.position || null,
-    done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
-  }));
+  const items = sessions.map((s) => {
+    let position = s.position || null;
+    let detail = s.why;
+    // With the sample report the replay link opens one of the sample games: draw that position, not the report's.
+    if (sampleGames && s.kind === 'replay' && position) {
+      const at = sampleReplayPosition(s.href, sampleGames);
+      position = at;
+      detail = at ? `Move ${at.moveNumber}, ${at.color} to move.` : '';
+    }
+    return {
+      id: s.id, kind: s.kind, title: exerciseTitle({ kind: s.kind, title: s.title, position }), detail, href: s.href, position,
+      done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
+    };
+  });
   return { id: g.type, kind: 'gap', title: ACTIONS[g.type] || GAPS[g.type].name, contents: gapContents(sessions), because: GAPS[g.type].name, focus: FOCUS[g.type], items };
 }
 
@@ -58,14 +83,15 @@ function courseStep(stage, doneSet) {
 /**
  * @param path  from buildPath()
  * @param done  Set of finished step ids (doneSet())
+ * @param opts  {sampleGames}: the replay page's sample games, given only when the plan is built from the sample report
  * @returns [{id, n, kind: 'gap'|'course'|'check', title, contents, items: [{id, kind, title, detail, href, position, done (true when finished), open, minutes}],
  *            done (how many items are finished), total, state: 'todo'|'doing'|'done'|'soon'}]  numbered from 1 in the order to work in
  */
-export function planSteps(path, done) {
+export function planSteps(path, done, { sampleGames = null } = {}) {
   const doneSet = done instanceof Set ? done : new Set(done);
   const out = [];
   const gaps = path.stages[0];
-  for (const g of gaps.gaps || []) out.push(gapStep(g, path, doneSet));
+  for (const g of gaps.gaps || []) out.push(gapStep(g, path, doneSet, sampleGames));
   for (const st of path.stages.slice(1)) out.push(courseStep(st, doneSet));
   out.forEach((s, i) => {
     s.n = i + 1;
