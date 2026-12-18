@@ -1,4 +1,4 @@
-// Browser checks for the plan page (#216), with Playwright and Chromium.
+// Browser checks for the plan page (#288), with Playwright and Chromium.
 //
 //   NODE_PATH="$(npm root -g)" node --test site/js/plan/test/plan.test.mjs
 
@@ -31,55 +31,65 @@ async function stubs(ctx, which = {}) {
 }
 const withNoise = (page, errors) => page.on('pageerror', (e) => errors.push(e.message));
 
-test('five stages; with no course modules the three course stages say coming soon, never an error', { skip }, async () => {
+const GAPIDS = ['hung_piece', 'missed_tactic', 'threw_away_win'].flatMap((g) => [1, 2, 3, 4].map((n) => `gaps:${g}-${n}`));
+const seed = (ctx, done, extra = {}) => ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, ['gf-path-chesscom-sample_player', JSON.stringify({ v: 2, pace: { perWeek: 5, minutes: 25 }, done, snapshot: null, note: null, ...extra })]);
+
+test('the first screen is the next exercise: a board, why, one button, no time question', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx);
   const page = await ctx.newPage();
   const errors = [];
   withNoise(page, errors);
   await page.goto(URL_());
-  await page.waitForSelector('.stage');
-  assert.equal(await page.locator('.stage').count(), 5);
-  assert.deepEqual(await page.locator('.stage-title').allInnerTexts(), ['Fix the leaks', 'Openings', 'Middlegame', 'Endgames', 'Check your progress']);
-  assert.equal(await page.locator('.stage.is-soon').count(), 3);
-  assert.match(await page.locator('#stage-endgames .stage-sub').innerText(), /Coming soon/);
-  assert.match(await page.locator('#today-title').innerText(), /Stage 1: Fix the leaks/);
+  await page.waitForSelector('.pstep');
+  assert.match(await page.locator('#next-title').innerText(), /^Find the best move for (White|Black), move \d+$/);
+  assert.equal(await page.locator('#next .cb-board').count(), 1);
+  assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
+  assert.equal(await page.locator('#next .btn--primary').count(), 1);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
+  assert.match(await page.locator('.next-why').innerText(), /^Check what each piece/);
+  assert.equal(await page.locator('#next select').count(), 0);
+  assert.doesNotMatch(await page.locator('#next').innerText(), /\bgame \d|minutes a session/i);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('with stub summaries the stages list their steps; ticking moves today on, keeps focus, survives a reload', { skip }, async () => {
+test('the plan lists ordered steps with contents and progress; missing courses are "coming soon"', { skip }, async () => {
+  const ctx = await browser.newContext();
+  await stubs(ctx, { openings: 3 });
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  assert.deepEqual(await page.locator('.pstep-title').allInnerTexts(), [
+    'Stop leaving pieces undefended', 'Spot the forks, pins and short mates', 'Convert the positions you are winning',
+    'Learn the openings that cost you points', 'Work on what loses you middlegames', 'Practise the endgames', 'Check your progress']);
+  assert.match(await page.locator('#hung_piece .pstep-contents').innerText(), /^2 positions to solve, then 1 set of puzzles, then 1 position to play out\./);
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '0 of 4');
+  assert.equal(await page.locator('.pstep--soon').count(), 2);
+  assert.equal(await page.locator('#hung_piece details').evaluate((d) => d.open), true, 'the current step is open');
+  assert.equal(await page.locator('#missed_tactic details').evaluate((d) => d.open), false);
+  await ctx.close();
+});
+
+test('ticking moves the next exercise on, keeps focus, survives a reload and a reset', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx, { openings: 3, middlegame: 2, endgames: 2 });
   const page = await ctx.newPage();
   const errors = [];
   withNoise(page, errors);
   await page.goto(URL_());
-  await page.waitForSelector('.stage');
-  assert.equal(await page.locator('.stage.is-soon').count(), 0);
-  assert.equal(await page.locator('#stage-gaps .sess').count(), 12);
-  assert.equal(await page.locator('#stage-openings .sess').count(), 3);
-  assert.match(await page.locator('#stage-openings .stage-sub').innerText(), /Stub headline for openings/);
-  assert.match(await page.locator('#stage-openings .sess-open').first().getAttribute('href'), /^openings\.html#s1$/);
-  // Today: "Start today's session" opens the first step; the session lists its steps.
-  assert.match(await page.locator('.today-actions a').innerText(), /Start today's session/);
-  assert.match(await page.locator('.today-actions a').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
-  const firstSession = await page.locator('#today-body .sess').count();
-  assert.ok(firstSession >= 2);
-  await page.locator('.today-actions button').click();
-  assert.equal(await page.locator('#progress-done').innerText(), String(firstSession));
-  assert.equal(await page.locator('#stage-gaps .stage-count').innerText(), `${firstSession} of 12`);
-  assert.equal(await page.evaluate(() => document.activeElement.className.includes('btn--primary') || document.activeElement.dataset.fid === 'today-all'), true, 'focus stays in the card');
-  await page.reload();
-  await page.waitForSelector('.stage');
-  assert.equal(await page.locator('#progress-done').innerText(), String(firstSession));
-  // Tick one row with the keyboard: focus stays on that checkbox.
-  const box = page.locator('#stage-openings .tick input').first();
+  await page.waitForSelector('.pstep');
+  const first = await page.locator('#next .btn--primary').getAttribute('href');
+  const box = page.locator('#hung_piece .tick input').first();
   await box.focus();
   await page.keyboard.press('Space');
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.fid), 'openings:s3'.replace('s3', 's1'));
-  assert.equal(await page.locator('#stage-openings .sess.is-done').count(), 1);
-  assert.equal(await page.locator('#progress-done').innerText(), String(firstSession + 1));
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.fid), 'gaps:hung_piece-1');
+  assert.equal(await page.locator('#progress-done').innerText(), '1');
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 4');
+  assert.notEqual(await page.locator('#next .btn--primary').getAttribute('href'), first);
+  await page.reload();
+  await page.waitForSelector('.pstep');
+  assert.equal(await page.locator('#progress-done').innerText(), '1');
   await page.locator('#reset').click();
   await page.locator('#reset').click();
   assert.equal(await page.locator('#progress-done').innerText(), '0');
@@ -87,31 +97,35 @@ test('with stub summaries the stages list their steps; ticking moves today on, k
   await ctx.close();
 });
 
-test('a finished stage collapses and shows a full ring; the pace changes the weeks and is kept', { skip }, async () => {
+test('when the gaps are done the next exercise is a lesson without a board', { skip }, async () => {
+  const ctx = await browser.newContext();
+  await stubs(ctx, { openings: 3 });
+  await seed(ctx, GAPIDS);
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  assert.equal(await page.locator('#next .cb-board').count(), 0);
+  assert.equal(await page.locator('#next .btn--primary').innerText(), 'Open the line');
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^openings\.html#s\d$/);
+  assert.equal(await page.locator('#hung_piece').getAttribute('class').then((c) => c.includes('pstep--done')), true);
+  await ctx.close();
+});
+
+test('pace is a collapsed control at the bottom, with a default, and is kept', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx, { openings: 1 });
   const page = await ctx.newPage();
   await page.goto(URL_());
-  await page.waitForSelector('.stage');
-  await page.locator('#stage-openings .tick').first().click();
-  assert.equal(await page.locator('#stage-openings').getAttribute('class').then((c) => c.includes('is-complete')), true);
-  assert.equal(await page.locator('#stage-openings details').evaluate((d) => d.open), false);
-  assert.equal(await page.locator('#stage-openings .ring.is-done').count(), 1);
-  await page.locator('#stage-openings summary').click();
-  assert.equal(await page.locator('#stage-openings details').evaluate((d) => d.open), true);
-
-  await page.locator('#view-weeks').click();
-  assert.equal(await page.locator('#week-view').isVisible(), true);
-  const weeksAt5 = await page.locator('.week').count();
-  const perWeek = await page.locator('.week').first().locator('.wk').count();
-  assert.equal(perWeek, 5);
+  await page.waitForSelector('.pstep');
+  assert.equal(await page.locator('#pace-box').evaluate((d) => d.open), false);
+  assert.equal(await page.locator('#pace-select, #pace-week').isVisible(), false);
+  assert.match(await page.locator('#pace-now').innerText(), /^5 sessions a week, 25 minutes each$/);
+  await page.locator('.pace-head').click();
   await page.locator('#pace-week').selectOption('3');
   await page.locator('#pace-min').selectOption('15');
-  assert.ok(await page.locator('.week').count() > weeksAt5);
-  assert.equal(await page.locator('.week').first().locator('.wk').count(), 3);
-  assert.equal(await page.locator('.wk.is-today').count(), 1);
+  assert.match(await page.locator('#pace-now').innerText(), /^3 sessions a week, 15 minutes each$/);
   await page.reload();
-  await page.waitForSelector('.stage');
+  await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#pace-week').inputValue(), '3');
   assert.equal(await page.locator('#pace-min').inputValue(), '15');
   await ctx.close();
@@ -126,7 +140,7 @@ test('the page works when localStorage is blocked, and says ticks are not kept',
   withNoise(page, errors);
   await page.goto(URL_());
   await page.waitForSelector('.sess');
-  await page.locator('#stage-gaps .sess .tick').first().click();
+  await page.locator('#hung_piece .sess .tick').first().click();
   assert.equal(await page.locator('#progress-done').innerText(), '1');
   assert.match(await page.locator('#keep-note').innerText(), /cannot be kept/);
   assert.deepEqual(errors, []);
@@ -135,7 +149,7 @@ test('the page works when localStorage is blocked, and says ticks are not kept',
 
 const lost = (idx) => { const r = storedResults(); for (const i of idx) r.games[i].headers.Result = '0-1'; return JSON.stringify(r); };
 
-test('own games: the stage with most lost games comes first among stages 2 to 4, stage 1 stays first', { skip }, async () => {
+test('own games: the course with most lost games comes first among the courses, gap steps stay first', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx, { openings: 2, middlegame: 2, endgames: 2 });
   await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [RESULTS_KEY, lost([1, 2, 0])]);
@@ -143,50 +157,82 @@ test('own games: the stage with most lost games comes first among stages 2 to 4,
   const errors = [];
   withNoise(page, errors);
   await page.goto(URL_());
-  await page.waitForSelector('.stage');
-  assert.deepEqual(await page.locator('.stage-title').allInnerTexts(), ['Fix the leaks', 'Middlegame', 'Endgames', 'Openings', 'Check your progress']);
-  assert.match(await page.locator('#stage-middlegame .stage-why').innerText(), /^2 of your 3 lost games turned in the middlegame\./);
-  assert.match(await page.locator('#phase-note').innerText(), /biggest single drop/);
+  await page.waitForSelector('.pstep');
+  const titles = await page.locator('.pstep-title').allInnerTexts();
+  assert.equal(titles.length, 7);
+  assert.deepEqual(titles.slice(3, 6).sort(), ['Learn the openings that cost you points', 'Practise the endgames', 'Work on what loses you middlegames']);
+  assert.match(await page.locator('.pstep-because', { hasText: 'lost games' }).first().textContent(), /^\d of your 3 lost games turned in the /);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('newer results re-plan with a note, and finished steps stay finished', { skip }, async () => {
+test('newer results re-plan with a note, and finished exercises stay finished', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx, { openings: 2 });
-  // The path was last built on 2 games saved earlier; the stored results now hold 4.
+  // The plan was last built on 2 games saved earlier; the stored results now hold 4.
   const seen = JSON.stringify({ v: 2, pace: { perWeek: 5, minutes: 25 }, done: ['gaps:hung_piece-1', 'openings:s1'], snapshot: { savedAt: '2026-12-10T00:00:00Z', games: 2 }, note: null });
   await ctx.addInitScript(([a, b, k, v]) => { if (!localStorage.getItem(a)) { localStorage.setItem(a, b); localStorage.setItem(k, v); } }, [RESULTS_KEY, lost([]), 'gf-path-chesscom-hana_chess', seen]);
   const page = await ctx.newPage();
   const errors = [];
   withNoise(page, errors);
   await page.goto(URL_());
-  await page.waitForSelector('.stage');
+  await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#replan-note').isVisible(), true);
-  assert.match(await page.locator('#replan-text').innerText(), /^Your path was updated with 2 more games\./);
+  assert.match(await page.locator('#replan-text').innerText(), /^Your plan was updated with 2 more games\./);
   assert.equal(await page.locator('#progress-done').innerText(), '2');
-  assert.equal(await page.locator('#stage-list .sess.is-done').count(), 2);
   await page.reload();
-  await page.waitForSelector('.stage');
+  await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#replan-note').isVisible(), true, 'the note stays until it is dismissed');
   await page.locator('#replan-ok').click();
   await page.reload();
-  await page.waitForSelector('.stage');
+  await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#replan-note').isVisible(), false);
   assert.equal(await page.locator('#progress-done').innerText(), '2');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('plan.html#<gap> opens a collapsed stage 1 and scrolls to that series', { skip }, async () => {
+test('plan.html#<gap> opens that step and scrolls to it', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx);
-  const ids = ['hung_piece', 'missed_tactic', 'threw_away_win'].flatMap((g) => [1, 2, 3, 4].map((n) => `gaps:${g}-${n}`));
-  await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, ['gf-path-chesscom-sample_player', JSON.stringify({ v: 2, pace: { perWeek: 5, minutes: 25 }, done: ids, snapshot: null, note: null })]);
   const page = await ctx.newPage();
   await page.goto(URL_().replace('plan.html', 'plan.html#missed_tactic'));
-  await page.waitForSelector('.stage');
-  assert.equal(await page.locator('#stage-gaps details').evaluate((d) => d.open), true);
+  await page.waitForSelector('.pstep');
   await page.waitForFunction(() => document.querySelector('#missed_tactic.is-target'));
+  assert.equal(await page.locator('#missed_tactic details').evaluate((d) => d.open), true);
+  await ctx.close();
+});
+
+test('a player with no rating (band null, norms empty) sees their own plan, with no invented comparison', { skip }, async () => {
+  const r = storedResults();
+  Object.assign(r.report.player, { band: null, nextBand: null, rating: null });
+  r.report.norms = {};
+  const ctx = await browser.newContext();
+  await stubs(ctx);
+  await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [RESULTS_KEY, JSON.stringify(r)]);
+  const page = await ctx.newPage();
+  const errors = [];
+  withNoise(page, errors);
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const note = await page.locator('#sample-note').innerText();
+  assert.doesNotMatch(note, /could not be read|sample data/i);
+  assert.match(note, /hana_chess/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=\d+&ply=\d+$/);
+  const text = await page.locator('body').innerText();
+  assert.doesNotMatch(text, /Players at|\bat \d{4}:/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('on a phone each step still shows its progress', { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  await stubs(ctx);
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const count = page.locator('.pstep-count').first();
+  assert.equal(await count.isVisible(), true);
+  assert.match(await count.innerText(), /^0 of \d+$/);
   await ctx.close();
 });

@@ -1,10 +1,11 @@
-// Browser checks and review screenshots for the play page (#215). Serves site/ over
-// http, plays real games against the WebAssembly engine in Chromium, and fails on a
+// Browser checks and review screenshots for the play page (#215, #300). Serves site/ over
+// http, plays real games against Stockfish (and, with ?engine=chessbot, our own engine) in Chromium, and fails on a
 // console error, a horizontal overflow at 390 px, or a broken flow (take-back, resign,
 // restart, the end note, mate, stalemate, promotion, the page without the engine).
 // Then writes screenshots, light and dark, desktop and phone, into site/play-shots/.
 //
-//   sh scripts/build_wasm.sh site/engine      (once; the engine files are git-ignored)
+//   sh scripts/fetch_stockfish.sh             (once; the engine files are git-ignored)
+//   sh scripts/build_wasm.sh site/engine      (optional: also checks ?engine=chessbot)
 //   NODE_PATH="$(npm root -g)" node site/js/play/test/check.mjs [--no-shots]
 
 import { createRequire } from 'node:module';
@@ -17,7 +18,8 @@ import { serve, SITE } from '../../app/test/server.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'play-shots');
 const shots = !process.argv.includes('--no-shots');
-const haveEngine = existsSync(join(SITE, 'engine', 'engine-worker.js'));
+const haveEngine = existsSync(join(SITE, 'engine-sf', 'stockfish.js'));
+const haveChessbot = existsSync(join(SITE, 'engine', 'engine-worker.js'));
 
 const DEVICES = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 },
@@ -60,7 +62,11 @@ if (haveEngine) {
     await ready(page);
     assert.equal(await text(page, '#goal-side'), "You're White.");
     assert.equal(await text(page, '#goal-text'), 'You were better here; keep the advantage.');
-    assert.match(await text(page, '#chips'), /3,000 positions a move/);
+    assert.equal(await page.inputValue('#level'), 'club', 'rating 1500 picks Club');
+    assert.match(await text(page, '#level-note'), /700 positions a move/);
+    assert.match(await text(page, '#level-note'), /approximate, not ratings/);
+    assert.equal(await page.evaluate(() => window.play.params.engine), 'stockfish');
+    assert.match(await text(page, 'footer'), /Stockfish/);
     assert.match(await text(page, '#chips'), /\+9\.0/);
     assert.equal(await text(page, '#status'), 'Your move');
     assert.deepEqual(problems, []);
@@ -88,13 +94,73 @@ if (haveEngine) {
   await check('same position and moves give the same bot reply (deterministic)', async () => {
     const answers = [];
     for (let i = 0; i < 2; i++) {
-      const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&before=900`);
+      const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&before=900&level=maximum&nodes=2000`);
       await ready(page);
       await play(page, 'a2', 'a3');
       answers.push(await page.evaluate(() => window.play.game.uci.join(' ')));
       await ctx.close();
     }
     assert.equal(answers[0], answers[1]);
+  });
+
+  await check('levels reach Stockfish as options and node limits, never time; scoring is at full strength', async () => {
+    const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&goal=keep&level=beginner&before=900`);
+    // Record what the page sends to the engine's worker.
+    await page.addInitScript(() => {
+      window.sent = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (m) { if (typeof m === 'string') window.sent.push(m); return post.call(this, m); };
+    });
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.inputValue('#level'), 'beginner');
+    await play(page, 'a2', 'a3');
+    await page.selectOption('#level', 'expert');
+    assert.equal(await page.evaluate(() => localStorage.getItem('gf-play-level')), 'expert');
+    assert.match(await text(page, '#level-note'), /5,000 positions a move/);
+    await play(page, 'b2', 'b3');
+    await page.click('#resign');
+    await page.click('#confirm-yes');
+    await page.waitForSelector('#note.is-in');
+    await page.waitForFunction(() => document.querySelector('#note-title').textContent.length > 0);
+    const sent = await page.evaluate(() => window.sent);
+    const goes = sent.filter((m) => m.startsWith('go '));
+    assert.ok(goes.every((g) => /^go nodes \d+$/.test(g)), `only node limits: ${goes}`);
+    assert.ok(!sent.some((m) => /movetime|wtime|btime|infinite/.test(m)), 'no clock anywhere');
+    assert.deepEqual(goes.slice(0, 2), ['go nodes 10', 'go nodes 5000']);
+    const opts = sent.filter((m) => m.startsWith('setoption name') && /Skill|UCI_/.test(m));
+    assert.deepEqual(opts.slice(0, 2), ['setoption name UCI_LimitStrength value false', 'setoption name Skill Level value 0']);
+    assert.ok(opts.includes('setoption name Skill Level value 17'));
+    // the score for the note: full strength, 100,000 positions
+    assert.equal(goes.at(-1), 'go nodes 100000');
+    assert.equal(opts.at(-1), 'setoption name Skill Level value 20');
+    assert.equal(sent.filter((m) => /UCI_LimitStrength/.test(m)).at(-1), 'setoption name UCI_LimitStrength value false');
+    await ctx.close();
+  });
+
+  await check('the lowest and the highest level both answer with legal moves', async () => {
+    for (const level of ['beginner', 'maximum']) {
+      const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&before=900&level=${level}&nodes=${level === 'maximum' ? 3000 : 10}`);
+      await ready(page);
+      await play(page, 'a2', 'a3');
+      assert.equal(await page.evaluate(() => window.play.game.uci.length), 2, level);
+      assert.equal(await page.evaluate(() => window.play.game.state), 'player', level);
+      await ctx.close();
+    }
+  });
+
+  await check('the last pick is remembered, and a link level wins over it', async () => {
+    const { ctx, page } = await open('desktop', 'light', `&fen=${enc(KEEP)}&before=900`);
+    await ready(page);
+    assert.equal(await page.inputValue('#level'), 'club', 'the default');
+    await page.selectOption('#level', 'master');
+    await page.goto(`${server.url}play.html?theme=light&fen=${enc(KEEP)}&before=900`);
+    await ready(page);
+    assert.equal(await page.inputValue('#level'), 'master');
+    await page.goto(`${server.url}play.html?theme=light&fen=${enc(KEEP)}&before=900&level=3`);
+    await ready(page);
+    assert.equal(await page.inputValue('#level'), 'improver');
+    await ctx.close();
   });
 
   await check('resign asks first, then shows the note; restart resets everything', async () => {
@@ -233,14 +299,38 @@ if (haveEngine) {
 await check('without the engine: the page loads, says so, and locks the board', async () => {
   const { ctx, page, problems } = await open('desktop', 'light', `&fen=${enc(KEEP)}&goal=keep`, {});
   // Pretend the engine was never built.
-  await page.route('**/engine/**', (r) => r.fulfill({ status: 404, body: 'no' }));
+  await page.route('**/engine-sf/**', (r) => r.fulfill({ status: 404, body: 'no' }));
   await page.reload();
   await page.waitForSelector('#engine-card:not([hidden])');
-  assert.match(await text(page, '#engine-card'), /build_wasm\.sh site\/engine/);
+  assert.match(await text(page, '#engine-card'), /sh scripts\/fetch_stockfish\.sh/);
+  assert.match(await text(page, '#engine-text'), /Stockfish/);
   assert.equal(await text(page, '#status'), 'The engine is not available');
   assert.equal(await page.isDisabled('#restart'), true);
   assert.equal(await page.evaluate(() => document.querySelectorAll('.cb-piece').length > 0), true);
   assert.deepEqual(problems.filter((p) => !/404/.test(p)), []);
+  await ctx.close();
+});
+
+if (haveChessbot) {
+  await check('?engine=chessbot still plays our own engine, and the level picker is not shown', async () => {
+    const { ctx, page, problems } = await open('desktop', 'light', `&engine=chessbot&fen=${enc(KEEP)}&goal=keep&rating=1500&before=900`);
+    await ready(page);
+    assert.equal(await page.evaluate(() => window.play.game.engine.kind), 'chessbot');
+    assert.equal(await page.isVisible('#level-box'), false);
+    assert.match(await text(page, '#chips'), /3,000 positions a move/);
+    await play(page, 'a2', 'a3');
+    assert.equal(await page.evaluate(() => window.play.game.uci.length), 2);
+    assert.deepEqual(problems, []);
+    await ctx.close();
+  });
+}
+
+await check('without our engine: ?engine=chessbot says so and names the build command', async () => {
+  const { ctx, page } = await open('desktop', 'light', `&engine=chessbot&fen=${enc(KEEP)}`);
+  await page.route('**/engine/engine-worker.js', (r) => r.fulfill({ status: 404, body: 'no' }));
+  await page.reload();
+  await page.waitForSelector('#engine-card:not([hidden])');
+  assert.match(await text(page, '#engine-card'), /build_wasm\.sh site\/engine/);
   await ctx.close();
 });
 
@@ -257,7 +347,7 @@ await check('phone 390 px: nothing overflows sideways, targets are 44 px', async
   if (haveEngine) await ready(page);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(over <= 0, `overflow ${over}px`);
-  for (const sel of ['#takeback', '#resign', '#restart', '#flip', '#theme-toggle']) {
+  for (const sel of ['#takeback', '#resign', '#restart', '#flip', '#theme-toggle', '#level']) {
     const box = await page.locator(sel).boundingBox();
     assert.ok(box.height >= 44 - 0.5 && box.width >= 44 - 0.5, `${sel} is ${box.width}x${box.height}`);
   }
@@ -289,7 +379,7 @@ if (shots && haveEngine) {
   // The page without the engine, and a won game.
   for (const [device, theme] of [['desktop', 'light'], ['phone', 'dark']]) {
     const { ctx, page } = await open(device, theme, `&fen=${enc(KEEP)}&goal=keep&before=900`);
-    await page.route('**/engine/**', (r) => r.fulfill({ status: 404, body: 'no' }));
+    await page.route('**/engine-sf/**', (r) => r.fulfill({ status: 404, body: 'no' }));
     await page.reload();
     await page.waitForSelector('#engine-card:not([hidden])');
     await page.waitForTimeout(150);

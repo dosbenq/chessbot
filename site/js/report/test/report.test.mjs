@@ -46,27 +46,66 @@ async function open(query = '', context = {}, stored = null) {
   return { ctx, page, problems };
 }
 
-test('renders without console errors, three gaps ranked by distance', { skip }, async () => {
+test('renders without console errors: at most three gaps, ranked on the player\'s own numbers', { skip }, async () => {
   const { ctx, page, problems } = await open('?open=all');
   await page.waitForSelector('.pos .cb-board');
   const gaps = await page.$$eval('.gap', (els) => els.map((e) => e.dataset.type));
   assert.deepEqual(gaps, ['hung_piece', 'missed_tactic', 'threw_away_win']);
-  const band = await page.getAttribute('#band', 'aria-label');
-  assert.equal(band, '1450 now, aiming at 1600.');
+  // The sample player is rated 1462: band 1400, aiming at 1600.
+  assert.equal(await page.getAttribute('#band', 'aria-label'), '1400 now, aiming at 1600.');
   assert.deepEqual(problems, []);
   await ctx.close();
 });
 
-test('wording rules: "players at 1600 do X; you do Y", no promise, early signal, sample line', { skip }, async () => {
+test('the top says what holds you back and what to do; each gap has one example, the rest are collapsed', { skip }, async () => {
   const { ctx, page } = await open();
-  const compare = await page.$$eval('.gap-compare', (els) => els.map((e) => e.textContent));
-  for (const c of compare) assert.match(c, /^Players at 1600 .* in \d+ of 100 .*\. You do in \d+\.$/);
-  const text = await page.textContent('body');
-  assert.doesNotMatch(text, /you will (reach|get to|hit)|guarantee/i);
-  // threw_away_win is measured on 21 games in the sample: fewer than 30.
+  assert.equal(await page.textContent('#report-title'), 'Pieces left where they can be taken cost you the most.');
+  assert.equal(await page.textContent('#report-lead'), 'Before each move, check what your opponent could take afterwards.');
+  assert.equal(await page.locator('.gap').count(), 3);
+  for (const gap of await page.locator('.gap').all()) {
+    assert.equal(await gap.locator('.example .pos').count(), 1);
+    assert.equal(await gap.locator('.example .pos').first().isVisible(), true);
+    assert.equal(await gap.locator('.practise').count(), 1);
+    assert.equal(await gap.locator('.practise').textContent(), 'Practise this');
+    const toggle = gap.locator('.toggle');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.locator('.toggle-text').textContent(), 'Show 2 more');
+    assert.equal(await gap.locator('.gallery').isVisible(), false);
+  }
+  await ctx.close();
+});
+
+test('"Show more" opens the other examples and "Show fewer" closes them', { skip }, async () => {
+  const { ctx, page } = await open();
+  const gap = page.locator('.gap').first();
+  await gap.locator('.toggle').click();
+  await page.waitForSelector('.gap .gallery .pos .cb-board');
+  assert.equal(await gap.locator('.gallery .pos').count(), 2);
+  assert.equal(await gap.locator('.toggle-text').textContent(), 'Show fewer');
+  await gap.locator('.toggle').click();
+  assert.equal(await gap.locator('.gallery').isVisible(), false);
+  await ctx.close();
+});
+
+test('no made-up comparisons: no band figures anywhere, no promise', { skip }, async () => {
+  for (const stored of [null, fixture()]) {
+    const { ctx, page } = await open('?open=all', {}, stored);
+    const text = await page.textContent('body');
+    assert.doesNotMatch(text, /players (at|rated)|at 1[0-9]00|you do in|norms?\b/i);
+    assert.equal(await page.locator('.scale, .gap-compare').count(), 0);
+    assert.doesNotMatch(text, /you will (reach|get to|hit)|guarantee/i);
+    assert.doesNotMatch(text, /\bgame \d+\b/i, 'no wording that needs the player to remember a game');
+    await ctx.close();
+  }
+});
+
+test('the first gap measured on fewer than 30 games is marked as an early signal', { skip }, async () => {
+  // Hung pieces measured on 25 games only: the first gap is the early one.
+  const stored = fixture();
+  stored.report.gaps.hung_piece = { measured: 25, games: 15 };
+  const { ctx, page } = await open('', {}, stored);
   const early = await page.$$eval('.gap', (els) => els.map((e) => !!e.querySelector('.early')));
-  assert.deepEqual(early, [false, false, true]);
-  assert.match(await page.textContent('#sample-note'), /^Sample report/);
+  assert.deepEqual(early, [true, false, false]);
   await ctx.close();
 });
 
@@ -93,8 +132,8 @@ test('each position: board, both arrows, the move played, the better move, the r
   await ctx.close();
 });
 
-test('keyboard: Tab reaches the toggle, Enter opens and closes the positions', { skip }, async () => {
-  const { ctx, page } = await open('?open=none');
+test('keyboard: Tab reaches Practise, then the toggle; Enter opens and closes the other examples', { skip }, async () => {
+  const { ctx, page } = await open();
   const toggle = page.locator('.gap').nth(1).locator('.toggle');
   // Tab through the page until the second gap's toggle has focus.
   let found = false;
@@ -108,12 +147,9 @@ test('keyboard: Tab reaches the toggle, Enter opens and closes the positions', {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   const id = await toggle.getAttribute('aria-controls');
   assert.equal(await page.locator(`#${id}`).isVisible(), true);
-  // The boards are pictures, not tab stops: the next Tab goes to "Practise", then to the first position's link.
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.className), 'practise');
+  // The boards are pictures, not tab stops: the next Tab goes to the first extra position's link.
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.className), 'pos-find');
-  await toggle.focus();
   await toggle.focus();
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
@@ -136,15 +172,15 @@ test('390 px: nothing overflows the page sideways', { skip }, async () => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(width <= 390, `page is ${width} px wide`);
   // The positions scroll sideways inside their own strip instead.
-  const strip = await page.$eval('.gallery-list', (l) => ({ scroll: l.scrollWidth, client: l.clientWidth }));
+  const strip = await page.$eval('.gallery .gallery-list', (l) => ({ scroll: l.scrollWidth, client: l.clientWidth }));
   assert.ok(strip.scroll > strip.client);
   // ...and that strip can be reached and scrolled from the keyboard.
-  const focus = await page.$eval('.gallery-list', (l) => ({ tab: l.tabIndex, label: l.getAttribute('aria-label') }));
+  const focus = await page.$eval('.gallery .gallery-list', (l) => ({ tab: l.tabIndex, label: l.getAttribute('aria-label') }));
   assert.equal(focus.tab, 0);
   assert.ok(focus.label);
-  await page.focus('.gallery-list');
+  await page.focus('.gallery .gallery-list');
   await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('.gallery-list').scrollLeft > 0);
+  await page.waitForFunction(() => document.querySelector('.gallery .gallery-list').scrollLeft > 0);
   assert.deepEqual(problems, []);
   await ctx.close();
 });
@@ -152,12 +188,13 @@ test('390 px: nothing overflows the page sideways', { skip }, async () => {
 test('wide screen: the positions list is not a tab stop', { skip }, async () => {
   const { ctx, page } = await open('?open=all');
   await page.waitForSelector('.pos .cb-board');
-  assert.equal(await page.$eval('.gallery-list', (l) => l.hasAttribute('tabindex')), false);
+  assert.equal(await page.$eval('.gallery .gallery-list', (l) => l.hasAttribute('tabindex')), false);
+  assert.equal(await page.$eval('.example .gallery-list', (l) => l.hasAttribute('tabindex')), false);
   await ctx.close();
 });
 
 test('reduced motion: opening the positions lands at once', { skip }, async () => {
-  const { ctx, page } = await open('?open=none', { reducedMotion: 'reduce' });
+  const { ctx, page } = await open('', { reducedMotion: 'reduce' });
   await page.locator('.gap').first().locator('.toggle').click();
   const dur = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dur-panel').trim());
   assert.equal(dur, '0ms');
@@ -167,9 +204,9 @@ test('reduced motion: opening the positions lands at once', { skip }, async () =
   await ctx.close();
 });
 
-test('nothing animates on first load, even with a gallery open', { skip }, async () => {
+test('nothing animates on first load, even with the other examples open', { skip }, async () => {
   const { ctx, page } = await open('?open=1');
-  await page.waitForSelector('.pos .cb-board');
+  await page.waitForSelector('.gallery .pos .cb-board');
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   assert.equal(running, 0);
   await ctx.close();
@@ -207,15 +244,15 @@ test('corrupt stored results fall back to the sample, no errors', { skip }, asyn
   }
 });
 
-test('real results: the player\'s own report, norms labelled, links per gap and position', { skip }, async () => {
+test('real results: the player\'s own report, band from the rating, links per gap and position', { skip }, async () => {
   const { ctx, page, problems } = await open('?open=all', {}, fixture());
   await page.waitForSelector('.pos .cb-board');
   assert.equal(await page.locator('.who').first().textContent(), 'knight_errant');
   assert.match(await page.textContent('.kicker'), /Lichess · knight_errant · 64 games/);
-  assert.match(await page.textContent('#sample-note'), /sample figures/);
-  assert.doesNotMatch(await page.textContent('#sample-note'), /^Sample report/);
+  assert.equal(await page.getAttribute('#band', 'aria-label'), '1700 now, aiming at 1900.');
+  assert.equal(await page.locator('#sample-note').isVisible(), false);
   assert.equal(await page.locator('#start-link').isVisible(), false);
-  assert.match(await page.textContent('.gap-meta'), /27 of your 64 games/);
+  assert.match(await page.locator('.gap[data-type="hung_piece"] .gap-often').textContent(), /^Showed up in 27 of your 64 games, about 42 in every 100\.$/);
   const first = await page.locator('.pos-find').first();
   const href = await first.getAttribute('href');
   assert.match(href, /^replay\.html\?gap=[a-z_]+&game=\d+&ply=\d+$/);
@@ -227,24 +264,36 @@ test('real results: the player\'s own report, norms labelled, links per gap and 
   await ctx.close();
 });
 
-test('no rating and no dates: the band line says "now", the method has no empty date clause', { skip }, async () => {
+test('no rating and no dates: no band is shown, the method has no empty date clause', { skip }, async () => {
   const stored = fixture();
   stored.report.player.rating = null;
+  stored.report.player.band = null;
+  stored.report.player.nextBand = null;
   stored.report.games.from = '';
   stored.report.games.to = '';
   const { ctx, page, problems } = await open('', {}, stored);
   const text = await page.textContent('body');
   assert.doesNotMatch(text, /rating null|null|from\s+to\s*,/);
-  assert.match(await page.textContent('#band'), /now/);
-  assert.doesNotMatch(await page.textContent('#band'), /rating/);
+  assert.equal(await page.locator('#band').isVisible(), false);
+  assert.match(await page.textContent('#band-none'), /no rating/);
+  assert.equal(await page.locator('#band-none').isVisible(), true);
   assert.match(await page.textContent('#method-body'), /Your last 64 games on Lichess were read/);
   assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('results saved by the old import (band 1450 to 1600) show the band of the rating', { skip }, async () => {
+  const stored = fixture();
+  stored.report.player.band = 1450;
+  stored.report.player.nextBand = 1600;
+  const { ctx, page } = await open('', {}, stored);
+  assert.equal(await page.getAttribute('#band', 'aria-label'), '1700 now, aiming at 1900.');
   await ctx.close();
 });
 
 test('the Practise link opens the plan at that gap', { skip }, async () => {
   const { ctx, page } = await open('', {}, fixture());
   await page.locator('.practise').first().click();
-  await page.waitForURL(/plan\.html#hung_piece$/);
+  await page.waitForURL(/plan\.html#[a-z_]+$/);
   await ctx.close();
 });

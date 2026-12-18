@@ -1,10 +1,11 @@
-// Screenshots of the plan page, light and dark, desktop and phone, at device
-// scale 2, into site/plan-shots/. For review only.
+// Screenshots of the plan page, light and dark, desktop (1280 px) and phone (390 px), at device
+// scale 1, into site/plan-shots/. For review only.
 //
 //   NODE_PATH="$(npm root -g)" node site/js/plan/test/shots.mjs [filter]
 //
-// "" is a fresh path on the sample report; "-started" has stage 1 finished; "-soon" has two course
-// modules missing; "-weeks" is the by-week view; "-own-replan" is a player's own games, with the re-plan note.
+// "" is a fresh plan on the sample report; "-started" has the gap steps finished (the next exercise is a lesson);
+// "-soon" has two course modules missing; "-pace" has the pace control open; "-own-replan" is a player's own
+// games, with the re-plan note.
 
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -17,8 +18,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'plan-shots');
 
 const DEVICES = {
-  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true },
 };
 // Stand-ins for the three course summaries, which are built separately.
 const stubModule = (stage, n) => `export function courseSummary() { return { stage: '${stage}', title: 'Your ${stage}', headline: 'Sample steps for ${stage}', steps: [${Array.from({ length: n }, (_, i) => `{ id: 's${i + 1}', title: 'Sample ${stage} step ${i + 1}', why: 'A sample reason for this step.', href: '${stage}.html#s${i + 1}', minutes: 10, priority: ${i + 1} }`).join(', ')}] }; }`;
@@ -33,7 +34,7 @@ const STATES = {
   '': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored([]) },
   '-started': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS) },
   '-soon': { stubs: { openings: 3 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 3)) },
-  '-weeks': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 5)), view: 'weeks' },
+  '-pace': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: null, key: SAMPLE_KEY, store: stored(GAPS.slice(0, 5)), pace: true },
   '-own-replan': { stubs: { openings: 3, middlegame: 3, endgames: 2 }, results: lost(), key: OWN_KEY, store: stored(GAPS.slice(0, 4), { snapshot: { savedAt: '2026-12-10T00:00:00Z', games: 2 } }) },
 };
 const only = process.argv.slice(2);
@@ -59,8 +60,8 @@ for (const [suffix, st] of Object.entries(STATES)) {
       page.on('pageerror', (e) => problems.push(e.message));
       await page.addInitScript(([rk, rv, k, v]) => { try { if (localStorage.getItem(k) !== null || localStorage.getItem('__seeded')) return; localStorage.setItem('__seeded', '1'); if (rv) localStorage.setItem(rk, rv); localStorage.setItem(k, v); } catch {} }, [RESULTS_KEY, st.results, st.key, st.store]);
       await page.goto(`${server.url}plan.html?theme=${theme}`);
-      await page.waitForSelector('.stage');
-      if (st.view === 'weeks') await page.locator('#view-weeks').click();
+      await page.waitForSelector('.pstep');
+      if (st.pace) await page.locator('.pace-head').click();
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
       const file = join(OUT, `${name}.png`);

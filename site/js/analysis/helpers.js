@@ -145,7 +145,88 @@ export function scoreFor(score, color) {
   return { cp: score.cp === null ? null : -score.cp, mate: score.mate === null ? null : -score.mate };
 }
 
-// ------------------------------------------------------------------ the threat
+// ------------------------------------------------------------------ best move and threat
+
+/** A move is clearly best when it beats the second move by this many centipawns (0.3 of a pawn). */
+export const CLEAR_GAP = 30;
+/** A pass is a threat when it is worth this much to the other side (1.5 pawns), or is a mate. */
+export const THREAT_SWING = 150;
+const MATE_VALUE = 10000;
+
+/**
+ * What a line is worth to the side to move, in centipawns: its score clamped to +-1000 (past
+ * that the position is simply won), and a mate as +-10000 less ten per move, so a shorter mate
+ * is worth more. `line` is one of the engine's lines ({score, mate}), both for the side to move.
+ */
+export function moveValue(line) {
+  if (line.mate !== null && line.mate !== undefined) {
+    if (line.mate === 0) return -MATE_VALUE;
+    return Math.sign(line.mate) * (MATE_VALUE - 10 * Math.abs(line.mate));
+  }
+  return Math.max(-1000, Math.min(1000, line.score));
+}
+
+/**
+ * Does the engine's best move stand out? `moves` are its best lines, best first, each {uci, san, value}.
+ *   {kind: 'only', moves: [m]}      one legal move
+ *   {kind: 'clear', moves: [m], gap}  the best is at least CLEAR_GAP ahead of the second
+ *   {kind: 'several', moves, gap}   two or more moves within CLEAR_GAP of the best: none is picked out
+ *   null                            no move at all
+ */
+export function bestVerdict(moves) {
+  if (!moves.length) return null;
+  if (moves.length === 1) return { kind: 'only', moves: [moves[0]], gap: Infinity };
+  const gap = moves[0].value - moves[1].value;
+  if (gap >= CLEAR_GAP) return { kind: 'clear', moves: [moves[0]], gap };
+  return { kind: 'several', moves: moves.filter((m) => moves[0].value - m.value < CLEAR_GAP), gap };
+}
+
+/**
+ * Is what the other side would do on a pass a real threat? `hereValue` is the position's value for
+ * the side to move, `thereValue` the value of the pass position for the side that would then move
+ * (both from moveValue). A threat is a mate that is not already on the board, or a swing of
+ * THREAT_SWING centipawns or more in the other side's favour.
+ */
+export function isRealThreat({ hereValue, thereValue }) {
+  // The side to move mates: whatever the other side could do on a pass is only a defence, not a threat.
+  if (hereValue >= MATE_VALUE - 1000) return false;
+  // A threat is something the other side gains, so the pass must be good for them in itself.
+  if (thereValue <= 0) return false;
+  const already = -hereValue; // what the position is worth to the other side now
+  if (thereValue >= MATE_VALUE - 1000 && already < MATE_VALUE - 1000) return true;
+  return thereValue - already >= THREAT_SWING;
+}
+
+/** "Black threatens Nxe4, winning a pawn." from what the pass search found. */
+export function threatText({ attacker, san, mateIn, gain, taken, swing }) {
+  const who = attacker === WHITE ? 'White' : 'Black';
+  const head = `${who} threatens ${san}`;
+  if (mateIn !== null && mateIn !== undefined) return san.endsWith('#') ? `${head}, checkmate.` : `${head}, with mate in ${mateIn}.`;
+  if (gain > 0) {
+    if (gain === 1) return `${head}, winning a pawn.`;
+    const value = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 }[taken];
+    return value === gain ? `${head}, winning ${article(taken)} ${taken}.` : `${head}, winning ${pawns(gain)} of material.`;
+  }
+  return `${head}, with a strong attack.`;
+}
+
+/**
+ * How to introduce several equal moves, by what they are worth to the side to move.
+ * {label, intro, arrow}: `intro` is followed by the moves; `arrow` is true when the first should be drawn
+ * (every move mates, so the first is as good as any). `moves` are {san, value}, best first.
+ */
+export function severalWords(moves) {
+  const value = moves[0].value;
+  if (value >= MATE_VALUE - 1000) {
+    const sans = moves.map((m) => m.san);
+    const all = moves.length === 2 ? 'both' : 'all';
+    return { label: 'Moves', intro: '', outro: sans.every((s) => s.endsWith('#')) ? ` ${all} give checkmate.` : ` ${all} force mate.`, arrow: true };
+  }
+  if (value >= 300) return { label: 'Moves', intro: 'Several moves win equally well: ', outro: '', arrow: false };
+  if (value <= -300) return { label: 'Moves', intro: 'Every move loses; these last longest: ', outro: '', arrow: false };
+  if (value <= -100) return { label: 'Moves', intro: 'These moves defend about equally well: ', outro: '', arrow: false };
+  return { label: 'Moves', intro: 'Several moves are fine here: ', outro: '', arrow: false };
+}
 
 /** The FEN with the other side to move, as if the side to move passed. null while in check or when the game is over. */
 export function passFen(fen) {
