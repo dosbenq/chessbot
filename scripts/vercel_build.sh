@@ -1,10 +1,14 @@
 #!/bin/sh
-# Build the site for Vercel (#268): install Emscripten and uv if missing, build the engine
-# into site/engine, and copy site/ without the review screenshots to _site/ (vercel.json's
-# outputDirectory). Run by Vercel on every deploy; also works locally.
+# Build the site for Vercel (#268): fetch Stockfish (pinned, checksummed) into site/engine-sf for
+# the analysis (#285), install Emscripten and uv if missing, build our own engine into site/engine
+# (the Play page's opponent), and copy site/ without the review screenshots to _site/
+# (vercel.json's outputDirectory). Run by Vercel on every deploy; also works locally.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+
+# First, and cheap: a checksum mismatch or an unreachable registry fails the deploy before the long build.
+sh scripts/fetch_stockfish.sh site/engine-sf
 
 if ! command -v em++ >/dev/null 2>&1 && [ -z "${EMSDK:-}" ]; then
     # Vercel restores .emsdk from its build cache, sometimes only in part (#282): reuse it
@@ -32,4 +36,4 @@ rm -rf _site
 mkdir -p _site
 cp -r site/. _site/
 find _site -maxdepth 1 -type d -name '*-shots' -exec rm -rf {} +
-ls _site/engine
+ls _site/engine _site/engine-sf

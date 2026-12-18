@@ -1,5 +1,5 @@
 // Browser checks and review screenshots for the analysis board (#212). Serves site/ over http,
-// opens analysis.html in Chromium with the built engine (site/engine/), and checks: no console
+// opens analysis.html in Chromium with the fetched Stockfish (site/engine-sf/), and checks: no console
 // errors, the score, the best-move and threat arrows, the "why?" panel on the sample game, the
 // keyboard path through the moves, 390 px without horizontal overflow, and the polite message when
 // the engine files are absent. Then writes screenshots (light/dark, desktop/phone) into
@@ -21,7 +21,6 @@ const DEVICES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 
-// the static server of the app tests does not know wasm
 const server = await serve();
 const browser = await chromium.launch();
 let failures = 0;
@@ -34,7 +33,7 @@ async function open(device, query = '', { block = false } = {}) {
   page.errors = [];
   page.on('console', (m) => { if (m.type() === 'error' && !(block && /404|Failed to load resource/.test(m.text()))) page.errors.push(m.text()); });
   page.on('pageerror', (e) => page.errors.push(String(e)));
-  if (block) await page.route('**/engine/**', (r) => r.fulfill({ status: 404, body: 'no' }));
+  if (block) await page.route('**/engine-sf/**', (r) => r.fulfill({ status: 404, body: 'no' }));
   await page.goto(`${server.url}analysis.html${query}`);
   return page;
 }
@@ -108,7 +107,7 @@ await check('phone: no horizontal overflow', async () => {
 await check('engine absent: the page loads and says so', async () => {
   const page = await open('desktop', '', { block: true });
   await page.waitForFunction(() => !document.querySelector('#engine-notice').hidden);
-  assert.match(await page.textContent('#engine-notice'), /build_wasm\.sh/);
+  assert.match(await page.textContent('#engine-notice'), /fetch_stockfish\.sh/);
   await page.evaluate(() => window.board.move('e2', 'e4'));
   assert.equal(await page.locator('#moves button').count(), 1);
   assert.deepEqual(page.errors, []);

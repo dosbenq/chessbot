@@ -1,6 +1,6 @@
 // The real path in a browser (CB-26, #229): the page's own importers and the real
-// WebAssembly engine, with only the two sites' APIs intercepted and answered with
-// the fixture games. Needs Playwright and the built engine (skipped otherwise):
+// WebAssembly engine (Stockfish, #285), with only the two sites' APIs intercepted and answered
+// with the fixture games. Needs Playwright and the fetched engine (skipped otherwise):
 //
 //   NODE_PATH="$(npm root -g)" node --test site/js/app/test/real.test.mjs
 //
@@ -16,8 +16,8 @@ import { stubNetwork, FIXTURE_GAMES, FIXTURE_PGN, FIXTURE_USER } from './real-he
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { chromium = null; }
-const engineBuilt = existsSync(`${SITE}/engine/chessbot-core.wasm`);
-const skip = !chromium ? 'Playwright is not installed' : !engineBuilt ? 'the engine is not built (sh scripts/build_wasm.sh site/engine)' : false;
+const engineBuilt = existsSync(`${SITE}/engine-sf/stockfish.wasm`);
+const skip = !chromium ? 'Playwright is not installed' : !engineBuilt ? 'Stockfish is not fetched (sh scripts/fetch_stockfish.sh)' : false;
 
 let server, browser;
 // The no-engine test needs only Playwright, so the browser starts whenever Playwright is there.
@@ -70,7 +70,7 @@ test('a chess.com run: real import, live view of the real games, results saved, 
   assert.equal(r.version, 1);
   assert.equal(r.report.player.username, FIXTURE_USER);
   assert.equal(r.report.games.analysed, 4);
-  assert.equal(r.report.engine.nodes, 20000);
+  assert.equal(r.report.engine.nodes, 12000);
   assert.equal(r.games.length, 4);
   assert.ok(r.games.every((g) => g.records.length && g.pgn));
   assert.deepEqual(page.problems, []);
@@ -158,17 +158,17 @@ test('a rate limit is explained after one wait', { skip }, async () => {
 
 test('with no engine files the page says so and offers the build command', { skip: chromium ? false : skip }, async () => {
   const ctx = await browser.newContext();
-  await ctx.route(/\/engine\//, (r) => r.fulfill({ status: 404, body: 'not found' }));
+  await ctx.route(/\/engine-sf\//, (r) => r.fulfill({ status: 404, body: 'not found' }));
   await stubNetwork(ctx, { games: GAMES4 });
   const page = await ctx.newPage();
   await page.goto(server.url);
   await page.waitForFunction(() => document.querySelector('#depth').dataset.status === 'failed', null, { timeout: 30000 });
-  assert.match(await page.textContent('#depth-note'), /sh scripts\/build_wasm\.sh site\/engine/);
+  assert.match(await page.textContent('#depth-note'), /sh scripts\/fetch_stockfish\.sh/);
   await page.fill('#username', FIXTURE_USER);
   await page.press('#username', 'Enter');
   await waitState(page, 'network', 30000);
   assert.match(await page.textContent('#outcome-title'), /engine is not here/);
-  assert.match(await page.textContent('#outcome-code'), /sh scripts\/build_wasm\.sh site\/engine/);
+  assert.match(await page.textContent('#outcome-code'), /sh scripts\/fetch_stockfish\.sh/);
   await ctx.close();
 });
 
@@ -199,7 +199,7 @@ async function runWith(cores) {
   clearInterval(watch);
   const results = await stored(page);
   results.savedAt = '';
-  const scripts = await page.evaluate(() => [...document.querySelectorAll('script[src*="engine-worker"]')].length);
+  const scripts = await page.evaluate(() => [...document.querySelectorAll('script[src*="stockfish"], script[src*="engine-worker"]')].length);
   await page.waitForTimeout(300);
   const left = page.workers().length;
   const problems = page.problems;
@@ -207,14 +207,14 @@ async function runWith(cores) {
   return { results, peak: peak.workers, scripts, left, problems };
 }
 
-test('four workers give the same stored results as one, load the script once and end the extra workers', { skip }, async () => {
+test('four workers give the same stored results as one, add no script to the page and end the extra workers', { skip }, async () => {
   const one = await runWith(2); // cores - 1 = one worker
   const four = await runWith(5); // cores - 1 = four workers
   assert.equal(one.peak, 1);
   assert.equal(four.peak, 4, 'four engine workers searched');
   assert.deepEqual(four.results, one.results, 'identical scores, gaps and records');
   assert.ok(four.results.report.positions.length > 0 && four.results.games.length === 4);
-  assert.equal(four.scripts, 1, 'engine-worker.js is on the page once');
+  assert.equal(four.scripts, 0, 'the engine runs in workers: no engine script is added to the page');
   assert.deepEqual([one.problems, four.problems], [[], []], 'no page error, such as an identifier declared twice');
   assert.equal(four.left, 1, 'only the shared worker is left once the run is over');
 });

@@ -5,7 +5,7 @@
 //
 //   NODE_PATH="$(npm root -g)" node site/js/app/test/shots-real.mjs
 //
-// Needs the built engine in site/engine (git-ignored).
+// Needs Stockfish fetched into site/engine-sf (sh scripts/fetch_stockfish.sh; git-ignored).
 
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -83,7 +83,7 @@ for (const theme of ['light', 'dark']) {
 // The engine missing: its files answer 404.
 for (const theme of ['light', 'dark']) {
   const ctx = await browser.newContext({ ...DEVICES.desktop, colorScheme: theme });
-  await ctx.route(/\/engine\//, (r) => r.fulfill({ status: 404, body: 'not found' }));
+  await ctx.route(/\/engine-sf\//, (r) => r.fulfill({ status: 404, body: 'not found' }));
   const page = await ctx.newPage();
   page.problems = [];
   await page.goto(`${server.url}?theme=${theme}`);

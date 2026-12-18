@@ -4,6 +4,7 @@
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Position } from '../gaps/board.js';
+import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { runAnalysis, CachedEngine } from './analysis.js';
 import {
   START_FEN, readInput, buildGame, withMove, moveRows, scoreText, scoreWords, barShare, scoreFor, dropWords,
@@ -51,39 +52,24 @@ async function startEngine() {
   const absent = (why) => {
     state.engineState = 'absent';
     notice.hidden = false;
-    notice.replaceChildren(text(why + ' To get the engine, build it once from the repository root and reload: '),
-      el('code', {}, 'sh scripts/build_wasm.sh site/engine'), text('. The board, the move list and the position box work without it.'));
+    notice.replaceChildren(text(why + ' To get the engine, fetch it once from the repository root and reload: '),
+      el('code', {}, FETCH_COMMAND), text('. The board, the move list and the position box work without it.'));
     $('#engine-card').setAttribute('aria-busy', 'false');
-    setStatus($('#engine-status'), 'Engine not built');
+    setStatus($('#engine-status'), 'Engine not fetched');
     $('#engine-tag').textContent = 'No engine';
     render();
   };
-  if (location.protocol === 'file:') { absent('This page needs to be served over http, because a Web Worker does not start from a file.'); return; }
   try {
-    const head = await fetch('engine/engine-worker.js', { method: 'HEAD' });
-    if (!head.ok) throw new Error('missing');
-  } catch {
-    absent('The engine files are not here.');
-    return;
-  }
-  try {
-    // once only: a second copy would declare its constants again ("already been declared")
-    if (!window.ChessbotEngine) {
-      await new Promise((ok, fail) => {
-        const url = new URL('engine/engine-worker.js', document.baseURI).href;
-        const tag = [...document.querySelectorAll('script[src]')].find((t) => t.src === url) || document.createElement('script');
-        tag.addEventListener('load', ok, { once: true });
-        tag.addEventListener('error', () => fail(new Error('script')), { once: true });
-        if (!tag.src) { tag.src = 'engine/engine-worker.js'; document.head.append(tag); } else if (window.ChessbotEngine) ok();
-      });
-    }
-    const engine = new window.ChessbotEngine();
-    await engine.ready;
+    const engine = await startStockfish({ creditIn: $('#engine-card') });
     state.engine = new CachedEngine(engine);
     state.engineState = 'ready';
     $('#engine-tag').textContent = 'Engine ready';
     analyse();
   } catch (error) {
+    if (error.code === 'no-engine') {
+      absent(location.protocol === 'file:' ? 'This page needs to be served over http, because a Web Worker does not start from a file.' : 'The engine files are not here.');
+      return;
+    }
     state.engineState = 'error';
     notice.hidden = false;
     notice.textContent = `The engine did not start (${error.message}). The board and the move list still work; reload to try again.`;

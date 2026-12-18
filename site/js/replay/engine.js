@@ -1,24 +1,15 @@
-// The engine side of the replay page (#213). Optional: if site/engine/ is not
-// built, loadEngine() resolves to null and the page uses the recorded answers.
+// The engine side of the replay page (#213), Stockfish since #285. Optional: if site/engine-sf/ is
+// not fetched (sh scripts/fetch_stockfish.sh), loadEngine() resolves to null and the page uses
+// the recorded answers.
 //
 // Node limits only, never time (docs/site/wasm.md). The best score of a moment
 // is searched once and kept; an answer is searched in the position after it.
 
 import { Chess } from '../../vendor/chess.js/chess.js';
+import { startStockfish } from '../engine/stockfish.js';
 import { MARGIN, expectedOf, parseUci } from './session.js';
 
 export const NODES = 20000;
-const WORKER = new URL('../../engine/engine-worker.js', import.meta.url).href;
-
-function loadScript(src) {
-  return new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = ok;
-    s.onerror = () => fail(new Error('engine files not found'));
-    document.head.appendChild(s);
-  });
-}
 
 /** Expected score for the mover after ``uci``, from a search of the position after it (the same kind of search for every move). */
 async function scoreAfter(analyse, fen, uci, nodes) {
@@ -54,9 +45,7 @@ export function makeJudge(analyse, nodes = NODES) {
 /** Start the engine, or resolve to null when it is not there. */
 export async function loadEngine() {
   try {
-    if (!window.ChessbotEngine) await loadScript(WORKER);
-    const engine = new window.ChessbotEngine();
-    await engine.ready;
+    const engine = await startStockfish();
     return { nodes: NODES, judge: makeJudge((fen, nodes) => engine.analyse({ fen, nodes })), terminate: () => engine.terminate() };
   } catch {
     return null;
