@@ -5,15 +5,25 @@
 /** The licence file fetched with the engine (scripts/fetch_stockfish.sh). */
 export const LICENCE_URL = new URL('../../engine-sf/Copying.txt', import.meta.url).href;
 
-const LINKS = [
-  ['Stockfish', 'https://stockfishchess.org'],
-  ['stockfish.js', 'https://github.com/nmrugg/stockfish.js'],
-  ['GPL-3.0 licence', LICENCE_URL],
-];
+/** The version we serve, and the exact source of it (GPL-3 section 6(d): directions to the Corresponding Source). */
+export const STOCKFISH_VERSION = '19';
+export const STOCKFISHJS_VERSION = '19.0.2';
+/** The stockfish.js release tag: its src/ folder holds the Stockfish C++ source the binary is built from, and build.js. */
+export const BUILD_SOURCE_URL = `https://github.com/nmrugg/stockfish.js/tree/v${STOCKFISHJS_VERSION}`;
+/** The upstream Stockfish release the build is based on. */
+export const UPSTREAM_SOURCE_URL = `https://github.com/official-stockfish/Stockfish/tree/sf_${STOCKFISH_VERSION}`;
+
+const link = (doc, [label, href]) => {
+  const a = doc.createElement('a');
+  a.href = href;
+  a.textContent = label;
+  a.rel = 'noopener';
+  return a;
+};
 
 /**
- * addStockfishCredit: append "Positions are analysed by Stockfish (WebAssembly build: stockfish.js), free
- * software under the GPL-3.0 licence." to `host` (default: the page's first footer), once. Returns the
+ * addStockfishCredit: append "Positions are analysed by Stockfish 19 (WebAssembly build: stockfish.js 19.0.2),
+ * free software under the GPL-3.0 licence. Source of this exact build: stockfish.js 19.0.2 and Stockfish 19." to `host` (default: the page's first footer), once. Returns the
  * element, or null when there is no host or the line is already on the page.
  */
 export function addStockfishCredit(doc = globalThis.document, host = doc?.querySelector('footer')) {
@@ -21,15 +31,13 @@ export function addStockfishCredit(doc = globalThis.document, host = doc?.queryS
   const p = doc.createElement('p');
   p.className = 't-caption';
   p.dataset.stockfishCredit = '';
-  const link = ([label, href]) => {
-    const a = doc.createElement('a');
-    a.href = href;
-    a.textContent = label;
-    a.rel = 'noopener';
-    return a;
-  };
-  const [project, build, licence] = LINKS.map(link);
-  p.append('Positions are analysed by ', project, ' (WebAssembly build: ', build, '), free software under the ', licence, '.');
+  const l = (label, href) => link(doc, [label, href]);
+  p.append(
+    'Positions are analysed by ', l(`Stockfish ${STOCKFISH_VERSION}`, 'https://stockfishchess.org'),
+    ' (WebAssembly build: stockfish.js ', STOCKFISHJS_VERSION, '), free software under the ', l('GPL-3.0 licence', LICENCE_URL),
+    '. Source of this exact build: ', l(`stockfish.js ${STOCKFISHJS_VERSION}`, BUILD_SOURCE_URL),
+    ' and ', l(`Stockfish ${STOCKFISH_VERSION}`, UPSTREAM_SOURCE_URL), '.',
+  );
   host.append(p);
   return p;
 }

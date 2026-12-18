@@ -8,12 +8,15 @@
 //   engine.terminate();
 //
 // It is a drop-in for ChessbotEngine (core/wasm/engine-worker.js): analyse() resolves to
-//   { bestmove, score, mate, depth, nodes, pv, lines, engine }
+//   { bestmove, score, mate, depth, nodes, pv, lines, engine, engineBestmove }
 // where `score` is centipawns and `mate` moves to mate (negative: the side to move is mated;
 // 0: it is mated now), both from the side to move, exactly one of them null, and `bestmove`
 // and `pv` are UCI. On top of that, `lines` holds the best `multipv` lines, best first:
 //   [{ multipv: 1, score, mate, depth, nodes, pv: ['e2e4', ...] }, ...]
-// The top-level fields are those of lines[0]. A position with fewer legal moves than `multipv`
+// All lines come from the same finished iteration (one depth), best first with distinct first moves,
+// and `bestmove` is always lines[0].pv[0]. `engineBestmove` is Stockfish's own bestmove line, which a
+// node limit can take from an iteration that was not finished. `nodes` is the whole search's count as of
+// the last report, so it can be a little under a node limit. The top-level fields are those of lines[0]. A position with fewer legal moves than `multipv`
 // returns fewer lines; a finished position returns bestmove null, no lines, score 0.
 //
 // Limits are depth or node counts, never time (AGENTS.md fair-play rules). A request must give
@@ -77,22 +80,41 @@ export function parseBestmove(line) {
   return m[1] === '(none)' || m[1] === '0000' ? null : m[1];
 }
 
-/** The lines of a finished search from the `info` lines seen, best first. Exact scores win over bounds. */
+/**
+ * The lines of a finished search from the `info` lines seen, best first, all from ONE finished
+ * iteration: the deepest depth at which every line has an exact score (no bound) at that same depth.
+ * Stockfish prints such a block at the end of each iteration; a search stopped by its node limit
+ * mid-iteration leaves a partial one behind, which must not be mixed with the last full one (the
+ * same move in two lines, lines out of score order). When no depth is complete, the depth with the
+ * most leading lines is used (the deepest of those).
+ */
 function collectLines(infos, multipv) {
+  const wanted = Math.min(multipv, infos.reduce((m, x) => Math.max(m, x.multipv), 0));
+  const byDepth = new Map(); // depth -> Map(multipv -> exact info), the later report wins
+  for (const x of infos) {
+    if (x.bound !== null || x.multipv > multipv) continue;
+    if (!byDepth.has(x.depth)) byDepth.set(x.depth, new Map());
+    byDepth.get(x.depth).set(x.multipv, x);
+  }
+  let best = null; // {depth, count, complete}
+  for (const [depth, block] of byDepth) {
+    let count = 0;
+    while (block.has(count + 1)) count += 1;
+    if (!count) continue;
+    const complete = count >= wanted;
+    let wins;
+    if (!best) wins = true;
+    else if (complete !== best.complete) wins = complete;
+    else if (complete) wins = depth > best.depth;
+    else wins = count > best.count || (count === best.count && depth > best.depth);
+    if (wins) best = { depth, count, complete };
+  }
+  if (!best) return [];
+  const block = byDepth.get(best.depth);
   const lines = [];
-  for (let k = 1; k <= multipv; k += 1) {
-    const mine = infos.filter((x) => x.multipv === k);
-    if (!mine.length) continue;
-    const exact = mine.filter((x) => x.bound === null);
-    const pick = (exact.length ? exact : mine).reduce((a, b) => (b.depth >= a.depth ? b : a));
-    lines.push({
-      multipv: k,
-      score: pick.mate === null ? pick.score : null,
-      mate: pick.mate,
-      depth: pick.depth,
-      nodes: pick.nodes,
-      pv: pick.pv,
-    });
+  for (let k = 1; k <= best.count; k += 1) {
+    const x = block.get(k);
+    lines.push({ multipv: k, score: x.mate === null ? x.score : null, mate: x.mate, depth: x.depth, nodes: x.nodes, pv: x.pv });
   }
   return lines;
 }
@@ -253,9 +275,10 @@ export class StockfishEngine {
     const top = lines[0];
     const last = job.infos.length ? job.infos[job.infos.length - 1] : null;
     this._settle(job, null, bestmove === null && !top
-      ? { bestmove: null, score: 0, mate: null, depth: 0, nodes: 0, pv: [], lines: [], engine: this.name }
+      ? { bestmove: null, engineBestmove: null, score: 0, mate: null, depth: 0, nodes: 0, pv: [], lines: [], engine: this.name }
       : {
-        bestmove: bestmove ?? top?.pv[0] ?? null,
+        bestmove: top?.pv[0] ?? bestmove ?? null, // always the first move of the first line
+        engineBestmove: bestmove, // Stockfish's own word: after a node-limited search it can come from the unfinished iteration
         score: top ? top.score : 0,
         mate: top ? top.mate : null,
         depth: top ? top.depth : 0,
