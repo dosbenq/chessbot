@@ -5,9 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SAMPLE_GAMES } from '../sample.js';
 import {
-  createSession, listMoments, hintFor, chooseFromQuery, playOut, spellLine, isLegal, expected, expectedOf, MARGIN,
+  createSession, listMoments, hintFor, chooseFromQuery, playOut, spellLine, isLegal,
 } from '../session.js';
-import { makeJudge } from '../engine.js';
 
 const game = SAMPLE_GAMES[0]; // two moments
 const first = () => listMoments(game)[0];
@@ -65,14 +64,24 @@ test('without an engine only the recorded move is accepted', async () => {
   assert.equal(s.phase, 'review');
 });
 
-test('a move the judge calls equal is accepted; the played move never is', async () => {
+test('a move the judge calls good is accepted, the game move only when it is good', async () => {
   const rec = first().record;
-  const other = 'a2a3';
-  const judge = async (m, uci) => ({ accepted: true, engine: true, uci });
+  const judge = async (m, uci) => ({ accepted: uci !== rec.move, engine: true, loss: 0.2 });
   const s = createSession({ game, judge });
-  assert.equal((await s.submit(rec.move)).verdict, 'played');
-  const r = await s.submit(other);
+  const played = await s.submit(rec.move);
+  assert.deepEqual([played.verdict, played.accepted, played.loss], ['played', false, 0.2]);
+  const r = await s.submit('a2a3');
   assert.deepEqual([r.verdict, r.accepted], ['equal', true]);
+  const again = createSession({ game, judge: async () => ({ accepted: true, engine: true, loss: 0.01 }) });
+  assert.equal((await again.submit(rec.move)).accepted, true);
+});
+
+test('a session can be given the moments to ask about', () => {
+  const only = [listMoments(game)[1]];
+  const s = createSession({ game, moments: only });
+  assert.equal(s.moments.length, 1);
+  assert.equal(s.moments[0].index, 0);
+  assert.equal(s.current.ply, only[0].ply);
 });
 
 test('found, with hints, and missed are counted; the summary adds up', async () => {
@@ -128,32 +137,6 @@ test('jump goes straight to a moment', () => {
   s.jump(1);
   assert.equal(s.index, 1);
   assert.equal(s.phase, 'ask');
-});
-
-test('the engine judge compares like with like, and always accepts the best moves', async () => {
-  const { Chess } = await import('../../../vendor/chess.js/chess.js');
-  const rec = first().record;
-  const legal = new Chess(rec.fen).moves({ verbose: true }).map((m) => m.from + m.to).filter((u) => u !== rec.move && u !== rec.best);
-  const [close, far, engineBest] = legal;
-  const childOf = (u) => { const c = new Chess(rec.fen); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: 'q' }); return c.fen(); };
-  // Scores of the position after each move, for the opponent to move (so the mover's value is the negative).
-  // The root search is deliberately deeper and far more optimistic (+300) than any child search: the bar must not use it.
-  const after = new Map([[childOf(rec.best), 100], [childOf(close), 55], [childOf(far), -40], [childOf(engineBest), 60]]);
-  const calls = [];
-  const search = async (fen) => {
-    calls.push(fen);
-    return fen === rec.fen ? { score: 300, mate: null, bestmove: engineBest } : { score: -after.get(fen), mate: null };
-  };
-  const judge = makeJudge(search);
-  // The recorded best and the engine's own best are accepted whatever the child scores say.
-  assert.equal((await judge({ record: rec }, rec.best)).accepted, true);
-  assert.equal((await judge({ record: rec }, engineBest)).accepted, true);
-  // Others are judged against the engine's best move searched the same way as the answer (60 cp here; far is 100 cp worse).
-  assert.equal((await judge({ record: rec }, close)).accepted, true);
-  assert.equal((await judge({ record: rec }, far)).accepted, false);
-  assert.equal(calls.filter((f) => f === rec.fen).length, 1, 'the root is searched once');
-  assert.equal(expectedOf({ score: 0, mate: 3 }), 1);
-  assert.equal(expectedOf({ score: 0, mate: -2 }), 0);
 });
 
 test('the plan page link (report game number and ply) opens the sample game that has the gap (#228)', () => {

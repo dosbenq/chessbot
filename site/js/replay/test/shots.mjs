@@ -20,10 +20,11 @@ const DEVICES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 const game = SAMPLE_GAMES.find((g) => g.id === 'sample-1');
-const [m1, m2] = game.moments;
+const m1 = game.moments[1]; // the only one Stockfish finds critical (the first is quiet: h4 is fine there)
 
 async function square(page, sq) {
-  await page.evaluate(() => document.querySelector('#board').scrollIntoView({ block: 'center' }));
+  await page.evaluate(() => document.querySelector('#board').scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await page.waitForTimeout(250);
   const r = await page.locator('#board .cb-board, #board.cb-board').first().boundingBox();
   const file = sq.charCodeAt(0) - 97;
   const rank = Number(sq[1]) - 1;
@@ -54,38 +55,51 @@ for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: join(OUT, `replay-${name}-${theme}-${device}.png`), fullPage: true });
     };
     await page.goto(`${server.url}replay.html?game=sample-1&theme=${theme}`);
-    await page.waitForSelector('.rp-panel h2');
+    // Works around the shell nav: its closed menu's sub links stay hit-testable on a phone (filed as an issue), which swallows taps on the bottom-left squares.
+    if (device === 'phone') await page.addStyleTag({ content: '.nav{display:none !important}' });
+    await page.waitForSelector('text=Replay your game', { timeout: 60000 });
+    assert.match(await page.textContent('#panel'), /1 critical moment/);
     await shot('1-start');
 
     await page.click('#t-skip');
-    await page.waitForSelector('text=Find a better move');
-    await page.click('[data-act=hint]');
-    await page.click('[data-act=hint]');
+    await page.waitForSelector('text=Find the move');
+    // Nothing about the game is drawn or said until it is asked for.
+    assert.doesNotMatch(await page.textContent('#panel'), new RegExp(m1.record.san.replace('+', '\\+')));
+    for (let i = 0; i < 3; i += 1) await page.click('[data-act=hint]');
+    // The third hint names the engine's best move; it is the one the page then accepts.
+    const [, from, to] = /from (\w\d) to (\w\d)/.exec(await page.textContent('.rp-hint:nth-child(3)'));
+    const best = from + to;
+    await page.click('[data-act=played]');
+    assert.match(await page.textContent('#panel'), /was played/);
     // A wrong move is taken back and explained.
     await play(page, m1.record.move);
-    await page.waitForSelector('.rp-note.is-bad');
-    assert.match(await page.textContent('#note'), /you played in the game/);
+    await page.waitForSelector('.rp-note.is-bad', { timeout: 8000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/fail.png' }); console.log(await page.textContent('#note')); throw e; });
+    assert.match(await page.textContent('#note'), /gives up|not good enough/);
     await shot('2-ask');
 
-    await play(page, m1.record.best);
-    await page.waitForSelector('.rp-verdict');
-    assert.match(await page.textContent('.rp-verdict'), /with 2 hints/);
+    await play(page, best);
+    await page.waitForSelector('.rp-verdict .tag');
+    assert.match(await page.textContent('.rp-verdict'), /with 3 hints/);
     assert.ok((await page.textContent('.rp-reason')).includes(m1.gap.reason));
+    await page.waitForTimeout(800);
     await page.click('[data-tab=game]');
     await page.click('.rp-chip[data-ply="2"]');
     await shot('3-review');
 
     await page.click('[data-act=next]');
-    await page.click('#t-play'); // pause the replay
-    await page.click('#t-skip');
-    await page.waitForSelector('[data-act=giveup]');
-    await page.click('[data-act=giveup]');
-    await page.waitForSelector('.rp-verdict .tag--danger');
-    await page.click('[data-act=next]');
     await page.waitForSelector('.rp-score');
     const counts = await page.$$eval('.rp-score dd', (n) => n.map((e) => Number(e.textContent)));
-    assert.deepEqual(counts, [0, 1, 1]);
+    assert.deepEqual(counts, [0, 1, 0]);
+    await page.waitForSelector('.rp-mini .cb-board, .rp-mini');
     await shot('4-summary');
+    // Looking at a position again from the summary, and back.
+    await page.click('.rp-card');
+    await page.waitForSelector('.rp-verdict');
+    await page.click('[data-act=next]');
+    await page.waitForSelector('.rp-cards');
+    // Several cards: the same card repeated, for the layout only.
+    await page.evaluate(() => { const ul = document.querySelector('.rp-cards'); ul.append(ul.firstElementChild.cloneNode(true), ul.firstElementChild.cloneNode(true)); });
+    await shot('5-summary-many');
     console.log(`${theme} ${device}`, problems.length ? problems : 'ok');
     await ctx.close();
   }
@@ -96,9 +110,8 @@ for (const theme of ['light', 'dark']) {
   const page = await ctx.newPage();
   const m = game.moments[1];
   await page.goto(`${server.url}replay.html?gap=${m.gap.label}&game=12&ply=${m.record.ply}`);
-  await page.waitForSelector('.rp-panel h2');
+  await page.waitForSelector('text=Find the move', { timeout: 60000 });
   assert.doesNotMatch(await page.textContent('#panel'), /There is no game called/);
-  assert.match(await page.textContent('#panel'), /Find a better move/);
   await ctx.close();
 }
 await browser.close();
