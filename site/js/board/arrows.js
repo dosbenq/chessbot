@@ -5,12 +5,15 @@
 //
 //   marks.arrows        [{from, to, color}]     in drawing order, oldest first
 //   marks.rings         [{square, color}]
-//   marks.add(mark)     draw a mark (replaces one on the same squares); fades in
-//   marks.remove(mark)  fade one mark out          mark: {from, to, color} or
-//   marks.toggle(mark)  what a user's gesture does       {square, color}
-//   marks.set(list)     make the marks exactly ``list``: new ones fade in, gone
-//                       ones fade out, unchanged ones are not touched
-//   marks.clear()       fade every mark out (pass {fade: false} to drop at once)
+//   marks.add(mark)     the page draws a mark (replaces its own on the same
+//                       squares); fades in
+//   marks.remove(mark)  fade one of the page's marks out    mark: {from, to, color}
+//   marks.toggle(mark)  what a player's gesture does              or {square, color}
+//   marks.set(list)     make the page's marks exactly ``list``: new ones fade in,
+//                       gone ones fade out, unchanged ones are not touched
+//   marks.clear()       fade every mark out, the page's and the player's (pass
+//                       {fade: false} to drop at once)
+//   marks.clearPlayer() the same for what the player drew; the page's stay
 //   marks.onChange(fn)  fn({arrows, rings}) after every change; returns an unsubscribe
 //   marks.destroy()
 //
@@ -36,10 +39,15 @@
 //   cancel              release off the board, release back on the start square
 //                       after leaving it, Escape, pressing the left button too,
 //                       or the window losing focus: nothing changes.
-//   clearing            a left press on the board, any move, a new position or a
-//                       take-back fades every mark out together over --dur-fade
-//                       with --ease-exit. Fading marks are already gone from the
-//                       model, so a mark drawn during the fade is not affected.
+//   clearing            a left press (click or tap) on the board, any move, a new
+//                       position or a take-back fades out what the player drew,
+//                       together, over --dur-fade with --ease-exit. The page's own
+//                       marks (marks.add, marks.set) stay; the page clears those
+//                       itself, or with createMarks(board, {clearPageOnPress: true,
+//                       clearPageOnMove: true}). Fading marks are already gone from
+//                       the model, so a mark drawn during the fade is not affected.
+//   owners              see markstate.js. A player's arrow and a page's arrow on
+//                       the same squares are two marks.
 //   touch               press and hold a square for --touch-hold: a ring preview
 //                       appears (and the phone gives a short tick where it can).
 //                       Then drag to draw an arrow, or lift to toggle the ring.
@@ -57,9 +65,10 @@
 // 0 0 8 8), so they scale with the board for free and are redrawn on a flip.
 
 import { number, durationMs, token } from './motion.js';
+import { COLORS, createModel, isRing, normalise, shape } from './markstate.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-export const COLORS = ['green', 'red', 'blue', 'violet'];
+export { COLORS };
 
 /** The colour a set of modifier keys asks for (an event, or anything with shiftKey/altKey/ctrlKey). */
 export function colorFor(keys) {
@@ -133,25 +142,12 @@ function ringMarkup(c, t) {
 
 // ------------------------------------------------------------------ marks
 
-const isSquare = (s) => typeof s === 'string' && /^[a-h][1-8]$/.test(s);
-
-/** A mark in its stored form: {key, from, to, color}; a ring has to === from. */
-function normalise(m) {
-  if (!m) throw new TypeError('mark required');
-  const from = m.from || m.square;
-  const to = m.to || from;
-  const color = m.color || 'green';
-  if (!isSquare(from) || !isSquare(to)) throw new TypeError(`bad squares in mark ${JSON.stringify(m)}`);
-  if (!COLORS.includes(color)) throw new TypeError(`unknown mark colour ${color}`);
-  return { key: from + to, from, to, color };
-}
-
-const isRing = (m) => m.from === m.to;
-
 export function createMarks(board, options = {}) {
   const root = board.el;
   const layer = board.marksLayer;
-  const opts = { clearOnPress: true, clearOnMove: true, ...options };
+  // A left press and a move always clear what the player drew. The page's own marks
+  // stay unless the page asks for them to go too.
+  const opts = { clearPageOnPress: false, clearPageOnMove: false, ...options };
 
   // Sub-layers, bottom to top.
   const fadingG = group('cb-marks-fading');
@@ -161,7 +157,7 @@ export function createMarks(board, options = {}) {
   layer.append(fadingG, ringsG, arrowsG, previewG);
   layer.classList.add('cb-marks-layer');
 
-  const model = new Map(); // key -> {key, from, to, color}, in drawing order
+  const model = createModel(); // the marks, in drawing order
   const els = new Map(); // key -> <g>
   const listeners = new Set();
 
@@ -205,12 +201,7 @@ export function createMarks(board, options = {}) {
   }
 
   function snapshot() {
-    const arrows = [], rings = [];
-    for (const m of model.values()) {
-      if (isRing(m)) rings.push({ square: m.from, color: m.color });
-      else arrows.push({ from: m.from, to: m.to, color: m.color });
-    }
-    return { arrows, rings };
+    return shape(model.list());
   }
 
   /**
@@ -219,10 +210,14 @@ export function createMarks(board, options = {}) {
    * one is drawn and fades in.
    */
   function put(m, el = null) {
+    model.put(m); // the newest mark is on top
+    mount(m, el);
+  }
+
+  /** Show ``m`` (already in the model), reusing ``el`` when it already draws it. */
+  function mount(m, el) {
     const old = els.get(m.key);
     if (old && old !== el) old.remove(); // a recolour replaces in place, at once
-    model.delete(m.key); // re-insert: the newest mark is on top
-    model.set(m.key, m);
     if (!el) {
       el = document.createElementNS(SVG_NS, 'g');
       draw(el, m);
@@ -236,35 +231,41 @@ export function createMarks(board, options = {}) {
 
   function drop(key, fade = true) {
     const el = els.get(key);
-    model.delete(key);
+    model.drop(key);
     els.delete(key);
     if (!el) return;
     if (fade) fadeOut([el]);
     else el.remove();
   }
 
-  /** What a user's gesture does: same colour removes, another colour replaces, else adds. */
+  /** What a player's gesture does: same colour removes, another colour replaces, else adds. */
   function toggle(mark, el = null) {
-    const m = normalise(mark);
-    const had = model.get(m.key);
-    if (had && had.color === m.color) {
+    const m = normalise(mark, 'player');
+    if (model.toggle(m) === 'remove') {
       if (el) el.remove();
-      drop(m.key);
+      const old = els.get(m.key);
+      els.delete(m.key);
+      if (old) fadeOut([old]);
     } else {
-      put(m, el);
+      mount(m, el);
     }
     changed();
   }
 
-  function clear({ fade = true } = {}) {
-    if (!model.size) return;
-    const list = [...els.values()];
-    model.clear();
-    els.clear();
+  /** Remove the marks of ``owner`` (all when omitted) from the model and the screen. */
+  function clearMarks(owner, fade) {
+    const keys = model.clear(owner);
+    if (!keys.length) return;
+    const list = keys.map((k) => els.get(k)).filter(Boolean);
+    keys.forEach((k) => els.delete(k));
     if (fade) fadeOut(list);
     else list.forEach((el) => el.remove());
     changed();
   }
+
+  /** Clear what the player drew; the page's own marks stay. */
+  const clearPlayer = ({ fade = true } = {}) => clearMarks('player', fade);
+  const clear = ({ fade = true } = {}) => clearMarks(undefined, fade);
 
   function redrawAll() {
     const t = markTokens(root);
@@ -532,10 +533,14 @@ export function createMarks(board, options = {}) {
 
   // ---------------------------------------------------------------- clearing
 
-  const onLeftDown = () => { if (opts.clearOnPress) clear(); };
+  const onLeftDown = () => {
+    clearPlayer();
+    if (opts.clearPageOnPress) clear();
+  };
   const onMove = () => {
     cancel(); // board.js also drops the right press it was tracking
-    if (opts.clearOnMove) clear();
+    clearPlayer();
+    if (opts.clearPageOnMove) clear();
   };
   const onOrientation = () => {
     cancel();
@@ -551,7 +556,8 @@ export function createMarks(board, options = {}) {
     board[name] = function (...args) {
       const out = fn.apply(this, args);
       cancel();
-      if (opts.clearOnMove) clear();
+      clearPlayer();
+      if (opts.clearPageOnMove) clear();
       return out;
     };
     wrapped.push([name, own]);
@@ -583,21 +589,15 @@ export function createMarks(board, options = {}) {
     },
     toggle(mark) { toggle(mark); },
     set(list) {
-      const want = new Map(list.map((x) => { const m = normalise(x); return [m.key, m]; }));
-      const out = [];
-      for (const [key, m] of model) {
-        const w = want.get(key);
-        if (!w || w.color !== m.color) {
-          out.push(els.get(key));
-          model.delete(key);
-          els.delete(key);
-        }
-      }
+      const { removed, added } = model.setPage(list.map((x) => normalise(x)));
+      const out = removed.map((k) => els.get(k));
+      removed.forEach((k) => els.delete(k));
       fadeOut(out.filter(Boolean));
-      for (const m of want.values()) if (!model.has(m.key)) put(m);
+      for (const m of added) mount(m, null);
       changed();
     },
     clear,
+    clearPlayer,
     cancel,
     onChange(fn) {
       listeners.add(fn);
