@@ -61,5 +61,8 @@ export function createBadges(board, { reduced = () => false } = {}) {
     },
 
     get square() { return el ? el.dataset.square : null; },
+
+    /** The square of the badge that is showing (not one that is fading out), or null. */
+    get shown() { return el && !el.classList.contains('is-leaving') ? el.dataset.square : null; },
   };
 }

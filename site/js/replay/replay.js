@@ -24,6 +24,8 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const prefersReduced = () => root.dataset.motion === 'reduce' || (root.dataset.motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const STEP_MS = 450;
 const LINE_PLIES = 6; // moves of the engine's line shown in the review
+const LINE_MAX = 10; // plies of any line played on the board: the best one and the refutations alike
+const cut = (ucis) => (ucis || []).slice(0, LINE_MAX);
 
 for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
 $('[data-brand]').setAttribute('aria-label', `${PRODUCT_NAME}, home`);
@@ -221,13 +223,20 @@ const total = game.moves.length;
 
 const deepOf = new Map(); // ply -> the deep preparation: {best, line, ranked, ...}
 const deepRuns = new Map(); // ply -> its promise (one search each, however often it is asked for)
+const deepLevel = new Map(); // ply -> 'high' | 'low': a prefetch moves up when the player arrives at its position
+const deepProgress = new Map(); // ply -> {done, total}: the searches of that position that have finished
+let onProgress = null; // the panel showing the wait
 
 /** Search an asked position deeply, once. ``priority: 'low'`` for a prefetch that must not hold up a verdict. */
 function deepFor(m, priority = 'high') {
   if (!useEngine) return Promise.resolve(null);
+  if (priority === 'high') deepLevel.set(m.ply, 'high');
+  else if (!deepLevel.has(m.ply)) deepLevel.set(m.ply, 'low');
   if (!deepRuns.has(m.ply)) {
     const record = session.moments.find((x) => x.ply === m.ply)?.record || m.record;
-    deepRuns.set(m.ply, engine.deep.prepare({ record }, { priority, skipLoss: true }).then((p) => {
+    const level = () => deepLevel.get(m.ply) || 'high';
+    const progress = (p) => { deepProgress.set(m.ply, p); onProgress?.(m.ply, p); };
+    deepRuns.set(m.ply, engine.deep.prepare({ record }, { priority: level, skipLoss: true, onProgress: progress }).then((p) => {
       Object.assign(record, { best: p.best, best_line: p.line });
       deepOf.set(m.ply, p);
       return p;
@@ -377,7 +386,8 @@ function planNext() {
   try { const r = handoff?.planReturn?.(params); if (r) return r; } catch { /* fall through to the plain link */ }
   return { nextHref: 'plan.html', label: 'Back to your plan' };
 }
-const linkedHere = (m) => linkedPly === null || m.ply === linkedPly;
+// The moment the link opened is ``linked`` (the nearest flagged one), so that is what counts as done, not the raw ply of the link.
+const linkedHere = (m) => !linked || m.ply === linked.ply;
 function markPlanDone(m) {
   if (!fromPlan || !linkedHere(m)) return;
   const step = params.get('step');
@@ -404,9 +414,23 @@ async function enterAsk() {
   if (useEngine && !deepOf.has(m.ply)) {
     panel.innerHTML = `<p class="t-overline rp-over">Moment ${session.index + 1} of ${session.moments.length} · move ${m.record.move_number}</p>
       <h2 class="rp-h2">Find the move</h2>
-      <p class="rp-text rp-wait" role="status"><span class="rp-spin" aria-hidden="true"></span>Stockfish is searching this position in depth, so the answer you get is a solid one. A few seconds.</p>`;
+      <p class="rp-text rp-wait"><span class="rp-spin" aria-hidden="true"></span><span>Stockfish is searching this position in depth, so the answer you get is a solid one.</span></p>
+      <div class="rp-prog"><p class="rp-prog-text t-caption" id="deep-prog" role="status"></p><span class="rp-bar" id="deep-bar" role="progressbar" aria-label="Searches done" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span></span></span></div>`;
+    const paint = (p) => {
+      const text = $('#deep-prog');
+      if (!text) return;
+      const { done = 0, total = 0 } = p || {};
+      text.textContent = total ? `Searching in depth: ${done} of ${total} searches done.` : 'Searching in depth: looking at the position.';
+      const bar = $('#deep-bar');
+      bar.setAttribute('aria-valuemax', String(Math.max(1, total)));
+      bar.setAttribute('aria-valuenow', String(done));
+      bar.firstElementChild.style.width = `${total ? Math.round((done / total) * 100) : 4}%`;
+    };
+    paint(deepProgress.get(m.ply));
+    onProgress = (ply, p) => { if (ply === m.ply && mode === 'ask') paint(p); };
     panel.focus({ preventScroll: true });
     await deepFor(m);
+    onProgress = null;
     if (mode !== 'ask' || session.current !== m) return;
   }
   board.setMovableColor(color);
@@ -491,8 +515,9 @@ async function describeTry(m, uci, verdict) {
   try {
     const ev = await engine.deep.evaluate(fen, uci);
     const evBest = deepOf.get(m.ply)?.ranked?.[0] || null;
-    const text = wrongWhy({ steps: playLine(fen, ev.line), ev, evBest });
-    return { ...base, ev, evBest, line: ev.line, text };
+    const bestLine = deepOf.get(m.ply)?.line || m.record.best_line || [];
+    const text = wrongWhy({ steps: playLine(fen, cut(ev.line)), ev, evBest, bestSteps: playLine(fen, bestLine), fen });
+    return { ...base, ev, evBest, line: cut(ev.line), text };
   } catch {
     return { ...base, text: 'That is not good enough here.' };
   }
@@ -514,6 +539,7 @@ async function onUserMove(m) {
   if (r.verdict === 'closed' || session.current !== moment) { judging = false; badges.hide({ fade: false }); return; }
   if (r.accepted) {
     badges.show(m.to, 'good');
+    answerBadge = { ply: moment.ply, square: m.to };
     say(r.verdict === 'best' ? 'Best move!' : 'Good move, also strong.');
     judging = false;
     return enterReview(r);
@@ -539,13 +565,14 @@ async function onUserMove(m) {
 }
 
 function onGiveUp() {
-  session.giveUp();
+  session.giveUp(); // showing the answer is not finding it: the plan item stays open
   enterReview({ verdict: 'missed' });
 }
 
 // ---------------------------------------------------------------- lines on the board
 
-let view = null; // {fen0, ply0, rows, row, steps, k, timer}
+let view = null; // {fen0, ply0, rows, row, steps, k, timer, badge: {rowId, square} | null}
+let answerBadge = null; // the tick of the answer just given: {ply, square}
 
 function stopView() {
   if (view?.timer) { clearInterval(view.timer); view.timer = null; }
@@ -589,7 +616,7 @@ function renderRows() {
   keepFocus(el, () => {
     el.innerHTML = view.rows.map((r) => {
       const on = r === view.row;
-      return `<li><button type="button" class="rp-row${on ? ' is-on' : ''}" data-row="${esc(r.id)}" aria-pressed="${on}">
+      return `<li><button type="button" class="rp-row rp-row--${r.kind}${on ? ' is-on' : ''}" data-row="${esc(r.id)}" aria-pressed="${on}">
         <span class="rp-row-tag rp-row-tag--${r.kind}">${esc(r.tag)}</span><span class="rp-row-san t-mono">${esc(sanOf(view.fen0, r.uci))}</span><span class="rp-row-ev t-mono" data-ev="${esc(r.id)}">${esc(evText(r.ev) || (r.pending ? '…' : ''))}</span></button>
         ${on && r.why && !r.primary ? `<p class="rp-row-why">${esc(r.why)}</p>` : ''}</li>`;
     }).join('');
@@ -604,6 +631,17 @@ function setView(k, { animate = true } = {}) {
   marks.clear({ fade: false });
   board.setPosition(at === 0 ? view.fen0 : st[at - 1].fen, { animate: animate && !prefersReduced(), lastMove: at ? [st[at - 1].from, st[at - 1].to] : null });
   renderViewer();
+  syncBadge();
+}
+
+/** The tick belongs to the answer: it shows on the answer's own square while that line stands at its first move, and nowhere else. */
+function syncBadge() {
+  const b = view?.badge;
+  if (b && view.row?.id === b.rowId && view.k === 1) {
+    if (badges.shown !== b.square) badges.show(b.square, 'good');
+  } else {
+    badges.hide();
+  }
 }
 
 /**
@@ -689,7 +727,7 @@ function enterPeek(kind) {
   const { record } = m;
   const row = kind === 'game' ? gameRow(m) : (() => {
     const w = lastWrong;
-    return { id: `try-${w.uci}`, kind: 'try', tag: 'Your try', uci: w.uci, ucis: w.line, ev: w.ev, why: w.text };
+    return { id: `try-${w.uci}`, kind: 'try', tag: 'Your try', uci: w.uci, ucis: cut(w.line), ev: w.ev, why: w.text };
   })();
   mode = 'peek';
   setPlaying(false);
@@ -738,6 +776,9 @@ async function enterQuiet(m) {
   syncTransport();
   const { record } = m;
   const side = record.color === 'white' ? 'White' : 'Black';
+  // Nothing is asked here, so looking at the position is the exercise: the plan item is done, and the plan goes on.
+  markPlanDone(m);
+  const plan = fromPlan && linkedHere(m) ? planNext() : null;
   const render = (list) => {
     panel.innerHTML = `
       <p class="t-overline rp-over">Move ${record.move_number} · not asked</p>
@@ -745,7 +786,10 @@ async function enterQuiet(m) {
       <p class="rp-text">${side} to move. ${list
         ? `Good moves: <span class="t-mono">${list.map((u) => esc(sanOf(record.fen, u))).join(', ')}</span>. None of them is clearly better than the others, so this position is not a find-the-move question.`
         : 'This position is not a find-the-move question: nothing in it is clearly better than the rest.'}</p>
-      <div class="rp-actions"><button type="button" class="btn btn--primary btn--lg" data-act="critical">${session.moments.length === 1 ? 'Replay to the critical moment' : 'Replay to the critical moments'}</button></div>`;
+      <div class="rp-actions">
+        ${plan ? `<a class="btn btn--primary btn--lg" href="${esc(plan.nextHref)}" data-act="plan">${esc(plan.label)}</a>` : ''}
+        <button type="button" class="btn ${plan ? '' : 'btn--primary btn--lg'}" data-act="critical">${session.moments.length === 1 ? 'Replay to the critical moment' : 'Replay to the critical moments'}</button>
+      </div>`;
     panel.querySelector('[data-act=critical]').addEventListener('click', () => {
       session.restart();
       mode = 'replay';
@@ -770,7 +814,7 @@ let viewing = null; // {moment, entry: the outcome of that moment, r, back: came
 function enterReview(r) {
   mode = 'review';
   board.setMovableColor('none');
-  markPlanDone(session.current);
+  if (r.verdict !== 'missed') markPlanDone(session.current);
   openReview({ moment: session.current, entry: session.outcomes[session.index], r, back: false });
 }
 
@@ -785,27 +829,27 @@ async function reviewRows(moment, entry) {
   const asEv = (c) => (c ? { cp: c.cp, mate: c.mate } : null);
   const stepsOf = (ucis) => playLine(fen, ucis);
 
-  const bestUcis = (p?.line?.length ? p.line : record.best_line || []).slice(0, 10);
+  const bestUcis = cut(p?.line?.length ? p.line : record.best_line || []);
   const bestRow = { id: 'best', kind: 'best', tag: 'Best', uci: best, ucis: bestUcis[0] === best ? bestUcis : [best, ...bestUcis], ev: asEv(ranked[0]) };
   const rows = [bestRow];
-  const withWhy = (row, rank) => { if (useEngine || row.ucis.length > 1) row.why = bestWhy({ steps: stepsOf(row.ucis), ev: row.ev, rank }); return row; };
+  const withWhy = (row, rank) => { if (useEngine || row.ucis.length > 1) row.why = bestWhy({ steps: stepsOf(row.ucis), ev: row.ev, rank, fen }); return row; };
   withWhy(bestRow, 'best');
 
   let yours = null;
   if (answer && answer !== best) {
     let ev = null;
     if (useEngine) { try { ev = await engine.deep.evaluate(fen, answer); } catch { ev = null; } }
-    yours = withWhy({ id: 'answer', kind: 'yours', tag: 'Your move', uci: answer, ucis: ev?.line || [answer], ev: ev ? { cp: ev.cp, mate: ev.mate } : null }, 'good');
+    yours = withWhy({ id: 'answer', kind: 'yours', tag: 'Your move', uci: answer, ucis: ev?.line?.length ? cut(ev.line) : [answer], ev: ev ? { cp: ev.cp, mate: ev.mate } : null }, 'good');
     rows.unshift(yours);
   }
   const top = ranked[0];
   for (const c of ranked.slice(1)) {
     if (!top || top.points - c.points > GOOD_LOSS + 1e-9 || c.uci === answer || rows.filter((r) => r.kind === 'alt').length >= 3) continue;
-    rows.push(withWhy({ id: `alt-${c.uci}`, kind: 'alt', tag: 'Also good', uci: c.uci, ucis: c.line, ev: asEv(c) }, 'good'));
+    rows.push(withWhy({ id: `alt-${c.uci}`, kind: 'alt', tag: 'Also good', uci: c.uci, ucis: cut(c.line), ev: asEv(c) }, 'good'));
   }
   for (const t of triesFor(moment.ply)) {
     if (t.uci === answer || rows.some((r) => r.uci === t.uci)) continue;
-    rows.push({ id: `try-${t.uci}`, kind: 'try', tag: 'Your try', uci: t.uci, ucis: t.line || [t.uci], ev: t.ev ? { cp: t.ev.cp, mate: t.ev.mate } : null, why: t.text });
+    rows.push({ id: `try-${t.uci}`, kind: 'try', tag: 'Your try', uci: t.uci, ucis: t.line?.length ? cut(t.line) : [t.uci], ev: t.ev ? { cp: t.ev.cp, mate: t.ev.mate } : null, why: t.text });
   }
   const g = gameRow(moment);
   const same = rows.find((r) => r.uci === g.uci);
@@ -828,7 +872,11 @@ function resultHtml(v, rows) {
   const tone = missed ? 'warning' : entry.outcome === 'found' ? 'success' : 'warning';
   let text;
   if (missed) text = `The best move was ${bestSan}${best.ev ? ` (${evText(best.ev)})` : ''}. ${best.why || ''}`;
-  else if (equal) text = `${sanOf(record.fen, entry.answer)}${primary.ev ? ` (${evText(primary.ev)})` : ''} gives up almost nothing against ${bestSan}${best.ev ? ` (${evText(best.ev)})` : ''}. ${primary.why || ''}`;
+  else if (equal) {
+    // the row's own sentence only when it adds something (material, check); a quiet one repeats the numbers
+    const adds = primary.why && !/keeps (almost )?the (same|best) evaluation/.test(primary.why) ? ` ${primary.why}` : '';
+    text = `${sanOf(record.fen, entry.answer)}${primary.ev ? ` (${evText(primary.ev)})` : ''} gives up almost nothing against ${bestSan}${best.ev ? ` (${evText(best.ev)})` : ''}.${adds}`;
+  }
   else text = best.why || `${bestSan} is the best move found when this position was checked.`;
   const icon = missed ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"/></svg>' : ICONS.good;
   return `<div class="rp-result rp-result--${missed ? 'info' : 'good'}">
@@ -876,8 +924,8 @@ async function openReview(v) {
     <h3 class="rp-h3">Why it mattered</h3>
     <p class="rp-text rp-reason">${esc(g.reason)}</p>
     ${actionsHtml(v)}`;
-  view = { fen0: record.fen, ply0: record.ply, rows, row: null, steps: [], k: 0, timer: null };
   const primary = rows.find((r) => r.primary);
+  view = { fen0: record.fen, ply0: record.ply, rows, row: null, steps: [], k: 0, timer: null, badge: fresh && answerBadge?.ply === moment.ply ? { rowId: primary.id, square: answerBadge.square } : null };
   panel.querySelector('[data-act=next]')?.addEventListener('click', onNext);
   panel.querySelector('[data-act=summary]')?.addEventListener('click', enterDone);
   if (fresh) selectRow(primary.id, { k: 1, settle: true });

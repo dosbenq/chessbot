@@ -6,7 +6,7 @@
 // ``analysis`` is the quick one that screens positions, ``deep`` the one behind every verdict (#311).
 
 import { startStockfish } from '../engine/stockfish.js';
-import { createAnalysis, NODES, DEEP_NODES, DEEP_MULTIPV } from './analysis.js';
+import { createAnalysis, NODES, DEEP_NODES, DEEP_MULTIPV, DEEP_AFTER_NODES } from './analysis.js';
 import { createQueue } from './queue.js';
 
 export { NODES, DEEP_NODES };
@@ -21,7 +21,7 @@ export async function loadEngine() {
       nodes: NODES,
       deepNodes: DEEP_NODES,
       analysis: createAnalysis(send),
-      deep: createAnalysis(send, { nodes: DEEP_NODES, multipv: DEEP_MULTIPV }),
+      deep: createAnalysis(send, { nodes: DEEP_NODES, multipv: DEEP_MULTIPV, afterNodes: DEEP_AFTER_NODES, prune: true }),
       terminate: () => engine.terminate(),
     };
   } catch {

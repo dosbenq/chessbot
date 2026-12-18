@@ -32,3 +32,20 @@ test('a failed search rejects its own caller and the queue carries on', async ()
   assert.equal(a.status, 'rejected');
   assert.equal(b.value, 'ok');
 });
+
+test('a priority given as a function is read when the next search is chosen', async () => {
+  const order = [];
+  let level = 'low';
+  const q = createQueue(async (req) => { await new Promise((r) => setTimeout(r, 2)); order.push(req.id); });
+  const done = [q.run({ id: 1 }), q.run({ id: 2 }, () => level), q.run({ id: 3 }, 'low'), q.run({ id: 4 }, 'low')];
+  level = 'high'; // the player arrived at the position that search is for
+  await Promise.all(done);
+  assert.deepEqual(order, [1, 2, 3, 4]);
+  const q2 = createQueue(async (req) => { await new Promise((r) => setTimeout(r, 2)); order.push(req.id); });
+  order.length = 0;
+  let l2 = 'low';
+  const d2 = [q2.run({ id: 1 }), q2.run({ id: 3 }, 'low'), q2.run({ id: 2 }, () => l2)];
+  l2 = 'high';
+  await Promise.all(d2);
+  assert.deepEqual(order, [1, 2, 3]);
+});

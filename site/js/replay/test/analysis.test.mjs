@@ -143,3 +143,18 @@ test('real Stockfish: the same answer gets the same verdict, in any order, and t
     assert.equal(one.p.best, two.p.best);
   } finally { engine.terminate(); }
 });
+
+test('a deep search skips candidates far below the best, searches the rest less, and reports its progress', async () => {
+  const eng = fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250, h2h4: -400 });
+  const seen = [];
+  const sizes = [];
+  const a = createAnalysis(async (req) => { sizes.push(req.nodes); return eng.analyse(req); }, { nodes: 500000, multipv: 4, afterNodes: 100000, prune: true });
+  const ranked = await a.rank(START, 'high', (p) => seen.push(p));
+  assert.deepEqual(ranked.map((c) => c.uci), ['e2e4', 'd2d4'], 'a2a3 and h4 cannot be the best move: no search is spent on them');
+  assert.deepEqual(sizes, [500000, 100000, 100000]);
+  assert.deepEqual(seen[seen.length - 1], { done: 3, total: 3 });
+  assert.ok(seen.every((p) => p.done <= p.total));
+  // without pruning every candidate is searched, as the quick screening does
+  const all = createAnalysis(fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250 }).analyse, { multipv: 4 });
+  assert.equal((await all.rank(START)).length, 3);
+});

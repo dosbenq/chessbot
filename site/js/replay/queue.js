@@ -6,18 +6,23 @@
 // decide which request is sent next.
 //
 //   const queue = createQueue((req) => engine.analyse(req));
-//   queue.run({ fen, nodes }, 'low');
+//   queue.run({ fen, nodes }, 'low');          // or a function that returns 'high' or 'low' when asked
 
 export function createQueue(run) {
-  const lanes = { high: [], low: [] };
+  const jobs = [];
   let busy = false;
+
+  // A priority may be a function, asked each time the next search is chosen, so a prefetch that the player
+  // has just arrived at can move up without being sent again.
+  const lane = (job) => ((typeof job.priority === 'function' ? job.priority() : job.priority) === 'low' ? 'low' : 'high');
 
   async function pump() {
     if (busy) return;
     busy = true;
     try {
       for (;;) {
-        const job = lanes.high.shift() || lanes.low.shift();
+        const i = jobs.findIndex((j) => lane(j) === 'high');
+        const job = jobs.splice(i >= 0 ? i : 0, 1)[0];
         if (!job) break;
         try { job.resolve(await run(job.req)); } catch (err) { job.reject(err); }
       }
@@ -29,10 +34,10 @@ export function createQueue(run) {
   return {
     run(req, priority = 'high') {
       return new Promise((resolve, reject) => {
-        lanes[priority === 'low' ? 'low' : 'high'].push({ req, resolve, reject });
+        jobs.push({ req, priority, resolve, reject });
         pump();
       });
     },
-    get pending() { return lanes.high.length + lanes.low.length + (busy ? 1 : 0); },
+    get pending() { return jobs.length + (busy ? 1 : 0); },
   };
 }

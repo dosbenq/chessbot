@@ -49,21 +49,45 @@ export function playLine(fen, ucis) {
   return out;
 }
 
+/** How many plies of a line count as the exchange that follows a move. */
+export const FORCING_PLIES = 6;
+
 /**
- * Material the side of the first move gains over the line, in pawns, counted up to the last capture
- * (what comes after it is not part of an exchange). Negative when it loses material.
+ * The forcing start of a line: the plies up to the last capture, promotion or check, ending where two quiet
+ * plies in a row begin, and at most FORCING_PLIES long. What comes after is not part of the exchange.
+ */
+export function forcingPart(steps) {
+  let end = 0;
+  let quiet = 0;
+  for (let i = 0; i < Math.min(steps.length, FORCING_PLIES); i += 1) {
+    const s = steps[i];
+    if (s.captured || s.promotion || s.check) { quiet = 0; end = i + 1; } else if (++quiet >= 2) break;
+  }
+  return steps.slice(0, end);
+}
+
+const gainOf = (s) => (s.captured ? VALUE[s.captured] || 0 : 0) + (s.promotion ? VALUE[s.promotion] - 1 : 0);
+
+/**
+ * Material the side of the first move gains over the forcing part of the line (forcingPart), in pawns:
+ * what it takes minus what it loses, so a trade is 0 and a recapture only gets back what was lost.
+ * Negative when it loses material.
  */
 export function netMaterial(steps) {
   if (!steps.length) return 0;
   const side = steps[0].color;
-  let last = -1;
-  steps.forEach((s, i) => { if (s.captured || s.promotion) last = i; });
   let net = 0;
-  for (const s of steps.slice(0, last + 1)) {
-    const gain = (s.captured ? VALUE[s.captured] || 0 : 0) + (s.promotion ? VALUE[s.promotion] - 1 : 0);
-    net += s.color === side ? gain : -gain;
-  }
+  for (const s of forcingPart(steps)) net += s.color === side ? gainOf(s) : -gainOf(s);
   return net;
+}
+
+/** The material balance of a position in pawns, from ``color``'s point of view ('w' or 'b'). */
+export function materialBalance(fen, color) {
+  let bal = 0;
+  for (const row of new Chess(fen).board()) {
+    for (const sq of row) if (sq && VALUE[sq.type]) bal += (sq.color === color ? 1 : -1) * VALUE[sq.type];
+  }
+  return bal;
 }
 
 /** Material in words: 1 "a pawn", 3 "a piece", 5 "a rook", 9 "a queen"; anything else as points. */
@@ -73,24 +97,40 @@ export function materialWords(n) {
   return table[k] || `${k} points of material`;
 }
 
+/** The net material of a line in words; a rook for a minor piece is "the exchange". */
+function netWords(steps, net) {
+  const side = steps[0].color;
+  if (Math.abs(net) === 2) {
+    const took = (own) => forcingPart(steps).filter((s) => (s.color === side) === own && s.captured).map((s) => s.captured);
+    const [rook, minor] = net > 0 ? [took(true), took(false)] : [took(false), took(true)];
+    if (rook.includes('r') && minor.some((p) => p === 'n' || p === 'b')) return 'the exchange';
+  }
+  return materialWords(net);
+}
+
 const pieceWord = (p) => NAME[p] || 'piece';
+const sideName = (c) => (c === 'w' ? 'White' : 'Black');
 
 /**
  * Why a move is good. ``steps`` is the line from the move (playLine), ``ev`` its evaluation (or null without
- * the engine), ``rank`` 'best' or 'good' (a move that is nearly as good). One or two short sentences; an
- * empty string when nothing checkable can be said.
+ * the engine), ``rank`` 'best' or 'good' (a move that is nearly as good), ``fen`` the position before the move
+ * (to tell a recapture from a win). One or two short sentences; an empty string when nothing checkable can
+ * be said.
  */
-export function bestWhy({ steps, ev, rank = 'best' }) {
+export function bestWhy({ steps, ev, rank = 'best', fen = null }) {
   if (!steps.length) return '';
   const first = steps[0];
   const san = first.san;
   if (first.mate) return `${san} is checkmate.`;
   if (ev && ev.mate > 0) return `${san} forces mate in ${ev.mate}.`;
+  const check = first.check ? ', with check' : '';
+  const before = fen ? materialBalance(fen, first.color) : 0;
+  if (first.captured && before < 0 && VALUE[first.captured] <= -before) return `${san} takes back the ${pieceWord(first.captured)}${check}.`;
   const net = netMaterial(steps);
-  if (net >= 1) return `${san} wins ${materialWords(net)}${first.check ? ', with check' : ''}.`;
+  if (net >= 1) return `${san} wins ${netWords(steps, net)}${check}.`;
   if (ev && ev.mate < 0) return `${san} is the stubborn defence: every move loses to mate, this one holds out longest.`;
   const how = rank === 'best' ? 'keeps the best evaluation here' : 'keeps almost the same evaluation';
-  const rated = ev ? ` (${fmtEval(ev)}), ${standing(ev)} for the side to move` : '';
+  const rated = ev ? ` (${fmtEval(ev)}), ${standing(ev)} for ${sideName(first.color)}` : '';
   if (first.check) return ev ? `${san} gives check and ${how}${rated}.` : `${san} gives check.`;
   return ev ? `${san} ${how}${rated}.` : '';
 }
@@ -98,9 +138,11 @@ export function bestWhy({ steps, ev, rank = 'best' }) {
 /**
  * What goes wrong after a move that is not good enough. ``steps`` is the line from that move (the move,
  * then the engine's reply and so on), ``ev`` what the move is worth, ``evBest`` what the best move is worth
- * (both for the side that moved). Never names the best move.
+ * (both for the side that moved), ``bestSteps`` the best move's line and ``fen`` the position before the move.
+ * The material is counted over the forcing part of the line only, and the move is compared with the best line.
+ * Never names the best move.
  */
-export function wrongWhy({ steps, ev, evBest }) {
+export function wrongWhy({ steps, ev, evBest, bestSteps = [], fen = null }) {
   if (!steps.length) return '';
   const [first, reply, back] = steps;
   const san = first.san;
@@ -111,10 +153,24 @@ export function wrongWhy({ steps, ev, evBest }) {
     return `${san} drops the ${name} on ${first.to}: ${reply.san} takes it${back && back.captured && back.to === first.to ? ', and taking back does not make up for it' : ' and it cannot be taken back'}.`;
   }
   const net = netMaterial(steps);
-  if (net <= -1) return `${san} loses ${materialWords(net)}: ${reply ? `${reply.san} ${reply.captured ? 'wins it' : 'starts it'}` : 'the line loses it'}.`;
+  if (net <= -1) return `${san} loses ${netWords(steps, net)}: ${reply ? `${reply.san} ${reply.captured ? 'wins it' : 'starts it'}` : 'the line loses it'}.`;
   if (reply && reply.mate) return `${san} allows ${reply.san}, checkmate.`;
-  if (ev && evBest) return `${san} is rated ${fmtEval(ev)} here, while the best move keeps ${fmtEval(evBest)}${reply ? `: ${reply.san} is the answer to it` : ''}.`;
-  return `${san} gives up too much of the position${reply ? `: ${reply.san} is the answer to it` : ''}.`;
+  const against = ev && evBest ? ` (${fmtEval(ev)} against ${fmtEval(evBest)})` : '';
+  // The best line takes something that this move leaves where it is.
+  const bf = bestSteps[0];
+  if (bf && bf.captured && !(first.captured && first.to === bf.to)) {
+    const opp = sideName(first.color === 'w' ? 'b' : 'w');
+    let after = '';
+    if (fen) {
+      const start = materialBalance(fen, first.color);
+      const end = start + net;
+      if (end < 0) after = `: ${opp} ${start < 0 ? 'stays' : 'is'} ${materialWords(end)} up`;
+    }
+    return `${san} leaves the ${pieceWord(bf.captured)} on ${bf.to} alive${after}${against}.`;
+  }
+  const askew = reply && (reply.captured || reply.check) && reply.uci !== bestSteps[1]?.uci ? `: ${reply.san} is the answer to it` : '';
+  if (ev && evBest) return `${san} is rated ${fmtEval(ev)} here, while the best move keeps ${fmtEval(evBest)}${askew}.`;
+  return `${san} gives up too much of the position${askew}.`;
 }
 
 /** The headline for a verdict: 'best', 'equal' (another good move), 'worse', 'missed'. */

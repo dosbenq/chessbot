@@ -32,6 +32,14 @@ export const DEEP_NODES = 500000;
 export const MULTIPV = 5;
 /** The same for the deep search: the best move and up to three other good moves to show. */
 export const DEEP_MULTIPV = 4;
+/**
+ * Nodes of the search after each candidate move of a deep search. Lower than DEEP_NODES so a position is ready in a few
+ * seconds on a phone; every move of that position (the best, the answer, a try) is valued with this same search, so
+ * they are still compared like with like.
+ */
+export const DEEP_AFTER_NODES = 200000;
+/** A deep search skips a candidate the root search rates this far (expected points) below its best: it cannot be the best move. */
+export const PRUNE_LOSS = 0.15;
 /** A move is correct when it gives up no more than this much expected score against the best move ("good" or better). */
 export const GOOD_LOSS = 0.05;
 /** Ask about a position when the best move is better than the second by at least this much. */
@@ -44,7 +52,7 @@ export const costPoints = (loss) => Math.ceil(loss * 1000 - 1e-6) / 10;
 
 const parseUci = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.length > 4 ? uci[4] : undefined });
 
-export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {}) {
+export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV, afterNodes = nodes, prune = false } = {}) {
   const roots = new Map();
   const afters = new Map();
 
@@ -63,7 +71,7 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
         chess.move(parseUci(uci));
         if (chess.isCheckmate()) return { terminal: 'mate', fen: chess.fen() };
         if (chess.isDraw() || chess.isStalemate()) return { terminal: 'draw', fen: chess.fen() };
-        return { terminal: null, fen: chess.fen(), result: await analyse({ fen: chess.fen(), nodes, priority }) };
+        return { terminal: null, fen: chess.fen(), result: await analyse({ fen: chess.fen(), nodes: afterNodes, priority }) };
       })());
     }
     return afters.get(key);
@@ -104,12 +112,27 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
     return r.pv?.[0] === best && r.pv.length ? r.pv : [best];
   };
 
-  /** The candidates of a position, best valued first: [{uci, points, cp, mate, line}]. Ties keep the engine's order. */
-  const rank = async (fen, priority) => {
+  /**
+   * The candidates of a position, best valued first: [{uci, points, cp, mate, line}]. Ties keep the engine's order.
+   * ``onProgress({done, total})`` is called as the searches finish (the root search, then one per candidate).
+   */
+  const rank = async (fen, priority, onProgress) => {
+    const tell = (done, total) => { try { onProgress?.({ done, total }); } catch { /* progress is only shown */ } };
+    tell(0, 0);
     const r = await root(fen, priority);
-    const cands = [...new Set([r.bestmove, ...(r.lines || []).map((l) => l.pv?.[0])])].filter(Boolean);
+    let cands = [...new Set([r.bestmove, ...(r.lines || []).map((l) => l.pv?.[0])])].filter(Boolean);
+    if (prune && r.lines?.length > 1) {
+      const top = expectedPoints(r.lines[0]);
+      const far = new Set(r.lines.filter((l) => top - expectedPoints(l) > PRUNE_LOSS + EPS).map((l) => l.pv?.[0]));
+      cands = cands.filter((u) => u === r.bestmove || !far.has(u));
+    }
+    let done = 0;
+    tell(1, cands.length + 1);
+    done = 1;
     const vals = await Promise.all(cands.map(async (uci) => {
       const e = await evaluate(fen, uci, priority);
+      done += 1;
+      tell(done, cands.length + 1);
       return { uci, points: e.points, cp: e.cp, mate: e.mate, line: lineOf(r, uci) };
     }));
     return vals.map((v, i) => ({ v, i })).sort((x, y) => (Math.abs(y.v.points - x.v.points) > EPS ? y.v.points - x.v.points : x.i - y.i)).map((x) => x.v);
@@ -128,12 +151,12 @@ export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV } = {
      * critical position (one clear best move, or a Mistake or Blunder was played). ``ranked`` is
      * every candidate with its value. ``priority: 'low'`` only lets other searches go first.
      */
-    async prepare(moment, { priority, skipLoss = false } = {}) {
+    async prepare(moment, { priority, skipLoss = false, onProgress } = {}) {
       const { fen, move } = moment.record;
       const r = await root(fen, priority);
       // The best move is the highest valued candidate (every move is valued the same way, from the
       // search after it), so the move shown is never one that another candidate beats.
-      const ranked = await rank(fen, priority);
+      const ranked = await rank(fen, priority, onProgress);
       const top = ranked[0];
       const best = top.uci;
       const gap = ranked.length > 1 ? Math.max(0, top.points - ranked[1].points) : secondBestGap(r);
