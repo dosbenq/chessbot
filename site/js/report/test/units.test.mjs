@@ -7,23 +7,62 @@ import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { SAMPLE } from '../sample.js';
 import { GAPS, EARLY_GAMES } from '../copy.js';
-import { rankGaps, scaleMax, per100, nowLabel, gamesSpan } from '../data.js';
+import { rankByImpact, bandFor, costOf, per100, nowLabel, gamesSpan } from '../data.js';
 
-test('ranks gaps by distance to the next band', () => {
-  const rows = rankGaps(SAMPLE);
-  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['hung_piece', 'missed_tactic', 'threw_away_win']);
-  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].distance >= rows[i].distance);
-  const hung = rows[0];
-  assert.equal(hung.you, 41);
-  assert.equal(hung.next, 24);
-  assert.equal(per100(9, 21), 43);
-  assert.equal(scaleMax(rows), 50);
+test('the band follows the rating: the hundred below, aiming two hundred higher; none without a rating', () => {
+  assert.deepEqual(bandFor(1710), { band: 1700, nextBand: 1900 });
+  assert.deepEqual(bandFor(650), { band: 600, nextBand: 800 });
+  assert.deepEqual(bandFor(1700), { band: 1700, nextBand: 1900 });
+  assert.deepEqual(bandFor(1699), { band: 1600, nextBand: 1800 });
+  for (const none of [null, undefined, NaN, 0, -5, '1710']) assert.deepEqual(bandFor(none), { band: null, nextBand: null }, String(none));
 });
 
-test('the sample is shaped like the classifier output, for every gap type', () => {
-  for (const type of Object.keys(GAPS)) {
-    assert.ok(SAMPLE.gaps[type], type);
-    for (const band of [SAMPLE.player.band, SAMPLE.player.nextBand]) assert.equal(typeof SAMPLE.norms[band][type], 'number');
+// A report with just the numbers the ranking reads.
+const pos = (label, drop) => ({ gap: { label }, record: { drop } });
+const report = (gaps, positions) => ({ engine: { threshold: 0.15 }, gaps, positions });
+
+test('ranks gaps by the player\'s own rate times what each one cost', () => {
+  const r = report(
+    {
+      hung_piece: { measured: 100, games: 30 },     // often, cheap:   0.30 x 0.20 = 0.060
+      missed_tactic: { measured: 100, games: 20 },  // less, dearer:   0.20 x 0.50 = 0.100
+      king_safety: { measured: 100, games: 5 },     // rare:           0.05 x 0.60 = 0.030
+      opening_trouble: { measured: 100, games: 0 }, // never
+    },
+    [pos('hung_piece', 0.2), pos('hung_piece', 0.2), pos('missed_tactic', 0.4), pos('missed_tactic', 0.6), pos('king_safety', 0.6)],
+  );
+  const rows = rankByImpact(r);
+  assert.deepEqual(rows.map((x) => x.type), ['missed_tactic', 'hung_piece', 'king_safety', 'opening_trouble']);
+  assert.equal(rows[0].you, 20);
+  assert.ok(Math.abs(rows[0].cost - 0.5) < 1e-9);
+  assert.equal(rows[3].impact, 0);
+  // Nothing in a row is a band figure.
+  for (const x of rows) assert.deepEqual(Object.keys(x).filter((k) => ['next', 'now', 'distance'].includes(k)), []);
+});
+
+test('a gap\'s positions come biggest drop first, so the first is the clearest example', () => {
+  const r = report({ hung_piece: { measured: 10, games: 3 } }, [pos('hung_piece', 0.2), pos('hung_piece', 0.7), pos('hung_piece', 0.4)]);
+  assert.deepEqual(rankByImpact(r)[0].positions.map((p) => p.record.drop), [0.7, 0.4, 0.2]);
+});
+
+test('ties keep the order of the gap list; a gap with no positions costs the threshold; rates use measured games', () => {
+  const r = report({ time_trouble: { measured: 10, games: 2 }, hung_piece: { measured: 10, games: 2 } }, []);
+  assert.deepEqual(rankByImpact(r).map((x) => x.type), ['hung_piece', 'time_trouble']);
+  assert.equal(costOf([], 0.15), 0.15);
+  // 9 of 21 wins is a bigger rate than 9 of 100 games, whatever the positions.
+  const w = report({ threw_away_win: { measured: 21, games: 9 }, hung_piece: { measured: 100, games: 9 } }, []);
+  assert.equal(rankByImpact(w)[0].type, 'threw_away_win');
+  assert.equal(rankByImpact(w).find((x) => x.type === 'threw_away_win').you, 43);
+  assert.equal(per100(9, 21), 43);
+});
+
+test('the sample ranks without any band figures, and every gap type has its words', () => {
+  const rows = rankByImpact(SAMPLE);
+  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['threw_away_win', 'hung_piece', 'missed_tactic']);
+  for (const t of Object.keys(GAPS)) {
+    assert.ok(GAPS[t].headline.endsWith('.'), t);
+    assert.ok(GAPS[t].fix.endsWith('.'), t);
+    assert.ok(SAMPLE.gaps[t], t);
   }
   assert.ok(Object.values(SAMPLE.gaps).some((g) => g.measured < EARLY_GAMES), 'one figure is an early signal');
   for (const p of SAMPLE.positions) {
@@ -99,10 +138,13 @@ test('loader: corrupt, wrong-version or malformed results fall back, never throw
   const data = JSON.parse(stored());
   data.report.positions[0].record.fen = 7;
   assert.match(parseResults(JSON.stringify(data)).error, /position/);
-  // Norms missing for the player's band.
-  const noNorms = JSON.parse(stored());
-  delete noNorms.report.norms[1450];
-  assert.match(parseResults(JSON.stringify(noNorms)).error, /norms/);
+  // No band is allowed (no rating), and no norms are needed: the report shows no band figures.
+  const noBand = JSON.parse(stored());
+  noBand.report.player = { ...noBand.report.player, rating: null, band: null, nextBand: null };
+  delete noBand.report.norms;
+  assert.equal(parseResults(JSON.stringify(noBand)).error, undefined);
+  noBand.report.player.band = 'x';
+  assert.match(parseResults(JSON.stringify(noBand)).error, /player/);
 });
 
 test('loader: blocked storage (getItem throws) falls back', () => {

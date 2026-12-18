@@ -7,12 +7,13 @@
  * as one site). Sizes that are not tokens are built from tokens on the 4 px
  * grid, never typed as raw values.
  *
- * The report is the payoff, so it is quiet: one column of prose, one simple
- * visual per gap, the player's own positions on demand. No dashboard cards.
+ * The report is the payoff, so it is quiet: the answer first, then at most three
+ * gaps, each with one example board and its own numbers. More examples on
+ * demand. No dashboard cards.
  */
 
 .report {
-  --text-col: calc(var(--space-16) * 11);  /* 704 px: prose and the scale */
+  --text-col: calc(var(--space-16) * 11);  /* 704 px: prose */
   --rail: var(--space-12);                 /* the rank numbers' column */
 
   max-width: var(--content-max);
@@ -52,7 +53,7 @@
   text-wrap: pretty;
 }
 
-/* "1450 now, aiming at 1600": two big numbers joined by a line that ends in
+/* "1700 now, aiming at 1900": two big numbers joined by a line that ends in
    the accent, so the eye travels left to right towards the goal. */
 .band {
   display: grid;
@@ -143,6 +144,13 @@
   background: var(--warning);
 }
 
+.band-none {
+  margin-top: var(--space-8);
+  color: var(--ink-subtle);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
 /* ------------------------------------------------------------------- gaps */
 
 .gaps { margin-top: var(--space-16); }
@@ -181,8 +189,8 @@
   text-wrap: balance;
 }
 
-/* "Players at 1600 do X; you do Y." The one sentence the gap stands on. */
-.gap-compare {
+/* How often it happened: the one sentence the gap stands on. */
+.gap-often {
   margin-top: var(--space-3);
   font-size: var(--text-lg);
   line-height: var(--leading-lg);
@@ -190,112 +198,20 @@
   text-wrap: pretty;
 }
 
-.gap-compare b { font-weight: var(--weight-semibold); }
+.gap-often b { font-weight: var(--weight-semibold); }
 
-/* --------------------------------------------------------- the one visual */
-/* Two dots on one scale: the next band and you. The stretch between them is
-   the gap, drawn in the accent's soft tint. No axes, no gridlines. */
-
-.scale {
-  --dot: var(--space-3);
-  position: relative;
-  max-width: calc(var(--space-16) * 9);
-  margin-top: var(--space-8);
-  padding-top: calc(var(--leading-sm) + var(--space-3));
-}
-
-.scale-track {
-  position: relative;
-  height: var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 var(--border-width) var(--border);
-}
-
-/* The span between the two dots. Its ends are set in percentages by report.js. */
-.scale-span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  opacity: 0.35;
-}
-
-.scale-dot {
-  position: absolute;
-  top: 50%;
-  width: var(--dot);
-  height: var(--dot);
-  margin: calc(var(--dot) / -2) 0 0 calc(var(--dot) / -2);
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 calc(var(--border-width) * 2) var(--ink-muted);
-}
-
-.scale-dot--you {
-  background: var(--accent);
-  box-shadow: 0 0 0 calc(var(--border-width) * 2) var(--surface);
-}
-
-/* Labels sit above their dot, centred on it, nudged inwards at the ends. */
-.scale-label {
-  position: absolute;
-  top: 0;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
+.gap-cost {
+  margin-top: var(--space-1);
   color: var(--ink-muted);
-  transform: translateX(-50%);
 }
-
-.scale-label b {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-weight: var(--weight-semibold);
-  color: var(--ink);
-}
-
-.scale-label--you { color: var(--accent-ink); }
-.scale-label--you b { color: var(--accent-ink); }
-.scale-label[data-edge="start"] { transform: translateX(calc(var(--dot) / -2)); }
-.scale-label[data-edge="end"] { transform: translateX(calc(-100% + var(--dot) / 2)); }
-
-
-.scale-axis {
-  display: flex;
-  justify-content: space-between;
-  margin-top: var(--space-2);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--ink-subtle);
-}
-
-.scale-axis span:first-child { font-family: var(--font-mono); }
 
 /* ------------------------------------------------------- meaning and meta */
 
 .gap-means {
-  margin-top: var(--space-6);
+  margin-top: var(--space-4);
   color: var(--ink-muted);
   text-wrap: pretty;
 }
-
-.gap-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-4);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  color: var(--ink-subtle);
-}
-
-.gap-meta .t-num { color: var(--ink-muted); }
 
 .early {
   display: grid;
@@ -320,7 +236,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-6);
+  gap: var(--space-3);
   margin-top: var(--space-6);
 }
 
@@ -333,33 +249,8 @@
 
 .toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
-.toggle-count {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
-  color: var(--ink-subtle);
-}
-
-/* "Practise these positions": a link to the plan's series for this gap. */
-.practise {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-  color: var(--accent-ink);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-  border-radius: var(--radius-xs);
-}
-
-/* The underline of a link (base.css): thin, 40% of the text colour. */
-.practise-label {
-  text-decoration-line: underline;
-  text-decoration-thickness: var(--border-width);
-  text-underline-offset: calc(var(--space-1) - var(--border-width)); /* 3 px, as base.css links */
-  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-}
-
+/* "Practise this": a button to the plan's series for this gap. */
+.practise { gap: var(--space-2); text-decoration: none; }
 .practise svg { width: var(--space-4); height: var(--space-4); flex: none; transition: transform var(--dur-hover) var(--ease-standard); }
 .practise:hover svg, .pos-find:hover svg { transform: translateX(var(--space-1)); }
 @media (prefers-reduced-motion: reduce) { .practise svg, .pos-find svg { transition: none; } .practise:hover svg, .pos-find:hover svg { transform: none; } }
@@ -386,6 +277,8 @@
 
 /* ---------------------------------------------------------------- gallery */
 
+.example { margin-top: var(--space-8); }
+
 .gallery {
   margin-top: var(--space-8);
 }
@@ -401,6 +294,17 @@
   list-style: none;
   padding: 0;
 }
+
+.gallery-list--one { display: block; }
+
+/* The one example: board on the left, the two moves and the reason beside it. */
+.gallery-list--one .pos {
+  grid-template-columns: minmax(0, calc(var(--space-16) * 5)) minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.gallery-list--one .pos-cap { gap: var(--space-3); }
 
 .pos { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
 
@@ -512,6 +416,7 @@
 
 @media (max-width: 880px) {
   .report { padding: var(--space-6) var(--space-5) var(--space-16); }
+  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .gallery-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -526,10 +431,9 @@
   .gap { padding: var(--space-10) 0; }
   .gap-rank { display: none; }
   .gap-name { font-size: var(--text-xl); line-height: var(--leading-xl); }
-  .gap-compare { font-size: var(--text-md); line-height: var(--leading-md); }
+  .gap-often { font-size: var(--text-md); line-height: var(--leading-md); }
   .gap-actions { flex-direction: column; align-items: stretch; gap: var(--space-2); }
-  .gap-actions .toggle { height: var(--target-comfort); }
-  .practise { justify-content: center; }
+  .gap-actions .btn { height: var(--target-comfort); justify-content: center; }
   .also, .method { margin-top: var(--space-16); }
 
   /* On a phone the positions sit side by side in a strip that scrolls and

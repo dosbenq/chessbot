@@ -4,10 +4,14 @@
 //   {version: 1, savedAt, report, games: [{index, headers, color, pgn, records}]}
 // where ``report`` has exactly the shape of SAMPLE in site/js/report/sample.js
 // (without sample: true) and ``records`` are MoveRecord.public() for the
-// player's moves. It never leaves the visitor's browser. The band figures stay
-// the sample ones (normsSample: true) until real band data exists.
+// player's moves. It never leaves the visitor's browser. ``player.band`` and
+// ``player.nextBand`` come from the rating (bandFor): the hundred below it and
+// two hundred above that, or null with no rating. ``norms`` are still the sample
+// figures (normsSample: true), keyed by those bands, only so the plan page keeps
+// reading the stored results; the report page shows none of them.
 
 import { SAMPLE } from '../report/sample.js';
+import { bandFor } from '../report/data.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
 
@@ -48,6 +52,11 @@ function latestRating(games) {
   return best;
 }
 
+/** The sample norms under the player's own bands ({} with no band), the shape the plan page reads. */
+function normsFor({ band, nextBand }) {
+  return band === null ? {} : { [band]: SAMPLE.norms[1450], [nextBand]: SAMPLE.norms[1600] };
+}
+
 /**
  * Build the stored results from the output of analyseGames.
  * @param {object} p
@@ -65,6 +74,7 @@ export function buildResults({ username, site, pgns, analysis, savedAt = new Dat
     records: g.moves,
   }));
   const rating = latestRating(analysis.games);
+  const bands = bandFor(rating);
   const n = games.length;
 
   const gaps = {};
@@ -87,11 +97,11 @@ export function buildResults({ username, site, pgns, analysis, savedAt = new Dat
   positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
 
   const report = {
-    player: { username, site, rating, band: 1450, nextBand: 1600 },
+    player: { username, site, rating, ...bands },
     games: { analysed: n, ...(({ from, to }) => ({ from, to }))(dateRange(analysis.games.map((g) => g.headers))) },
     engine: { nodes: analysis.nodes, threshold: 0.15 },
     gaps,
-    norms: SAMPLE.norms,
+    norms: normsFor(bands),
     normsSample: true,
     positions,
   };
@@ -184,9 +194,12 @@ export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toIS
   positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
 
   const { from, to } = dateRange(games.map((g) => g.headers));
+  const rating = player.rating ?? batch.report.player.rating;
+  const bands = bandFor(rating);
   const report = {
     ...stored.report,
-    player: { ...player, rating: player.rating ?? batch.report.player.rating },
+    player: { ...player, rating, ...bands },
+    norms: normsFor(bands),
     games: { analysed: games.length, from, to },
     engine: { ...stored.report.engine, backgroundNodes: analysis.nodes },
     gaps,

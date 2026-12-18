@@ -94,7 +94,7 @@ function ARROW() {
 
 /** One position: board, the two moves, the reason. Returns the <li>. */
 function positionItem(p, index, total, hrefFor) {
-  const { record, gap, game } = p;
+  const { record, gap } = p;
   const li = el('li', 'pos');
   const played = `${moveNumber(record.move_number, record.color)}${record.san}`;
   const bestSan = sanOf(record.fen, record.best);
@@ -103,7 +103,7 @@ function positionItem(p, index, total, hrefFor) {
   const frame = el('div', 'pos-board');
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label',
-    `Position ${index + 1} of ${total}, before your move ${played}. `
+    `Position ${index + 1} of ${total}: ${record.color === 'white' ? 'White' : 'Black'} to move, before ${played}. `
     + `Red arrow: ${record.san}, the move you played.`
     + (bestSan ? ` Green arrow: ${bestSan}, the better move.` : ''));
   const boardEl = el('div');
@@ -111,9 +111,8 @@ function positionItem(p, index, total, hrefFor) {
   li.appendChild(frame);
 
   const cap = el('div', 'pos-cap');
-  const resultWord = { win: 'won', draw: 'drawn', loss: 'lost' }[record.result];
-  const kicker = el('p', 't-overline',
-    [`Game ${game.index}`, record.color === 'white' ? 'White' : 'Black', resultWord].filter(Boolean).join(' · '));
+  // No game number: the position stands on its own, nothing here asks the player to remember the game.
+  const kicker = el('p', 't-overline', `${record.color === 'white' ? 'White' : 'Black'} to move`);
   cap.appendChild(kicker);
 
   const moves = el('ul', 'pos-moves');
@@ -138,7 +137,7 @@ function positionItem(p, index, total, hrefFor) {
     const find = el('a', 'pos-find');
     find.href = hrefFor(p);
     find.append('Find the move', ARROW());
-    find.setAttribute('aria-label', `Find the move: game ${game.index}, ${played}`);
+    find.setAttribute('aria-label', `Find the move: ${record.color === 'white' ? 'White' : 'Black'} to move, ${played}`);
     cap.appendChild(find);
   }
   li.appendChild(cap);
@@ -149,10 +148,12 @@ function positionItem(p, index, total, hrefFor) {
 /**
  * Build the gallery for ``positions`` into ``listEl`` (an empty <ol>). The
  * boards are made here, after the list is in the document, so they measure
- * their real size.
+ * their real size. ``first`` and ``total`` number the positions when the
+ * list is part of a longer run (the report shows the clearest one apart from
+ * the rest); ``scroller: false`` for a list that never scrolls sideways.
  */
-export function buildGallery(listEl, positions, hrefFor) {
-  const items = positions.map((p, i) => positionItem(p, i, positions.length, hrefFor));
+export function buildGallery(listEl, positions, hrefFor, { first = 0, total = first + positions.length, scroller = true } = {}) {
+  const items = positions.map((p, i) => positionItem(p, first + i, total, hrefFor));
   for (const it of items) listEl.appendChild(it.li);
   const boards = [];
   for (const { boardEl, p, bestSan } of items) {
@@ -178,6 +179,7 @@ export function buildGallery(listEl, positions, hrefFor) {
   // (the boards are inert), so the list itself becomes a focusable scroller
   // while, and only while, it overflows. Keyboard users then scroll it with the
   // arrow keys; on a wide screen it stays out of the tab order.
+  if (!scroller) return boards;
   listEl.setAttribute('aria-label', 'Positions, scroll sideways');
   const syncScroller = () => {
     if (listEl.scrollWidth > listEl.clientWidth + 1) listEl.tabIndex = 0;

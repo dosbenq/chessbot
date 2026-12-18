@@ -1,20 +1,24 @@
-// The gap report page (#201 stage 1, story CB-9).
+// The gap report page (#201 stage 1, story CB-9; reshaped by #287).
 //
 // Reads the player's stored results (results.js; the sample in sample.js when
 // there are none) and lays it out:
-//   1. where you stand: your band now and the next one;
-//   2. the three gap types that separate you from the next band most, ranked
-//      by the distance between your rate and that band's rate, each with one
-//      sentence, one two-dot scale, the games it showed up in, and its
-//      positions on demand;
+//   1. what holds you back most, and what to do about it, in two sentences;
+//      under it your band now and the next one, worked out from your rating
+//      (none when there is no rating);
+//   2. at most three gaps, ranked on your own rates and costs, each with how
+//      often it happened, ONE example position, a "Practise this" button and
+//      the other examples on demand;
 //   3. the other gap types, briefly;
 //   4. how it was measured.
 //
-// Query parameters (for review and screenshots): open=1|2|3|all|none.
+// There are no figures for other players: no band data exists yet.
+//
+// Query parameters (for review and screenshots): open=1|2|3|all|none opens
+// the "more examples" of those gaps (default none).
 
 import { PRODUCT_NAME, STORAGE_PREFIX, SITES } from '../app/config.js';
 import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
-import { rankGaps, scaleMax, nowLabel, gamesSpan } from './data.js';
+import { rankByImpact, bandFor, nowLabel, gamesSpan } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
 import { mountNav } from '../nav/nav.js';
@@ -22,7 +26,6 @@ import { mountNav } from '../nav/nav.js';
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const TOP = 3;
 
 function el(tag, cls, text) {
@@ -44,6 +47,11 @@ const ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke
 
 function bandBlock(player) {
   const band = $('#band');
+  if (player.band === null) {
+    band.hidden = true;
+    $('#band-none').hidden = false;
+    return;
+  }
   band.setAttribute('aria-label', `${player.band} now, aiming at ${player.nextBand}.`);
   const end = (num, cap, next) => {
     const e = el('div', `band-end${next ? ' band-end--next' : ''}`);
@@ -59,61 +67,9 @@ function bandBlock(player) {
   band.append(end(player.band, nowLabel(player)), line, end(player.nextBand, 'aiming at', true));
 }
 
-/** The one visual: the next band and you, two dots on one scale. */
-function scale(row, max, nextBand) {
-  const unit = UNITS[GAPS[row.type].unit];
-  const wrap = el('div', 'scale');
-  wrap.setAttribute('aria-hidden', 'true'); // the sentence above says the same in words
-  const pct = (v) => `${(Math.min(v, max) / max) * 100}%`;
-  const edge = (v) => (v / max < 0.08 ? 'start' : v / max > 0.92 ? 'end' : null);
-
-  const label = (cls, name, v) => {
-    const l = el('span', `scale-label ${cls}`);
-    l.append(el('span', '', name), el('b', '', String(v)));
-    l.style.left = pct(v);
-    const e = edge(v);
-    if (e) l.dataset.edge = e;
-    return l;
-  };
-  const theirs = label('scale-label--band', `At ${nextBand}`, row.next);
-  const yours = label('scale-label--you', 'You', row.you);
-  // Close together, the labels turn away from each other: each starts or ends at its dot.
-  if (Math.abs(row.you - row.next) / max < 0.25) {
-    const youRight = row.you >= row.next;
-    yours.dataset.edge = youRight ? 'start' : 'end';
-    theirs.dataset.edge = youRight ? 'end' : 'start';
-  }
-  wrap.append(theirs, yours);
-
-  const track = el('div', 'scale-track');
-  const span = el('span', 'scale-span');
-  const lo = Math.min(row.you, row.next), hi = Math.max(row.you, row.next);
-  span.style.left = pct(lo);
-  span.style.right = `calc(100% - ${pct(hi)})`;
-  const dot = (cls, v) => { const d = el('span', `scale-dot ${cls}`); d.style.left = pct(v); return d; };
-  track.append(span, dot('scale-dot--band', row.next), dot('scale-dot--you', row.you));
-  wrap.appendChild(track);
-
-  const axis = el('div', 'scale-axis');
-  axis.append(el('span', '', '0'), el('span', '', `${max} ${unit.axis}`));
-  wrap.appendChild(axis);
-  return wrap;
-}
-
-/** "Players at 1600 leave a piece to be taken ... in 24 of 100 games. You do in 41." */
-function compareSentence(row, nextBand) {
-  const g = GAPS[row.type];
-  const unit = UNITS[g.unit];
-  const p = el('p', 'gap-compare');
-  p.append(`Players at ${nextBand} ${g.they} in `, el('b', 't-num', String(row.next)), ` ${unit.theirs}. You do in `,
-    el('b', 't-num', String(row.you)), '.');
-  return p;
-}
-
 let galleryCount = 0;
 
-function gapItem(row, rank, max, report, real) {
-  const { nextBand } = report.player;
+function gapItem(row, rank, report) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
   const li = el('li', 'gap');
@@ -131,13 +87,13 @@ function gapItem(row, rank, max, report, real) {
   const h = el('h3', 'gap-name', g.name);
   h.id = headId;
   text.appendChild(h);
-  text.appendChild(compareSentence(row, nextBand));
-  text.appendChild(scale(row, max, nextBand));
-  text.appendChild(el('p', 'gap-means', g.means));
 
-  const meta = el('p', 'gap-meta');
-  meta.textContent = `${unit.yours(row.games, row.measured)}.`;
-  text.appendChild(meta);
+  // How often, and how costly: the player's own numbers.
+  const often = el('p', 'gap-often');
+  often.append(`${unit.yours(row.games, row.measured)}, about `, el('b', 't-num', String(row.you)), ' in every 100.');
+  text.appendChild(often);
+  text.appendChild(el('p', 'gap-cost', `On average it cost you ${Math.round(row.cost * 100)}% of your chance to score.`));
+  text.appendChild(el('p', 'gap-means', g.means));
 
   if (row.measured < EARLY_GAMES) {
     const early = el('p', 'early');
@@ -145,47 +101,62 @@ function gapItem(row, rank, max, report, real) {
       `Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`);
     text.appendChild(early);
   }
+  body.appendChild(text);
 
-  // Actions: open the positions; practise them (the plan's series for this gap).
+  // The clearest example: the position where this gap cost the most, always in view.
+  const [clearest, ...others] = row.positions;
+  if (clearest) {
+    const example = el('section', 'example');
+    example.setAttribute('aria-label', `The clearest example: ${g.short.toLowerCase()}`);
+    const list = el('ol', 'gallery-list gallery-list--one');
+    list.setAttribute('role', 'list');
+    example.appendChild(list);
+    body.appendChild(example);
+    // The board measures its real size, so it is drawn once the page holds it (see render).
+    li._drawExample = () => {
+      buildGallery(list, [clearest], findMoveHref, { total: row.positions.length, scroller: false });
+      // Marks fade in when they are drawn; on first load nothing animates.
+      for (const a of example.getAnimations({ subtree: true })) a.finish();
+    };
+  }
+
+  // Actions: practise this gap (the plan's series for it); the other examples on demand.
   const actions = el('div', 'gap-actions');
-  const n = row.positions.length;
-  const galleryId = `gallery-${++galleryCount}`;
+  const practise = el('a', `btn practise${rank === 1 ? ' btn--primary' : ''}`);
+  practise.href = practiseHref(row.type);
+  practise.innerHTML = `<span class="practise-label">Practise this</span>${ARROW}`;
+  practise.setAttribute('aria-label', `Practise this: ${g.short.toLowerCase()}`);
+  actions.appendChild(practise);
+
+  const n = others.length;
   let toggle = null;
   if (n) {
-    toggle = el('button', 'btn toggle');
+    const galleryId = `gallery-${++galleryCount}`;
+    toggle = el('button', 'btn btn--ghost toggle');
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', galleryId);
-    toggle.innerHTML = `<span class="toggle-text">Show the positions</span><span class="toggle-count">${n}</span>${CHEVRON}`;
+    toggle.innerHTML = `<span class="toggle-text"></span>${CHEVRON}`;
+    toggle.querySelector('.toggle-text').textContent = `Show ${n} more`;
     actions.appendChild(toggle);
-  }
-  const practise = el('a', 'practise');
-  practise.href = practiseHref(row.type);
-  practise.innerHTML = `<span class="practise-label">Practise these positions</span>${ARROW}`;
-  practise.setAttribute('aria-label', `Practise these positions: ${g.short.toLowerCase()}`);
-  actions.appendChild(practise);
-  text.appendChild(actions);
-  body.appendChild(text);
 
-  if (n) {
     const gallery = el('section', 'gallery');
     gallery.id = galleryId;
     gallery.hidden = true;
-    gallery.setAttribute('aria-label', `Positions from your games: ${g.short.toLowerCase()}`);
+    gallery.setAttribute('aria-label', `More examples: ${g.short.toLowerCase()}`);
     const list = el('ol', 'gallery-list');
     list.setAttribute('role', 'list');
     gallery.appendChild(list);
-    body.appendChild(gallery);
 
     let built = false;
     const setOpen = (open, { animate = true } = {}) => {
       toggle.setAttribute('aria-expanded', String(open));
-      toggle.querySelector('.toggle-text').textContent = open ? 'Hide the positions' : 'Show the positions';
+      toggle.querySelector('.toggle-text').textContent = open ? 'Show fewer' : `Show ${n} more`;
       gallery.hidden = !open;
       if (!open) return;
       if (!built) {
         built = true;
-        buildGallery(list, row.positions, findMoveHref);
+        buildGallery(list, others, findMoveHref, { first: 1, total: row.positions.length });
         // Marks fade in when they are drawn; on first load nothing animates.
         if (!animate) for (const a of gallery.getAnimations({ subtree: true })) a.finish();
       }
@@ -198,26 +169,26 @@ function gapItem(row, rank, max, report, real) {
     toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
     gallery.addEventListener('animationend', () => gallery.classList.remove('is-entering'));
     li._setOpen = setOpen;
+    body.append(actions, gallery);
+  } else {
+    body.appendChild(actions);
   }
 
   li.appendChild(body);
   return li;
 }
 
-function alsoItem(row, nextBand) {
+function alsoItem(row) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
   const li = el('li', 'also-item');
   li.appendChild(el('span', 'also-name', g.short));
-  const level = row.distance <= 0;
-  const tag = el('span', `tag ${level ? 'tag--success' : ''}`, level ? 'Level' : 'Close');
-  li.appendChild(tag);
-  li.appendChild(el('p', 'also-text', `Players at ${nextBand} ${g.they} in ${row.next} ${unit.theirs}; you do in ${row.you}.`));
+  li.appendChild(el('p', 'also-text', row.games ? `${unit.yours(row.games, row.measured)}.` : 'Not seen in these games.'));
   return li;
 }
 
-function method(report) {
-  const { player, games, engine } = report;
+function method(report, player) {
+  const { games, engine } = report;
   const box = $('#method-body');
   const site = SITES[player.site]?.label || player.site;
   const ps = [
@@ -227,60 +198,73 @@ function method(report) {
     `A move counts when it lowers your expected score by at least ${engine.threshold.toFixed(2)}, about a pawn in a level position. `
       + 'It is then given one label, and only when the reason has been checked on the board; anything unclear is left out rather than guessed. '
       + 'A gap shows up in a game when at least one move in it carries that label.',
-    `The figures for players at ${player.band} and ${player.nextBand} are how often players rated ${player.band} to ${player.nextBand - 1}, `
-      + `and ${player.nextBand} to ${player.nextBand + (player.nextBand - player.band) - 1}, show each gap in 100 games. `
-      + `A figure from fewer than ${EARLY_GAMES} of your games is marked as an early signal.`,
+    'The gaps are ranked on your own games only: how often each one showed up, times how much of your chance to score each one cost, on average. '
+      + `The first is the one that took the most from you. A figure from fewer than ${EARLY_GAMES} of your games is marked as an early signal.`,
   ];
+  if (player.band !== null) {
+    ps.push(`Your band is your latest rating rounded down to the hundred, and the next band is two hundred above it. `
+      + 'There are no figures for other players here: they will come when we have real data for them.');
+  }
   for (const t of ps) box.appendChild(el('p', '', t));
 }
 
 // ------------------------------------------------------------------ page
 
 function render(report, real) {
-  const { player, games } = report;
+  const { games } = report;
+  // The band always follows the rating, whatever an older import stored.
+  const player = { ...report.player, ...bandFor(report.player.rating) };
   const site = SITES[player.site]?.label || player.site;
   for (const e of document.querySelectorAll('[data-out="site"]')) e.textContent = site;
   for (const e of document.querySelectorAll('[data-out="user"]')) e.textContent = player.username;
   for (const e of document.querySelectorAll('[data-out="games"]')) e.textContent = `${games.analysed} games`;
 
-  const rows = rankGaps(report);
-  const top = rows.slice(0, TOP);
-  const rest = rows.slice(TOP);
-  const words = ['', 'One gap', 'Two gaps', 'Three gaps'];
-  const counted = ['', 'the one difference', 'the two differences', 'the three differences'];
+  const rows = rankByImpact(report);
+  const seen = rows.filter((r) => r.games > 0);
+  const top = seen.slice(0, TOP);
+  const rest = rows.filter((r) => !top.includes(r));
 
-  $('#report-title').textContent = `${words[top.length]} between you and ${player.nextBand}.`;
-  $('#report-lead').textContent = `We checked every move of your last ${games.analysed} games and compared them with games of players rated ${player.nextBand}. `
-    + `These are ${counted[top.length]} that stand out most, the largest first.`;
+  // The answer, first: what holds you back most, and what to do about it.
+  if (top.length) {
+    $('#report-title').textContent = GAPS[top[0].type].headline;
+    $('#report-lead').textContent = GAPS[top[0].type].fix;
+    $('#gaps-title').textContent = top.length === 1 ? 'Your biggest gap' : `Your ${top.length} biggest gaps`;
+  } else {
+    $('#report-title').textContent = 'No gap stood out in these games.';
+    $('#report-lead').textContent = 'None of the moves we checked lost enough to be flagged. More games will give a fuller picture.';
+  }
   bandBlock(player);
   if (!real) {
     $('#sample-note').textContent = report.sampleNote;
     $('#start-link').hidden = false;
-  } else if (report.normsSample) {
-    $('#sample-note').textContent = `The figures for players at ${player.band} and ${player.nextBand} are sample figures until real band data exists. Your own counts, games and positions are real.`;
   } else {
     $('#sample-note').hidden = true;
   }
 
-  const max = scaleMax(rows);
   const list = $('#gap-list');
-  const items = top.map((row, i) => gapItem(row, i + 1, max, report, real));
+  const items = top.map((row, i) => gapItem(row, i + 1, report));
   list.append(...items);
+  for (const li of items) li._drawExample?.();
+  $('#gaps').hidden = !top.length;
 
   const alsoList = $('#also-list');
   if (rest.length) {
-    $('#also-lead').textContent = `The other things we look for. On these you are already level with, or close to, players at ${player.nextBand}.`;
-    alsoList.append(...rest.map((r) => alsoItem(r, player.nextBand)));
+    $('#also-lead').textContent = top.length
+      ? 'The other things we look for. They cost you less than the gaps above.'
+      : 'What we looked for in these games.';
+    alsoList.append(...rest.map(alsoItem));
   } else {
     $('#also-list').closest('section').hidden = true;
   }
-  method(report);
+  method(report, player);
 
-  // Which galleries start open: the first, unless the URL says otherwise.
-  const want = params.get('open') || '1';
+  // Which "more examples" start open: none, unless the URL says otherwise.
+  const want = params.get('open') || 'none';
   items.forEach((li, i) => {
     if (!li._setOpen) return;
-    if (want === 'all' || want.split(',').includes(String(i + 1))) li._setOpen(true, { animate: false });
+    if (want !== 'all' && !want.split(',').includes(String(i + 1))) return;
+    li._setOpen(true, { animate: false });
+    for (const a of li.getAnimations({ subtree: true })) a.finish(); // the chevron turns at once too
   });
 }
 
