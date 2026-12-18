@@ -715,6 +715,7 @@ function showDone(run, summary) {
     actions: [
       link('See your gaps', 'report.html', { primary: true }),
       link('Start fixing them', 'plan.html'),
+      link('Review a game', 'review.html'),
       el('p', 't-caption', kept
         ? 'Kept in this browser only. The report compares you with the next rating band; the plan is built from your own positions.'
         : 'We could not keep the results in this browser (storage is full or blocked), so the report will show its sample until you run this again.'),

@@ -148,7 +148,7 @@
 
 /* ------------------------------------------------------------ phone: a menu */
 
-@media (max-width: 719.98px) {
+@media (max-width: 859.98px) {
   .top-in { height: var(--space-12); padding: 0 var(--space-5); gap: var(--space-2); }
   .nav-actions { margin-left: auto; order: 2; }
 
@@ -215,11 +215,13 @@
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    visibility: visible;
     opacity: 1;
     transform: none;
     transition: none;
   }
+  /* The submenu follows the panel: while the panel is closed (visibility: hidden) its links must not
+     be hit-testable either, or they sit invisibly over the page and steal taps (#305). */
+  .nav-sub, .has-menu.is-open .nav-sub { visibility: inherit; }
   .has-menu.is-open .nav-sub { display: block; }
   .nav-sub-link { min-height: var(--target-min); align-content: center; }
   .nav-menu-btn[aria-current="page"] { background: var(--accent-soft); }
@@ -230,7 +232,7 @@
 }
 
 /* A phone-width menu stays closed on a wide window, whatever state it was left in. */
-@media (min-width: 720px) {
+@media (min-width: 860px) {
   .nav { visibility: visible; }
 }
 
