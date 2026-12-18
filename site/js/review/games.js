@@ -4,6 +4,7 @@
 import { readResults } from '../plan/stored.js';
 import { gamesFromStored } from '../replay/stored.js';
 import { SAMPLE_GAMES } from '../replay/sample.js';
+import { Position, moveFromUci } from '../gaps/board.js';
 
 /** {read, own, games}: `games` have id, white/black {name, rating}, player, date, result, moves (UCI). */
 export function loadGames(storage) {
@@ -27,15 +28,29 @@ export function outcomeWords(game) {
   return game.result === '1-0' || game.result === '0-1' ? (won ? 'Won' : 'Lost') : '';
 }
 
+/** The side the player had (white when the game does not say). */
+export const sideOf = (game) => (game.player === 'black' ? 'black' : 'white');
+
+/** The position after the last move of a game, as a FEN. */
+export function finalFen(moves) {
+  let board = Position.fromFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  for (const uci of moves) board = board.pushed(moveFromUci(uci));
+  return board.fen();
+}
+
 /**
- * What one row of the game list shows. ``accuracy`` is the player's accuracy once the game has been reviewed
- * (a number, or null). Games come newest first, so the list keeps their order.
- * Returns {id, opponent, rating, outcome, tone, date, accuracy}; tone is 'won', 'lost', 'drawn' or ''.
+ * What one row of the game list shows. ``accuracy`` is the accuracy of both sides once the game has been
+ * reviewed ({white, black}, numbers), else null. Games come newest first, so the list keeps their order.
+ * Returns {id, opponent, rating, outcome, tone, date, accuracy}; tone is 'won', 'lost', 'drawn' or '';
+ * accuracy is {you, opp} (the player's first) or null.
  */
 export function listRow(game, accuracy = null) {
-  const side = game.player === 'black' ? 'black' : 'white';
-  const opp = game[side === 'white' ? 'black' : 'white'];
+  const side = sideOf(game);
+  const other = side === 'white' ? 'black' : 'white';
+  const opp = game[other];
   const outcome = outcomeWords(game);
+  const you = accuracy?.[side];
+  const them = accuracy?.[other];
   return {
     id: game.id,
     opponent: opp.name,
@@ -43,6 +58,22 @@ export function listRow(game, accuracy = null) {
     outcome,
     tone: outcome.toLowerCase() || '',
     date: game.date || '',
-    accuracy: Number.isFinite(accuracy) ? accuracy : null,
+    accuracy: Number.isFinite(you) ? { you, opp: Number.isFinite(them) ? them : null } : null,
   };
+}
+
+/** Where a game sits in the list: {index, total, prev, next} with the neighbouring games (or null at the ends). */
+export function neighbours(games, id) {
+  const index = games.findIndex((g) => g.id === id);
+  if (index < 0) return null;
+  return { index, total: games.length, prev: games[index - 1] || null, next: games[index + 1] || null };
+}
+
+/** The address of a review: `search` is the current query string, whose look settings (theme, board, motion) are kept. */
+export function reviewHref(id, search = '', ply = 0) {
+  const from = new URLSearchParams(search);
+  const q = new URLSearchParams(id === null ? {} : { game: id });
+  if (ply > 0) q.set('ply', String(ply));
+  for (const k of ['theme', 'board', 'motion']) if (from.get(k)) q.set(k, from.get(k));
+  return q.size ? `?${q}` : 'review.html';
 }

@@ -7,7 +7,8 @@ import { PRODUCT_NAME } from '../app/config.js';
 import { niceDate } from '../replay/stored.js';
 import { sourceNote } from '../plan/stored.js';
 import { startStockfish } from '../engine/stockfish.js';
-import { loadGames, gameLabel, listRow } from './games.js';
+import { loadGames, neighbours, reviewHref, listRow } from './games.js';
+import { mountList } from './list.js';
 import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
 import { classifyGame, CLASSES, CLASS_BY_ID, evalText } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
@@ -41,31 +42,12 @@ $('#source-note').textContent = sourceNote(read, {
   sampleNote: 'Sample games: the players, ratings and dates are made up.',
 });
 
-/** The player's accuracy in a game that has been reviewed before (its evaluations are kept), else null. */
-function keptAccuracy(g) {
-  const cached = readCache(g.id, g.moves);
-  if (!cached) return null;
-  try { return classifyGame({ moves: g.moves, positions: cached.positions }).accuracy[g.player === 'black' ? 'black' : 'white']; } catch { return null; }
-}
-
-function gameRow(g) {
-  const r = listRow(g, keptAccuracy(g));
-  const who = `${r.rating ? `<span class="t-mono rv-game-rating">${r.rating}</span>` : ''}`;
-  return `<li><a class="rv-game" href="?game=${encodeURIComponent(g.id)}">
-    <span class="rv-game-main"><span class="rv-game-opp">${esc(r.opponent)}</span>${who}</span>
-    <span class="rv-game-date t-subtle">${esc(r.date)}</span>
-    <span class="rv-game-result" data-tone="${r.tone}">${esc(r.outcome)}</span>
-    <span class="rv-game-acc t-mono">${r.accuracy === null ? '<span class="t-subtle">Not reviewed</span>' : `${r.accuracy.toFixed(1)}<span class="t-subtle"> accuracy</span>`}</span>
-  </a></li>`;
-}
-
 if (!game) {
   $('#grid').hidden = true;
   const list = $('#list');
   list.hidden = false;
-  list.innerHTML = `<h2 class="rv-h2">Pick a game to review</h2>
-    <p class="rv-text">${games.length ? 'Each move is marked from brilliant to blunder, with an accuracy for both sides. Newest game first.' : 'There are no games to review yet. Analyse your games on the start page first.'}</p>
-    ${games.length ? `<ul class="rv-games" role="list">${games.map(gameRow).join('')}</ul>` : '<p><a class="btn btn--primary" href="index.html">Analyse my games</a></p>'}`;
+  if (games.length) mountList(list, { games, search: location.search });
+  else list.innerHTML = `<h2 class="rv-h2">Pick a game to review</h2><p class="rv-text">There are no games to review yet. Analyse your games on the start page first.</p><p><a class="btn btn--primary" href="index.html">Analyse my games</a></p>`;
   await new Promise(() => {}); // the list is the whole page
 }
 
@@ -91,8 +73,27 @@ const state = {
 };
 let timer = 0;
 
-const title = `${esc(gameLabel(game, own))}`;
-$('#kicker').innerHTML = `Game review · ${title} · <span class="rv-names"><span class="t-mono">${esc(game.white.name)}</span> v <span class="t-mono">${esc(game.black.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}`;
+$('#kicker').innerHTML = `Game review · <span class="rv-names"><span class="t-mono">${esc(game.white.name)}</span> v <span class="t-mono">${esc(game.black.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}`;
+
+// ---- between games: previous, next and back to the list (plain links, so Back and Forward work)
+
+const where = neighbours(games, game.id);
+const looks = location.search;
+const CHEVRON = { prev: 'M12.5 4.5 7 10l5.5 5.5', next: 'M7.5 4.5 13 10l-5.5 5.5' };
+function stepHtml(g, dir, key) {
+  const label = dir === 'prev' ? 'Previous' : 'Next';
+  const icon = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CHEVRON[dir]}"/></svg>`;
+  const inner = dir === 'prev' ? `${icon}<span>${label}</span>` : `<span>${label}</span>${icon}`;
+  if (!g) return `<span class="btn btn--ghost rv-gn-step" aria-disabled="true">${inner}</span>`;
+  return `<a class="btn btn--ghost rv-gn-step" href="${esc(reviewHref(g.id, looks))}" rel="${dir}" title="${label} game, v ${esc(listRow(g).opponent)} (${key})" aria-keyshortcuts="${key}">${inner}</a>`;
+}
+function drawGameNav() {
+  $('#gamenav').innerHTML = `<a class="btn btn--ghost rv-gn-back" href="${esc(reviewHref(null, looks))}">All games</a>
+    <span class="rv-gn-pos" role="status"><b class="t-mono">Game ${where.index + 1} of ${where.total}</b><span class="t-subtle"> · v ${esc(listRow(game).opponent)}</span></span>
+    <span class="rv-gn-steps">${stepHtml(where.prev, 'prev', '[')}${stepHtml(where.next, 'next', ']')}</span>`;
+}
+drawGameNav();
+const gotoGame = (g) => { if (g) location.assign(reviewHref(g.id, looks)); };
 
 const board = new Board($('#board'), { orientation, movableColor: 'none' });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
@@ -260,7 +261,8 @@ $('#t-flip').addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
-  const key = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => { pause(); go(0, { animate: false }); }, End: () => { pause(); go(N, { animate: false }); },
+  if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); gotoGame(e.key === 'ArrowLeft' ? where.prev : where.next); return; }
+  const key = { '[': () => gotoGame(where.prev), ']': () => gotoGame(where.next), ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => { pause(); go(0, { animate: false }); }, End: () => { pause(); go(N, { animate: false }); },
     ' ': () => (state.playing ? pause() : play()), b: () => toggle('best'), B: () => toggle('best') }[e.key];
   if (!key) return;
   if (e.key === ' ' && e.target.closest?.('button, a, [role=slider]') && e.target.id !== 'board') return; // a focused button keeps its own space
@@ -417,7 +419,7 @@ let moveSkeleton = false;
 function drawMoves() {
   const host = $('#view-moves');
   if (!moveSkeleton) {
-    host.innerHTML = '<div class="cm" id="cm"></div><div class="ml" id="ml" role="group" aria-label="Moves"></div><p class="cm-keys">Arrow keys step through the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move.</p>';
+    host.innerHTML = '<div class="cm" id="cm"></div><div class="ml" id="ml" role="group" aria-label="Moves"></div><p class="cm-keys">Arrow keys step through the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move, <kbd class="t-mono">[</kbd> and <kbd class="t-mono">]</kbd> switch games.</p>';
     moveSkeleton = true;
     $('#ml').innerHTML = listHtml();
     $('#ml').addEventListener('click', (e) => {
