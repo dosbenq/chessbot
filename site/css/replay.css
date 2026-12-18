@@ -272,6 +272,7 @@ kbd {
 .rp-res-gap { color: var(--ink-muted); }
 .rp-res-word { color: var(--ink-subtle); }
 
+.rp-actions [data-act=played][aria-pressed="true"] { background: var(--surface-hover); color: var(--ink); }
 .rp-more { font-size: var(--text-sm); color: var(--ink-muted); }
 .rp-more summary { cursor: pointer; padding: var(--space-2) 0; }
 
@@ -279,7 +280,7 @@ kbd {
 
 .rp-game {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   gap: var(--space-3);
   align-items: center;
   padding: var(--space-3);
@@ -363,3 +364,47 @@ kbd {
   .rp-more-res { grid-column: 2; grid-row: 1; text-align: right; }
   .rp-more-act { grid-column: 2; grid-row: 2; text-align: right; }
 }
+
+/* Summary: the positions as small boards (#292). */
+.rp-cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-16) * 3), 1fr)); gap: var(--space-3); }
+
+.rp-card {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-8)) minmax(0, 1fr);
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+
+.rp-card:hover { background: var(--surface-hover); }
+.rp-card:active { background: var(--surface-pressed); }
+.rp-card:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+.rp-card::after { content: ""; position: absolute; inset: 0; }
+
+.rp-mini { display: block; width: 100%; aspect-ratio: 1; pointer-events: none; }
+.rp-mini > * { pointer-events: none; }
+
+.rp-card-body { display: grid; align-content: start; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: var(--leading-sm); }
+.rp-card-top { display: flex; align-items: center; gap: var(--space-2); }
+.rp-card-best { color: var(--ink); }
+.rp-card-best .t-mono { white-space: nowrap; }
+.rp-card-why {
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rp-also { margin: 0; color: var(--ink-muted); }
+.rp-also[hidden] { display: none; }

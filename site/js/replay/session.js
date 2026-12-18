@@ -4,8 +4,8 @@
 // A session walks the flagged moments of one game. At each one the player is
 // asked to find a better move. They may ask for hints, in three steps (which
 // piece, which square to look at, then the arrow). An answer is accepted when
-// the judge says so: with the engine, any move it scores within MARGIN of the
-// best move; without it, only the move the analysis recorded.
+// the judge says so: with the engine, any move within 0.05 expected points of
+// the best (analysis.js); without it, only the move the analysis recorded.
 //
 //   const s = createSession({ game, gap, judge });
 //   s.current                     the moment being asked about
@@ -16,18 +16,6 @@
 //   s.summary()                   {found, hinted, missed, total, items}
 
 import { Chess } from '../../vendor/chess.js/chess.js';
-
-/** An answer within this expected-score distance of the engine's best is accepted (about 12 cp near equality). */
-export const MARGIN = 0.03;
-
-/** Expected score for a side that is ``cp`` centipawns up: the Elo logistic, as the gap finder uses (docs/site/gaps.md). */
-export const expected = (cp) => 1 / (1 + 10 ** (-cp / 400));
-
-/** The expected score of an engine result ({score, mate}) for the side that was to move. */
-export function expectedOf({ score, mate }) {
-  if (mate !== null && mate !== undefined) return mate > 0 ? 1 : 0;
-  return expected(score);
-}
 
 export const PIECE_NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
@@ -100,8 +88,12 @@ export function isLegal(fen, uci) {
   try { return !!chess.move(parseUci(uci)); } catch { return false; }
 }
 
-export function createSession({ game, gap = null, judge = recordedJudge } = {}) {
-  const moments = listMoments(game, gap);
+/**
+ * ``moments`` are the moments to ask about (already prepared by the page: the critical ones, with the
+ * engine's best move); by default every flagged moment of the game.
+ */
+export function createSession({ game, gap = null, judge = recordedJudge, moments: given = null } = {}) {
+  const moments = given ? given.map((m, i) => ({ ...m, index: i })) : listMoments(game, gap);
   const steps = playOut(game);
   const state = {
     index: 0,
@@ -136,19 +128,14 @@ export function createSession({ game, gap = null, judge = recordedJudge } = {}) 
     },
 
     /**
-     * Judge a move. Verdicts: 'illegal', 'played' (the move made in the game),
-     * 'worse', or, when accepted, 'best' (the recorded move) or 'equal' (another
-     * move the judge found as good).
+     * Judge a move. Verdicts: 'illegal', 'played' (the move made in the game, when it is not good),
+     * 'worse', or, when accepted, 'best' (the best move) or 'equal' (another good move).
      */
     async submit(uci) {
       if (state.phase !== 'ask') return { verdict: 'closed', accepted: false };
       const moment = api.current;
       const { record } = moment;
       if (!isLegal(record.fen, uci)) return { verdict: 'illegal', accepted: false };
-      if (uci === record.move) {
-        state.tries += 1;
-        return { verdict: 'played', accepted: false, tries: state.tries };
-      }
       let result;
       try {
         result = await judge(moment, uci);
@@ -159,12 +146,12 @@ export function createSession({ game, gap = null, judge = recordedJudge } = {}) 
       if (state.phase !== 'ask' || api.current !== moment) return { verdict: 'closed', accepted: false };
       if (!result.accepted) {
         state.tries += 1;
-        return { verdict: 'worse', accepted: false, tries: state.tries, engine: !!result.engine };
+        return { verdict: uci === record.move ? 'played' : 'worse', accepted: false, tries: state.tries, engine: !!result.engine, loss: result.loss };
       }
       const verdict = uci === record.best ? 'best' : 'equal';
       state.outcomes[state.index] = { outcome: state.hints === 0 ? 'found' : 'hinted', hints: state.hints, tries: state.tries, answer: uci };
       state.phase = 'review';
-      return { verdict, accepted: true, outcome: state.outcomes[state.index].outcome, engine: !!result.engine };
+      return { verdict, accepted: true, outcome: state.outcomes[state.index].outcome, engine: !!result.engine, loss: result.loss };
     },
 
     /** Show the answer without finding it. */
@@ -275,5 +262,5 @@ export function chooseFromQuery(games, search, { own = false } = {}) {
     const n = parseInt(q.get('moment'), 10);
     start = Number.isInteger(n) && n >= 1 ? n - 1 : 0;
   }
-  return { game: problem ? null : game, gap, start, jump: ply !== null || Number.isInteger(parseInt(q.get('moment'), 10)), problem };
+  return { game: problem ? null : game, gap, start, ply, jump: ply !== null || Number.isInteger(parseInt(q.get('moment'), 10)), problem };
 }
