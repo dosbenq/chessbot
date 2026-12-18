@@ -110,7 +110,7 @@ test('runAnalysis: best line, threat and the why of a blunder, with checked fact
   };
   const updates = [];
   const engine = new CachedEngine(scripted(table));
-  await runAnalysis({
+  await runAnalysis({ steps: [100000],
     engine, fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
     previous: { fen: 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3', move: 'g8f6' },
     onUpdate: (u) => updates.push(u),
@@ -146,7 +146,7 @@ test('runAnalysis: the same move in two lines is listed once', async () => {
   const engine = { async analyse() { return { bestmove: 'e2e4', score: 10, mate: null, nodes: 1, lines: [
     { score: 10, mate: null, pv: ['e2e4'] }, { score: 9, mate: null, pv: ['d2d4'] }, { score: 8, mate: null, pv: ['e2e4'] }] }; } };
   const updates = [];
-  await runAnalysis({ engine, fen: START_FEN, onUpdate: (u) => updates.push(u) });
+  await runAnalysis({ steps: [100000], engine, fen: START_FEN, onUpdate: (u) => updates.push(u) });
   assert.deepEqual(updates[0].verdict.moves.map((m) => m.uci), ['e2e4', 'd2d4']);
 });
 
@@ -155,17 +155,17 @@ test('runAnalysis: a stale run asks the engine nothing more and reports nothing'
   let stale = false;
   const engine = { async analyse(r) { log.push(r.fen); stale = true; return { bestmove: 'e2e4', score: 10, mate: null, nodes: 1, pv: ['e2e4'] }; } };
   const updates = [];
-  await runAnalysis({ engine, fen: START_FEN, isStale: () => stale, onUpdate: (u) => updates.push(u) });
+  await runAnalysis({ steps: [100000], engine, fen: START_FEN, isStale: () => stale, onUpdate: (u) => updates.push(u) });
   assert.equal(log.length, 1);
   assert.deepEqual(updates, []);
 });
 
 test('runAnalysis: in check there is no threat, a finished game has no move', async () => {
   const updates = [];
-  await runAnalysis({ engine: scripted({}), fen: '4k3/8/8/8/8/8/4r3/4K3 w - - 0 1', onUpdate: (u) => updates.push(u) });
+  await runAnalysis({ steps: [100000], engine: scripted({}), fen: '4k3/8/8/8/8/8/4r3/4K3 w - - 0 1', onUpdate: (u) => updates.push(u) });
   assert.equal(updates.find((u) => u.type === 'threat').available, false);
   const mate = [];
-  await runAnalysis({ engine: scripted({}), fen: 'R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1', onUpdate: (u) => mate.push(u) });
+  await runAnalysis({ steps: [100000], engine: scripted({}), fen: 'R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1', onUpdate: (u) => mate.push(u) });
   assert.equal(mate[0].checkmate, true);
 });
 
@@ -197,7 +197,7 @@ test('runAnalysis: a mate that is not the first choice is not a blunder', async 
   const before = '6k1/5ppp/8/8/8/8/5PPP/RR4K1 w';
   const table = { [before]: ['b1b8', 0, 1] };
   const updates = [];
-  await runAnalysis({
+  await runAnalysis({ steps: [100000],
     engine: new CachedEngine(scripted(table)),
     fen: 'R5k1/5ppp/8/8/8/8/5PPP/1R4K1 b - - 1 1',
     previous: { fen: '6k1/5ppp/8/8/8/8/5PPP/RR4K1 w - - 0 1', move: 'a1a8' },
@@ -268,7 +268,7 @@ test('runAnalysis: the start position and 1.e4 have no threat to show', async ()
   };
   for (const fen of [START_FEN, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1']) {
     const updates = [];
-    await runAnalysis({ engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
+    await runAnalysis({ steps: [100000], engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
     const threat = updates.find((u) => u.type === 'threat');
     assert.equal(threat.available, false, fen);
     assert.equal(threat.sentence, undefined);
@@ -284,7 +284,7 @@ test('runAnalysis: a clear best move, and a real threat is worded', async () => 
     'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w': ['f3e5', 250],
   };
   const updates = [];
-  await runAnalysis({ engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
+  await runAnalysis({ steps: [100000], engine: new CachedEngine(scripted(table)), fen, onUpdate: (u) => updates.push(u) });
   const best = updates.find((u) => u.type === 'best');
   assert.equal(best.verdict.kind, 'clear');
   assert.equal(best.bestSan, 'Nxe4');
@@ -296,7 +296,7 @@ test('runAnalysis: a clear best move, and a real threat is worded', async () => 
 test('runAnalysis asks for three lines in the position and one for the pass', async () => {
   const asked = [];
   const engine = { async analyse(r) { asked.push(r.multipv); return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1, pv: ['e2e4'] }; } };
-  await runAnalysis({ engine, fen: START_FEN, onUpdate: () => {} });
+  await runAnalysis({ steps: [100000], engine, fen: START_FEN, onUpdate: () => {} });
   assert.deepEqual(asked, [3, 1]);
 });
 

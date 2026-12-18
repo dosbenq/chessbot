@@ -2,9 +2,11 @@
 <!--
   Analysis board, Phase 4 of #179 (issue #212, story CB-23).
 
-  Set up or paste a position (FEN or PGN), move the pieces, and get help from the
-  engine: an evaluation bar, its best move as an arrow when one move stands out, the threat only when there is one,
-  and a "why?" built only from facts checked on the board.
+  Set up or paste a position (FEN or PGN), move the pieces, and get help from Stockfish: an evaluation
+  bar with its number (White's view) and the depth reached, three lines that deepen step by step, the
+  threat only when there is one, and a "why?" built only from facts checked on the board. The coach
+  (#310) explains the position and prepares an opening: what each side wants, the replies with their
+  good and bad points, drawn as arrows, with Back and Next to go through them.
 
   This page uses ES modules and a Web Worker, which browsers do not load from
   file:// URLs. Build the engine once and serve the site folder over HTTP:
@@ -14,7 +16,8 @@
       then open http://localhost:8000/analysis.html
 
   Without site/engine/ the page still loads and says so. Query parameters:
-  theme=light|dark, board=stone|tide, motion=full|reduce, fen=<FEN>, sample=1.
+  theme=light|dark, board=stone|tide, motion=full|reduce, fen=<FEN>, sample=1,
+  steps=<node limits, e.g. 100000,500000> to stop the deepening early, coach=off|explain|opening.
 -->
 <html lang="en">
 <head>
@@ -74,6 +77,38 @@
   </div>
 
   <aside class="panel" aria-label="Analysis">
+    <section class="card coach" id="coach" aria-labelledby="h-coach" data-open="true">
+      <div class="card-head coach-head">
+        <h2 id="h-coach">Coach</h2>
+        <div class="seg" id="coach-modes" role="group" aria-label="What the coach does">
+          <button type="button" id="coach-explain" aria-pressed="true">Explain</button>
+          <button type="button" id="coach-opening" aria-pressed="false">Opening</button>
+        </div>
+        <button type="button" class="btn btn--ghost coach-toggle" id="coach-hide" aria-expanded="true" aria-controls="coach-body">Hide</button>
+      </div>
+      <div class="coach-body" id="coach-body">
+        <div class="coach-pick" id="coach-pick" hidden>
+          <label class="sr-only" for="pick-family">Opening</label>
+          <select class="input" id="pick-family"><option value="">Choose an opening</option></select>
+          <label class="sr-only" for="pick-line">Variation</label>
+          <select class="input" id="pick-line" disabled><option value="">Variation</option></select>
+          <p class="hint">Or play the moves on the board: the coach shows the replies after each one.</p>
+        </div>
+        <div class="coach-talk">
+          <div class="coach-face" id="coach-face"></div>
+          <div class="coach-bubble" id="coach-bubble" ></div>
+          <div class="sr-only" id="coach-announce" role="status"></div>
+        </div>
+        <div class="coach-chips" id="coach-chips" role="group" aria-label="Where the coach is"></div>
+        <div class="coach-foot">
+          <button type="button" class="btn" id="coach-back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Back</button>
+          <span class="coach-count t-mono" id="coach-count" aria-hidden="true"></span>
+          <button type="button" class="btn" id="coach-play" hidden>Play it</button>
+          <button type="button" class="btn btn--primary" id="coach-next">Next<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+        </div>
+      </div>
+    </section>
+
     <section class="card" id="engine-card" aria-labelledby="h-engine" aria-busy="true">
       <div class="card-head">
         <h2 id="h-engine">Engine</h2>
@@ -83,12 +118,14 @@
       <div class="score-row">
         <span class="score" id="score">&nbsp;</span>
         <span class="score-words" id="score-words"></span>
+        <span class="score-depth t-mono" id="score-depth"></span>
       </div>
       <dl class="facts">
         <div><dt id="best-label">Best move</dt><dd id="best">None yet</dd></div>
         <div class="line-row" id="line-row" hidden><dt>Line</dt><dd id="line" class="t-mono"></dd></div>
         <div id="threat-row" hidden><dt>Threat</dt><dd id="threat"></dd></div>
       </dl>
+      <ol class="lines" id="lines" aria-label="The engine's best lines" hidden></ol>
       <div class="toggles" id="toggles" role="group" aria-label="Arrows on the board" hidden>
         <button type="button" class="toggle toggle--green" id="tog-best" aria-pressed="true"><i aria-hidden="true"></i>Best move</button>
         <button type="button" class="toggle toggle--red" id="tog-threat" aria-pressed="true"><i aria-hidden="true"></i>Threat</button>
