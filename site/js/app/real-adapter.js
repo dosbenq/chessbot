@@ -33,42 +33,64 @@ const ENGINE_FOLDERS = ['engine/'];
 
 
 let enginePromise = null;
+let enginePage = null; // the promise of the one <script> that defines ChessbotEngine
 
+/** Load a script once: not again when ChessbotEngine already exists or the same tag is on the page. */
 function injectScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`could not load ${src}`));
-    document.head.append(s);
+  if (globalThis.window?.ChessbotEngine) return Promise.resolve();
+  if (enginePage) return enginePage;
+  const same = [...document.querySelectorAll('script[src]')].find((t) => new URL(t.src, document.baseURI).href === src);
+  enginePage = new Promise((resolve, reject) => {
+    const s = same || document.createElement('script');
+    const done = () => (window.ChessbotEngine ? resolve() : reject(new Error(`${src} did not define ChessbotEngine`)));
+    s.addEventListener('load', done, { once: true });
+    s.addEventListener('error', () => reject(new Error(`could not load ${src}`)), { once: true });
+    if (!same) { s.src = src; document.head.append(s); } else if (window.ChessbotEngine) resolve();
   });
+  enginePage.catch(() => { enginePage = null; });
+  return enginePage;
+}
+
+let engineUrl = null;
+
+async function findEngineUrl() {
+  if (engineUrl) return engineUrl;
+  for (const folder of ENGINE_FOLDERS) {
+    const candidate = new URL(`${folder}engine-worker.js`, document.baseURI).href;
+    try {
+      const res = await fetch(candidate);
+      if (res.ok && (await res.text()).includes('ChessbotEngine')) { engineUrl = candidate; return engineUrl; }
+    } catch { /* try the next folder */ }
+  }
+  throw new AdapterError('no-engine', `The analysis engine is not built here. Developers: run ${BUILD_COMMAND} and reload.`);
+}
+
+/** Start one more engine worker (same script, options and network as every other). */
+export async function startEngine() {
+  const url = await findEngineUrl();
+  await injectScript(url);
+  try {
+    const engine = new window.ChessbotEngine({ url });
+    await engine.ready;
+    return engine;
+  } catch (err) {
+    throw new AdapterError('no-engine', `The analysis engine would not start (${err?.message || err}). Developers: run ${BUILD_COMMAND} and reload.`);
+  }
 }
 
 /** Start (once) the engine worker from the site's engine folder. Rejects with 'no-engine' when it is not there. */
 export function loadEngine() {
   if (!enginePromise) {
-    enginePromise = (async () => {
-      let url = null;
-      for (const folder of ENGINE_FOLDERS) {
-        const candidate = new URL(`${folder}engine-worker.js`, document.baseURI).href;
-        try {
-          const res = await fetch(candidate);
-          if (res.ok && (await res.text()).includes('ChessbotEngine')) { url = candidate; break; }
-        } catch { /* try the next folder */ }
-      }
-      if (!url) throw new AdapterError('no-engine', `The analysis engine is not built here. Developers: run ${BUILD_COMMAND} and reload.`);
-      await injectScript(url);
-      try {
-        const engine = new window.ChessbotEngine({ url });
-        await engine.ready;
-        return engine;
-      } catch (err) {
-        throw new AdapterError('no-engine', `The analysis engine would not start (${err?.message || err}). Developers: run ${BUILD_COMMAND} and reload.`);
-      }
-    })();
+    enginePromise = startEngine();
     enginePromise.catch(() => { enginePromise = null; });
   }
   return enginePromise;
+}
+
+/** How many engine workers a run uses: one core is left to the page, at most four, two when the count is unknown. */
+export function poolSize(cores) {
+  if (!Number.isFinite(cores) || cores < 1) return 2;
+  return Math.min(4, Math.max(1, Math.floor(cores) - 1));
 }
 
 /** The moves of a PGN in SAN, for the picture; null when the text is not a game. */
@@ -117,13 +139,17 @@ const CALIBRATION_FENS = [
 const SEARCHES_PER_GAME = 55;
 
 export class RealAdapter {
-  constructor({ fetch = globalThis.fetch?.bind(globalThis), sleep: wait = sleep, engine = null, storage, timer = () => performance.now(), nodes = NODES_PER_POSITION } = {}) {
+  // workers: how many engines search at once. Left out, it is poolSize() for the built engine and 1 for an
+  // injected `engine`. createEngine() starts each extra worker (tests pass a fake; it needs analyse() and may have terminate()).
+  constructor({ fetch = globalThis.fetch?.bind(globalThis), sleep: wait = sleep, engine = null, storage, timer = () => performance.now(), nodes = NODES_PER_POSITION, workers, createEngine = startEngine } = {}) {
     this.fetch = fetch;
     this.sleep = wait;
     this.injected = engine;
     this.storage = storage === undefined ? (() => { try { return globalThis.localStorage; } catch { return null; } })() : storage;
     this.timer = timer;
     this.nodes = nodes;
+    this.workers = Math.max(1, Math.floor(workers ?? (engine ? 1 : poolSize(globalThis.navigator?.hardwareConcurrency))));
+    this.createEngine = createEngine;
   }
 
   now() { return this.timer(); }
@@ -148,7 +174,8 @@ export class RealAdapter {
         await engine.analyse({ fen, nodes: this.nodes });
         total += this.timer() - t0;
       }
-      return { msPerGame: Math.max(1, (total / CALIBRATION_FENS.length) * SEARCHES_PER_GAME) };
+      // the pool searches that many games at once, each at the speed just timed
+      return { msPerGame: Math.max(1, (total / CALIBRATION_FENS.length) * SEARCHES_PER_GAME / this.workers) };
     } catch (err) {
       if (err instanceof AdapterError) throw err;
       throw new AdapterError('unavailable', 'The engine could not be timed.');
@@ -163,6 +190,23 @@ export class RealAdapter {
     // The engine first: no point downloading games we cannot read.
     const engine = await this._engine();
     if (signal?.aborted) throw aborted();
+
+    // The pool: this engine plus workers started now, while the games download. A worker that
+    // will not start just makes the pool smaller. The extras are ended when the run ends or is stopped.
+    const extras = [];
+    const extrasReady = Promise.all(Array.from({ length: this.workers - 1 }, async () => {
+      try { extras.push(await this.createEngine()); } catch { /* fewer workers */ }
+    }));
+    try {
+      return await this._run({ site, username, limit, signal, pgnText }, onEvent, { engine, extras, extrasReady, started });
+    } finally {
+      await extrasReady;
+      for (const e of extras) { try { e.terminate?.(); } catch { /* already gone */ } }
+    }
+  }
+
+  async _run({ site, username, limit, signal, pgnText }, onEvent, { engine, extras, extrasReady, started }) {
+    const emit = (e) => { if (!signal?.aborted) onEvent(e); };
 
     // ---- download (or read the file)
     let loadedCount = 0;
@@ -188,68 +232,113 @@ export class RealAdapter {
     const summaries = pgns.map((p, i) => summarise(p, i));
     emit({ type: 'fetched', games: pgns.length });
 
-    // ---- analyse, one game at a time
+    // ---- analyse: games go to the workers in order, finished games are handled in game order
+    await extrasReady;
+    if (signal?.aborted) throw aborted();
+    const pool = [engine, ...extras];
     const analysis = { username: name, engine: '', nodes: this.nodes, games: [], positions: [] };
     let skipped = 0;
     const counts = new Map();
-    for (let i = 0; i < pgns.length; i += 1) {
-      if (signal?.aborted) throw aborted();
+    const total = pgns.length;
+    const outcomes = new Array(total); // by game index: {skip} or {one, g, scores, info}
+    const inflight = new Map(); // game index -> fraction searched
+    let completed = 0; // games finished, in any order
+    let flushed = 0; // games handled so far, in order
+    let sent = 0;
+    const progress = (extra = {}) => {
+      let done = completed;
+      for (const f of inflight.values()) done += f;
+      sent = Math.max(sent, Math.min(done, total));
+      emit({ type: 'analyse', done: sent, total, ...extra });
+    };
+    const flush = () => {
+      while (flushed < total && outcomes[flushed]) {
+        const i = flushed;
+        const o = outcomes[i];
+        outcomes[i] = null;
+        flushed += 1;
+        if (o.skip) { skipped += 1; continue; }
+        const { one, g, scores, info } = o;
+        analysis.engine = one.engine;
+        analysis.games.push(g);
+        for (const p of one.positions) analysis.positions.push({ ...p, game: { index: i } });
+        emit({
+          type: 'game',
+          game: { index: i, total, white: info.white, black: info.black, color: g.color, result: g.result, records: forLiveView(g, scores), flagged: g.moves.filter((m) => m.severity).length },
+        });
+        for (const { gap, record } of g.gaps) {
+          counts.set(gap.label, (counts.get(gap.label) || 0) + 1);
+          emit({ type: 'finding', finding: { type: gap.label, label: GAP_TYPES[gap.label]?.label || gap.label, game: i, ply: record.ply, san: record.san } });
+        }
+      }
+      progress();
+    };
+
+    const stop = new AbortController(); // ends the other workers when one fails
+    let failure = null;
+    const stopped = () => signal?.aborted || stop.signal.aborted;
+    let next = 0;
+
+    const analyseOne = async (i, worker) => {
       const info = summaries[i];
       const parsed = parsePgn(pgns[i]);
       const color = parsed ? playerColor(parsed, name) : null;
-      if (!info || color === null) { skipped += 1; emit({ type: 'analyse', done: i + 1, total: pgns.length }); continue; }
-
+      if (!info || color === null) return { skip: true };
       const expected = Math.max(1, Math.ceil(info.moves.length / 2)) + 1;
       let searches = 0;
       const scores = new Map();
       const watched = {
         analyse: async (args) => {
-          if (signal?.aborted) throw aborted();
+          if (stopped()) throw aborted();
           searches += 1;
           const frac = Math.min(0.97, searches / expected);
-          emit({
-            type: 'analyse',
-            done: i + frac,
-            total: pgns.length,
-            game: { index: i, white: info.white, black: info.black, ply: Math.round(frac * info.moves.length), plies: info.moves.length, moves: info.moves },
-          });
+          inflight.set(i, frac);
+          progress({ game: { index: i, white: info.white, black: info.black, ply: Math.round(frac * info.moves.length), plies: info.moves.length, moves: info.moves } });
           try {
-            const r = await engine.analyse(args);
+            const r = await worker.analyse(args);
             scores.set(keyOf(args.fen), r);
             return r;
           } catch (err) {
-            if (signal?.aborted) throw aborted();
+            if (stopped()) throw aborted();
             throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
           }
         },
       };
       let one;
       try {
-        one = await analyseGames({ games: [pgns[i]], username: name, engine: watched, nodes: this.nodes, signal });
+        one = await analyseGames({ games: [pgns[i]], username: name, engine: watched, nodes: this.nodes, signal: stop.signal });
       } catch (err) {
-        if (signal?.aborted || err?.name === 'AbortError' || err?.code === 'aborted') throw aborted();
+        if (stopped() || err?.name === 'AbortError' || err?.code === 'aborted') throw aborted();
         if (err?.fromEngine) throw err;
-        skipped += 1; // a game we cannot read is left out, not fatal
-        emit({ type: 'analyse', done: i + 1, total: pgns.length });
-        continue;
+        return { skip: true }; // a game we cannot read is left out, not fatal
       }
-      analysis.engine = one.engine;
       const g = one.games[0];
-      if (!g) { skipped += 1; emit({ type: 'analyse', done: i + 1, total: pgns.length }); continue; }
+      if (!g) return { skip: true };
       g.index = i;
-      analysis.games.push(g);
-      for (const p of one.positions) analysis.positions.push({ ...p, game: { index: i } });
+      return { one, g, scores, info };
+    };
 
-      emit({
-        type: 'game',
-        game: { index: i, total: pgns.length, white: info.white, black: info.black, color: g.color, result: g.result, records: forLiveView(g, scores), flagged: g.moves.filter((m) => m.severity).length },
-      });
-      for (const { gap, record } of g.gaps) {
-        counts.set(gap.label, (counts.get(gap.label) || 0) + 1);
-        emit({ type: 'finding', finding: { type: gap.label, label: GAP_TYPES[gap.label]?.label || gap.label, game: i, ply: record.ply, san: record.san } });
+    const lane = async (worker) => {
+      while (!stopped() && next < total) {
+        const i = next;
+        next += 1;
+        try {
+          outcomes[i] = await analyseOne(i, worker);
+        } catch (err) {
+          if (!failure && !(signal?.aborted)) failure = err;
+          stop.abort();
+          return;
+        } finally {
+          inflight.delete(i);
+        }
+        completed += 1;
+        flush();
       }
-      emit({ type: 'analyse', done: i + 1, total: pgns.length });
-    }
+    };
+    await Promise.all(pool.map(lane));
+    if (signal?.aborted) throw aborted();
+    if (failure) throw failure.code === 'aborted' ? aborted() : failure;
+
     if (!analysis.games.length) {
       throw new AdapterError('no-games', site === 'pgn'
         ? `We could not find ${name ? `games played by ${name}` : 'any playable games'} in that PGN. Check the name matches the White or Black tag.`

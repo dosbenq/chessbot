@@ -26,8 +26,11 @@ after(async () => { await browser?.close(); server?.close(); });
 
 const GAMES4 = FIXTURE_GAMES.slice(0, 4);
 
-async function open({ stub = {}, query = '', width = 1280, height = 800 } = {}) {
+// cores: what navigator.hardwareConcurrency says, so how many engine workers the run uses (cores - 1, at most 4).
+// The default of 2 is one worker: the live-view tests below watch a run that is slow enough to be seen.
+async function open({ stub = {}, query = '', width = 1280, height = 800, cores = 2 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  await ctx.addInitScript((n) => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => n }), cores);
   const log = await stubNetwork(ctx, { games: GAMES4, ...stub });
   const page = await ctx.newPage();
   page.log = log;
@@ -179,5 +182,53 @@ test('390 px during a real run: nothing overflows sideways', { skip }, async () 
   assert.ok(over <= 0, `horizontal overflow ${over}px`);
   const board = await page.evaluate(() => document.querySelector('.lv-board').getBoundingClientRect().width);
   assert.ok(board >= 200, `the board is ${board}px wide`);
+  await page.context().close();
+});
+
+// ---- the engine pool (#274)
+
+/** One standard-sized run of the four fixture games on a device with this many cores; returns what was stored and what the page did. */
+async function runWith(cores) {
+  const page = await open({ cores });
+  const peak = { workers: 0 };
+  const watch = setInterval(() => { peak.workers = Math.max(peak.workers, page.workers().length); }, 20);
+  await page.fill('#username', FIXTURE_USER);
+  await page.check('#depth input[value="quick"]', { force: true });
+  await page.press('#username', 'Enter');
+  await waitState(page, 'done');
+  clearInterval(watch);
+  const results = await stored(page);
+  results.savedAt = '';
+  const scripts = await page.evaluate(() => [...document.querySelectorAll('script[src*="engine-worker"]')].length);
+  await page.waitForTimeout(300);
+  const left = page.workers().length;
+  const problems = page.problems;
+  await page.context().close();
+  return { results, peak: peak.workers, scripts, left, problems };
+}
+
+test('four workers give the same stored results as one, load the script once and end the extra workers', { skip }, async () => {
+  const one = await runWith(2); // cores - 1 = one worker
+  const four = await runWith(5); // cores - 1 = four workers
+  assert.equal(one.peak, 1);
+  assert.equal(four.peak, 4, 'four engine workers searched');
+  assert.deepEqual(four.results, one.results, 'identical scores, gaps and records');
+  assert.ok(four.results.report.positions.length > 0 && four.results.games.length === 4);
+  assert.equal(four.scripts, 1, 'engine-worker.js is on the page once');
+  assert.deepEqual([one.problems, four.problems], [[], []], 'no page error, such as an identifier declared twice');
+  assert.equal(four.left, 1, 'only the shared worker is left once the run is over');
+});
+
+test('stopping a run in the browser ends the extra workers', { skip }, async () => {
+  const page = await open({ cores: 5 });
+  await page.fill('#username', FIXTURE_USER);
+  await page.check('#depth input[value="quick"]', { force: true });
+  await page.press('#username', 'Enter');
+  await page.waitForFunction(() => document.body.dataset.state === 'analysing', null, { timeout: 60000 });
+  assert.ok(page.workers().length >= 2);
+  await page.evaluate(() => document.querySelector('#cancel').click());
+  await waitState(page, 'cancelled', 30000);
+  await page.waitForTimeout(500);
+  assert.equal(page.workers().length, 1);
   await page.context().close();
 });

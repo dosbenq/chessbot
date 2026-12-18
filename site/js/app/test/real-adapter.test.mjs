@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Chess } from '../../../vendor/chess.js/chess.js';
-import { RealAdapter } from '../real-adapter.js';
+import { RealAdapter, poolSize } from '../real-adapter.js';
 import { importChessCom, importLichess, importPgnText, splitPgn, mostCommonPlayer } from '../importers.js';
 import { RESULTS_KEY, saveResults, loadResults, dateRange } from '../results.js';
 import { SAMPLE } from '../../report/sample.js';
@@ -279,4 +279,129 @@ test('date ranges read as the report writes them; the real adapter is the defaul
   assert.equal(wantsMock(''), false);
   assert.equal((await createAdapter({ mock: false, storage: null })).constructor.name, 'RealAdapter');
   assert.equal((await createAdapter({ mock: true })).constructor.name, 'MockAdapter');
+});
+
+// ---- the engine pool
+
+/** The scripted engine, answering after a delay that differs per call, so searches finish out of order. Counts what it is asked. */
+function slowEngine(seed, log) {
+  const inner = scriptedEngine();
+  let n = seed;
+  const e = {
+    terminated: false, calls: 0, busy: 0, maxBusy: 0,
+    async analyse(args) {
+      e.calls += 1;
+      e.busy += 1;
+      e.maxBusy = Math.max(e.maxBusy, e.busy);
+      n = (n * 7919 + 13) % 97;
+      await new Promise((r) => setTimeout(r, n % 3));
+      const r = await inner.analyse(args);
+      e.busy -= 1;
+      log?.push(args.fen);
+      return r;
+    },
+    terminate() { e.terminated = true; },
+  };
+  return e;
+}
+
+const runPool = async (workers, { limit = 5, signal, primary = slowEngine(1), makers = [] } = {}) => {
+  const storage = memoryStorage();
+  let made = 0;
+  const adapter = new RealAdapter({
+    fetch: chesscomFetch([]), sleep: async () => {}, engine: primary, storage, workers,
+    createEngine: async () => { const e = slowEngine(5 + made * 11); made += 1; makers.push(e); return e; },
+  });
+  const events = [];
+  const summary = await adapter.run({ site: 'chesscom', username: ME, limit, signal }, (e) => events.push(e));
+  return { summary, events, storage, primary, makers };
+};
+
+const pooled = new Map(); // the runs several tests look at, made once
+const poolRun = (workers) => { if (!pooled.has(workers)) pooled.set(workers, runPool(workers)); return pooled.get(workers); };
+
+test('pool size: one core is left to the page, at most four, two when unknown', () => {
+  assert.equal(poolSize(undefined), 2);
+  assert.equal(poolSize(NaN), 2);
+  assert.equal(poolSize(1), 1);
+  assert.equal(poolSize(2), 1);
+  assert.equal(poolSize(4), 3);
+  assert.equal(poolSize(5), 4);
+  assert.equal(poolSize(64), 4);
+});
+
+test('a pool of four gives the same results as one engine, in game order', async () => {
+  const one = await poolRun(1);
+  const four = await poolRun(4);
+  assert.equal(one.makers.length, 0);
+  assert.equal(four.makers.length, 3);
+  assert.ok([four.primary, ...four.makers].every((e) => e.calls > 0), 'every worker did some of the work');
+  const stamped = (x) => JSON.parse(JSON.stringify(typeof x === 'string' ? JSON.parse(x) : x).replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, '"saved"')); // the save time is the one thing that differs
+  assert.deepEqual(stamped(four.summary.results), stamped(one.summary.results), 'identical stored results');
+  assert.deepEqual(stamped(four.storage.m.get(RESULTS_KEY)), stamped(one.storage.m.get(RESULTS_KEY)));
+  assert.deepEqual(four.summary.findings, one.summary.findings);
+  assert.equal(four.summary.games, one.summary.games);
+  // events: games and findings come in game order, progress never goes back and ends at the total
+  const order = (r) => r.events.filter((e) => e.type === 'game').map((e) => e.game.index);
+  assert.deepEqual(order(four), order(one));
+  assert.deepEqual(order(four), [...order(four)].sort((a, b) => a - b));
+  const findings = four.events.filter((e) => e.type === 'finding').map((e) => e.finding.game);
+  assert.deepEqual(findings, [...findings].sort((a, b) => a - b));
+  assert.deepEqual(four.events.filter((e) => e.type === 'finding'), one.events.filter((e) => e.type === 'finding'));
+  const done = four.events.filter((e) => e.type === 'analyse').map((e) => e.done);
+  assert.deepEqual(done, [...done].sort((a, b) => a - b));
+  assert.equal(done.at(-1), 5);
+});
+
+test('the pool searches at the same time, each worker one position at a time', async () => {
+  const { primary, makers } = await poolRun(4);
+  assert.ok([primary, ...makers].every((e) => e.maxBusy === 1));
+  assert.equal(primary.calls + makers.reduce((n, e) => n + e.calls, 0), (await poolRun(1)).primary.calls, 'the same searches in all');
+});
+
+test('the extra workers are ended when the run finishes; the engine we were given is left alone', async () => {
+  const { primary, makers } = await poolRun(4);
+  assert.equal(makers.length, 3);
+  assert.ok(makers.every((e) => e.terminated));
+  assert.equal(primary.terminated, false);
+});
+
+test('stopping a run ends the extra workers and reports it as stopped', async () => {
+  const ctl = new AbortController();
+  const primary = slowEngine(1);
+  const analyse = primary.analyse;
+  let n = 0;
+  primary.analyse = (args) => { n += 1; if (n === 40) ctl.abort(); return analyse(args); };
+  const makers = [];
+  await assert.rejects(runPool(4, { signal: ctl.signal, primary, makers }), { code: 'aborted' });
+  assert.equal(makers.length, 3);
+  assert.ok(makers.every((e) => e.terminated));
+});
+
+test('an engine failing in one worker stops the run with an engine error and ends the workers', async () => {
+  const makers = [];
+  const primary = slowEngine(1);
+  const adapter = new RealAdapter({
+    fetch: chesscomFetch([]), sleep: async () => {}, engine: primary, storage: memoryStorage(), workers: 3,
+    createEngine: async () => { const e = slowEngine(9); e.analyse = async () => { throw new Error('boom'); }; e.terminate = () => { e.terminated = true; }; makers.push(e); return e; },
+  });
+  await assert.rejects(adapter.run({ site: 'chesscom', username: ME, limit: 5 }, () => {}), { code: 'engine' });
+  assert.ok(makers.every((e) => e.terminated));
+});
+
+test('a worker that will not start only makes the pool smaller', async () => {
+  const adapter = new RealAdapter({
+    fetch: chesscomFetch([]), sleep: async () => {}, engine: slowEngine(1), storage: memoryStorage(), workers: 3,
+    createEngine: async () => { throw new Error('no worker'); },
+  });
+  const summary = await adapter.run({ site: 'chesscom', username: ME, limit: 3 }, () => {});
+  assert.equal(summary.games, 3);
+});
+
+test('calibrate accounts for the pool: the same timing, shared by the workers', async () => {
+  let t = 0;
+  const engine = { async analyse() { t += 40; return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1 }; } };
+  const one = await new RealAdapter({ engine, timer: () => t, storage: null }).calibrate({});
+  const four = await new RealAdapter({ engine, timer: () => t, storage: null, workers: 4 }).calibrate({});
+  assert.equal(four.msPerGame, one.msPerGame / 4);
 });
