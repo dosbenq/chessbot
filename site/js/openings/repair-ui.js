@@ -8,8 +8,8 @@ import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { EvalBar } from '../puzzles/evalbar.js';
 import { spellLine, parseUci } from '../replay/session.js';
-import { findRepairs, spotFor, walkOf, sameMove, prepareSteps, pathText, MIN_FAMILY_GAMES } from './repair.js';
-import { analyseSpot, povText } from './repair-engine.js';
+import { findRepairs, spotFor, walkOf, sameMove, prepareSteps, pathText, MIN_FAMILY_GAMES, MIN_REPEATS } from './repair.js';
+import { analyseSpot, povText, judgeMove, plainReason } from './repair-engine.js';
 import { createExplore } from './explore.js';
 import { createPrepare, speech } from './prepare.js';
 import { NODES } from './lines.js';
@@ -96,7 +96,7 @@ export function mountRepair(ctx) {
   // ------------------------------------------------------------ the engine's view of a position
 
   const savedView = (s) => ({
-    state: 'saved', best: s.best, line: s.saved.bestLine.length ? s.saved.bestLine : [s.best], reason: s.saved.reason, weak: false, same: false,
+    state: 'saved', best: s.best, line: s.saved.bestLine.length ? s.saved.bestLine : [s.best], reason: plainReason(s.saved.reason), weak: false, same: false,
     accept: [s.best], bestText: s.saved.bestPawns === null ? null : povText(s.saved.bestPawns * 100, null),
     playedText: s.saved.playedPawns === null ? null : povText(s.saved.playedPawns * 100, null),
     bestPawns: s.saved.bestPawns, playedPawns: s.saved.playedPawns,
@@ -206,8 +206,8 @@ export function mountRepair(ctx) {
         <dl class="rp-evals">
           <div><dt><span class="t-mono">${esc(s.playedSan)}</span> <small>you play</small></dt><dd class="t-mono is-bad">${esc(a.playedText || '\u2014')}</dd></div>
           <div><dt><span class="t-mono">${esc(betterSan)}</span> <small>engine's choice</small></dt><dd class="t-mono is-good">${esc(a.bestText || '\u2014')}</dd></div></dl>
-        <p class="op-status t-caption">${a.state === 'ready' ? `Evaluations for you, searched in your browser at ${NODES.toLocaleString('en-US')} nodes.` : 'Evaluations for you, from the analysis saved with your games. The engine is not available here.'}</p>`;
-    const weak = !a.same && a.weak ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(s.playedSan)}</span> and <span class="t-mono">${esc(betterSan)}</span>${a.drop >= 0.005 ? ` (${Math.round(a.drop * 100)} points of expected score)` : ''}, so treat the earlier flag with care.</p>` : '';
+        <p class="op-status t-caption">${a.state === 'ready' ? `Evaluations from ${COLOR[s.color]}'s side (yours), searched in your browser at ${NODES.toLocaleString('en-US')} nodes.` : `Evaluations from ${COLOR[s.color]}'s side (yours), from the analysis saved with your games. The engine is not available here.`}</p>`;
+    const weak = !a.same && a.weak ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(s.playedSan)}</span> and <span class="t-mono">${esc(betterSan)}</span>${a.drop >= 0.005 ? ` (about ${Math.round(a.drop * 100)}% of your winning chances)` : ''}, so treat the earlier flag with care.</p>` : '';
     return `${rows}${weak}${a.reason ? `<p class="op-text op-reason">${esc(a.reason)}</p>` : ''}`;
   }
 
@@ -305,6 +305,7 @@ export function mountRepair(ctx) {
 
   function askFix() {
     D.fix = true;
+    D.hints = 0;
     D.busy = false;
     main.innerHTML = drillHtml();
     marks.clear({ fade: false });
@@ -324,22 +325,30 @@ export function mountRepair(ctx) {
       const want = D.walk[D.i];
       if (sameMove(uci, want.uci)) {
         D.i += 1;
+        D.hints = 0;
         removeBadge();
         say('');
         advance();
         return;
       }
       badge(m.to, false);
-      say('That is not the move you usually play here. Take another look, or ask for a hint.', 'bad');
+      say('This drill follows the line you usually play, so that move does not fit here. Try your usual move, or ask for a hint.', 'bad');
       later(() => { if (D !== mine) return; board.undo(); removeBadge(); board.setMovableColor(spot.color); D.busy = false; }, 650);
       return;
     }
     const a = await view(spot);
     if (D !== mine) return;
-    const ok = a.accept.some((u) => sameMove(u, uci));
-    if (ok) {
+    let judged = { ok: a.accept.some((u) => sameMove(u, uci)), also: false };
+    if (judged.ok) judged.also = !sameMove(uci, a.best || spot.best);
+    else {
+      let engine = null;
+      try { engine = await getEngine(); } catch { engine = null; }
+      try { judged = await judgeMove(engine, spot, a, uci); } catch { judged = { ok: false, also: false }; }
+      if (D !== mine) return;
+    }
+    if (judged.ok) {
       badge(m.to, true);
-      finishDrill({ move: m, answer: uci });
+      finishDrill({ move: m, answer: uci, also: judged.also });
       return;
     }
     D.mistakes += 1;
@@ -390,9 +399,11 @@ export function mountRepair(ctx) {
   }
 
   /** The better move is on the board (found, or shown): record it, say why, and open the free board. */
-  async function finishDrill({ move, answer, shown = false }) {
+  async function finishDrill({ move, answer, shown = false, also = false }) {
     const mine = D;
-    const first = !shown && D.mistakes === 0;
+    const hinted = Boolean(D.usedHint);
+    const D0miss = D.mistakes;
+    const first = !shown && D.mistakes === 0 && !hinted;
     memory = review(memory, spot.key, first, today());
     save(storage, memory);
     renderList();
@@ -403,14 +414,16 @@ export function mountRepair(ctx) {
     const a = await view(spot);
     if (mine.token !== epoch) return;
     const san = move.san;
+    const bestSan = a.best ? (spellLine(spot.fen, [a.best])[0]?.san || spot.bestSan) : spot.bestSan;
     const next = queue(spots.map((s) => s.key), memory, today(), { after: spot.key }).map((k) => spots.find((s) => s.key === k))[0];
     const others = spots.length > 1 && next && next !== spot;
     main.innerHTML = `<div class="rp-result ${shown ? 'is-shown' : first ? 'is-right' : 'is-late'}">
       <p class="t-overline op-over">${COLOR[spot.color]} \u00b7 ${esc(spot.openingName)}</p>
       <h2 class="op-name-h rp-verdict-h">${shown ? `The move is ${esc(san)}` : first ? `Yes: ${esc(san)}` : `Found it: ${esc(san)}`}</h2>
-      <p class="op-text">${shown ? 'Shown, so it comes back later today.' : first ? `First time right. Next drill ${esc(whenText(memory, spot.key, today()))}.` : 'Found after a miss, so it comes back later today.'}</p>
+      <p class="op-text">${shown ? 'Shown, so it comes back later today.' : first ? `First time right. Next drill ${esc(whenText(memory, spot.key, today()))}.` : `${hinted && D0miss === 0 ? 'Found with a hint' : 'Found after a miss'}, so it comes back later today.`}</p>
+      ${also && !shown ? `<p class="op-text">Also good: the engine slightly prefers <span class="t-mono">${esc(bestSan)}</span>.</p>` : ''}
       ${a.reason ? `<p class="op-text op-reason">${esc(a.reason)}</p>` : ''}
-      ${a.bestText ? `<p class="op-text">The engine has ${esc(san)} at <span class="t-mono">${esc(a.bestText)}</span> for you, ${esc(spot.playedSan)} at <span class="t-mono">${esc(a.playedText || '\u2014')}</span>.</p>` : ''}
+      ${a.bestText ? `<p class="op-text">For ${COLOR[spot.color]}, the engine has ${esc(bestSan)} at <span class="t-mono">${esc(a.bestText)}</span> and ${esc(spot.playedSan)} at <span class="t-mono">${esc(a.playedText || '\u2014')}</span>. The numbers beside the board are from White's side.</p>` : ''}
       <div class="op-actions">
         ${others ? `<button type="button" class="btn btn--primary" data-r="next" data-id="${esc(next.id)}">Next position</button>` : '<button type="button" class="btn btn--primary" data-r="drill">Drill it again</button>'}
         ${others ? '<button type="button" class="btn" data-r="drill">Drill it again</button>' : ''}
@@ -467,11 +480,49 @@ export function mountRepair(ctx) {
 
   // ------------------------------------------------------------ opening a repair
 
+  /** The opening family an address names (its id, or the id of one of its variations), or null. */
+  function familyNamed(id) {
+    for (const color of ['white', 'black']) {
+      const f = rep[color].families.find((x) => x.id === id || id.startsWith(`${x.id}--`));
+      if (f) return { name: f.name, color, games: f.games };
+    }
+    return null;
+  }
+
+  function setNote(text) {
+    let n = $('#rp-note');
+    if (!n) {
+      n = document.createElement('p');
+      n.id = 'rp-note';
+      n.className = 'op-status';
+      n.setAttribute('role', 'status');
+      $('#rp-lead').after(n);
+    }
+    n.textContent = text || '';
+    n.hidden = !text;
+  }
+
   function open(id, { focus = false } = {}) {
-    const s = spotFor(spots, id) || spots[0] || null;
+    // Only a bare ?repair opens the opening that costs most; an address that matches nothing says so and stays.
+    const s = id ? spotFor(spots, id) : (spots[0] || null);
     root.hidden = false;
     spot = s;
+    setNote('');
     renderList();
+    if (!s && id) {
+      const fam = familyNamed(id);
+      ensureBoard();
+      reset();
+      mode = 'list';
+      const why = fam
+        ? `Not enough games yet to repair ${fam.name} as ${COLOR[fam.color]}: it needs ${MIN_FAMILY_GAMES} games in the opening, with ${MIN_REPEATS} of them going wrong at the same move.${fam.games < MIN_FAMILY_GAMES ? ` You have ${plural(fam.games, 'game')} in it.` : ''}`
+        : 'There is no opening to repair at this address. Pick one from the list.';
+      setNote(why);
+      main.innerHTML = `<p class="op-text">${esc(why)}</p>`;
+      board.setPosition(START, { animate: false });
+      caption('');
+      return null;
+    }
     if (!s) {
       ensureBoard();
       reset();

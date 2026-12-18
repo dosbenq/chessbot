@@ -155,6 +155,25 @@ export function spotFor(spots, id) {
 /** A move within this many centipawns of the best one is as good (the engine's own numbers at the node limit). */
 export const TOLERANCE_CP = 25;
 
+/** A move within this many centipawns of the best one is accepted in the drill: sound opening moves are often within a few tenths. */
+export const ACCEPT_CP = 50;
+
+/** A score {score, mate} from the mover's side as one number (mates count as huge, shorter mates more). */
+export const scoreNumber = (s) => {
+  if (!s) return 0;
+  if (s.mate !== null && s.mate !== undefined) return s.mate > 0 ? 100000 - s.mate : -100000 + Math.abs(s.mate);
+  return s.score ?? s.cp ?? 0;
+};
+
+/** Centipawns ``other`` is worse than ``best`` (both {score|cp, mate} from the same side); 0 when not worse. */
+export const loss = (best, other) => Math.max(0, scoreNumber(best) - scoreNumber(other));
+
+/** Is ``other`` as good as ``best`` for the drill: within ``tolerance`` centipawns, and a winning mate stays a winning mate? */
+export function isAsGood(best, other, tolerance = ACCEPT_CP) {
+  if (best && best.mate !== null && best.mate !== undefined && best.mate > 0) return Boolean(other && other.mate !== null && other.mate !== undefined && other.mate > 0);
+  return loss(best, other) <= tolerance;
+}
+
 /**
  * The UCI moves that answer a repair position: the engine's best, and any other of its top lines that scores
  * within ``tolerance`` of it (mate for mate), except the move the player usually plays, unless it is the best.

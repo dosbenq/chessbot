@@ -4,7 +4,7 @@
 // (Stockfish, see ../engine/stockfish.js); without ``lines`` it gives the one line it has.
 
 import { explainMove, NODES } from './lines.js';
-import { acceptableMoves } from './repair.js';
+import { acceptableMoves, isAsGood, ACCEPT_CP } from './repair.js';
 import { whiteScore, terminalScore } from '../puzzles/evalbar.js';
 import { spellLine } from '../replay/session.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
@@ -40,6 +40,44 @@ export function povText(cp, mate) {
   return `${t > 0 ? '+' : '\u2212'}${(Math.abs(t) / 10).toFixed(1)}`;
 }
 
+const share = (x) => `${Math.round(Number(x) * 100)}%`;
+/** The gap finder's wording about "expected score" as plain words for the repair screens: chances, in percent. */
+export function plainReason(text) {
+  if (!text) return text;
+  return String(text)
+    .replace(/cost (\d+(?:\.\d+)?) of the expected score/g, (_, x) => `cost you about ${share(x)} of your winning chances`)
+    .replace(/took the expected score from (\d+(?:\.\d+)?)( \(winning\))? to (\d+(?:\.\d+)?)/g, (_, a, w, b) => `took your winning chances from ${share(a)} to ${share(b)}`)
+    .replace(/expected score/g, 'winning chances');
+}
+
+/**
+ * What ``uci`` is worth to the side that plays it from ``fen``: {cp, mate} for ``color``, from a one-move-deeper search
+ * (the position after the move, negated).
+ */
+export async function scoreMove(engine, fen, uci, color, nodes = NODES) {
+  const c = new Chess(fen);
+  c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  const after = await lookAt(engine, c.fen(), { nodes, multipv: 1 });
+  // After the move it is the other side's turn: negate for the player.
+  if (after.over) return { cp: after.over.winner ? (after.over.winner === color ? 100000 : -100000) : 0, mate: null };
+  const l = after.lines[0];
+  return { cp: l.score === null ? null : -l.score, mate: l.mate === null ? null : -l.mate };
+}
+
+/**
+ * Is ``uci`` a sound answer at a repair position? It is when the analysis already accepts it, or when it scores within
+ * ACCEPT_CP of the best move (a move outside the top lines is searched on its own). The usual (bad) move never counts
+ * unless it is the best. {ok, also, bestSan?}: ``also`` is set for a sound move that is not the engine's first choice.
+ */
+export async function judgeMove(engine, spot, a, uci, { nodes = NODES } = {}) {
+  if (a.accept.some((u) => u === uci || (u.length >= 4 && uci.length >= 4 && u.slice(0, 4) === uci.slice(0, 4)))) return { ok: true, also: uci.slice(0, 4) !== (a.best || '').slice(0, 4) };
+  if (!engine || a.state !== 'ready' || uci.slice(0, 4) === spot.played.slice(0, 4)) return { ok: false, also: false };
+  const mine = { score: a.bestScore.cp, mate: a.bestScore.mate };
+  const s = await scoreMove(engine, spot.fen, uci, spot.color, nodes);
+  const ok = isAsGood(mine, { score: s.cp, mate: s.mate }, ACCEPT_CP);
+  return { ok, also: ok, score: s };
+}
+
 /**
  * The engine's view of a repair position: the best move and line, the player's usual move scored, the reason it costs
  * (from the checked facts of ../gaps, as on the report), and the moves that count as right.
@@ -49,34 +87,27 @@ export async function analyseSpot(engine, spot, { nodes = NODES } = {}) {
   const top = await lookAt(engine, spot.fen, { nodes, multipv: LINES });
   if (!top.lines.length) return null;
   const best = top.lines[0];
-  let playedScore;
   const hit = top.lines.find((l) => l.uci === spot.played);
-  if (hit) playedScore = { cp: hit.score, mate: hit.mate };
-  else {
-    const c = new Chess(spot.fen);
-    c.move({ from: spot.played.slice(0, 2), to: spot.played.slice(2, 4), promotion: spot.played[4] });
-    const after = await lookAt(engine, c.fen(), { nodes, multipv: 1 });
-    // After the move it is the other side's turn: negate for the player.
-    if (after.over) playedScore = { cp: after.over.winner ? (after.over.winner === spot.color ? 100000 : -100000) : 0, mate: null };
-    else playedScore = { cp: after.lines[0].score === null ? null : -after.lines[0].score, mate: after.lines[0].mate === null ? null : -after.lines[0].mate };
-  }
+  const playedScore = hit ? { cp: hit.score, mate: hit.mate } : await scoreMove(engine, spot.fen, spot.played, spot.color, nodes);
   const same = best.uci === spot.played;
   let why = null;
   if (!same) {
     why = await explainMove(engine, { fen: spot.fen, played: spot.played, san: spot.playedSan, ply: spot.ply, moveNumber: spot.moveNumber }, { nodes });
   }
+  const agrees = Boolean(why && why.best === best.uci);
   return {
     state: 'ready',
     best: best.uci,
-    line: why && why.line && why.line.length ? why.line : best.pv.slice(0, LINE_SHOWN),
+    // The line and the reason begin with the multipv best move: when the reason's own search chose another, show the multipv line.
+    line: agrees && why.line && why.line.length ? why.line : best.pv.slice(0, LINE_SHOWN),
     lines: top.lines,
-    reason: why ? why.reason : null,
+    reason: agrees ? plainReason(why.reason) : null,
     weak: Boolean(why && why.weak),
     same,
     drop: why ? why.drop : 0,
     bestScore: { cp: best.score, mate: best.mate },
     playedScore,
-    accept: acceptableMoves(top.lines, { played: spot.played }),
+    accept: acceptableMoves(top.lines, { played: spot.played, tolerance: ACCEPT_CP }),
   };
 }
 

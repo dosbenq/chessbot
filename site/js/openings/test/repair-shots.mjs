@@ -168,6 +168,42 @@ for (const theme of ['light', 'dark']) {
       assert.match(page.url(), /repair=black-italian-game/);
       await shot('5-black');
 
+      // 6b. An address that has no repair says so and stays; a bare ?repair still opens the costliest.
+      await page.goto(`${server.url}openings.html?theme=${theme}&repair=white-sicilian-defense`);
+      await page.waitForSelector('#rp-note:not([hidden])');
+      assert.match(await page.locator('#rp-note').innerText(), /Not enough games yet to repair Sicilian Defense as White/);
+      assert.match(page.url(), /repair=white-sicilian-defense/);
+      await page.goto(`${server.url}openings.html?theme=${theme}&repair=nonsense`);
+      await page.waitForSelector('#rp-note:not([hidden])');
+      assert.match(page.url(), /repair=nonsense/);
+      assert.equal(await page.locator('#rp-panel h2').count(), 0, 'no other opening is opened for an unknown address');
+
+      // 6c. Sound moves are accepted, and a hint on the fix means the position comes back today.
+      await page.goto(`${server.url}openings.html?theme=${theme}&repair=white-italian-game`);
+      await page.waitForSelector('#rp-panel .op-name-h');
+      await settled();
+      await page.click('[data-r=drill]');
+      await page.waitForTimeout(300);
+      await page.click('[data-r=hint]');
+      await page.click('[data-r=hint]');
+      await play('e2', 'e4'); await page.waitForTimeout(900);
+      await page.click('[data-r=hint]');
+      assert.match(await page.locator('#rp-status').innerText(), /^Look at your/, 'the hint starts again for the next move');
+      await play('g1', 'f3'); await page.waitForTimeout(900);
+      await play('f1', 'c4'); await page.waitForTimeout(900);
+      await page.click('[data-r=hint]');
+      assert.match(await page.locator('#rp-status').innerText(), /^Look at your/, 'and again for the fix');
+      await page.click('[data-r=hint]');
+      await play('d2', 'd3');
+      await page.waitForSelector('.rp-badge.is-ok', { timeout: 60000 });
+      await page.waitForSelector('.rp-lines');
+      const result = await page.locator('#rp-panel').innerText();
+      assert.match(result, /Found it: d3/);
+      assert.match(result, /Found with a hint/);
+      assert.match(result, /Also good/);
+      assert.match(result, /numbers beside the board are from White's side/);
+      await settled();
+
       // 7. The repertoire view links here, and back.
       await page.click('#views [data-view=repertoire]');
       await page.waitForSelector('#repertoire-view:not([hidden])');

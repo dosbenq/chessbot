@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { buildRepertoire, gamesFromStored } from '../repertoire.js';
+import { ACCEPT_CP, isAsGood, loss } from '../repair.js';
+import { plainReason } from '../repair-engine.js';
 import { findRepairs, spotFor, pathTo, acceptableMoves, walkOf, deviations, prepareSteps, pathText, isLeak, fenKey, sameMove } from '../repair.js';
-import { lookAt, analyseSpot, lineLabels, povText } from '../repair-engine.js';
+import { lookAt, analyseSpot, judgeMove, lineLabels, povText } from '../repair-engine.js';
 import { sampleGames } from '../sample.js';
 
 // A stored game from SAN moves; ``leaks`` maps a ply to the move the engine would rather have seen.
@@ -175,7 +177,7 @@ test('lookAt gives White-side scores; a finished game needs no search', async ()
 test('analyseSpot scores the usual move and lists the moves that count', async () => {
   const [s] = findRepairs(rep());
   const eng = fakeEngine((fen) => (fen === s.fen
-    ? [{ pv: ['b1c3', 'g8f6', 'e1g1'], score: 60 }, { pv: ['d2d4', 'c5d4'], score: 50 }, { pv: ['a2a3'], score: 10 }]
+    ? [{ pv: ['b1c3', 'g8f6', 'e1g1'], score: 60 }, { pv: ['d2d4', 'c5d4'], score: 50 }, { pv: ['a2a3'], score: 5 }]
     : [{ pv: ['g8f6'], score: 40 }]));
   const r = await analyseSpot(eng, s);
   assert.equal(r.state, 'ready');
@@ -193,4 +195,43 @@ test('analyseSpot scores the usual move and lists the moves that count', async (
 test('lineLabels numbers a line from the position', () => {
   const l = lineLabels('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', ['e7e5', 'g1f3', 'b8c6']);
   assert.deepEqual(l.map((x) => x.label), ['1...e5', '2.Nf3', 'Nc6']);
+});
+
+test('a sound move a little behind the best is accepted; a real mistake and a lost mate are not', () => {
+  assert.equal(ACCEPT_CP, 50);
+  assert.ok(isAsGood({ score: 40, mate: null }, { score: 10, mate: null }), 'O-O at +0.1 against c3 at +0.4');
+  assert.ok(isAsGood({ score: 40, mate: null }, { score: -5, mate: null }));
+  assert.ok(!isAsGood({ score: 40, mate: null }, { score: -350, mate: null }), 'Bxf7+ at -3.5 is a miss');
+  assert.ok(isAsGood({ score: null, mate: 3 }, { score: null, mate: 7 }));
+  assert.ok(!isAsGood({ score: null, mate: 3 }, { score: 900, mate: null }));
+  assert.equal(loss({ score: 10, mate: null }, { score: 40, mate: null }), 0);
+  assert.equal(loss({ score: 40 }, { cp: -10 }), 50);
+});
+
+test('the gap finder wording about expected score becomes plain words', () => {
+  assert.equal(plainReason('Nxe4 on move 4 cost 0.18 of the expected score.'), 'Nxe4 on move 4 cost you about 18% of your winning chances.');
+  assert.equal(plainReason('Qh5 took the expected score from 0.62 (winning) to 0.40.'), 'Qh5 took your winning chances from 62% to 40%.');
+  assert.equal(plainReason(null), null);
+  assert.equal(plainReason('The bishop was left en prise.'), 'The bishop was left en prise.');
+});
+
+test('judgeMove: a move outside the top lines is searched on its own', async () => {
+  const [s] = findRepairs(rep());
+  const mk = (after) => fakeEngine((fen) => (fen === s.fen ? [{ pv: ['b1c3'], score: 60 }, { pv: ['d2d4'], score: 55 }] : [{ pv: ['g8f6'], score: after }]));
+  const a = await analyseSpot(mk(40), s);
+  const sound = new Chess(s.fen).moves({ verbose: true }).find((m) => m.san === 'a3');
+  const uci = sound.from + sound.to;
+  // after the move the other side is at +30 for itself: -30 for the player, 90 behind: a miss
+  assert.equal((await judgeMove(mk(30), s, a, uci)).ok, false);
+  // the other side at -20 for itself: +20 for the player, 40 behind: sound
+  const j = await judgeMove(mk(-20), s, a, uci);
+  assert.deepEqual([j.ok, j.also], [true, true]);
+  assert.deepEqual(await judgeMove(mk(-20), s, a, 'b1c3'), { ok: true, also: false });
+  assert.equal((await judgeMove(mk(-200), s, a, s.played)).ok, false, 'the usual move never counts');
+});
+
+test('the line and reason begin with the multipv best move', async () => {
+  const [s] = findRepairs(rep());
+  const r = await analyseSpot(fakeEngine((fen) => (fen === s.fen ? [{ pv: ['b1c3', 'g8f6'], score: 60 }] : [{ pv: ['g8f6'], score: 40 }])), s);
+  assert.equal(r.line[0], r.best);
 });

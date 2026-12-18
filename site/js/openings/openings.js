@@ -503,7 +503,7 @@ document.addEventListener('keydown', (e) => {
 $('#views').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-view]');
   if (!b || b.dataset.view === view0) return;
-  showView(b.dataset.view, b.dataset.view === 'repair' && sel ? sel.id : null);
+  showView(b.dataset.view, b.dataset.view === 'repair' && sel && repair.spotFor(sel.id) ? sel.id : null);
 });
 
 window.addEventListener('hashchange', () => {
