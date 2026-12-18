@@ -3,6 +3,8 @@
 // The start page writes the finished analysis to localStorage under
 // ``gapfinder.results.v1`` (see the contract in issue #230):
 //   { version: 1, savedAt, report: <shape of SAMPLE>, games: [...] }
+// The report page does not read ``norms`` (there are no band figures to show, #287)
+// and works out the band from ``player.rating`` itself (bandFor in data.js).
 // Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so
 // every failure falls back to the sample report and says why in ``reason``.
 
@@ -17,17 +19,13 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /** The first thing wrong with a stored report, or null when it is usable. */
 export function problemWith(report) {
   if (!isObj(report)) return 'no report';
-  const { player, games, engine, gaps, norms, positions } = report;
-  if (!isObj(player) || typeof player.username !== 'string' || !isNum(player.band) || !isNum(player.nextBand)) return 'player';
+  const { player, games, engine, gaps, positions } = report;
+  if (!isObj(player) || typeof player.username !== 'string' || !(player.band === null || isNum(player.band)) || !(player.nextBand === null || isNum(player.nextBand))) return 'player';
   if (!isObj(games) || !isNum(games.analysed) || games.analysed < 1) return 'games';
   if (!isObj(engine) || !isNum(engine.nodes) || !isNum(engine.threshold)) return 'engine';
   if (!isObj(gaps) || !Object.keys(gaps).some((t) => GAPS[t])) return 'gaps';
   for (const t of Object.keys(gaps)) {
     if (GAPS[t] && !(isObj(gaps[t]) && isNum(gaps[t].measured) && isNum(gaps[t].games))) return `gap ${t}`;
-  }
-  if (!isObj(norms) || !isObj(norms[player.band]) || !isObj(norms[player.nextBand])) return 'norms';
-  for (const t of Object.keys(gaps)) {
-    if (GAPS[t] && !(isNum(norms[player.band][t]) && isNum(norms[player.nextBand][t]))) return `norms ${t}`;
   }
   if (!Array.isArray(positions)) return 'positions';
   for (const p of positions) {
