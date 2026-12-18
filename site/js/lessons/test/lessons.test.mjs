@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { LESSONS, findLesson, nextLesson } from '../catalog.js';
-import { compile, lineOf, lessonProblems, markProblems, reaches, formatLine } from '../model.js';
+import { compile, lineOf, lessonProblems, markProblems, reaches, formatLine, between, withoutStep } from '../model.js';
 import { green, red, ring } from '../marks.js';
 import { pieces, sentences, moodFor } from '../coach.js';
 import { Progress, memoryStorage, parse, PROGRESS_KEY } from '../progress.js';
@@ -150,4 +150,76 @@ test('progress: saved under gapfinder.lessons.v1, forgets lessons that no longer
   q.complete('caro-kann');
   assert.equal(q.isDone('caro-kann'), true);
   assert.equal(new Progress(null, ids).saved, false);
+});
+
+test('an arrow may not cross a piece, unless the mark says it does on purpose', () => {
+  const start = new Chess().fen();
+  assert.deepEqual(between('a1', 'a4'), ['a2', 'a3']);
+  assert.deepEqual(between('c1', 'f4'), ['d2', 'e3']);
+  assert.deepEqual(between('g1', 'f3'), []);
+  // The queen on d8 cannot "go" to b6 through the pawn on c7, and the bishop on f8 not through e7.
+  assert.match(markProblems(start, [red('d8', 'b6', 'b')])[0], /crosses the piece on c7/);
+  assert.match(markProblems(start, [green('f1', 'a6', 'w')])[0], /crosses the piece on e2/);
+  assert.match(markProblems(start, [green('e2', 'e4', 'w')]).length ? 'x' : 'no problem', /no problem/);
+  assert.match(markProblems(start, [green('a1', 'a4', 'w')])[0], /crosses the piece on a2/);
+  assert.deepEqual(markProblems(start, [green('f1', 'a6', 'w', { through: true })]), []);
+  // A knight jumps; an arrow that ends on a piece is fine.
+  assert.deepEqual(markProblems(start, [green('b1', 'c3', 'w'), green('d1', 'd2', 'w')]), []);
+});
+
+test('a lesson that draws an arrow across a piece is reported', () => {
+  const bad = { id: 'z', side: 'white', steps: [{ moves: ['d4', 'd5'], say: 'hi', marks: [red('d8', 'b6', 'b')] }] };
+  assert.match(lessonProblems(bad)[0], /crosses the piece on c7/);
+});
+
+test('side lines: legal moves, marks that fit the position they end on, and the lesson is left as it was', () => {
+  let n = 0;
+  for (const l of LESSONS) {
+    const plan = compile(l);
+    l.steps.forEach((s, i) => {
+      (s.previews || []).forEach((pv, k) => {
+        n += 1;
+        const cp = plan.steps[i].previews[k];
+        assert.equal(cp.from.fen, plan.steps[i].after.fen);
+        assert.notEqual(cp.at.fen, cp.from.fen);
+        assert.equal(cp.moves.length, pv.moves.length);
+        assert.deepEqual(markProblems(cp.at.fen, pv.marks), [], `${l.id} step ${i + 1} preview ${k + 1}`);
+      });
+    });
+  }
+  assert.ok(n >= 8, `only ${n} side lines`);
+});
+
+test('the common replies are shown on the board: the lessons that name replies carry a side line for them', () => {
+  const has = (id, step, label) => findLesson(id).steps[step - 1].previews?.some((p) => p.label.includes(label));
+  assert.ok(has('italian-game', 5, '2...d6'));
+  assert.ok(has('english-opening', 7, '3...d6'));
+  assert.ok(has('english-opening', 7, '3...e4'));
+  assert.ok(has('queens-gambit', 5, '2...dxc4'));
+  assert.ok(has('queens-gambit', 5, '2...c6'));
+  assert.ok(has('caro-kann', 6, '3.e5'));
+  assert.ok(has('caro-kann', 6, '3.exd5'));
+  assert.ok(has('london-system', 7, '3...c5'));
+  assert.ok(has('london-system', 7, 'Qb6'));
+  // The product owner's example: after 2...d6 the red arrow ends on the pawn that shuts the f8 bishop in.
+  const d6 = findLesson('italian-game').steps[4].previews[0];
+  assert.ok(d6.marks.some((m) => m.color === 'red' && m.from === 'f8' && m.to === 'd6'));
+  const cp = compile(findLesson('italian-game')).steps[4].previews[0];
+  assert.equal(new Chess(cp.at.fen).get('d6').type, 'p');
+});
+
+test('a side line is a legal line: an illegal one is reported', () => {
+  const lesson = { id: 'q', side: 'white', steps: [{ moves: ['e4'], say: 'x', previews: [{ label: 'l', say: 's', moves: ['Qh5'], marks: [] }] }] };
+  assert.throws(() => compile(lesson), /illegal preview move Qh5/);
+});
+
+test('?step= is dropped from an address, with or without other parts', () => {
+  assert.equal(withoutStep('?step=13'), '');
+  assert.equal(withoutStep('?theme=dark&step=13'), '?theme=dark');
+  assert.equal(withoutStep('?step=13&theme=dark'), '?theme=dark');
+  assert.equal(withoutStep(''), '');
+});
+
+test('the lesson text spells Defense one way', () => {
+  for (const l of LESSONS) assert.ok(!JSON.stringify(l).includes('Defence'), l.id);
 });

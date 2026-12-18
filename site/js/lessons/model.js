@@ -5,6 +5,8 @@
 //   {moves: ['e4', 'e5'],   // SAN played, in order, to arrive at the step
 //    say: '...',            // what the coach says
 //    marks: [...],          // arrows and rings drawn on the position shown (see marks.js)
+//    previews: [{label, moves: ['d6'], say, marks}],  // optional: a side line the player may look at
+//                           // and then leave ("back to the lesson"); played from the position after the step
 //    ask: {                 // optional: the player makes a move
 //      answers: [{san, say, alt?}],   // the first is the lesson's move; `alt` ones are also fine
 //      nudge, nudges: {san: text},    // for any other move (a text per move overrides)
@@ -68,7 +70,18 @@ export function compile(lesson) {
       sans.push(m.san);
       after = { fen: chess.fen(), last: [m.from, m.to] };
     }
-    return { index, moves, before, after, line, arrived, lineAfter: formatLine(sans), answers, turn: new Chess(before.fen).turn() };
+    const previews = (s.previews || []).map((pv, k) => {
+      const side = new Chess(after.fen);
+      let lastMove = after.last;
+      const played = (pv.moves || []).map((san) => {
+        let m;
+        try { m = side.move(san); } catch { throw new Error(`illegal preview move ${san} (${where}, preview ${k + 1})`); }
+        lastMove = [m.from, m.to];
+        return { san: m.san, from: m.from, to: m.to, promotion: m.promotion };
+      });
+      return { index: k, label: pv.label, moves: played, from: after, at: { fen: side.fen(), last: lastMove } };
+    });
+    return { index, moves, before, after, line, arrived, lineAfter: formatLine(sans), answers, previews, turn: new Chess(before.fen).turn() };
   });
   return { id: lesson.id, side: lesson.side, sans, steps };
 }
@@ -100,12 +113,26 @@ export function reaches(piece, from, to) {
   }
 }
 
+/** The squares strictly between two squares on one rank, file or diagonal (none for a knight's jump). */
+export function between(from, to) {
+  const a = coords(from);
+  const b = coords(to);
+  const sx = Math.sign(b.x - a.x);
+  const sy = Math.sign(b.y - a.y);
+  const straight = a.x === b.x || a.y === b.y || Math.abs(b.x - a.x) === Math.abs(b.y - a.y);
+  if (!straight) return [];
+  const out = [];
+  for (let x = a.x + sx, y = a.y + sy; x !== b.x || y !== b.y; x += sx, y += sy) out.push(`${FILES[x]}${y + 1}`);
+  return out;
+}
+
 const isSquare = (s) => typeof s === 'string' && /^[a-h][1-8]$/.test(s);
 
 /**
  * What is wrong with ``marks`` on the position ``fen``: a list of sentences (empty when all is well).
  * Every arrow must start on a piece of the side it describes and be a line that piece could move along;
- * a ring on a square holding a piece must hold one of its side.
+ * a ring on a square holding a piece must hold one of its side. A bishop, rook, queen (or a pawn going two squares)
+ * may not draw an arrow across another piece unless the mark says ``through: true``.
  */
 export function markProblems(fen, marks = []) {
   const chess = new Chess(fen);
@@ -125,6 +152,10 @@ export function markProblems(fen, marks = []) {
     if (!p) bad.push(`${label}: no piece on ${m.from}`);
     else if (p.color !== m.side) bad.push(`${label}: the piece on ${m.from} is not ${m.side === 'w' ? 'White' : 'Black'}'s`);
     else if (!reaches(p, m.from, m.to)) bad.push(`${label}: a ${p.type} cannot go that way`);
+    else if (p.type !== 'n' && !m.through) {
+      const blocker = between(m.from, m.to).find((sq) => chess.get(sq));
+      if (blocker) bad.push(`${label}: the arrow crosses the piece on ${blocker}`);
+    }
   }
   return bad;
 }
@@ -145,9 +176,33 @@ export function lessonProblems(lesson) {
       if (s.ask.answers?.some((a) => !a.say)) bad.push(`${where}: an answer with no text`);
       if (s.ask.answers?.[0]?.alt) bad.push(`${where}: the first answer is the lesson's own move`);
       for (const p of markProblems(cs.after.fen, s.ask.marks)) bad.push(`${where}, after the answer: ${p}`);
+      s.ask.answers?.forEach((a, j) => {
+        if (!a.marks) return;
+        // An answer's own marks are drawn on the position after that answer.
+        try {
+          const probe = new Chess(cs.before.fen);
+          probe.move(a.san);
+          for (const p of markProblems(probe.fen(), a.marks)) bad.push(`${where}, answer ${j + 1}: ${p}`);
+        } catch { /* an illegal answer is reported by compile */ }
+      });
       // The player's side is the side to move: a question is always about their own move.
       if (cs.turn !== (lesson.side === 'white' ? 'w' : 'b')) bad.push(`${where}: the question is not for ${lesson.side}`);
     }
+    // A side line shown on the board: legal moves (compile checked them) and marks that fit the position it ends on.
+    (s.previews || []).forEach((pv, k) => {
+      const w = `${where}, preview ${k + 1}`;
+      if (!pv.label) bad.push(`${w}: no label`);
+      if (!pv.say || typeof pv.say !== 'string') bad.push(`${w}: no text`);
+      if (!pv.moves?.length) bad.push(`${w}: no moves`);
+      if (!pv.marks?.length) bad.push(`${w}: nothing drawn`);
+      if (s.ask) bad.push(`${w}: a side line on a question step`);
+      for (const p of markProblems(cs.previews[k].at.fen, pv.marks)) bad.push(`${w}: ${p}`);
+    });
   });
   return bad;
+}
+
+/** The query string of an address without ``step=`` ("?a=1&step=3" gives "?a=1"; "?step=3" gives ""). */
+export function withoutStep(search) {
+  return search.replace(/([?&])step=\d+&?/, '$1').replace(/[?&]$/, '');
 }

@@ -205,13 +205,13 @@
 
 .ls-talk {
   display: grid;
-  grid-template-columns: var(--space-20) minmax(0, 1fr);
+  grid-template-columns: var(--space-24) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
 }
 
 /* The coach: a drawing in tokens, so it follows the light and dark themes. */
-.ls-avatar { width: var(--space-20); height: var(--space-20); }
+.ls-avatar { width: var(--space-24); height: var(--space-24); }
 .coach-avatar { display: block; width: 100%; height: 100%; }
 .coach-avatar .av-disc { fill: var(--accent-soft); }
 .coach-avatar .av-shoulders { fill: var(--ink-muted); }
@@ -243,6 +243,8 @@
   font-size: var(--text-md);
   line-height: var(--leading-md);
   text-wrap: pretty;
+  /* Room for the longest step, so the buttons below do not jump as the text changes. */
+  min-height: calc(var(--leading-md) * 9 + var(--space-4) * 2 + var(--border-width) * 2);
 }
 
 /* Its tail points at the coach. */
@@ -262,12 +264,17 @@
 .ls-layer { display: none; margin: 0; }
 .ls-layer.is-on { display: block; }
 
+/* Moves in the coach's words: the text face in a heavier weight, so "2...Nc6" reads as one word (the mono
+   face put a wide gap in every dot). */
 .san {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-size: 0.9375em;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
+
+/* The side lines of a step: buttons that show a common reply on the board, and the way back. */
+.ls-previews { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ls-previews[hidden] { display: none; }
 
 /* The coach speaks a sentence at a time. Opacity only; reduced motion shows it all at once. */
 .ls-layer.is-speaking .say {
@@ -372,7 +379,7 @@
   .ls-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .ls-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
   .ls-avatar { width: var(--space-12); height: var(--space-12); }
-  .ls-bubble { padding: var(--space-3) var(--space-4); }
+  .ls-bubble { padding: var(--space-3) var(--space-4); min-height: calc(var(--leading-md) * 7 + var(--space-3) * 2); }
   .ls-bubble::before { top: var(--space-4); }
   .ls-actions .btn { flex: 1 1 0; }
   .ls-actions .btn--primary { flex: 2 1 0; }

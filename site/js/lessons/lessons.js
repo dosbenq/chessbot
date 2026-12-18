@@ -8,7 +8,7 @@ import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { durationMs } from '../board/motion.js';
 import { LESSONS, findLesson, nextLesson } from './catalog.js';
-import { compile, formatLine } from './model.js';
+import { compile, formatLine, withoutStep } from './model.js';
 import { Progress, browserStorage } from './progress.js';
 import { createAvatar, moodFor, pieces, sentences } from './coach.js';
 
@@ -33,6 +33,8 @@ const S = {
   solved: new Map(), // step -> {idx, fen, last, san}: the questions answered
   token: 0, // bumped at every change of step, so late timers do nothing
   hint: 0,
+  pv: null, // the side line on show (an index into the step's previews), or null
+  skipped: false, // opened in the middle by an address with ?step=, and not yet walked from the start
   interacted: false, // nothing animates before the first click or key
   viaKey: false, // the last input was the keyboard, so focus may move
   board: null,
@@ -138,6 +140,7 @@ function buildBubble(lesson) {
   bubble.replaceChildren();
   lesson.steps.forEach((s, i) => {
     bubble.append(layer(`t${i}`, s.say));
+    (s.previews || []).forEach((pv, k) => bubble.append(layer(`p${i}.${k}`, pv.say)));
     if (!s.ask) return;
     s.ask.answers.forEach((a, j) => bubble.append(layer(`a${i}.${j}`, a.say)));
     bubble.append(layer(`n${i}`, s.ask.nudge));
@@ -170,6 +173,7 @@ function openLesson(lesson, { step = 0, focus = false } = {}) {
     if (st.answers) S.solved.set(k, { idx: 0, fen: st.after.fen, last: st.after.last, san: st.answers[0].san });
   }
   S.reached = step;
+  S.skipped = step > 0;
 
   $('.ls').dataset.view = 'lesson';
   $('#stage').hidden = false;
@@ -216,9 +220,12 @@ function arrive(i, dir = 'jump', { quiet = false } = {}) {
   S.i = i;
   S.reached = Math.max(S.reached, i);
   S.hint = 0;
+  S.pv = null;
   const asking = !!step.answers && !answered;
   const isLast = i === S.lesson.steps.length - 1;
-  if (isLast && progress.complete(S.lesson.id)) renderLibrary();
+  if (i === 0) S.skipped = false;
+  // A lesson opened at its last step by an address is not done until it has been walked from the start.
+  if (isLast && !S.skipped && progress.complete(S.lesson.id)) renderLibrary();
 
   const shown = answered ? `a${i}.${answered.idx}` : `t${i}`;
   const marks = answered
@@ -230,6 +237,7 @@ function arrive(i, dir = 'jump', { quiet = false } = {}) {
   S.board.setMovableColor('none');
   S.marks.clear({ fade: !quiet });
   updateControls();
+  renderPreviews();
 
   const finish = () => {
     S.marks.set(markList(marks));
@@ -256,12 +264,14 @@ function arrive(i, dir = 'jump', { quiet = false } = {}) {
 }
 
 /** The moves so far, in words: "1. e4 e5 2. Nf3". ``played`` is how many of the step's moves are on the board yet. */
-function updateLine(played = null) {
+function updateLine(played = null, sideLine = 0) {
   const step = S.plan.steps[S.i];
   const answered = S.solved.get(S.i);
   let sans = step.arrived;
   if (played !== null) sans = step.arrived.slice(0, step.arrived.length - step.moves.length + played);
   else if (answered) sans = [...step.arrived, answered.san];
+  // A side line on show: its moves (so far) follow the lesson's.
+  if (S.pv !== null) sans = [...sans, ...step.previews[S.pv].moves.slice(0, sideLine).map((m) => m.san)];
   $('#line-moves').textContent = sans.length ? formatLine(sans) : 'Starting position';
 }
 
@@ -303,6 +313,65 @@ function updateControls() {
   $('#keys-ask').textContent = asking ? ', and play your move on the board' : '';
 }
 
+// ------------------------------------------------------------------ side lines ("the common reply is ...")
+
+/** The buttons under the coach: one per side line of the step, and a way back to the lesson while one is on show. */
+function renderPreviews() {
+  const host = $('#previews');
+  host.replaceChildren();
+  const step = S.plan.steps[S.i];
+  const asking = !!step.answers && !S.solved.has(S.i);
+  const list = asking ? [] : step.previews;
+  host.hidden = !list.length;
+  list.forEach((pv, k) => {
+    if (S.pv === k) return;
+    const b = el('button', 'btn ls-pv', pv.label);
+    b.type = 'button';
+    b.dataset.preview = String(k);
+    b.addEventListener('click', () => showPreview(k));
+    host.append(b);
+  });
+  if (S.pv !== null) {
+    const b = el('button', 'btn btn--primary ls-pv-back', 'Back to the lesson');
+    b.type = 'button';
+    b.id = 'btn-lesson';
+    b.addEventListener('click', backToLesson);
+    host.prepend(b);
+  }
+}
+
+/** Play a side line on the board, with its own arrows and words. The lesson itself is left untouched. */
+function showPreview(k) {
+  S.interacted = true;
+  const i = S.i;
+  const step = S.plan.steps[i];
+  const pv = step.previews[k];
+  const spec = S.lesson.steps[i].previews[k];
+  const token = ++S.token;
+  S.pv = k;
+  speak(`p${i}.${k}`, { mood: moodFor({ marks: spec.marks }) });
+  S.marks.clear({ fade: true });
+  renderPreviews();
+  updateLine(null, 0);
+  let t = 0;
+  if (!samePlace(S.board.fen(), pv.from.fen)) {
+    S.board.setPosition(pv.from.fen, { animate: true, lastMove: pv.from.last });
+    t = beat(260);
+  }
+  pv.moves.forEach((m, n) => later(token, t + n * beat(GAP), () => { S.board.move(m.from, m.to, m.promotion); updateLine(null, n + 1); }));
+  later(token, t + (pv.moves.length - 1) * beat(GAP) + beat(220), () => {
+    S.marks.set(markList(spec.marks));
+    $('#btn-lesson')?.focus({ preventScroll: true });
+  });
+}
+
+/** Take the side line back: the board returns to the lesson's position and the lesson's own words and arrows. */
+function backToLesson() {
+  S.interacted = true;
+  if (S.pv === null) return;
+  arrive(S.i, 'back');
+}
+
 // ------------------------------------------------------------------ steps, answers
 
 function next() {
@@ -316,6 +385,7 @@ function next() {
 
 function back() {
   S.interacted = true;
+  if (S.pv !== null) { backToLesson(); return; }
   if (S.i > 0) arrive(S.i - 1, 'back');
 }
 
@@ -376,7 +446,9 @@ function show() {
 
 function go(id) {
   S.interacted = true;
-  history.pushState(null, '', id ? `#${id}` : location.pathname + location.search.replace(/[?&]step=\d+/, ''));
+  // `?step=` belongs to the lesson the address opened, so it goes whether we move on to a lesson or back to the library.
+  const search = withoutStep(location.search);
+  history.pushState(null, '', location.pathname + search + (id ? `#${id}` : ''));
   route({ focus: S.viaKey });
 }
 
