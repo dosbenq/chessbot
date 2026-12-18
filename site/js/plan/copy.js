@@ -10,16 +10,6 @@ import { GAPS, UNITS } from '../report/copy.js';
 
 export const PLAN_DAYS = 14;
 
-/**
- * The gap's figure as the report counts it: per 100 games, or per 100 games in
- * which the player was winning (UNITS in the report's copy). One wording for
- * both so the two pages never disagree.
- */
-export function compareLine(g, nextBand) {
-  const unit = UNITS[GAPS[g.type].unit];
-  return `${unit.yours(g.games, g.measured)}. Players at ${nextBand}: ${g.next} ${unit.theirs}.`;
-}
-
 /** The three exercise types, easiest first. ``level`` orders them. */
 export const KINDS = {
   replay: {
@@ -88,3 +78,32 @@ export const PHASES = {
 };
 
 export const PHASE_NOTE = 'A lost game counts towards the phase of its biggest single drop in expected score: the opening up to move 10, the endgame with six or fewer pieces besides kings and pawns, the middlegame between.';
+
+/** What to do about each gap, as the step's title. Imperative, about the board, never about a game. */
+export const ACTIONS = {
+  hung_piece: 'Stop leaving pieces undefended',
+  missed_tactic: 'Spot the forks, pins and short mates',
+  king_safety: 'Keep your king safe',
+  threw_away_win: 'Convert the positions you are winning',
+  opening_trouble: 'Get through the first twelve moves intact',
+  time_trouble: 'Choose quickly when the clock is low',
+};
+
+/** The course steps' titles. */
+export const COURSE_ACTIONS = {
+  openings: 'Learn the openings that cost you points',
+  middlegame: 'Work on what loses you middlegames',
+  endgames: 'Practise the endgames',
+  progress: 'Check your progress',
+};
+
+/** What the one button says, by the kind of exercise it opens. */
+export const OPEN_LABEL = {
+  replay: 'Find the move',
+  puzzles: 'Start the puzzles',
+  play: 'Play it out',
+  openings: 'Open the line',
+  middlegame: 'Open the lesson',
+  endgames: 'Open the lesson',
+  progress: 'Open',
+};

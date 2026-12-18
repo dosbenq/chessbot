@@ -8,7 +8,8 @@ import { Chess } from '../../../vendor/chess.js/chess.js';
 import { SAMPLE } from '../../report/sample.js';
 import { rankGaps } from '../../report/data.js';
 import { buildPlan, todaySession, tally, goalFor, isIsoDate, addDays, replayHref, puzzlesHref, playHref, sessionsForGap } from '../build.js';
-import { KINDS, RESCAN, compareLine } from '../copy.js';
+import { KINDS, RESCAN } from '../copy.js';
+import { GAPS, UNITS } from '../../report/copy.js';
 import { createProgress, memoryStorage, parse } from '../progress.js';
 
 const START = '2026-12-17';
@@ -199,7 +200,6 @@ test('ids that are not in the plan are refused', () => {
 test('the plan counts each gap as the report does: wins let slip per won position, not per game', () => {
   const [hung, , threw] = plan().gaps;
   assert.equal(threw.type, 'threw_away_win');
-  assert.equal(compareLine(threw, '1600'), 'Showed up in 9 of the 21 games in which you were winning. Players at 1600: 29 of 100 games in which they were winning.');
-  assert.match(compareLine(hung, '1600'), /^Showed up in 41 of your 100 games\. Players at 1600: 24 of 100 games\.$/);
-  assert.doesNotMatch(compareLine(threw, '1600'), /of your/);
+  assert.equal(UNITS[GAPS[threw.type].unit].yours(threw.games, threw.measured), 'Showed up in 9 of the 21 games in which you were winning');
+  assert.equal(UNITS[GAPS[hung.type].unit].yours(hung.games, hung.measured), 'Showed up in 41 of your 100 games');
 });
