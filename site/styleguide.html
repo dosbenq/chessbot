@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/settings.css">
 <script>
@@ -145,6 +146,7 @@
 
   /* Boards (specimen only; the real board is stage 5) */
   .board-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
+  .board-pair--3 { grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
   .board-fig { display: grid; gap: var(--space-4); }
   .board-fig figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
   .board-fig figcaption b { font-weight: var(--weight-semibold); }
@@ -240,7 +242,7 @@
     .shell { padding: 0 var(--space-4) var(--space-16); }
     section { padding-top: var(--space-16); }
     .hero h1 { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
-    .spread, .pairing, .board-pair { grid-template-columns: 1fr; }
+    .spread, .pairing, .board-pair, .board-pair--3 { grid-template-columns: 1fr; }
     .principles { grid-template-columns: 1fr; }
     .principle, .principle:nth-child(-n+2) { grid-column: auto; }
     .type-row { grid-template-columns: 1fr; gap: var(--space-1); }
@@ -363,10 +365,11 @@
     <section id="board">
       <div class="sec-head">
         <span class="t-overline">05 · Board</span>
-        <h2>Two board themes</h2>
-        <p class="t-muted">Stone is the default: warm, neutral, quiet under every mark. Tide is a cool alternative. Both are dimmed about 10% in the dark interface. Coordinates sit inside the corner squares in the mono face.</p>
+        <h2>Three board colours</h2>
+        <p class="t-muted">Green is the default: the classic cream and green, familiar from other chess sites, with the Cburnett pieces on it. Stone is warm and neutral, Tide is cool. All three are dimmed about 10% in the dark interface. Coordinates sit inside the corner squares in the mono face.</p>
       </div>
-      <div class="board-pair">
+      <div class="board-pair board-pair--3">
+        <figure class="board-fig"><div class="sgb" data-board="green" id="board-green"></div><figcaption><b>Green</b><span class="t-caption t-mono" data-swatch="green"></span></figcaption></figure>
         <figure class="board-fig"><div class="sgb" data-board="stone" id="board-stone"></div><figcaption><b>Stone</b><span class="t-caption t-mono" data-swatch="stone"></span></figcaption></figure>
         <figure class="board-fig"><div class="sgb" data-board="tide" id="board-tide"></div><figcaption><b>Tide</b><span class="t-caption t-mono" data-swatch="tide"></span></figcaption></figure>
       </div>
@@ -378,8 +381,8 @@
     <section id="pieces">
       <div class="sec-head">
         <span class="t-overline">06 · Pieces</span>
-        <h2>Chessnut</h2>
-        <p class="t-muted">A flat, outlined set by Alexis Luengas, Apache 2.0. Thick outlines keep white pieces legible on light squares and black pieces on dark ones; the shapes stay crisp from 24 px to full screen.</p>
+        <h2>Cburnett</h2>
+        <p class="t-muted">The classic set by Colin M.L. Burnett, GPL 2+, and the default. Thin outlines keep white pieces legible on light squares and black pieces on dark ones; the shapes stay crisp from 24 px to full screen. Chessnut, Merida, Fantasy and Spatial remain choices in Settings.</p>
       </div>
       <div class="piece-grid" id="piece-grid"></div>
       <div class="sub"><h3>Sizes</h3><span class="t-caption">SVG, one file per piece</span></div>
@@ -460,7 +463,7 @@
     </section>
 
     <footer class="foot">
-      <span>Fonts: Instrument Sans and JetBrains Mono, SIL Open Font License 1.1, files and licences in <code>assets/fonts/</code>. Pieces: Chessnut by Alexis Luengas, Apache License 2.0, in <code>assets/pieces/chessnut/</code>.</span>
+      <span>Fonts: Instrument Sans and JetBrains Mono, SIL Open Font License 1.1, files and licences in <code>assets/fonts/</code>. Pieces: Cburnett by Colin M.L. Burnett, GPL 2+, in <code>assets/pieces/cburnett/</code>; the other sets, each with its licence, are beside it.</span>
       <span>Rules for builders: <code>docs/site/design.md</code>. Ratings shown in samples are illustrative.</span>
     </footer>
   </main>
@@ -471,11 +474,11 @@
   "use strict";
   var root = document.documentElement;
   var $ = function (s, el) { return (el || document).querySelector(s); };
-  var PIECES = "assets/pieces/chessnut/";
+  var PIECES = "assets/pieces/cburnett/";
 
   // ---------------------------------------------------------------- settings
   var defaults = { theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-                   board: "stone",
+                   board: "green",
                    motion: matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduce" : "full" };
   function current(k) { return root.getAttribute("data-" + k) || defaults[k]; }
   function syncSegs() {
@@ -557,6 +560,7 @@
     ["Status", [["--success", "Improved, fixed, correct"], ["--success-soft", "Its background"], ["--danger", "Blunder, error"], ["--danger-soft", "Its background"], ["--warning", "Inaccuracy, caution"], ["--warning-soft", "Its background"]]],
     ["Board highlights", [["--hl-last-move", "From and to of the last move"], ["--hl-selected", "Selected piece's square"], ["--hl-check", "Centre of the check glow"], ["--hl-hint", "Legal-move dots and capture rings"], ["--hl-hover", "Inset outline under a dragged piece"], ["--piece-shadow", "Contact shadow of a lifted piece"]]],
     ["Marks", [["--mark-green", "Arrow, no modifier"], ["--mark-red", "Arrow with Shift"], ["--mark-blue", "Arrow with Alt / Option"], ["--mark-violet", "Arrow with Ctrl"]]],
+    ["Board · green", [["--board-light", "Light squares", "green"], ["--board-dark", "Dark squares", "green"], ["--board-coord-on-light", "Coordinates on light squares", "green"], ["--board-coord-on-dark", "Coordinates on dark squares", "green"]]],
     ["Board · stone", [["--board-light", "Light squares", "stone"], ["--board-dark", "Dark squares", "stone"], ["--board-coord-on-light", "Coordinates on light squares", "stone"], ["--board-coord-on-dark", "Coordinates on dark squares", "stone"]]],
     ["Board · tide", [["--board-light", "Light squares", "tide"], ["--board-dark", "Dark squares", "tide"], ["--board-coord-on-light", "Coordinates on light squares", "tide"], ["--board-coord-on-dark", "Coordinates on dark squares", "tide"]]]
   ];
@@ -714,6 +718,7 @@
 
   function buildBoards() {
     renderBoard($("#hero-board"), SAMPLE_OPTS);
+    renderBoard($("#board-green"), SAMPLE_OPTS);
     renderBoard($("#board-stone"), SAMPLE_OPTS);
     renderBoard($("#board-tide"), SAMPLE_OPTS);
     renderBoard($("#marks-board"), {
@@ -877,7 +882,7 @@
       ["Arrow green", "--mark-green", "mark"], ["Arrow red", "--mark-red", "mark"], ["Arrow blue", "--mark-blue", "mark"], ["Arrow violet", "--mark-violet", "mark"]
     ];
     items.forEach(function (it) {
-      ["stone", "tide"].forEach(function (b) {
+      ["green", "stone", "tide"].forEach(function (b) {
         var cells = "";
         ["light", "dark"].forEach(function (th) {
           var t = readTokens(["--board-light", "--board-dark", "--board-coord-on-light", "--board-coord-on-dark", "--arrow-opacity", it[1] && it[1].indexOf("--") === 0 ? it[1] : "--ink"], th, b);

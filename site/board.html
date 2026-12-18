@@ -9,7 +9,7 @@
       python -m http.server -d site 8000
       then open http://localhost:8000/board.html
 
-  Query parameters (handy for screenshots): theme=light|dark, board=stone|tide,
+  Query parameters (handy for screenshots): theme=light|dark, board=green|stone|tide,
   motion=full|reduce, fen=<FEN>, orientation=white|black.
 -->
 <html lang="en">
@@ -165,7 +165,7 @@
       </div>
       <div class="row"><span>Board</span>
         <div class="seg" data-key="board" role="group" aria-label="Board theme">
-          <button type="button" data-v="stone">Stone</button><button type="button" data-v="tide">Tide</button>
+          <button type="button" data-v="green">Green</button><button type="button" data-v="stone">Stone</button><button type="button" data-v="tide">Tide</button>
         </div>
       </div>
       <div class="row"><span>Motion</span>
@@ -216,7 +216,7 @@
   // ------------------------------------------------------------ settings
   const defaults = {
     theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-    board: 'stone',
+    board: 'green',
     motion: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'full',
     movable: 'both',
   };

@@ -4,7 +4,7 @@
 //   const board = new Board(el, {
 //     fen,                  // start position (default: the initial position)
 //     orientation,          // 'white' (default) or 'black': the side at the bottom
-//     theme,                // board theme: 'stone' (default) or 'tide'
+//     theme,                // board theme: 'green' (default), 'stone' or 'tide'
 //     movableColor,         // who may move with pointer or keyboard:
 //                           //   'white', 'black', 'both' (default) or 'none'
 //     onMove,               // called with chess.js's move object after every move
@@ -49,7 +49,7 @@ const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 // The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
 // settings panel writes (css/board.css draws it). Applied here too from the saved choice,
 // so a page that has no header still shows the set the visitor picked.
-const SETS = ['chessnut', 'cburnett', 'merida', 'fantasy', 'spatial'];
+const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
 function applySavedSet() {
   const root = document.documentElement;
   if (root.hasAttribute('data-pieces')) return;
@@ -59,7 +59,7 @@ function applySavedSet() {
   } catch { /* storage blocked: the default set */ }
 }
 applySavedSet();
-const currentSet = () => document.documentElement.getAttribute('data-pieces') || 'chessnut';
+const currentSet = () => document.documentElement.getAttribute('data-pieces') || SETS[0];
 
 const preloaded = new Set();
 /** Fetch and decode every piece image of the current set once, so the first lift or slide never waits to rasterise. */

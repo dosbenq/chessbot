@@ -12,13 +12,15 @@
 // Escape and puts focus back on the button that opened it.
 
 export const PIECE_SETS = [
-  { id: 'chessnut', name: 'Chessnut', licence: 'Apache 2.0', credit: 'Alexis Luengas' },
   { id: 'cburnett', name: 'Cburnett', licence: 'GPL 2+', credit: 'Colin M.L. Burnett' },
+  { id: 'chessnut', name: 'Chessnut', licence: 'Apache 2.0', credit: 'Alexis Luengas' },
   { id: 'merida', name: 'Merida', licence: 'GPL 2+', credit: 'Armando Hernandez Marroquin' },
   { id: 'fantasy', name: 'Fantasy', licence: 'MIT', credit: 'Maurizio Monge' },
   { id: 'spatial', name: 'Spatial', licence: 'MIT', credit: 'Maurizio Monge' },
 ];
-const BOARDS = [{ id: 'stone', name: 'Stone' }, { id: 'tide', name: 'Tide' }];
+export const BOARDS = [{ id: 'green', name: 'Green' }, { id: 'stone', name: 'Stone' }, { id: 'tide', name: 'Tide' }];
+// What a visitor sees until they choose (the first entry of each list above).
+export const DEFAULTS = { pieces: PIECE_SETS[0].id, board: BOARDS[0].id };
 const THEMES = [{ id: 'system', name: 'System' }, { id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
 const MOTIONS = [{ id: 'full', name: 'Full' }, { id: 'reduce', name: 'Reduced' }];
 
@@ -46,8 +48,8 @@ export function currentSettings() {
   const sys = (q) => matchMedia(q).matches;
   const pick = (list, v, fallback) => (list.some((o) => o.id === v) ? v : fallback);
   return {
-    pieces: pick(PIECE_SETS, root.getAttribute('data-pieces'), 'chessnut'),
-    board: pick(BOARDS, root.getAttribute('data-board'), 'stone'),
+    pieces: pick(PIECE_SETS, root.getAttribute('data-pieces'), DEFAULTS.pieces),
+    board: pick(BOARDS, root.getAttribute('data-board'), DEFAULTS.board),
     theme: pick(THEMES, root.getAttribute('data-theme'), 'system'),
     motion: pick(MOTIONS, root.getAttribute('data-motion'), sys('(prefers-reduced-motion: reduce)') ? 'reduce' : 'full'),
   };
@@ -134,6 +136,7 @@ function group(legend, hint, key, options, kind) {
       label.append(m);
       label.title = `${o.name} by ${o.credit}, ${o.licence}`;
     }
+    if (o === options[0] && (kind === 'pieces' || kind === 'board')) label.append(el('span', 'st-default', 'Default'));
     list.append(label);
   }
   fs.append(list);
