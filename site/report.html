@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <!--
-  The gap report, stage 1 of #201 (story CB-9).
+  The gap report, stage 1 of #201 (story CB-9), reshaped by #287.
 
-  The payoff of the import: the player's band, the next band, and the three
-  gaps that separate them, each with positions from the player's own games.
+  The payoff of the import: what holds the player back most and what to do
+  about it, then up to three gaps, each with its clearest position from the
+  player's own games. The band comes from the rating; no figures for other
+  players are shown.
 
   This page uses ES modules, which browsers do not load from file:// URLs.
   Serve the site folder over HTTP and open the page from there, for example:
@@ -16,7 +18,7 @@
   data (site/js/report/sample.js) with a note and a link to the start page. Query
   parameters for review and screenshots:
 
-      open=1|2|3|all|none   which gap's positions start open (default 1)
+      open=1|2|3|all|none   which gap's "more examples" start open (default none)
       theme=light|dark, motion=full|reduce, board=stone|tide
 
   Nothing here makes a network request.
@@ -26,7 +28,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Your gap report</title>
-<meta name="description" content="The three gaps between you and the next rating band, measured on your own games, with the positions where each one happened.">
+<meta name="description" content="What holds your chess back most, measured on your own games, with the clearest position where each gap happened and where to practise it.">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
@@ -69,25 +71,26 @@
 
 <main id="main" class="report">
 
-  <!-- Where you stand: filled in by report.js from the data. -->
+  <!-- The answer first, then where you stand: filled in by report.js from the data. -->
   <section class="r-intro" aria-labelledby="report-title">
     <p class="t-overline kicker"><span data-out="site"></span> · <span class="t-mono who" data-out="user"></span> · <span data-out="games"></span></p>
     <h1 id="report-title" class="r-title"></h1>
     <p class="t-lead r-lead" id="report-lead"></p>
 
     <div class="band" id="band" role="img"></div>
+    <p class="band-none" id="band-none" hidden>These games carry no rating, so we do not name a band.</p>
 
     <p class="r-sample" id="sample-note"></p>
     <p class="r-start" id="start-link" hidden><a class="btn btn--primary" href="index.html">Analyse your games</a></p>
   </section>
 
-  <!-- The three gaps, ranked by how far you are from the next band. -->
+  <!-- Up to three gaps, ranked on your own rates and costs. -->
   <section class="gaps" id="gaps" aria-labelledby="gaps-title" tabindex="-1">
-    <h2 class="sr-only" id="gaps-title">Your three biggest gaps</h2>
+    <h2 class="sr-only" id="gaps-title">Your biggest gaps</h2>
     <ol class="gap-list" id="gap-list" role="list"></ol>
   </section>
 
-  <!-- The other gap types: where you are already close to the next band. -->
+  <!-- The other gap types, briefly. -->
   <section class="also" aria-labelledby="also-title">
     <h2 class="r-h2" id="also-title">Also checked</h2>
     <p class="also-lead" id="also-lead"></p>

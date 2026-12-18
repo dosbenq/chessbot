@@ -3,8 +3,8 @@
   Analysis board, Phase 4 of #179 (issue #212, story CB-23).
 
   Set up or paste a position (FEN or PGN), move the pieces, and get help from the
-  engine: an evaluation bar, its best move as an arrow, the threat if it were the
-  other side's move, and a "why?" built only from facts checked on the board.
+  engine: an evaluation bar, its best move as an arrow when one move stands out, the threat only when there is one,
+  and a "why?" built only from facts checked on the board.
 
   This page uses ES modules and a Web Worker, which browsers do not load from
   file:// URLs. Build the engine once and serve the site folder over HTTP:
@@ -85,11 +85,11 @@
         <span class="score-words" id="score-words"></span>
       </div>
       <dl class="facts">
-        <div><dt>Best move</dt><dd id="best">None yet</dd></div>
-        <div class="line-row"><dt>Line</dt><dd id="line" class="t-mono"></dd></div>
-        <div><dt>Threat</dt><dd id="threat">None yet</dd></div>
+        <div><dt id="best-label">Best move</dt><dd id="best">None yet</dd></div>
+        <div class="line-row" id="line-row" hidden><dt>Line</dt><dd id="line" class="t-mono"></dd></div>
+        <div id="threat-row" hidden><dt>Threat</dt><dd id="threat"></dd></div>
       </dl>
-      <div class="toggles" role="group" aria-label="Arrows on the board">
+      <div class="toggles" id="toggles" role="group" aria-label="Arrows on the board" hidden>
         <button type="button" class="toggle toggle--green" id="tog-best" aria-pressed="true"><i aria-hidden="true"></i>Best move</button>
         <button type="button" class="toggle toggle--red" id="tog-threat" aria-pressed="true"><i aria-hidden="true"></i>Threat</button>
       </div>

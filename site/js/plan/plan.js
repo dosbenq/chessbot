@@ -1,17 +1,22 @@
-// The learning path page (#244, story CB-33; the plan before that was #216).
+// The plan page (#288; the learning path before that was #244, the plan #216).
 //
 // Builds the path from the player's stored results (else the sample report) and
-// the three course summaries, draws it as stages and as weeks, and keeps the
-// pace and the ticks in the browser. A tick redraws the lists and puts the
-// keyboard focus back on the same control.
+// the three course summaries, then shows what to do: the next exercise with its
+// position and one button, and the plan as an ordered list of steps with what
+// each contains and its progress. The ticks and the (collapsed) pace are kept in
+// the browser. A tick redraws the list and puts the keyboard focus back on the
+// same control.
 
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
 import { SAMPLE } from '../report/sample.js';
 import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
-import { KINDS, RESCAN, PHASE_NOTE, compareLine } from './copy.js';
+import { Board } from '../board/board.js';
+import { RESCAN } from './copy.js';
+import { SAMPLE_GAMES } from '../replay/sample.js';
 import { browserStorage } from './progress.js';
 import { readResults, sourceNote } from './stored.js';
-import { PACE_LIMITS, buildPath, loadSummaries, doneSet, todayOf, count, newerResults } from './path.js';
+import { PACE_LIMITS, buildPath, loadSummaries, doneSet, newerResults } from './path.js';
+import { planSteps, nextExercise } from './steps.js';
 import { createPathStore } from './pathstore.js';
 
 const $ = (s) => document.querySelector(s);
@@ -24,8 +29,6 @@ function el(tag, cls, text) {
   return e;
 }
 
-const WORDS = ['no', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-const word = (n) => WORDS[n] || String(n);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const ICONS = {
@@ -70,227 +73,169 @@ const summaries = await loadSummaries(results, {
 
 let path = null;
 let done = new Set();
-let view = 'stages';
+let steps = [];
+let nextBoard = null;
 const userOpen = new Map();
 let announce = '';
 
 function rebuild() {
   path = buildPath({ report, results, summaries, pace: store.pace, gameBase: real ? 1 : 0 });
   done = doneSet(path, ticked(), localStore);
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
 }
 
 // ------------------------------------------------------------------- pieces
 
-const RING_R = 15;
-const RING_C = 2 * Math.PI * RING_R;
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-function ring(frac, complete) {
-  const wrap = el('span', `ring${complete ? ' is-done' : ''}`);
-  wrap.setAttribute('aria-hidden', 'true');
-  wrap.innerHTML = `<svg viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="${RING_R}"/><circle class="ring-arc" cx="18" cy="18" r="${RING_R}" stroke-dasharray="${(RING_C * frac).toFixed(2)} ${RING_C.toFixed(2)}" transform="rotate(-90 18 18)"/></svg><span class="ring-check">${CHECK}</span>`;
-  return wrap;
-}
-
-const metaLine = (s) => `${s.meta} · about ${s.minutes} min`;
-const stageOf = (id) => path.stages.find((x) => x.id === id);
-
-function row(s, { fid = s.id } = {}) {
+/** One exercise inside a step: a tick, what it is, what it asks, and a link that opens it. */
+function row(item, { fid = item.id } = {}) {
   const li = el('li', 'sess');
-  li.dataset.id = s.id;
-  const on = done.has(s.id);
-  li.classList.toggle('is-done', on);
+  li.dataset.id = item.id;
+  li.classList.toggle('is-done', item.done);
 
   const label = el('label', 'tick');
   const box = el('input');
   box.type = 'checkbox';
-  box.checked = on;
+  box.checked = item.done;
   box.dataset.fid = fid;
-  box.addEventListener('change', () => toggle([s.id], box.checked, s));
+  box.addEventListener('change', () => toggle(item, box.checked));
   const mark = el('span', 'tick-box');
   mark.innerHTML = CHECK;
   mark.setAttribute('aria-hidden', 'true');
-  label.append(box, mark, el('span', 'sr-only', `Done: ${s.title}, ${s.meta}`));
+  label.append(box, mark, el('span', 'sr-only', `Done: ${item.title}`));
 
   const text = el('div', 'sess-text');
   const top = el('p', 'sess-top');
-  const kind = el('span', `kind kind--${s.kind || 'lesson'}`);
-  kind.innerHTML = icon(s.kind || 'lesson');
-  top.append(kind, el('span', 'sess-title', s.title));
+  const kind = el('span', `kind kind--${item.kind}`);
+  kind.innerHTML = icon(item.kind);
+  top.append(kind, el('span', 'sess-title', item.title));
   text.append(top);
-  if (s.why) text.append(el('p', 'sess-detail', s.why));
-  text.append(el('p', 'sess-meta', metaLine(s)));
+  if (item.detail) text.append(el('p', 'sess-detail', cap(item.detail)));
+  text.append(el('p', 'sess-meta', `About ${item.minutes} min`));
 
   const open = el('a', 'btn btn--ghost sess-open');
-  open.href = s.href;
-  open.innerHTML = `<span>Open</span>${ARROW}`;
-  open.setAttribute('aria-label', `Open: ${s.title}, ${metaLine(s)}`);
+  open.href = item.href;
+  open.innerHTML = `<span>${item.open}</span>${ARROW}`;
+  open.setAttribute('aria-label', `${item.open}: ${item.title}`);
   li.append(label, text, open);
   return li;
 }
 
-function gapBlock(g) {
-  const li = el('li', 'g');
-  li.id = g.type;
-  const rank = el('span', 'g-rank', String(g.rank).padStart(2, '0'));
-  rank.setAttribute('aria-hidden', 'true');
-  const body = el('section', 'g-body');
-  body.setAttribute('aria-labelledby', `g-${g.type}`);
-  const head = el('div', 'g-head');
-  const text = el('div');
-  text.append(el('span', 't-overline g-kicker', `Gap ${g.rank} · ${g.short}`));
-  const h = el('h4', 'g-name', g.name);
-  h.id = `g-${g.type}`;
-  text.append(h, el('p', 'g-compare', compareLine(g, report.player.nextBand)));
-  const steps = stageOf('gaps').steps.filter((s) => s.gap === g.type);
-  const prog = el('div', 'g-prog');
-  const pips = el('span', 'pips');
-  pips.setAttribute('aria-hidden', 'true');
-  pips.append(...steps.map((s) => el('i', done.has(s.id) ? 'on' : '')));
-  const c = count(steps, done);
-  prog.append(pips, el('span', 'g-count t-num', `${c.done} of ${c.total}`));
-  head.append(text, prog);
-  const ol = el('ol', 'sess-list');
-  ol.setAttribute('role', 'list');
-  ol.append(...steps.map((s) => row(s)));
-  body.append(head, ol);
-  li.append(rank, body);
-  return li;
-}
+function stepItem(st, current) {
+  const li = el('li', `pstep pstep--${st.state}${current ? ' is-current' : ''}`);
+  li.id = st.id;
+  const det = el('details', 'pstep-box');
+  det.dataset.step = st.id;
+  det.open = userOpen.has(st.id) ? userOpen.get(st.id) : current;
+  if (st.state === 'soon') det.open = false;
 
-function stageItem(st) {
-  const c = count(st.steps, done);
-  const complete = st.state === 'ready' && c.total > 0 && c.done === c.total;
-  const li = el('li', `stage${complete ? ' is-complete' : ''}${st.state === 'soon' ? ' is-soon' : ''}`);
-  li.id = `stage-${st.id}`;
-  const det = el('details', 'stage-box');
-  det.dataset.stage = st.id;
-  det.open = userOpen.has(st.id) ? userOpen.get(st.id) : !complete;
-
-  const sum = el('summary', 'stage-head');
-  sum.dataset.fid = `stage:${st.id}`;
-  // Only the player's own click counts as a choice; a finished stage collapses by itself until then.
+  const sum = el('summary', 'pstep-head');
+  sum.dataset.fid = `step:${st.id}`;
+  // Only the player's own click counts as a choice; until then the step to do now is the open one.
   sum.addEventListener('click', () => userOpen.set(st.id, !det.open));
-  sum.append(ring(c.total ? c.done / c.total : 0, complete));
-  const text = el('span', 'stage-text');
-  text.append(el('span', 't-overline', `Stage ${st.n}`), el('span', 'stage-title', st.title));
-  const sub = st.state === 'soon' && st.id !== 'gaps' ? 'Coming soon' : complete ? 'Finished' : st.headline;
-  if (sub) text.append(el('span', 'stage-sub', sub));
-  sum.append(text);
-  const cnt = el('span', 'stage-count t-num', st.state === 'soon' ? '' : `${c.done} of ${c.total}`);
-  sum.append(cnt);
+  const num = el('span', 'pstep-n t-num');
+  num.setAttribute('aria-hidden', 'true');
+  if (st.state === 'done') num.innerHTML = CHECK; else num.textContent = String(st.n);
+  const text = el('span', 'pstep-text');
+  const title = el('span', 'pstep-title', st.title);
+  text.append(title);
+  if (st.contents) text.append(el('span', 'pstep-contents', cap(st.contents) + (/[.!?]$/.test(st.contents) ? '' : '.')));
+  sum.append(num, text);
+  if (st.state !== 'soon') {
+    const prog = el('span', 'pstep-prog');
+    const pips = el('span', 'pips');
+    pips.setAttribute('aria-hidden', 'true');
+    pips.append(...st.items.map((x) => el('i', x.done ? 'on' : '')));
+    prog.append(pips, el('span', 'pstep-count t-num', `${st.done} of ${st.total}`));
+    sum.append(prog);
+  }
   det.append(sum);
 
-  const body = el('div', 'stage-body');
-  if (st.state === 'soon') {
-    body.append(el('p', 'stage-soon', st.id === 'gaps'
-      ? 'No gap was found in these games, so there is nothing to fix yet.'
-      : 'This course is not ready yet. It will show its steps here as soon as it is.'));
-  } else if (st.id === 'gaps') {
-    const ol = el('ol', 'g-list');
-    ol.setAttribute('role', 'list');
-    ol.append(...st.gaps.map(gapBlock));
-    body.append(ol);
-  } else {
-    if (st.order && st.order.games > 0) body.append(el('p', 'stage-why', `${st.order.games} of your ${plural(st.order.of, 'lost game', 'lost games')} turned in the ${st.title.toLowerCase()}.`));
-    const ol = el('ol', 'sess-list');
-    ol.setAttribute('role', 'list');
-    ol.append(...st.steps.map((s) => row(s)));
-    body.append(ol);
+  const body = el('div', 'pstep-body');
+  if (st.because) body.append(el('p', 'pstep-because', cap(st.because) + '.'));
+  if (st.kind === 'gap') {
+    const g = path.stages[0].gaps.find((x) => x.type === st.id);
+    body.append(el('p', 'pstep-because', `${UNITS[GAPS[g.type].unit].yours(g.games, g.measured)}.`));
   }
-  det.append(body);
+  const ol = el('ol', 'sess-list');
+  ol.setAttribute('role', 'list');
+  ol.append(...st.items.map((x) => row(x)));
+  body.append(ol);
+  if (st.state !== 'soon') det.append(body);
   li.append(det);
   return li;
 }
 
-function weekView() {
-  const wrap = el('div', 'weeks');
-  const today = todayOf(path, done);
-  for (const w of path.weeks) {
-    const sec = el('section', 'week');
-    const h = el('h3', 'week-h', `Week ${w.week}`);
-    h.id = `week-${w.week}`;
-    sec.setAttribute('aria-labelledby', h.id);
-    sec.append(h);
-    const ol = el('ol', 'wk-list');
-    ol.setAttribute('role', 'list');
-    for (const s of w.sessions) {
-      const all = s.steps.every((x) => done.has(x.id));
-      const li = el('li', `wk${all ? ' is-done' : ''}${today === s ? ' is-today' : ''}`);
-      const head = el('p', 'wk-head');
-      head.append(el('span', 'wk-n t-num', `Session ${s.n}`), el('span', 'wk-stage', stageOf(s.stage).title));
-      if (today === s) head.append(el('span', 'tag tag--accent', 'Today'));
-      else if (all) head.append(el('span', 'tag tag--success', 'Done'));
-      li.append(head);
-      const ul = el('ul', 'wk-steps');
-      ul.setAttribute('role', 'list');
-      for (const x of s.steps) ul.append(el('li', done.has(x.id) ? 'is-done' : '', x.title));
-      li.append(ul, el('p', 'wk-min t-num', `About ${s.minutes} min`));
-      ol.append(li);
-    }
-    sec.append(ol);
-    wrap.append(sec);
-  }
-  return wrap;
-}
-
-function todayCard(next, allDone) {
-  const body = $('#today-body');
+// The one exercise to do now: its position, what it asks, and a button that opens it.
+function nextCard(next) {
+  const body = $('#next-body');
+  nextBoard?.destroy();
+  nextBoard = null;
   body.replaceChildren();
+  body.className = `next-in${next && next.fen ? ' has-board' : ''}`;
   if (!next) {
-    body.append(el('p', 't-overline', 'Today'));
-    const h = el('h2', 'today-title', allDone ? 'Every step is done.' : 'No steps yet.');
-    h.id = 'today-title';
-    body.append(h);
-    body.append(el('p', 'today-detail', 'Last stage: analyse your newest games and compare them with this report.'));
-    const actions = el('div', 'today-actions');
+    body.append(el('p', 't-overline', 'Do this next'));
+    const h = el('h2', 'next-title', steps.length ? 'Every exercise is done.' : 'Nothing to do yet.');
+    h.id = 'next-title';
+    body.append(h, el('p', 'next-why', 'The last step is to analyse your newest games and compare them with this report.'));
+    const actions = el('div', 'next-actions');
     const a = el('a', 'btn btn--primary btn--lg', 'Go to the re-scan');
     a.href = '#rescan';
     actions.append(a);
     body.append(actions);
     return;
   }
-  const st = stageOf(next.stage);
-  body.append(el('p', 't-overline', `Today · session ${next.n} of ${path.sessions.length} · week ${next.week}`));
-  const h = el('h2', 'today-title', `Stage ${st.n}: ${st.title}`);
-  h.id = 'today-title';
-  body.append(h);
-  body.append(el('p', 'today-gap', `${plural(next.steps.length, 'step', 'steps')} · about ${next.minutes} min`));
-  const ol = el('ol', 'sess-list today-steps');
-  ol.setAttribute('role', 'list');
-  ol.append(...next.steps.map((s) => row(s, { fid: `today:${s.id}` })));
-  body.append(ol);
-  const firstOpen = next.steps.find((s) => !done.has(s.id));
-  const actions = el('div', 'today-actions');
+  const { step, item } = next;
+  if (next.fen) {
+    const frame = el('div', 'next-board');
+    const b = el('div');
+    frame.append(b);
+    body.append(frame);
+    nextBoard = new Board(b, { fen: next.fen, orientation: next.orientation, movableColor: 'none', coordinates: false });
+    b.inert = true;
+    b.removeAttribute('tabindex');
+    b.setAttribute('aria-label', `The position: ${next.orientation} to move`);
+    b.setAttribute('role', 'img');
+  }
+  const text = el('div', 'next-text');
+  text.append(el('p', 't-overline', 'Do this next'));
+  const h = el('h2', 'next-title', item.title);
+  h.id = 'next-title';
+  text.append(h);
+  text.append(el('p', 'next-why', next.why));
+  text.append(el('p', 'next-meta', `Step ${step.n} of ${steps.length}: ${step.title} · about ${item.minutes} min`));
+  const actions = el('div', 'next-actions');
   const go = el('a', 'btn btn--primary btn--lg');
-  go.href = firstOpen.href;
-  go.innerHTML = `Start today's session ${ARROW}`;
-  const all = el('button', 'btn btn--lg', 'Mark the session as done');
-  all.type = 'button';
-  all.dataset.fid = 'today-all';
-  all.addEventListener('click', () => toggle(next.steps.map((s) => s.id), true, null, `Session ${next.n}`));
-  actions.append(go, all);
-  body.append(actions);
+  go.href = item.href;
+  go.dataset.fid = 'next-go';
+  go.innerHTML = `${next.label} ${ARROW}`;
+  actions.append(go);
+  text.append(actions);
+  body.append(text);
 }
 
 // ------------------------------------------------------------- live updates
 
 function refresh() {
   const focused = document.activeElement?.dataset?.fid;
-  const total = path.steps.length;
-  const doneN = path.steps.filter((s) => done.has(s.id)).length;
-  const next = todayOf(path, done);
+  const all = steps.flatMap((s) => s.items);
+  const total = all.length;
+  const doneN = all.filter((x) => x.done).length;
+  const next = nextExercise(steps);
 
   $('#progress-done').textContent = String(doneN);
-  $('#progress-of').textContent = `of ${total} steps done`;
+  $('#progress-of').textContent = `of ${total} exercises done`;
   $('#progress-fill').style.transform = `scaleX(${total ? doneN / total : 0})`;
   $('#progress').dataset.complete = String(total > 0 && doneN === total);
 
+  const { perWeek, minutes } = store.pace;
+  $('#pace-now').textContent = `${perWeek} sessions a week, ${minutes} minutes each`;
   $('#pace-sum').textContent = `${plural(path.sessions.length, 'session', 'sessions')} over about ${plural(path.weeks.length, 'week', 'weeks')}.`;
-  $('#path-sub').textContent = 'Work through the stages in this order. Tick a step when you have done it; the next session follows.';
+  $('#path-sub').textContent = 'Work through the steps in this order. Open one to see what is in it; tick an exercise when you have done it.';
 
-  $('#stage-list').replaceChildren(...path.stages.map(stageItem));
-  $('#week-view').replaceChildren(weekView());
-  todayCard(next, total > 0);
+  $('#step-list').replaceChildren(...steps.map((s) => stepItem(s, !!next && next.step.id === s.id)));
+  nextCard(next);
   $('#reset').hidden = doneN === 0;
   $('#keep-note').textContent = store.saved ? '' : 'Ticks cannot be kept in this browser, so they last until you leave this page.';
   $('#live').textContent = announce;
@@ -298,36 +243,26 @@ function refresh() {
   restoreFocus(focused);
 }
 
-// A redraw replaces the lists; put the focus back where it was (or on the stage heading if the step is now hidden).
+// A redraw replaces the lists; put the focus back where it was (or on the step heading if the exercise is now hidden).
 function restoreFocus(fid) {
   if (!fid) return;
   let t = [...document.querySelectorAll('[data-fid]')].find((e) => e.dataset.fid === fid);
   if (t && t.closest('details:not([open])')) t = t.closest('details').querySelector('summary');
-  if (!t && fid.startsWith('today:')) t = $('#today-body .btn--primary');
   if (t) t.focus({ preventScroll: true });
 }
 
-function toggle(ids, on, step, label) {
-  store.setDone(ids, on);
+function toggle(item, on) {
+  store.setDone([item.id], on);
   done = doneSet(path, ticked(), localStore);
-  const next = todayOf(path, done);
-  const what = step ? step.title : label;
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
+  const next = nextExercise(steps);
   announce = on
-    ? `Done: ${what}. ${next ? `Next: stage ${stageOf(next.stage).n}, ${stageOf(next.stage).title}, session ${next.n}.` : 'That was the last step.'}`
-    : `Not done: ${what}.`;
+    ? `Done: ${item.title}. ${next ? `Next: ${next.item.title}, step ${next.step.n}, ${next.step.title}.` : 'That was the last exercise.'}`
+    : `Not done: ${item.title}.`;
   refresh();
 }
 
-// -------------------------------------------------------------------- views
-
-function setView(v) {
-  view = v;
-  $('#stage-list').hidden = v !== 'stages';
-  $('#phase-note').hidden = v !== 'stages' || !path.losses.counted;
-  $('#week-view').hidden = v !== 'weeks';
-  $('#view-stages').setAttribute('aria-pressed', String(v === 'stages'));
-  $('#view-weeks').setAttribute('aria-pressed', String(v === 'weeks'));
-}
+// -------------------------------------------------------------------- pace
 
 function fillPace() {
   const mk = (sel, values, cur, fmt) => {
@@ -349,35 +284,28 @@ function onPace() {
 
 function render() {
   rebuild();
-  const n = path.sessions.length;
   for (const e of document.querySelectorAll('[data-out="user"]')) e.textContent = report.player.username;
-  $('#plan-title').textContent = `${word(path.stages.length)} stages, ${word(path.weeks.length).toLowerCase()} ${path.weeks.length === 1 ? 'week' : 'weeks'}.`;
-  $('#plan-lead').textContent = 'First the leaks in your own games, then openings, middlegame and endgames in the order your lost games call for, then a check on how it went. '
-    + `${plural(n, 'session', 'sessions')} of about ${store.pace.minutes} minutes.`;
   const note = $('#sample-note');
   note.textContent = sourceNote(stored, {
-    what: 'the positions and games in this path',
-    sampleNote: 'Sample path: it is built from the sample report, so the player and the counts are made up. The positions are real.',
+    what: 'the positions and games in this plan',
+    sampleNote: 'Sample plan: it is built from the sample report, so the player and the counts are made up. The positions are real.',
   });
   note.classList.toggle('is-own', real);
 
   if (store.note) {
     $('#replan-text').textContent = store.note.games > 0
-      ? `Your path was updated with ${plural(store.note.games, 'more game', 'more games')}. Steps you finished are still finished.`
-      : 'Your path was updated with your newest analysis. Steps you finished are still finished.';
+      ? `Your plan was updated with ${plural(store.note.games, 'more game', 'more games')}. Exercises you finished are still finished.`
+      : 'Your plan was updated with your newest analysis. Exercises you finished are still finished.';
     $('#replan-note').hidden = false;
   }
-  $('#replan-ok').addEventListener('click', () => { store.dismissNote(); $('#replan-note').hidden = true; announce = 'Note dismissed.'; $('#live').textContent = announce; announce = ''; });
+  $('#replan-ok').addEventListener('click', () => { store.dismissNote(); $('#replan-note').hidden = true; $('#live').textContent = 'Note dismissed.'; });
 
   fillPace();
   $('#pace-week').addEventListener('change', onPace);
   $('#pace-min').addEventListener('change', onPace);
-  $('#view-stages').addEventListener('click', () => setView('stages'));
-  $('#view-weeks').addEventListener('click', () => setView('weeks'));
-  $('#phase-note').textContent = PHASE_NOTE;
 
   $('#rescan-title').textContent = RESCAN.title;
-  $('#rescan-lead').textContent = RESCAN.lead(`After your last session (week ${path.weeks.length || 1})`);
+  $('#rescan-lead').textContent = RESCAN.lead('When you have done the steps above');
   $('#rescan-steps').append(...RESCAN.steps.map((t) => el('li', '', t)));
   $('#rescan-caution').textContent = RESCAN.caution;
   const base = $('#rescan-base');
@@ -388,7 +316,7 @@ function render() {
     const wrap = el('div');
     wrap.append(el('dt', '', g.short));
     const dd = el('dd', 't-num');
-    dd.append(el('b', '', String(g.you)), ` ${unit}`, el('span', 'rs-vs', ` · at ${report.player.nextBand}: ${g.next}`));
+    dd.append(el('b', '', String(g.you)), ` ${unit}`);
     wrap.append(dd);
     dl.append(wrap);
   }
@@ -396,28 +324,25 @@ function render() {
   base.append(el('p', 'rs-note', `Counted over your last ${report.games.analysed} games. A new count from fewer than ${EARLY_GAMES} games is an early signal.`));
 
   $('#reset').addEventListener('click', onReset);
-  setView('stages');
   refresh();
   window.addEventListener('hashchange', () => focusGap(false));
   focusGap(true);
 }
 
-// plan.html#<gap> (the report links here): open its stage, scroll to that gap's series and mark it.
-// Only the gaps in the path have a series; any other hash is left to the browser.
+// plan.html#<gap> (the report links here): open that step, scroll to it and mark it.
+// Only the gaps in the plan have a step; any other hash is left to the browser.
 function focusGap(first) {
   const id = decodeURIComponent(location.hash.slice(1));
-  const gaps = path.stages[0].gaps || [];
-  const gap = id && gaps.find((g) => g.type === id);
-  for (const e of document.querySelectorAll('.g.is-target')) e.classList.remove('is-target');
-  if (!gap) return;
-  if (view !== 'stages') setView('stages');
+  const step = id && steps.find((s) => s.kind === 'gap' && s.id === id);
+  for (const e of document.querySelectorAll('.pstep.is-target')) e.classList.remove('is-target');
+  if (!step) return;
   const target = document.getElementById(id);
-  const det = target.closest('details');
-  if (det && !det.open) { det.open = true; userOpen.set('gaps', true); }
+  const det = target.querySelector('details');
+  if (det && !det.open) { det.open = true; userOpen.set(id, true); }
   target.classList.add('is-target');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'reduce';
   target.scrollIntoView({ block: 'start', behavior: first || reduce ? 'auto' : 'smooth' });
-  $('#live').textContent = `Showing the series for ${gap.short}.`;
+  $('#live').textContent = `Showing the step "${step.title}".`;
 }
 
 // "Clear my ticks" asks twice, without a dialog: the button changes, and goes back after a few seconds.
@@ -433,6 +358,7 @@ function onReset() {
   disarm();
   store.clear();
   done = doneSet(path, ticked(), localStore);
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
   announce = 'Ticks cleared.';
   refresh();
 }

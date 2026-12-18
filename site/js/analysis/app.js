@@ -7,7 +7,7 @@ import { Position } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { runAnalysis, CachedEngine } from './analysis.js';
 import {
-  START_FEN, readInput, buildGame, withMove, moveRows, scoreText, scoreWords, barShare, scoreFor, dropWords,
+  START_FEN, readInput, buildGame, withMove, moveRows, scoreText, scoreWords, barShare, scoreFor, dropWords, severalWords,
 } from './helpers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -145,10 +145,19 @@ $('#board').addEventListener('board:move', (e) => {
 
 // ------------------------------------------------------------------ arrows
 
+/** The one move the page points at: only when it is clearly better than the others (or the only one). */
+function bestPick() {
+  const verdict = state.result.best?.verdict;
+  if (!verdict) return null;
+  if (verdict.kind !== 'several') return verdict.moves[0];
+  return severalWords(verdict.moves).arrow ? verdict.moves[0] : null; // several mates: draw the first
+}
+
 function syncMarks() {
   const list = [];
-  const { best, threat } = state.result;
-  if (state.show.best && best?.best) list.push({ from: best.best.slice(0, 2), to: best.best.slice(2, 4), color: 'green' });
+  const { threat } = state.result;
+  const pick = bestPick();
+  if (state.show.best && pick) list.push({ from: pick.uci.slice(0, 2), to: pick.uci.slice(2, 4), color: 'green' });
   if (state.show.threat && threat?.available) list.push({ from: threat.best.slice(0, 2), to: threat.best.slice(2, 4), color: 'red' });
   marks.set(list);
 }
@@ -180,10 +189,18 @@ function renderEngine() {
   const score = $('#score');
   const words = $('#score-words');
   const bestEl = $('#best');
+  const bestLabel = $('#best-label');
   const lineEl = $('#line');
+  const lineRow = $('#line-row');
   const threatEl = $('#threat');
+  const threatRow = $('#threat-row');
   const waiting = state.engineState === 'ready' ? 'Thinking' : state.engineState === 'loading' ? 'Starting the engine' : 'Needs the engine';
   bestEl.className = threatEl.className = '';
+  bestLabel.textContent = 'Best move';
+  lineRow.hidden = threatRow.hidden = true;
+  $('#tog-best').hidden = !bestPick();
+  $('#tog-threat').hidden = !state.result.threat?.available;
+  $('#toggles').hidden = $('#tog-best').hidden && $('#tog-threat').hidden;
 
   if (!best) {
     // keep the last numbers on screen while the new ones arrive only if the bar is already drawn; here nothing is known
@@ -195,8 +212,6 @@ function renderEngine() {
     bestEl.textContent = state.engineState === 'ready' ? 'Thinking' : waiting;
     bestEl.className = 'is-quiet';
     lineEl.textContent = '';
-    threatEl.textContent = state.engineState === 'ready' ? 'Thinking' : waiting;
-    threatEl.className = 'is-quiet';
     return;
   }
   bar.classList.remove('is-idle');
@@ -213,22 +228,35 @@ function renderEngine() {
   label.className = `evalbar-label ${atBottom ? 'at-bottom' : 'at-top'}`;
   bar.setAttribute('aria-label', `Evaluation bar: ${text_}. ${wordsText}`);
 
-  if (best.bestSan) {
-    bestEl.replaceChildren(el('span', { class: 'san' }, best.bestSan));
-    lineEl.textContent = best.text;
-  } else {
-    bestEl.textContent = best.over ? 'The game is over' : 'No move';
+  const verdict = best.verdict;
+  if (!verdict) {
+    bestLabel.textContent = best.over ? 'Result' : 'Best move';
+    bestEl.textContent = best.over ? wordsText : 'No move';
     bestEl.className = 'is-quiet';
     lineEl.textContent = '';
+  } else if (verdict.kind === 'several') {
+    // Several moves are about as good: name them, point at none.
+    const words_ = severalWords(verdict.moves);
+    bestLabel.textContent = words_.label;
+    const sans = verdict.moves.map((m) => el('span', { class: 'san' }, m.san));
+    const joined = words_.outro && sans.length === 2 ? [sans[0], text(' and '), sans[1]] : sans.flatMap((n, i) => [...(i ? [text(', ')] : []), n]);
+    bestEl.replaceChildren(text(words_.intro), ...joined, text(words_.outro));
+  } else {
+    bestLabel.textContent = verdict.kind === 'only' ? 'Only move' : 'Best move';
+    bestEl.replaceChildren(el('span', { class: 'san' }, best.bestSan));
+    lineEl.textContent = best.text;
+    lineRow.hidden = !best.text;
   }
 
+  // The threat is shown only when there is one; a quiet position says nothing about it.
   const t = state.result.threat;
-  if (!t) { threatEl.textContent = 'Thinking'; threatEl.className = 'is-quiet'; return; }
-  if (!t.available) { threatEl.textContent = t.reason; threatEl.className = 'is-quiet'; return; }
-  const kids = [text(`${sideName(t.attacker)} would play `), el('span', { class: 'san' }, t.moveSan)];
-  if (t.sentences.length) kids.push(el('span', { class: 'why-small' }, t.sentences.join(' ')));
-  else if (t.worth - t.now < 0.08) kids.push(el('span', { class: 'why-small' }, 'Nothing it would win from the position as it stands.'));
-  threatEl.replaceChildren(...kids);
+  if (t?.available) {
+    threatRow.hidden = false;
+    const kids = [text(t.sentence)];
+    if (t.sentences.length) kids.push(text(' '));
+    if (t.sentences.length) kids.push(el('span', { class: 'why-small' }, t.sentences.join(' ')));
+    threatEl.replaceChildren(...kids);
+  }
 }
 
 function renderWhy() {

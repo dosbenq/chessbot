@@ -8,11 +8,28 @@
 //
 // A report is shaped like site/js/report/sample.js.
 
-import { rankGaps } from '../report/data.js';
+import { rankGaps, per100 } from '../report/data.js';
 import { GAPS } from '../report/copy.js';
 import { KINDS, GOALS, FOCUS, PLAN_DAYS } from './copy.js';
 
 export const TOP = 3;
+
+/**
+ * The report's gaps, biggest first. With norms for the player's band the report's
+ * own ranking is used (distance to the next band). A player with no rating has no
+ * band and stored results may carry no norms: then the gaps rank by how often they
+ * showed up, and ``next`` is null. The plan never prints a norm, only the order.
+ */
+export function rankedGaps(report) {
+  const { band, nextBand } = report.player;
+  const norms = report.norms;
+  if (norms && norms[band] && norms[nextBand]) return rankGaps(report);
+  const rows = Object.keys(GAPS).filter((t) => report.gaps[t]).map((type) => {
+    const g = report.gaps[type];
+    return { type, ...g, you: per100(g.games, g.measured), next: null, now: null, positions: report.positions.filter((p) => p.gap.label === type) };
+  });
+  return rows.sort((a, b) => b.you - a.you || Object.keys(GAPS).indexOf(a.type) - Object.keys(GAPS).indexOf(b.type));
+}
 
 // ------------------------------------------------------------------- dates
 
@@ -80,9 +97,9 @@ function replaySession(type, s, nth) {
   return {
     kind: 'replay',
     title: nth === 1 ? 'Find the move' : 'Find another move',
-    detail: `Game ${s.gameNo}, move ${s.moveNumber}, ${s.color} to move.`,
+    detail: `Move ${s.moveNumber}, ${s.color} to move.`,
     href: replayHref(type, s.game, s.ply),
-    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
+    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color, fen: s.fen },
   };
 }
 
@@ -100,10 +117,10 @@ function playSession(type, s) {
   return {
     kind: 'play',
     title: 'Play it out',
-    detail: `From game ${s.gameNo}, move ${s.moveNumber}: ${GOALS[goal].verb}.`,
+    detail: `Move ${s.moveNumber}, ${s.color} to move: ${GOALS[goal].verb}.`,
     href: playHref(s.fen, goal),
     goal,
-    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
+    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color, fen: s.fen },
   };
 }
 
@@ -138,7 +155,7 @@ export function sessionsForGap(type, positions, gameBase = 0) {
  */
 export function buildPlan(report, opts = {}) {
   if (!isIsoDate(opts.start)) throw new Error('buildPlan needs opts.start as YYYY-MM-DD');
-  const rows = rankGaps(report).slice(0, TOP);
+  const rows = rankedGaps(report).slice(0, TOP);
   const sessions = [];
   const gaps = rows.map((row, gi) => {
     const list = sessionsForGap(row.type, row.positions, opts.gameBase || 0).map((s, i, all) => {
