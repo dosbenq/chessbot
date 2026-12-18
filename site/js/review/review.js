@@ -1,0 +1,488 @@
+// The game review page (#291): the board, the evaluation graph, the summary and the move list. The rules for
+// a move's class are in classify.js, the engine run and its cache in analyse.js, the sentences in explain.js.
+
+import { Board } from '../board/board.js';
+import { createMarks } from '../board/arrows.js';
+import { PRODUCT_NAME } from '../app/config.js';
+import { niceDate } from '../replay/stored.js';
+import { sourceNote } from '../plan/stored.js';
+import { startStockfish } from '../engine/stockfish.js';
+import { loadGames, gameLabel, resultWords } from './games.js';
+import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
+import { classifyGame, CLASSES, CLASS_BY_ID, evalText } from './classify.js';
+import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
+import { badge } from './symbols.js';
+import { miniBoard } from './miniboard.js';
+import { graphSvg, plyAt } from './graph.js';
+
+const $ = (s) => document.querySelector(s);
+const root = document.documentElement;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const prefersReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'reduce';
+/** Time between moves when the game plays itself. */
+export const STEP_MS = 500;
+/** Classes whose row shows the better move at once when it is picked from the list or the summary. */
+const SHOW_BEST = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+/** Classes with a better move to show. */
+const HAS_BETTER = new Set(['excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+/** Classes that get a dot on the graph. */
+const GRAPH_DOTS = new Set(['brilliant', 'great', 'mistake', 'miss', 'blunder']);
+
+for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
+document.title = `${document.title} · ${PRODUCT_NAME}`;
+
+// ---------------------------------------------------------------- which game
+
+const { read, own, games } = loadGames();
+const query = new URLSearchParams(location.search);
+const game = games.find((g) => g.id === query.get('game'));
+$('#source-note').textContent = sourceNote(read, {
+  what: 'the games on this page',
+  sampleNote: 'Sample games: the players, ratings and dates are made up.',
+});
+
+if (!game) {
+  $('#grid').hidden = true;
+  const list = $('#list');
+  list.hidden = false;
+  list.innerHTML = `<h2 class="rv-h2">Pick a game to review</h2>
+    <p class="rv-text">${games.length ? 'Each move is marked from brilliant to blunder, with an accuracy for both sides.' : 'There are no games to review yet. Analyse your games on the start page first.'}</p>
+    ${games.length ? `<ul class="rv-games" role="list">${games.map((g) => `<li><a class="rv-game" href="?game=${encodeURIComponent(g.id)}"><span class="t-mono">${esc(gameLabel(g, own))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span><span class="t-subtle">${esc(resultWords(g.result) || g.date)}</span></a></li>`).join('')}</ul>` : ''}`;
+  await new Promise(() => {}); // the list is the whole page
+}
+
+// ---------------------------------------------------------------- setup
+
+const moves = game.moves;
+const N = moves.length;
+const steps = walk(moves); // fen and san of every position, without the engine
+const names = { white: game.white, black: game.black };
+let orientation = game.player === 'black' ? 'black' : 'white';
+
+const state = {
+  cursor: 0, // plies played on the board
+  view: 'summary',
+  bestShown: false,
+  playedShown: false,
+  playing: false,
+  review: null, // classifyGame() once the evaluations are in
+  positions: null,
+  progress: { done: 0, total: N + 1 },
+  problem: '',
+  engineName: '',
+};
+let timer = 0;
+
+const title = `${esc(gameLabel(game, own))}`;
+$('#kicker').innerHTML = `Game review · ${title} · <span class="rv-names"><span class="t-mono">${esc(game.white.name)}</span> v <span class="t-mono">${esc(game.black.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}`;
+
+const board = new Board($('#board'), { orientation, movableColor: 'none' });
+const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
+const setBoardLabel = () => $('#board').setAttribute('aria-label', `Chess board, ${orientation} at the bottom`);
+setBoardLabel();
+
+const moveNo = (ply) => Math.ceil(ply / 2);
+const moveLabel = (ply) => `${moveNo(ply)}${ply % 2 ? '.' : '...'} ${steps[ply].san}`;
+const classOf = (ply) => state.review?.moves[ply - 1] || null;
+const className = (id) => CLASS_BY_ID[id].label;
+const pct = (w) => `${Math.round(w)}%`;
+
+// ---------------------------------------------------------------- what is on the board
+
+/** The position index the board shows now: the one before the move while the better move or the played one is drawn. */
+const shown = () => (state.cursor && (state.bestShown || state.playedShown) ? state.cursor - 1 : state.cursor);
+
+function drawBoard({ animate = true } = {}) {
+  const m = classOf(state.cursor);
+  const at = shown();
+  const before = at !== state.cursor;
+  const last = at ? [moves[at - 1].slice(0, 2), moves[at - 1].slice(2, 4)] : null;
+  board.setPosition(steps[at].fen, { animate: animate && !prefersReduced(), lastMove: last });
+  const arrows = [];
+  if (m && state.bestShown && m.best) arrows.push({ from: m.best.slice(0, 2), to: m.best.slice(2, 4), color: 'green' });
+  if (state.playedShown && state.cursor) arrows.push({ from: moves[state.cursor - 1].slice(0, 2), to: moves[state.cursor - 1].slice(2, 4), color: 'red' });
+  marks.set(arrows);
+  drawBadge(before ? null : m);
+  drawEval(at);
+  drawNow();
+}
+
+function drawBadge(m) {
+  const el = $('#badges');
+  if (!m) { el.replaceChildren(); return; }
+  const file = m.uci.charCodeAt(2) - 97;
+  const rank = Number(m.uci[3]) - 1;
+  const col = orientation === 'white' ? file : 7 - file;
+  const row = orientation === 'white' ? 7 - rank : rank;
+  el.innerHTML = `<span class="rv-badge" style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`;
+}
+
+function drawEval(at) {
+  const p = state.positions?.[at];
+  const white = steps[at].fen.split(' ')[1] === 'w';
+  const win = state.review ? state.review.whiteWin[at] : 50;
+  $('#bar').classList.toggle('is-flipped', orientation === 'black');
+  $('#bar-fill').style.transform = `scaleY(${(win / 100).toFixed(4)})`;
+  const text = p ? evalText(p, white) : '';
+  $('#eval').textContent = text;
+  $('#bar').setAttribute('aria-label', text ? `Evaluation ${text}, white's chances ${pct(win)}` : 'Evaluation bar');
+}
+
+function drawStrips() {
+  const top = orientation === 'white' ? 'black' : 'white';
+  const bottom = orientation;
+  for (const [el, side] of [[$('#p-top'), top], [$('#p-bottom'), bottom]]) {
+    const who = names[side];
+    const acc = state.review?.accuracy[side];
+    el.innerHTML = `<span class="rv-disc rv-disc--${side}" aria-hidden="true"></span><span class="rv-player-name t-mono">${esc(who.name)}</span>${who.rating ? `<span class="rv-player-rating t-mono">${who.rating}</span>` : ''}${acc !== null && acc !== undefined ? `<span class="rv-player-acc">Accuracy <b class="t-mono">${acc.toFixed(1)}</b></span>` : ''}`;
+  }
+}
+
+// ---------------------------------------------------------------- the graph
+
+const graphEl = $('#graph');
+function drawGraph() {
+  if (!state.review) { $('#graph-art').innerHTML = ''; $('#graph-dots').innerHTML = ''; graphEl.hidden = true; return; }
+  graphEl.hidden = false;
+  $('#graph-art').innerHTML = graphSvg(state.review.whiteWin);
+  $('#graph-dots').innerHTML = state.review.moves.filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%" title="${esc(moveLabel(m.ply))}: ${className(m.class)}"></span>`).join('');
+  drawNow();
+}
+
+function drawNow() {
+  const k = state.cursor;
+  $('#graph-now').style.left = `${(k / N) * 100}%`;
+  graphEl.setAttribute('aria-valuenow', String(k));
+  graphEl.setAttribute('aria-valuemax', String(N));
+  graphEl.setAttribute('aria-valuetext', k ? `${moveLabel(k)}${classOf(k) ? `, ${className(classOf(k).class).toLowerCase()}` : ''}` : 'Start position');
+}
+
+let scrubbing = false;
+const scrubTo = (e) => {
+  const r = graphEl.getBoundingClientRect();
+  go(plyAt(e.clientX - r.left, r.width, N), { animate: false });
+};
+graphEl.addEventListener('pointerdown', (e) => {
+  if (!state.review || e.button > 0) return;
+  scrubbing = true;
+  graphEl.setPointerCapture(e.pointerId);
+  pause();
+  openMoves();
+  scrubTo(e);
+});
+graphEl.addEventListener('pointermove', (e) => { if (scrubbing) scrubTo(e); });
+const endScrub = () => { scrubbing = false; };
+graphEl.addEventListener('pointerup', endScrub);
+graphEl.addEventListener('pointercancel', endScrub);
+
+// ---------------------------------------------------------------- moving about
+
+/** On a narrow screen the board sits above the panel: after a pick there, bring it into view so the arrow can be seen. */
+function revealBoard() {
+  const el = $('#board');
+  const r = el.getBoundingClientRect();
+  if (r.top >= 0 && r.bottom <= innerHeight) return;
+  el.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' });
+}
+
+/** Show position `k`. `bestShown` also draws the better move (and shows the position it was played in). */
+function go(k, { animate = true, showBest = false, view = null } = {}) {
+  const next = Math.max(0, Math.min(N, k));
+  const step = Math.abs(next - state.cursor) === 1;
+  state.cursor = next;
+  state.bestShown = showBest && !!classOf(next)?.best;
+  state.playedShown = false;
+  if (view) setView(view);
+  drawBoard({ animate: animate && step });
+  drawMoves();
+}
+
+function pause() {
+  clearTimeout(timer);
+  state.playing = false;
+  syncPlay();
+}
+
+function play() {
+  if (state.playing) return;
+  state.playing = true;
+  if (state.cursor >= N) go(0, { animate: false });
+  setView('moves');
+  syncPlay();
+  const tick = () => {
+    if (!state.playing) return;
+    if (state.cursor >= N) { pause(); return; }
+    go(state.cursor + 1);
+    if (state.cursor >= N) { pause(); return; }
+    timer = setTimeout(tick, STEP_MS);
+  };
+  timer = setTimeout(tick, state.cursor === 0 ? 0 : STEP_MS);
+}
+
+function syncPlay() {
+  const b = $('#t-play');
+  b.classList.toggle('is-playing', state.playing);
+  b.setAttribute('aria-label', state.playing ? 'Pause' : 'Play the game through');
+}
+
+const step = (d) => { pause(); go(state.cursor + d); };
+$('#t-start').addEventListener('click', () => { pause(); go(0, { animate: false }); });
+$('#t-back').addEventListener('click', () => step(-1));
+$('#t-fwd').addEventListener('click', () => step(1));
+$('#t-end').addEventListener('click', () => { pause(); go(N, { animate: false }); });
+$('#t-play').addEventListener('click', () => (state.playing ? pause() : play()));
+$('#t-flip').addEventListener('click', () => {
+  orientation = orientation === 'white' ? 'black' : 'white';
+  board.setOrientation(orientation);
+  setBoardLabel();
+  drawStrips();
+  drawBoard({ animate: false });
+  drawSummary();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+  const key = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => { pause(); go(0, { animate: false }); }, End: () => { pause(); go(N, { animate: false }); },
+    ' ': () => (state.playing ? pause() : play()), b: () => toggle('best'), B: () => toggle('best') }[e.key];
+  if (!key) return;
+  if (e.key === ' ' && e.target.closest?.('button, a, [role=slider]') && e.target.id !== 'board') return; // a focused button keeps its own space
+  e.preventDefault();
+  key();
+});
+
+// ---------------------------------------------------------------- the side panel
+
+function setView(view) {
+  state.view = view;
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  $('#view-summary').hidden = view !== 'summary';
+  $('#view-moves').hidden = view !== 'moves';
+}
+const openMoves = () => { if (state.view !== 'moves') setView('moves'); };
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (b) setView(b.dataset.view);
+});
+
+/** Show or hide the better move (`best`) or the move played (`played`) on the board, in the position before it. */
+function toggle(which) {
+  const m = classOf(state.cursor);
+  if (!m || !HAS_BETTER.has(m.class)) return;
+  if (which === 'best') state.bestShown = !state.bestShown;
+  else state.playedShown = !state.playedShown;
+  drawBoard({ animate: true });
+  drawCommentary();
+}
+
+// ---- the summary
+
+function summaryHtml() {
+  if (state.problem) return `<div class="rv-wait"><h2 class="rv-h2">The analysis engine is not here</h2><p class="rv-text">${esc(state.problem)}</p></div>`;
+  if (!state.review) {
+    const { done, total } = state.progress;
+    return `<div class="rv-wait" role="status"><h2 class="rv-h2">Reviewing the game</h2>
+      <p class="rv-text">Stockfish is looking at every position, ${done} of ${total}. The board works meanwhile.</p>
+      <div class="rv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="transform:scaleX(${(done / total).toFixed(3)})"></span></div></div>`;
+  }
+  const r = state.review;
+  const open = r.opening;
+  const sideBox = (side) => {
+    const a = r.accuracy[side];
+    return `<div class="sm-side"><span class="sm-side-name"><span class="rv-disc rv-disc--${side}" aria-hidden="true"></span><span class="t-mono">${esc(names[side].name)}</span></span>
+      <span class="sm-num t-mono">${a === null ? '-' : a.toFixed(1)}</span>
+      <span class="sm-meter" aria-hidden="true"><span style="width:${a ?? 0}%"></span></span></div>`;
+  };
+  const order = orientation === 'white' ? ['white', 'black'] : ['black', 'white'];
+  const rows = CLASSES.map((c) => `<tr><td><span class="sm-cls">${badge(c.id, { label: false })}<span>${c.label}</span></span></td>${order.map((s) => {
+    const n = r.counts[s][c.id];
+    return `<td class="${n ? `is-${c.id}` : 'is-zero'}"><b class="t-mono">${n}</b></td>`;
+  }).join('')}</tr>`).join('');
+  const turning = r.turning.length ? r.turning.map((m) => tpHtml(m)).join('') : '<p class="rv-text">No moment decided this game: both sides stayed close to the engine\'s choices.</p>';
+  return `
+    <div class="sm-open"><span class="rv-h3">Opening</span>${open ? `<b>${esc(open.name)}</b><span class="sm-eco t-mono">${esc(open.eco)}</span>` : '<span class="rv-text">Not in the opening table.</span>'}</div>
+    <div class="sm-acc">${order.map(sideBox).join('')}</div>
+    <div class="rv-actions"><button type="button" class="btn btn--primary" data-act="start">Start review</button><button type="button" class="btn btn--ghost" data-act="watch">Watch it play</button></div>
+    <table class="sm-table"><thead><tr><th scope="col">Moves</th>${order.map((s) => `<th scope="col">${s === 'white' ? 'White' : 'Black'}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+    <div class="tp-wrap"><h3 class="rv-h3">Turning points</h3><div class="tp-list">${turning}</div></div>`;
+}
+
+const explainCache = new Map();
+/** The checked sentences for a move: {played, better, reply}. */
+function explain(ply) {
+  if (!explainCache.has(ply)) explainCache.set(ply, explainMove(state.review.moves[ply - 1], state.positions));
+  return explainCache.get(ply);
+}
+
+function tpHtml(m) {
+  const ex = explain(m.ply);
+  const bad = SHOW_BEST.has(m.class) || m.class === 'miss';
+  const reason = reasonFor(m, ex);
+  const mover = m.color === 'white' ? 'White' : 'Black';
+  const mine = (w) => (m.color === 'white' ? w : 100 - w);
+  const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : '';
+  return `<button type="button" class="tp is-${m.class}" data-ply="${m.ply}" aria-label="Go to ${esc(moveLabel(m.ply))}, ${className(m.class).toLowerCase()}">
+    ${miniBoard(m.fenAfter, { orientation, marks: [m.uci.slice(0, 2), m.uci.slice(2, 4)], badge: { square: m.uci.slice(2, 4), html: badge(m.class, { label: false }) } })}
+    <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="t-mono">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span></span>
+      ${bad && m.bestSan ? `<span class="tp-line">Best was <b class="t-mono">${esc(m.bestSan)}</b>.</span>` : ''}
+      <span class="tp-line">${esc(reason || chance)}</span>
+      ${reason && chance ? `<span class="tp-line">${esc(chance)}</span>` : ''}</span></button>`;
+}
+
+function drawSummary() {
+  $('#view-summary').innerHTML = summaryHtml();
+}
+
+$('#view-summary').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'start') { pause(); go(1, { view: 'moves', animate: false }); revealBoard(); return; }
+  if (act === 'watch') { pause(); go(0, { animate: false }); play(); return; }
+  const tp = e.target.closest('.tp');
+  if (tp) {
+    pause();
+    const ply = Number(tp.dataset.ply);
+    go(ply, { view: 'moves', showBest: SHOW_BEST.has(classOf(ply)?.class), animate: false });
+    revealBoard();
+  }
+});
+
+// ---- the moves
+
+function commentaryHtml() {
+  const k = state.cursor;
+  if (!k) {
+    const open = state.review?.opening;
+    return `<div class="cm-head"><span class="cm-title"><b>Start position</b><span>${open ? esc(open.name) : `${N} moves to step through`}</span></span></div>`;
+  }
+  const m = classOf(k);
+  const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
+  if (!m) return `<div class="cm-head"><span class="cm-title"><b class="t-mono">${esc(moveLabel(k))}</b><span>Not classified yet.</span></span></div>`;
+  const ex = explain(k);
+  const lines = [];
+  const mine = (w) => (m.color === 'white' ? w : 100 - w);
+  const chance = `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[k - 1]))} to ${pct(mine(m.winAfter))}.`;
+  const tone = { brilliant: 'a brilliant move', great: 'a great move', best: 'the best move', excellent: 'an excellent move', good: 'a good move', book: 'a book move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', miss: 'a miss', blunder: 'a blunder' }[m.class];
+  if (m.class === 'book') lines.push(`<p>${m.opening ? `<b>${esc(m.opening.name)}</b>, ${esc(m.opening.eco)}.` : 'A move from the opening table.'}</p>`);
+  if (m.class === 'brilliant') lines.push(`<p>${esc(sacrificeSentence(m.sacrifice, m.sacrificeWhat))}</p>`);
+  if (m.class === 'great') lines.push(`<p>Every other move is worse: the next best one loses ${Math.round((m.gap ?? 0) * 100)} points of winning chances.</p>`);
+  if (['brilliant', 'great', 'best'].includes(m.class) && ex.better) lines.push(`<p>${esc(ex.better)}</p>`);
+  if (m.class === 'miss') lines.push('<p>The last move left a winning chance, and this move lets it go.</p>');
+  if (SHOW_BEST.has(m.class) || m.class === 'miss') {
+    if (ex.played) lines.push(`<p>${esc(ex.played)}</p>`);
+    else if (!ex.better && ex.reply) lines.push(`<p>${esc(ex.reply)}</p>`);
+    lines.push(`<p>${esc(chance)}</p>`);
+  }
+  if (HAS_BETTER.has(m.class) && m.bestSan) lines.push(`<p>Best was <b class="t-mono">${esc(m.bestSan)}</b>.${ex.better ? ` ${esc(ex.better.replace(`${m.bestSan} `, '').replace(/^./, (c) => c.toUpperCase()))}` : ''}</p>`);
+  const canShow = HAS_BETTER.has(m.class) && m.best;
+  const stateText = state.bestShown || state.playedShown ? `Showing the position before ${moveLabel(k)}.` : '';
+  return `<div class="cm-head is-${m.class}">${badge(m.class)}<span class="cm-title"><b class="t-mono">${esc(moveLabel(k))}</b><span>is <span class="is-tone">${tone}</span></span></span></div>
+    <div class="cm-lines">${lines.join('')}</div>
+    ${canShow ? `<div class="cm-show"><button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd class="t-mono">B</kbd></button><button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Show the move played</button></div>${stateText ? `<p class="cm-state" role="status">${esc(stateText)}</p>` : ''}` : ''}`;
+}
+
+function listHtml() {
+  const cell = (ply) => {
+    if (ply > N) return '<span class="ml-empty"></span>';
+    const m = classOf(ply);
+    const cur = ply === state.cursor;
+    return `<button type="button" class="ml-m t-mono" data-ply="${ply}"${cur ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}">${m ? badge(m.class, { label: false }) : '<span class="ml-none"></span>'}${esc(steps[ply].san)}</button>`;
+  };
+  let out = '';
+  for (let n = 1; n * 2 - 1 <= N; n += 1) out += `<span class="ml-n t-mono">${n}.</span>${cell(n * 2 - 1)}${cell(n * 2)}`;
+  return out;
+}
+
+function drawCommentary() {
+  $('#cm').innerHTML = commentaryHtml();
+}
+
+let moveSkeleton = false;
+function drawMoves() {
+  const host = $('#view-moves');
+  if (!moveSkeleton) {
+    host.innerHTML = '<div class="cm" id="cm"></div><div class="ml" id="ml" role="group" aria-label="Moves"></div><p class="cm-keys">Arrow keys step through the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move.</p>';
+    moveSkeleton = true;
+    $('#ml').innerHTML = listHtml();
+    $('#ml').addEventListener('click', (e) => {
+      const b = e.target.closest('.ml-m');
+      if (!b) return;
+      pause();
+      const ply = Number(b.dataset.ply);
+      go(ply, { showBest: SHOW_BEST.has(classOf(ply)?.class), animate: Math.abs(ply - state.cursor) === 1 });
+      revealBoard();
+    });
+    host.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-show]');
+      if (b) toggle(b.dataset.show);
+    });
+  }
+  drawCommentary();
+  const list = $('#ml');
+  for (const b of list.querySelectorAll('[aria-current]')) b.removeAttribute('aria-current');
+  const cur = list.querySelector(`[data-ply="${state.cursor}"]`);
+  if (cur) {
+    cur.setAttribute('aria-current', 'true');
+    // keep the current move in view inside the list, without moving the page
+    const top = cur.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top - 8;
+    else if (top + cur.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + cur.offsetHeight - list.clientHeight + 8;
+  } else list.scrollTop = 0;
+}
+
+function refreshMoves() {
+  if (moveSkeleton) $('#ml').innerHTML = listHtml();
+  drawMoves();
+}
+
+// ---------------------------------------------------------------- the engine
+
+function finish(positions, engineName) {
+  state.positions = positions;
+  state.engineName = engineName;
+  state.review = classifyGame({ moves, positions });
+  explainCache.clear();
+  $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Kept in this browser.`;
+  drawStrips();
+  drawGraph();
+  drawSummary();
+  refreshMoves();
+  drawBoard({ animate: false });
+}
+
+async function start() {
+  drawStrips();
+  drawSummary();
+  const cached = readCache(game.id, moves);
+  if (cached) { finish(cached.positions, cached.engine); return; }
+  let engines = [];
+  try {
+    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+    engines = await Promise.all(Array.from({ length: n }, () => startStockfish()));
+  } catch (error) {
+    state.problem = error?.message || 'Stockfish could not start.';
+    drawSummary();
+    return;
+  }
+  try {
+    const r = await reviewGame({
+      gameId: game.id, moves, engines,
+      onProgress: (done, total) => { state.progress = { done, total }; if (!state.review) drawSummary(); },
+    });
+    finish(r.positions, r.engine || engines[0].engine);
+  } catch (error) {
+    state.problem = `The review stopped: ${error?.message || error}`;
+    drawSummary();
+  } finally {
+    for (const e of engines) e.terminate?.();
+  }
+}
+
+// ---------------------------------------------------------------- go
+
+drawBoard({ animate: false });
+drawMoves();
+drawGraph();
+setView('summary');
+const first = Number(query.get('ply'));
+if (Number.isInteger(first) && first > 0) go(first, { view: 'moves', animate: false });
+await start();
+if (Number.isInteger(first) && first > 0) go(first, { view: 'moves', animate: false, showBest: SHOW_BEST.has(classOf(first)?.class) && query.get('best') === '1' });

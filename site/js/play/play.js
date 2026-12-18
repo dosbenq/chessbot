@@ -1,14 +1,16 @@
-// Play it out (#215, story CB-22): continue from a position against our own engine,
-// then say from the engine's scores whether the advantage was kept. The rules of
-// chess come from chess.js through the board; the choices of the bot come from the
-// WebAssembly engine at a node budget (never a clock). Pure decisions live in logic.js.
+// Play it out (#215, story CB-22): continue from a position against Stockfish (#300),
+// then say from its scores whether the advantage was kept. The rules of chess come from
+// chess.js through the board; the choices of the bot come from Stockfish at the level the
+// player picked, a node limit per move (never a clock). `?engine=chessbot` plays our own
+// engine instead. Pure decisions live in logic.js and levels.js.
 
 import { Board } from '../board/board.js';
 import {
   parseParams, GOALS, SCORE_NODES, scoreOf, toMine, formatScore, endNote, describeEnd,
   resultScore, parseUci, toUci, gameOver, playerMoves, pairMoves, sideToMoveOf,
 } from './logic.js';
-import { loadEngine } from './engine.js';
+import { loadEngine, FETCH_COMMAND, BUILD_COMMAND } from './engine.js';
+import { LEVELS, resolveLevel, levelOptions, levelLabel, levelById } from './levels.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -17,6 +19,9 @@ const mySide = params.side;
 const botSide = mySide === 'white' ? 'black' : 'white';
 const startTurn = sideToMoveOf(params.fen);
 const startNumber = Number.parseInt(params.fen.split(' ')[5], 10) || 1;
+const stockfish = params.engine !== 'chessbot';
+const LEVEL_KEY = 'gf-play-level';
+const stored = (() => { try { return localStorage.getItem(LEVEL_KEY); } catch { return null; } })();
 const SIDE_NAME = { white: 'White', black: 'Black' };
 const reduceMotion = () =>
   root.dataset.motion === 'reduce' ||
@@ -35,7 +40,13 @@ const game = {
   before: params.before, // the player's score at the start, centipawns
   beforeFromLink: params.before != null,
   beforePending: null,
+  level: resolveLevel({ level: params.level, rating: params.rating, stored }),
 };
+
+/** Positions the bot searches for one move: the link's, else the level's (ours: the rating's). */
+const botNodes = () => (params.nodesFromLink || !stockfish ? params.nodes : game.level.nodes);
+const botOptions = () => (stockfish ? levelOptions(game.level) : undefined);
+const engineName = () => (stockfish ? 'Stockfish' : 'this engine');
 
 const board = new Board($('#board'), {
   fen: params.fen,
@@ -51,7 +62,7 @@ function drawGoalCard() {
   $('#goal-side').textContent = `You're ${SIDE_NAME[mySide]}.`;
   $('#goal-text').textContent = GOALS[params.goal].card;
   const chips = [];
-  chips.push(['Bot', `${params.nodes.toLocaleString('en-US')} positions a move`, 'bot']);
+  if (!stockfish) chips.push(['Bot', `${params.nodes.toLocaleString('en-US')} positions a move`, 'bot']);
   if (game.before != null) chips.push(['Engine score then', formatScore(game.before), 'start']);
   chips.push(['Note after', `${params.moves} of your moves`, 'limit']);
   const ul = $('#chips');
@@ -74,7 +85,31 @@ function drawGoalCard() {
   const note = $('#goal-note');
   note.textContent = lines.join(' ');
   note.hidden = !lines.length;
+  drawLevel();
 }
+
+// ------------------------------------------------------------ the opponent's level
+
+function drawLevel() {
+  $('#level-box').hidden = !stockfish;
+  if (!stockfish) return;
+  const select = $('#level');
+  if (!select.options.length) {
+    for (const l of LEVELS) select.add(new Option(levelLabel(l), l.id));
+  }
+  select.value = game.level.id;
+  $('#level-note').textContent =
+    `Up to ${botNodes().toLocaleString('en-US')} positions a move. Levels are approximate, not ratings.`;
+}
+
+$('#level').addEventListener('change', (e) => {
+  const next = levelById(e.target.value);
+  if (!next) return;
+  game.level = next;
+  try { localStorage.setItem(LEVEL_KEY, next.id); } catch { /* private mode */ }
+  drawLevel();
+  $('#announcer').textContent = `Opponent: ${levelLabel(next)}. It plays this level from its next move.`;
+});
 
 // ------------------------------------------------------------ status
 
@@ -178,15 +213,22 @@ async function botTurn() {
   setMovable();
   paintStatus();
   const token = ++game.token;
+  const asked = performance.now();
   let result;
   try {
-    result = await game.engine.analyse({ fen: params.fen, moves: game.uci.slice(), nodes: params.nodes });
+    result = await game.engine.analyse({ fen: params.fen, moves: game.uci.slice(), nodes: botNodes(), options: botOptions() });
   } catch (e) {
     if (token !== game.token) return;
     engineFailed(e);
     return;
   }
   if (token !== game.token) return; // restarted or taken back meanwhile
+  // A very fast level waits a moment before its move shows. Display only: never sent to the engine.
+  const wait = (stockfish && game.level.pause ? game.level.pause : 0) - (performance.now() - asked);
+  if (wait > 0) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (token !== game.token) return;
+  }
   const mv = parseUci(result.bestmove);
   // Every move must pass the library's legality check. An illegal one is a loss, and is said.
   if (!mv || !board.move(mv.from, mv.to, mv.promotion)) {
@@ -253,7 +295,7 @@ async function showNote(over) {
   $('#note-over').textContent = over ? 'How it went' : `After ${playerMoves(plies, startTurn, mySide)} of your moves`;
   $('#note-caption').textContent = settled
     ? `The game is decided, so the score is the result. The start score ${game.beforeFromLink ? 'came with the link' : 'was worked out here'}.`
-    : `Scores are this engine\u2019s, in pawns, from your side, each from a search of ${SCORE_NODES.toLocaleString('en-US')} positions. The start score ${game.beforeFromLink ? 'came with the link' : 'was worked out here'}.`;
+    : `Scores are ${engineName()}\u2019s, in pawns, from your side, each from a search of ${SCORE_NODES.toLocaleString('en-US')} positions. The start score ${game.beforeFromLink ? 'came with the link' : 'was worked out here'}.`;
   $('#note-more').hidden = !!over;
   $('#note-again').textContent = over ? 'Play it again' : 'Start over';
   reveal($('#note'));
@@ -372,9 +414,11 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------ the engine card
 
 function showEngineCard(kind, detail) {
+  const [name, command, verb] = stockfish ? ['Stockfish', FETCH_COMMAND, 'Fetch'] : ['the engine', BUILD_COMMAND, 'Build'];
+  $('#engine-command').textContent = command;
   $('#engine-text').textContent = kind === 'missing'
-    ? 'Playing on needs the engine, which runs in your browser as WebAssembly. It has not been built here yet, so the bot cannot answer. Build it with:'
-    : `The engine files are here but did not start${detail ? ` (${detail})` : ''}. Build it again with:`;
+    ? `Playing on needs ${name}, which runs in your browser as WebAssembly. ${stockfish ? 'It has not been fetched here yet' : 'It has not been built here yet'}, so the bot cannot answer. ${verb} it with:`
+    : `${name[0].toUpperCase()}${name.slice(1)}\u2019s files are here but did not start${detail ? ` (${detail})` : ''}. ${verb} them again with:`;
   $('#engine-card').hidden = false;
   $('#game-title').closest('.card').classList.add('is-quiet');
 }
@@ -399,12 +443,15 @@ labelTheme();
 
 // ------------------------------------------------------------ start
 
+if (!stockfish) {
+  $('#foot-note').textContent = 'Scores are this engine\u2019s, in pawns from your side. They are not Lichess or FIDE ratings. The bot\u2019s strength is a number of positions searched per move.';
+}
 drawGoalCard();
 paintStatus();
 
 (async function start() {
   try {
-    game.engine = await loadEngine();
+    game.engine = await loadEngine(params.engine);
   } catch (e) {
     game.state = 'unavailable';
     showEngineCard(e.code === 'missing' ? 'missing' : 'failed', e.code === 'missing' ? '' : e.message);

@@ -1,8 +1,56 @@
-// Loading the WebAssembly engine for the play page (#215). See docs/site/wasm.md.
+// Loading the engine for the play page (#215, #300).
 //
-// `loadEngine()` resolves to {analyse, terminate}, or rejects with an Error whose
-// `code` is 'missing' (the engine files were never built) or 'failed' (they are there
+// The opponent is Stockfish (site/js/engine/stockfish.js, #285). `?engine=chessbot` still plays
+// our own WebAssembly engine, for future use; it is not in the page's interface.
+//
+// `loadEngine(kind)` resolves to {kind, name, analyse, terminate}, or rejects with an Error whose
+// `code` is 'missing' (the engine files were never fetched or built) or 'failed' (they are there
 // but did not start). The page must work, and say so politely, in both cases.
+//
+// Stockfish's strength options (Skill Level, UCI_Elo) are set here, not in site/js/engine/: the
+// shared module has no way to set an option, so this wraps it. `analyse` takes `options`, a list of
+// [name, value] pairs (levels.js), and sends them before the search. Searches are chained one after
+// the other, so an option is never sent while a search runs. Without `options` a search is at full
+// strength, so the page's scores never depend on the opponent's level.
+
+import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
+import { FULL_STRENGTH, optionCommands } from './levels.js';
+
+export { FETCH_COMMAND };
+export const BUILD_COMMAND = 'sh scripts/build_wasm.sh site/engine';
+
+/** Wrap a ready StockfishEngine so that each search can carry strength options. */
+export function withOptions(engine) {
+  let chain = Promise.resolve();
+  let applied = null; // the commands last sent, so an unchanged level sends nothing
+  return {
+    kind: 'stockfish',
+    get name() { return engine.name; },
+    analyse({ options = FULL_STRENGTH, ...request }) {
+      const commands = optionCommands(options);
+      const key = commands.join('\n');
+      const run = chain.then(async () => {
+        await engine.ready;
+        if (key !== applied) {
+          for (const c of commands) engine.worker.postMessage(c);
+          applied = key;
+        }
+        return engine.analyse(request);
+      });
+      chain = run.catch(() => {});
+      return run;
+    },
+    terminate: () => engine.terminate(),
+  };
+}
+
+async function loadStockfish() {
+  try {
+    return withOptions(await startStockfish());
+  } catch (e) {
+    throw fail(e.code === 'no-engine' ? 'missing' : 'failed', e.message);
+  }
+}
 
 const BASE = new URL('../../engine/', import.meta.url);
 
@@ -22,7 +70,7 @@ function fail(code, message) {
   return e;
 }
 
-export async function loadEngine() {
+async function loadChessbot() {
   let present = false;
   try {
     present = (await fetch(new URL('engine-worker.js', BASE), { method: 'HEAD' })).ok;
@@ -35,11 +83,18 @@ export async function loadEngine() {
     const engine = new window.ChessbotEngine();
     await engine.ready;
     return {
+      kind: 'chessbot',
+      name: 'Our engine',
       /** {fen, moves?: [uci], nodes} -> {bestmove, score, mate, ...}. Nodes only, never time. */
-      analyse: (request) => engine.analyse(request),
+      analyse: ({ options, ...request }) => engine.analyse(request), // our engine has no strength options
       terminate: () => engine.terminate(),
     };
   } catch (e) {
     throw fail('failed', (e && e.message) || 'The engine did not start.');
   }
+}
+
+/** @param {'stockfish'|'chessbot'} kind */
+export function loadEngine(kind = 'stockfish') {
+  return kind === 'chessbot' ? loadChessbot() : loadStockfish();
 }
