@@ -46,7 +46,7 @@ test('the first screen is the next exercise: a board, why, one button, no time q
   assert.equal(await page.locator('#next .cb-board').count(), 1);
   assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
   assert.equal(await page.locator('#next .btn--primary').count(), 1);
-  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=[\w-]+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
   assert.match(await page.locator('.next-why').innerText(), /^Check what each piece/);
   assert.equal(await page.locator('#next select').count(), 0);
   assert.doesNotMatch(await page.locator('#next').innerText(), /\bgame \d|minutes a session/i);
@@ -90,6 +90,7 @@ test('ticking moves the next exercise on, keeps focus, survives a reload and a r
   await page.reload();
   await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#progress-done').innerText(), '1');
+  await page.locator('.more-head').click();
   await page.locator('#reset').click();
   await page.locator('#reset').click();
   assert.equal(await page.locator('#progress-done').innerText(), '0');
@@ -106,28 +107,71 @@ test('when the gaps are done the next exercise is a lesson without a board', { s
   await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#next .cb-board').count(), 0);
   assert.equal(await page.locator('#next .btn--primary').innerText(), 'Open the line');
-  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^openings\.html#s\d$/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^openings\.html\?from=plan&step=openings&item=openings%3As1#s1$/);
   assert.equal(await page.locator('#hung_piece').getAttribute('class').then((c) => c.includes('pstep--done')), true);
   await ctx.close();
 });
 
-test('pace is a collapsed control at the bottom, with a default, and is kept', { skip }, async () => {
+test('re-scan, pace and ticks sit in one closed section, with a default pace that is kept', { skip }, async () => {
   const ctx = await browser.newContext();
   await stubs(ctx, { openings: 1 });
   const page = await ctx.newPage();
   await page.goto(URL_());
   await page.waitForSelector('.pstep');
-  assert.equal(await page.locator('#pace-box').evaluate((d) => d.open), false);
-  assert.equal(await page.locator('#pace-select, #pace-week').isVisible(), false);
-  assert.match(await page.locator('#pace-now').innerText(), /^5 sessions a week, 25 minutes each$/);
-  await page.locator('.pace-head').click();
+  assert.equal(await page.locator('#more').evaluate((d) => d.open), false);
+  assert.equal(await page.locator('#pace-week').isVisible(), false);
+  await page.locator('.more-head').click();
+  assert.match(await page.locator('#pace-now').innerText(), /^Now 5 sessions a week, 25 minutes each\.$/);
   await page.locator('#pace-week').selectOption('3');
   await page.locator('#pace-min').selectOption('15');
-  assert.match(await page.locator('#pace-now').innerText(), /^3 sessions a week, 15 minutes each$/);
+  assert.match(await page.locator('#pace-now').innerText(), /^Now 3 sessions a week, 15 minutes each\.$/);
   await page.reload();
   await page.waitForSelector('.pstep');
+  await page.locator('.more-head').click();
   assert.equal(await page.locator('#pace-week').inputValue(), '3');
   assert.equal(await page.locator('#pace-min').inputValue(), '15');
+  await ctx.close();
+});
+
+test('every exercise link carries from=plan, the step and the exercise', { skip }, async () => {
+  const ctx = await browser.newContext();
+  await stubs(ctx, { openings: 2 });
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const hrefs = await page.locator('#next .btn--primary, .sess-open').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  assert.equal(hrefs.length > 10, true);
+  for (const h of hrefs) assert.match(h, /[?&]from=plan&step=[\w%]+&item=[\w%.-]+/);
+  assert.match(hrefs[0], /^replay\.html\?gap=hung_piece&game=[\w-]+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
+  assert.equal(hrefs.some((h) => /^openings\.html\?from=plan&step=openings&item=openings%3As1#s1$/.test(h)), true);
+  await ctx.close();
+});
+
+test('an exercise page that marks its exercise done and leads on: the plan shows it, and the next exercise comes first', { skip }, async () => {
+  const ctx = await browser.newContext();
+  await stubs(ctx, { openings: 2 });
+  const page = await ctx.newPage();
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  const first = await page.locator('#next .btn--primary').getAttribute('href');
+  const q = new URLSearchParams(first.slice(first.indexOf('?')));
+  // What the exercise page does when it is finished.
+  const res = await page.evaluate(async (search) => {
+    const { planReturn, markDone } = await import('./js/plan/handoff.js');
+    const params = new URLSearchParams(search);
+    const ok = markDone(params.get('step'), params.get('item'));
+    return { ok, back: planReturn(params) };
+  }, first.slice(first.indexOf('?')));
+  assert.equal(res.ok, true);
+  assert.match(res.back.label, /^Next: Find the best move for (White|Black), move \d+$/);
+  assert.match(res.back.nextHref, /item=gaps%3Ahung_piece-2$/);
+  assert.equal(q.get('from'), 'plan');
+  // Back on the plan, by the link the exercise page gave.
+  await page.goto(URL_());
+  await page.waitForSelector('.pstep');
+  assert.equal(await page.locator('#progress-done').innerText(), '1');
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 4');
+  assert.equal(await page.locator('#next .btn--primary').getAttribute('href'), res.back.nextHref);
   await ctx.close();
 });
 
@@ -218,7 +262,7 @@ test('a player with no rating (band null, norms empty) sees their own plan, with
   const note = await page.locator('#sample-note').innerText();
   assert.doesNotMatch(note, /could not be read|sample data/i);
   assert.match(note, /hana_chess/);
-  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=\d+&ply=\d+$/);
+  assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=\w+&game=[\w-]+&ply=\d+&from=plan&step=\w+&item=/);
   const text = await page.locator('body').innerText();
   assert.doesNotMatch(text, /Players at|\bat \d{4}:/);
   assert.deepEqual(errors, []);

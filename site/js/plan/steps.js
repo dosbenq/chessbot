@@ -47,19 +47,34 @@ export function sampleReplayPosition(href, sampleGames) {
   return { game: choice.game.id, ply: m.record.ply, moveNumber: m.record.move_number, color: m.record.color, fen: m.record.fen };
 }
 
+/** href with its game and ply query values replaced, any #fragment kept. */
+function withGamePly(href, game, ply) {
+  const hash = href.indexOf('#');
+  const base = hash < 0 ? href : href.slice(0, hash);
+  const frag = hash < 0 ? '' : href.slice(hash);
+  const q = base.indexOf('?');
+  const params = new URLSearchParams(q < 0 ? '' : base.slice(q + 1));
+  params.set('game', String(game));
+  params.set('ply', String(ply));
+  return `${q < 0 ? base : base.slice(0, q)}?${params}${frag}`;
+}
+
 function gapStep(g, path, doneSet, sampleGames) {
   const sessions = path.stages[0].steps.filter((s) => s.gap === g.type);
   const items = sessions.map((s) => {
     let position = s.position || null;
     let detail = s.why;
+    let href = s.href;
     // With the sample report the replay link opens one of the sample games: draw that position, not the report's.
     if (sampleGames && s.kind === 'replay' && position) {
       const at = sampleReplayPosition(s.href, sampleGames);
       position = at;
       detail = at ? `Move ${at.moveNumber}, ${at.color} to move.` : '';
+      // Name that exact game and ply, so the replay page opens the position the card shows.
+      if (at) href = withGamePly(href, at.game, at.ply);
     }
     return {
-      id: s.id, kind: s.kind, title: exerciseTitle({ kind: s.kind, title: s.title, position }), detail, href: s.href, position,
+      id: s.id, kind: s.kind, title: exerciseTitle({ kind: s.kind, title: s.title, position }), detail, href, position,
       done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
     };
   });

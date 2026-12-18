@@ -1,11 +1,14 @@
 <!DOCTYPE html>
 <!--
-  Your plan, #288 (before that the learning path, #244, story CB-33).
+  Your plan, #308 (before that #288, the learning path #244, story CB-33).
 
-  After the gap report: the first exercise to do now with its position and one
-  button, then the plan as an ordered list of steps (fix the leaks, openings,
-  middlegame, endgames, check your progress), each with what it contains and its
-  progress, kept in this browser. Pace is a collapsed setting at the bottom. The three course summaries (js/openings|middlegame|endgames/summary.js)
+  A guided path, not a dashboard. One "Today" card with the exercise to do now, why,
+  and one button; below it the steps as a vertical timeline with the current one
+  open (fix the leaks, openings, middlegame, endgames, check your progress), with
+  progress kept in this browser. The re-scan, the pace and "Clear my ticks" sit in
+  one closed section at the bottom. Every exercise link carries
+  ?from=plan&step=&item= so the exercise page can lead back (js/plan/handoff.js).
+  The three course summaries (js/openings|middlegame|endgames/summary.js)
   are imported when the page loads; one that is missing shows its stage as
   "coming soon".
 
@@ -66,8 +69,8 @@
 <main id="main" class="plan">
 
   <section class="p-intro" aria-labelledby="plan-title">
-    <p class="t-overline kicker"><span>Your plan</span> · <span class="t-mono" data-out="user"></span></p>
-    <h1 id="plan-title" class="p-title">What to do next</h1>
+    <p class="t-overline kicker"><span class="t-mono" data-out="user"></span></p>
+    <h1 id="plan-title" class="p-title">Your plan</h1>
     <p class="p-note" id="replan-note" role="status" hidden>
       <span id="replan-text"></span>
       <button type="button" class="btn btn--ghost" id="replan-ok">Got it</button>
@@ -81,7 +84,7 @@
 
   <section class="p-main" aria-labelledby="path-title">
     <div class="p-mainhead">
-      <h2 class="p-h2" id="path-title">The plan, step by step</h2>
+      <h2 class="p-h2" id="path-title">The path</h2>
       <div class="p-progress" id="progress">
         <div class="p-bar" aria-hidden="true"><span id="progress-fill"></span></div>
         <p class="p-count"><b class="t-num" id="progress-done"></b> <span id="progress-of"></span></p>
@@ -89,35 +92,39 @@
     </div>
     <p class="p-sub" id="path-sub"></p>
     <ol class="steps" id="step-list" role="list"></ol>
-    <p class="p-sample" id="sample-note"></p>
   </section>
 
-  <section class="rescan card" aria-labelledby="rescan-title" id="rescan">
-    <p class="t-overline">The last step</p>
-    <h2 class="p-h2" id="rescan-title"></h2>
-    <p class="rs-lead" id="rescan-lead"></p>
-    <ol class="rs-steps" id="rescan-steps"></ol>
-    <div class="rs-base" id="rescan-base"></div>
-    <p class="rs-caution" id="rescan-caution"></p>
-    <div class="rs-actions"><a class="btn" href="./">Re-scan my games</a></div>
-  </section>
+  <!-- Everything that is not the path: the re-scan, the pace and the ticks. Closed until asked for. -->
+  <details class="more" id="more">
+    <summary class="more-head"><span class="more-title">Re-scan, pace and ticks</span></summary>
+    <div class="more-body">
+      <section class="rescan" aria-labelledby="rescan-title" id="rescan">
+        <h2 class="rs-title" id="rescan-title"></h2>
+        <p class="rs-lead" id="rescan-lead"></p>
+        <ol class="rs-steps" id="rescan-steps"></ol>
+        <div class="rs-base" id="rescan-base"></div>
+        <p class="rs-caution" id="rescan-caution"></p>
+        <div class="rs-actions"><a class="btn" href="./">Re-scan my games</a></div>
+      </section>
 
-  <!-- Pace is a setting, not the plan: collapsed, with a sensible default. -->
-  <details class="pace" id="pace-box">
-    <summary class="pace-head"><span class="pace-title">Pace</span><span class="pace-now" id="pace-now"></span></summary>
-    <form class="pace-form" id="pace" aria-label="Pace" onsubmit="return false">
-      <div class="pace-row">
-        <label class="pace-field"><span>Sessions a week</span>
-          <select id="pace-week"></select></label>
-        <label class="pace-field"><span>Minutes a session</span>
-          <select id="pace-min"></select></label>
-      </div>
-      <p class="pace-sum" id="pace-sum"></p>
-    </form>
+      <form class="pace-form" id="pace" aria-label="Pace" onsubmit="return false">
+        <h2 class="rs-title">Pace</h2>
+        <p class="pace-now" id="pace-now"></p>
+        <div class="pace-row">
+          <label class="pace-field"><span>Sessions a week</span>
+            <select id="pace-week"></select></label>
+          <label class="pace-field"><span>Minutes a session</span>
+            <select id="pace-min"></select></label>
+        </div>
+        <p class="pace-sum" id="pace-sum"></p>
+      </form>
+
+      <div class="p-reset"><button type="button" class="btn btn--ghost" id="reset">Clear my ticks</button></div>
+    </div>
   </details>
 
   <p class="p-keep" id="keep-note" role="status"></p>
-  <div class="p-reset"><button type="button" class="btn btn--ghost" id="reset">Clear my ticks</button></div>
+  <p class="p-sample" id="sample-note"></p>
 
   <div class="sr-only" id="live" role="status" aria-live="polite"></div>
 </main>
