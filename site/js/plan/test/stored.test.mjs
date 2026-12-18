@@ -67,10 +67,11 @@ test('the plan is built from the stored report, linking to stored game indexes',
     const m = /^replay\.html\?gap=(\w+)&game=(\d+)&ply=(\d+)$/.exec(s.href);
     assert.ok(m, s.href);
     assert.ok(report.positions.some((p) => p.gap.label === m[1] && p.game.index === +m[2] && p.record.ply === +m[3]));
-    assert.match(s.detail, new RegExp(`^Game ${+m[2] + 1},`));
+    assert.match(s.detail, /^Move \d+, (white|black) to move\.$/);
+    assert.doesNotMatch(s.detail, /game/i);
   }
-  // The sample plan still numbers games as the sample report does.
-  assert.match(buildPlan(SAMPLE, { start: '2026-12-17' }).sessions[0].detail, /^Game \d+,/);
+  // A replay carries the position to draw, from the report.
+  assert.match(replays[0].position.fen, / [wb] /);
 });
 
 test('stored games replay: legal moves, moments at their plies, the player at the bottom', () => {

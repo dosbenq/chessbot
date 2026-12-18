@@ -1,0 +1,111 @@
+// Node checks for the plan as steps (#288). No browser.
+//
+//   node --test site/js/plan/test/steps.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SAMPLE } from '../../report/sample.js';
+import { buildPath, cleanSummary } from '../path.js';
+import { planSteps, nextExercise, gapContents } from '../steps.js';
+import { storedResults } from './fixture.mjs';
+
+const stub = (stage, n) => cleanSummary({
+  stage, title: `Your ${stage}`, headline: `Headline for ${stage}.`,
+  steps: Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, title: `${stage} step ${i + 1}`, why: 'Because.', href: `${stage}.html#s${i + 1}`, minutes: 10, priority: i + 1 })),
+}, stage);
+const ALL = { openings: stub('openings', 3), middlegame: stub('middlegame', 2), endgames: stub('endgames', 2) };
+const path = (summaries = ALL, report = SAMPLE) => buildPath({ report, summaries });
+
+test('one step per gap, then the courses, then the check, numbered from 1', () => {
+  const steps = planSteps(path(), new Set());
+  assert.deepEqual(steps.map((s) => s.n), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(steps.map((s) => s.kind), ['gap', 'gap', 'gap', 'course', 'course', 'course', 'check']);
+  assert.equal(steps.at(-1).id, 'progress');
+  assert.equal(new Set(steps.flatMap((s) => s.items.map((i) => i.id))).size, steps.flatMap((s) => s.items).length, 'item ids are unique');
+});
+
+test('a gap step says what to do and counts what it contains', () => {
+  const [first] = planSteps(path(), new Set());
+  assert.equal(first.id, 'hung_piece');
+  assert.equal(first.title, 'Stop leaving pieces undefended');
+  assert.equal(first.contents, '2 positions to solve, then 1 set of puzzles, then 1 position to play out');
+  assert.deepEqual(first.items.map((i) => i.kind), ['replay', 'replay', 'puzzles', 'play']);
+  assert.equal(first.total, 4);
+  assert.equal(first.done, 0);
+  assert.equal(first.state, 'todo');
+});
+
+test('contents are counted from the sessions, never padded', () => {
+  assert.equal(gapContents([{ kind: 'puzzles' }]), '1 set of puzzles');
+  assert.equal(gapContents([{ kind: 'replay' }, { kind: 'puzzles' }]), '1 position to solve, then 1 set of puzzles');
+});
+
+test('progress comes from the done set: todo, doing, done', () => {
+  const p = path();
+  const ids = p.stages[0].steps.filter((s) => s.gap === 'hung_piece').map((s) => s.id);
+  let steps = planSteps(p, new Set([ids[0]]));
+  assert.equal(steps[0].state, 'doing');
+  assert.equal(steps[0].done, 1);
+  assert.equal(steps[0].items[0].done, true);
+  steps = planSteps(p, new Set(ids));
+  assert.equal(steps[0].state, 'done');
+});
+
+test('course steps carry the summary lessons, and why they come in this order', () => {
+  const r = storedResults();
+  for (const i of [0, 1, 2]) r.games[i].headers.Result = '0-1';
+  const p = buildPath({ report: r.report, results: r, summaries: ALL, gameBase: 1 });
+  const steps = planSteps(p, new Set());
+  const course = steps.filter((s) => s.kind === 'course');
+  assert.equal(course.length, 3);
+  const total = course.map((s) => s.because).filter(Boolean);
+  assert.ok(total.length >= 1);
+  assert.match(total[0], /^\d+ of your 3 lost games turned in the /);
+  const o = course.find((s) => s.id === 'openings');
+  assert.equal(o.items.length, 3);
+  assert.match(o.contents, /^3 lessons\. Headline for openings$/);
+  assert.equal(o.items[0].open, 'Open the line');
+});
+
+test('a course that is missing is a quiet "coming soon" step the next exercise skips', () => {
+  const steps = planSteps(path({ openings: null, middlegame: null, endgames: null }), new Set());
+  const soon = steps.filter((s) => s.state === 'soon');
+  assert.equal(soon.length, 3);
+  assert.equal(soon[0].contents, 'Coming soon');
+  const all = steps.flatMap((s) => s.items.map((i) => i.id));
+  const next = nextExercise(planSteps(path({ openings: null, middlegame: null, endgames: null }), new Set(all.filter((id) => !id.startsWith('progress')))));
+  assert.equal(next.step.id, 'progress');
+});
+
+test('the next exercise is the first one not done, with its board', () => {
+  const p = path();
+  const first = nextExercise(planSteps(p, new Set()));
+  assert.equal(first.step.id, 'hung_piece');
+  assert.equal(first.item.kind, 'replay');
+  assert.equal(first.label, 'Find the move');
+  assert.match(first.fen, /^[\w/]+ [wb] /);
+  assert.equal(first.orientation, first.item.position.color);
+  assert.match(first.item.title, /^Find the best move for (White|Black)$/);
+  assert.equal(first.why, 'Check what each piece can be taken by before you move.');
+  assert.match(first.item.href, /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
+
+  const second = nextExercise(planSteps(p, new Set([first.item.id])));
+  assert.notEqual(second.item.id, first.item.id);
+  assert.equal(second.step.id, 'hung_piece');
+});
+
+test('puzzles have no board; everything done gives null', () => {
+  const p = path();
+  const gap = p.stages[0].steps.filter((s) => s.gap === 'hung_piece');
+  const next = nextExercise(planSteps(p, new Set(gap.filter((s) => s.kind === 'replay').map((s) => s.id))));
+  assert.equal(next.item.kind, 'puzzles');
+  assert.equal(next.fen, null);
+  assert.equal(next.label, 'Start the puzzles');
+  assert.equal(nextExercise(planSteps(p, new Set(p.steps.map((s) => s.id)))), null);
+});
+
+test('no wording depends on remembering a game', () => {
+  const steps = planSteps(path(), new Set());
+  const words = JSON.stringify(steps.map((s) => [s.title, s.contents, s.focus, s.items.map((i) => [i.title, i.detail])]));
+  assert.doesNotMatch(words, /\bgame \d|this game|your game\b|that game|you played/i);
+});

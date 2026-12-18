@@ -163,7 +163,7 @@ export function buildPath({ report, results = null, summaries = {}, pace = DEFAU
   const gapPlan = buildPlan(report, { start: '2000-01-01', gameBase });
   const gapSteps = gapPlan.sessions.map((s) => ({
     id: `gaps:${s.id}`, stage: 'gaps', title: s.title, why: s.detail, href: s.href, minutes: s.minutes,
-    priority: s.seq, meta: KINDS[s.kind].short, kind: s.kind, gap: s.gap, doneKey: null,
+    priority: s.seq, meta: KINDS[s.kind].short, kind: s.kind, gap: s.gap, position: s.position || null, doneKey: null,
   }));
   const losses = lossesByPhase(results);
   const order = orderCourses(losses);

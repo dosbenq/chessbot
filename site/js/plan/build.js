@@ -80,9 +80,9 @@ function replaySession(type, s, nth) {
   return {
     kind: 'replay',
     title: nth === 1 ? 'Find the move' : 'Find another move',
-    detail: `Game ${s.gameNo}, move ${s.moveNumber}, ${s.color} to move.`,
+    detail: `Move ${s.moveNumber}, ${s.color} to move.`,
     href: replayHref(type, s.game, s.ply),
-    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
+    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color, fen: s.fen },
   };
 }
 
@@ -100,10 +100,10 @@ function playSession(type, s) {
   return {
     kind: 'play',
     title: 'Play it out',
-    detail: `From game ${s.gameNo}, move ${s.moveNumber}: ${GOALS[goal].verb}.`,
+    detail: `Move ${s.moveNumber}, ${s.color} to move: ${GOALS[goal].verb}.`,
     href: playHref(s.fen, goal),
     goal,
-    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color },
+    position: { game: s.game, ply: s.ply, moveNumber: s.moveNumber, color: s.color, fen: s.fen },
   };
 }
 
