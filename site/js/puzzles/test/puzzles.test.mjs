@@ -67,7 +67,8 @@ test('a wrong move slides back gently, then the right one solves and starts a st
   assert.match(await status(page), /Find the best move for Black/);
   await click(page, 'a7', true); await click(page, 'a6', true);
   await page.waitForFunction(() => /Not that one/.test(document.querySelector('#status-head').textContent));
-  await page.waitForTimeout(400); // the wrong move slides back
+  // The wrong move stays until the evaluation bar has said how it stands (2.5 s at most without an engine), then slides back.
+  await page.waitForTimeout(3000);
   await click(page, 'd8', true); await click(page, 'h4', true);
   await page.waitForFunction(() => /Solved/.test(document.querySelector('#status-head').textContent));
   assert.equal(await page.locator('#streak-num').textContent(), '0', 'a mistake means no streak');

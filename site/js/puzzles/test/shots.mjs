@@ -9,6 +9,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from '../../app/test/server.mjs';
 import { storedResults } from '../../plan/test/fixture.mjs';
+import { Chess } from '../../../vendor/chess.js/chess.js';
 
 const KEY = 'gapfinder.results.v1';
 const withRating = (rating) => { const r = storedResults(); r.report.player.rating = rating; return r; };
@@ -21,6 +22,17 @@ const DEVICES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 
+// The evaluation bar and free play (#318) need the engine: sh scripts/fetch_stockfish.sh
+async function click(page, sq) {
+  const black = (await page.locator('#turn-chip').getAttribute('data-side')) === 'black';
+  const box = await page.locator('#board').boundingBox();
+  const f = sq.charCodeAt(0) - 97, r = Number(sq[1]) - 1;
+  const col = black ? 7 - f : f, row = black ? r : 7 - r;
+  await page.mouse.click(box.x + ((col + 0.5) * box.width) / 8, box.y + ((row + 0.5) * box.height) / 8);
+}
+const number = (page) => page.waitForFunction(() => document.querySelector('.pz-bar-label').textContent.trim() !== '' && !document.querySelector('#bar').classList.contains('is-idle'));
+const fenNow = async (page) => decodeURIComponent((await page.locator('#link-analyse').getAttribute('href')).split('fen=')[1]);
+
 // name suffix -> query, and what to do before the picture
 const SCENES = {
   '': { query: 'gap=king_safety&source=lichess&band=1250' },
@@ -31,6 +43,32 @@ const SCENES = {
   '-hint': {
     query: 'gap=missed_tactic&source=lichess&band=1100',
     act: async (page) => { await page.click('#btn-hint'); await page.waitForTimeout(400); },
+  },
+  // The bar after the first guess: a wrong move (still on the board while the bar says why), a right one, and free play afterwards.
+  '-bar-wrong': {
+    query: 'gap=king_safety&source=lichess&band=850',
+    act: async (page) => { await click(page, 'a7'); await click(page, 'a6'); await number(page); },
+  },
+  '-bar-right': {
+    query: 'gap=king_safety&source=lichess&band=1250',
+    act: async (page) => { await click(page, 'c4'); await click(page, 'f7'); await number(page); await page.waitForTimeout(900); },
+  },
+  '-free': {
+    query: 'gap=hung_piece&source=lichess&band=800',
+    act: async (page) => {
+      await page.click('#btn-show');
+      await page.waitForSelector('#free:not([hidden])');
+      const chess = new Chess(await fenNow(page));
+      for (let i = 0; i < 3; i += 1) {
+        const m = chess.moves({ verbose: true }).find((x) => !x.promotion && !x.captured) ?? chess.moves({ verbose: true })[0];
+        await click(page, m.from); await click(page, m.to);
+        chess.move(m.san);
+        await page.waitForFunction((n) => document.querySelectorAll('#free-line .pz-mv').length === n, i + 1);
+      }
+      await page.click('#free-back');
+      await number(page);
+      await page.waitForTimeout(600);
+    },
   },
   '-empty': { query: 'gap=king_safety&source=own', empty: true },
   // The band from the stored rating (#240): a 1000 player, and a 2000 player whose own positions lead with the harder ones.
