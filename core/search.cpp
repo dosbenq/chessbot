@@ -144,6 +144,10 @@ constexpr int hist_bonus_cap = 1'600;
 constexpr int asp_min_depth = 5;
 constexpr int asp_delta = 16;
 constexpr int asp_open = 300;
+// SeePrune: depth limit and margins (a capture: per ply of depth; a quiet move: per ply of depth squared).
+constexpr int sp_max_depth = 6;
+constexpr int sp_capture = 100;
+constexpr int sp_quiet = 16;
 // Iir: nodes of at least this depth with no table move are searched one ply less.
 constexpr int iir_min_depth = 4;
 // Singular: depth and margin (per ply of depth) of the extension search.
@@ -438,6 +442,8 @@ public:
           improving_(options.improving),
           iir_(options.iir && options.hash_mb > 0),
           singular_(options.singular && options.hash_mb > 0),
+          cutnode_(options.selective && options.lmr_log && options.cut_node),
+          see_prune_(options.see_prune),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -531,6 +537,8 @@ private:
     bool lmr_log_, null_dynamic_;
     bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
     bool improving_, iir_, singular_;
+    bool cutnode_, see_prune_;
+    std::array<bool, max_ply + 4> cut_{}; // CutNode: the node at each ply is searched as an expected cut node
     std::array<Move, max_ply + 4> excluded_{}; // Singular: the move left out of the verification search running at each ply
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
     std::array<int, max_ply + 4> evals_;     // static evaluation of the node at each ply (Improving)
@@ -941,6 +949,7 @@ private:
             // The first root move is the principal line (the previous iteration's best move).
             line_push(move);
             const int alpha = std::max(alpha0, best_score);
+            cut_[1] = !first;
             int score;
             if (pvs_ && !first) {
                 // Pvs at the root: the window of a move after the first is (best, best + 1) from the
@@ -1070,6 +1079,7 @@ private:
         CORE_STAT(main_nodes);
         check_state(board, ply);
         const Move excluded = singular_ ? excluded_[ply] : no_move;
+        const bool cut = cutnode_ && cut_[ply];
 
         // Path-dependent draws are checked before either the table or the
         // evaluation. Mate still takes priority over the fifty-move rule.
@@ -1215,6 +1225,7 @@ private:
                                       + std::min(null_dyn_eval_max, (eval - beta) / null_dyn_eval_step));
             }
             CORE_STAT(null_tries);
+            cut_[ply + 1] = !cut;
             const int score = -negamax(passed, null_depth, -beta, -beta + 1,
                                        ply + 1, false);
             line_pop();
@@ -1258,6 +1269,8 @@ private:
             && -mate_bound < alpha && alpha < mate_bound
             && node_eval() + futility_base + futility_per_depth * depth <= alpha;
         const bool late = lmp_ && prunable && depth <= lmp_max_depth;
+        const bool see_prunable = see_prune_ && !pv && depth <= sp_max_depth && !board.in_check()
+            && not_mate_bound(alpha) && not_mate_bound(beta);
         const int quiet_limit = (lmp_base + depth * depth) / (improving_ && !improving ? 2 : 1);
         int quiet_seen = 0;
         std::array<std::uint16_t, tried_max> tried; // HistoryMalus: quiet moves searched, no cut-off yet
@@ -1285,6 +1298,14 @@ private:
                     continue;
                 }
             }
+            if (see_prunable && index > 0 && move != tt_move && !move.promotion && best_score > -mate_bound) {
+                // SeePrune: a move that loses material by static exchange beyond the margin of its depth.
+                const int limit = quiet ? -sp_quiet * depth * depth : -sp_capture * depth;
+                if (see(board, move) < limit && !(quiet && quiet_move_gives_check(board, move))) {
+                    ++index;
+                    continue;
+                }
+            }
             if (need_prev_) {
                 prev_[ply + 1] = {board.piece_at(move.from), move.to};
             }
@@ -1306,6 +1327,9 @@ private:
                     if (quiet && improving_ && !improving) {
                         ++r;
                     }
+                    if (quiet && cut) {
+                        ++r;
+                    }
                     if (pv) {
                         --r;
                     }
@@ -1316,6 +1340,8 @@ private:
                 reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
             }
             const bool child_pv = pv && index == 0;
+            const bool cut_child = !child_pv && !cut;
+            cut_[ply + 1] = cut_child;
             const int child_depth = depth - 1 + (move == tt_move ? singular_ext : 0);
             // Pvs: a move after the first searched at a node whose window is wider than one gets a
             // null-window scout first. In a null-window node the search already is one, so there is
@@ -1327,7 +1353,9 @@ private:
             if (reduction) {
                 // Reduced probe with a null window; look again at full depth if it beats alpha.
                 CORE_STAT(lmr_reduced);
+                cut_[ply + 1] = true;
                 score = -negamax(child, child_depth - reduction, -alpha - 1, -alpha, ply + 1);
+                cut_[ply + 1] = cut_child;
                 if (score > alpha) {
                     CORE_STAT(lmr_researched);
                     if (scout || (lmr_log_ && beta - alpha > 1)) {

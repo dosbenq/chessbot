@@ -168,6 +168,15 @@ struct SearchOptions {
     // multi-cut); otherwise, when the table score itself is at least beta, the table move is searched one
     // ply less. Not at the root, and not inside such a verification search.
     bool singular = false;
+    // cut_node (needs lmr_log): nodes are typed as in Stockfish: the root's later moves, and the later moves of a
+    // principal node, lead to expected cut nodes; the children of a cut node are expected all nodes and the
+    // children of an all node cut nodes (the reduced probe of a late move is always searched as a cut
+    // node). A late quiet move at an expected cut node is reduced one ply more.
+    bool cut_node = false;
+    // see_prune: at a node that is not principal and not in check, at depth 6 or less, a move after the
+    // first whose static exchange value is below -100 * depth (a capture) or -16 * depth^2 (a quiet move that
+    // does not give check) is skipped; never the table move, a promotion, or when the best score is a mated one.
+    bool see_prune = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
