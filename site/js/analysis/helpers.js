@@ -129,7 +129,7 @@ export function scoreWords(score) {
     if (score.mate === 0) return 'Black has won.';
     return `${score.mate > 0 ? 'White' : 'Black'} mates in ${Math.abs(score.mate)}.`;
   }
-  const a = Math.abs(score.cp);
+  const a = Math.abs(Math.round(score.cp / 10) * 10); // by the number the person sees (one decimal), so "+0.3" always gets the same words
   if (a < 30) return 'Level.';
   const side = score.cp > 0 ? 'White' : 'Black';
   if (a < 80) return `${side} is slightly better.`;
@@ -246,6 +246,7 @@ const TEXT = {
   // facts about the move that was played ("played") ...
   allows_mate: (d) => `It allows mate in ${d.in}${d.back_rank ? ' on the back rank' : ''}.`,
   loses_material: (d) => `It lets ${d.by} win the ${d.piece} on ${d.square}; the exchange costs ${pawns(d.loss)} of material${d.how === 'undefended' ? ', and nothing guarded it' : d.how === 'ignored_threat' ? ', a threat that was already there' : d.how === 'defender_moved' ? ', since the piece guarding it moved away' : ''}.`,
+  loses_late: (d) => `Later in the engine\u2019s line it costs ${pawns(d.loss)} of material.`,
   allows_promotion: (d) => `It allows ${d.by}, a pawn reaching the last rank.`,
   knight_rim: (d) => `The knight on ${d.square} reaches ${d.reach} squares; on ${d.better_square} it would reach ${d.better_reach}.`,
   early_queen: (d) => `The queen came out early to ${d.square}${d.chased_by ? ` and ${d.chased_by} chases it` : ''}.`,
@@ -255,6 +256,7 @@ const TEXT = {
   mates: () => 'It is checkmate.',
   forces_mate: (d) => `It forces mate in ${d.in}.`,
   wins_material: (d) => `It wins ${pawns(d.gain)} of material${d.takes ? `, taking the ${d.taken} on ${d.takes}` : ''}.`,
+  wins_late: (d) => `Later in the engine\u2019s line it wins ${pawns(d.gain)} of material.`,
   trades_instead: (d) => `It trades the ${d.piece} for a ${d.for} on ${d.square} instead of leaving it attacked.`,
   saves_piece: (d) => `It moves the attacked ${d.piece} from ${d.square} to ${d.to}, where it is safe.`,
   castles: (d) => `It castles, with the king on the ${d.file}-file${d.open === true ? ' (open)' : d.open === false ? ' (half open)' : ''}.`,
@@ -264,7 +266,7 @@ const TEXT = {
   trade_when_ahead: (d) => `It trades a ${d.piece} on ${d.square} while ${pawns(d.lead)} ahead.`,
   // tactics, from either side
   fork: (d) => `${cap(article(d.piece))} ${d.piece} on ${d.square} attacks ${list(d.targets)} at once${d.check ? ', with check' : ''}.`,
-  pin: (d) => `The ${d.piece} on ${d.square} pins the piece on ${d.pinned} to ${d.absolute ? 'the king' : `the piece on ${d.behind}`}.`,
+  pin: (d) => `The ${d.piece} on ${d.square} pins the ${d.pinned_piece ?? 'piece'} on ${d.pinned} to the ${d.behind_piece ?? (d.absolute ? 'king' : 'piece')} on ${d.behind}.`,
   skewer: (d) => `The ${d.piece} on ${d.square} attacks ${d.front}, and the piece behind it on ${d.behind} is left to be taken.`,
   discovered: (d) => `Moving the ${d.moved ? 'piece on ' + d.moved : 'piece'} opens the ${d.piece} on ${d.square} against ${d.target}${d.check ? ', with check' : ''}.`,
   check: (d) => `It gives check from ${d.square}.`,

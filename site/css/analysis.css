@@ -13,14 +13,14 @@
 
 .stage {
   --panel: 380px;
-  --bar: 16px;
+  --bar: 32px;
   --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-24)), calc(100% - var(--panel) - var(--space-10) - var(--bar) - var(--space-3)));
   max-width: var(--content-max); margin: 0 auto;
   display: grid; grid-template-columns: calc(var(--board-size) + var(--bar) + var(--space-3)) var(--panel);
   gap: var(--space-10); justify-content: center; align-items: start;
   padding: var(--space-8) var(--space-6) var(--space-16);
 }
-.board-col { display: grid; gap: var(--space-4); min-width: 0; }
+.board-col { display: grid; gap: var(--space-4); min-width: 0; position: sticky; top: var(--space-4); } /* the board stays in view while the coach and the lines are read */
 .board-row { display: grid; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
 .board-wrap { min-width: 0; }
 
@@ -37,20 +37,21 @@
 .evalbar.is-flipped .evalbar-white { inset: 0 0 auto 0; }
 .evalbar.is-idle .evalbar-white { height: 50%; opacity: 0.5; }
 .evalbar-label {
-  display: none; /* the score is beside the board; the bar carries it for screen readers */
-  position: absolute; left: 0; right: 0; text-align: center;
-  font: var(--weight-semibold) 10px/1 var(--font-mono); letter-spacing: -0.02em;
+  /* the number, White's view ("+1.4", "M3"), at the end of the leading side's fill */
+  position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap;
+  font: var(--weight-semibold) 12px/1 var(--font-mono); letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums slashed-zero; writing-mode: horizontal-tb;
-  padding: var(--space-1) 0; pointer-events: none;
+  padding: var(--space-2) 0; pointer-events: none;
 }
+.evalbar-label[data-long="1"] { font-size: 10px; letter-spacing: -0.06em; }
 .evalbar-label.at-bottom { bottom: 0; color: #2a2824; }
 .evalbar-label.at-top { top: 0; color: #f1eee6; }
 
 /* ---- controls under the board */
-.nav { display: flex; gap: var(--space-2); padding-left: calc(var(--bar) + var(--space-3)); }
-.nav .btn { padding: 0 var(--space-3); flex: 1 1 0; max-width: var(--space-16); }
-.nav .btn#flip { max-width: none; flex: 2 1 0; }
-.nav svg, .actions svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.board-nav { display: flex; gap: var(--space-2); padding-left: calc(var(--bar) + var(--space-3)); }
+.board-nav .btn { padding: 0 var(--space-3); flex: 1 1 0; max-width: var(--space-16); }
+.board-nav .btn#flip { max-width: none; flex: 2 1 0; }
+.board-nav svg, .actions svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---- cards */
 .panel { display: grid; gap: var(--space-4); min-width: 0; }
@@ -80,6 +81,23 @@
   font-size: var(--text-3xl); line-height: var(--leading-3xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-display);
 }
 .score-words { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.score-depth { margin-left: auto; color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); white-space: nowrap; }
+
+/* ---- the engine's best lines, each with its number */
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.lines[hidden] { display: none; }
+.lines button {
+  display: grid; grid-template-columns: var(--space-10) minmax(0, 1fr); gap: var(--space-2); align-items: baseline; width: 100%;
+  padding: var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+  font-size: var(--text-xs); line-height: var(--leading-xs);
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+.lines button:hover { background: var(--surface-hover); }
+.lines .ev { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-weight: var(--weight-semibold); font-size: var(--text-sm); text-align: right; }
+.lines .ev.is-white { color: var(--ink); }
+.lines .ev.is-black { color: var(--ink-muted); }
+.lines .pv { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; color: var(--ink-muted); overflow-wrap: anywhere; }
+.lines li:first-child .pv { color: var(--ink); }
 
 .facts { display: grid; gap: var(--space-2); margin: 0; }
 .facts > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: var(--space-3); align-items: baseline; }
@@ -153,15 +171,104 @@
 .keys span { display: inline-flex; align-items: center; gap: var(--space-1); }
 
 @media (max-width: 900px) {
+  .board-col { position: static; }
   .stage { --panel: 100%; --board-size: 100%; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-16); }
   .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
   .panel .card { padding: var(--space-4); }
   .hide-phone { display: none; }
-  .nav { padding-left: 0; }
-  .nav .btn { max-width: none; height: var(--control-height-lg); }
-  .board-row { --bar: 12px; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-2); }
+  .board-nav { padding-left: 0; }
+  .board-nav .btn { max-width: none; height: var(--control-height-lg); }
+  .board-row { --bar: 30px; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-2); }
+  .coach-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
+  .coach-face { width: var(--space-12); height: var(--space-12); }
+  .coach-bubble { padding: var(--space-3); min-height: 0; }
+  .coach-bubble::before { top: var(--space-3); }
   .score { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .score-row { min-height: var(--leading-2xl); }
 }
 @media (prefers-reduced-motion: reduce) { .evalbar-white { transition: none; } }
 :root[data-motion="reduce"] .evalbar-white { transition: none; }
+
+
+/* ---- the coach (the avatar and the bubble are the lessons page's; its rules are repeated here because that
+   stylesheet belongs to another page) */
+.coach { padding-bottom: var(--space-4); }
+.coach-head { align-items: center; }
+.coach-head h2 { margin-right: auto; }
+.coach-toggle { height: var(--control-height-sm); padding: 0 var(--space-2); color: var(--ink-muted); }
+.coach-body { display: grid; gap: var(--space-4); min-width: 0; }
+.coach-body[hidden] { display: none; }
+.coach[data-open="false"] { gap: 0; padding-bottom: var(--space-5); }
+.coach-pick { display: grid; gap: var(--space-2); }
+.coach-pick[hidden] { display: none; }
+.coach-pick select { width: 100%; text-overflow: ellipsis; }
+.coach-talk { display: grid; grid-template-columns: var(--space-16) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.coach-face { width: var(--space-16); height: var(--space-16); }
+.coach-avatar { display: block; width: 100%; height: 100%; }
+.coach-avatar .av-disc { fill: var(--accent-soft); }
+.coach-avatar .av-shoulders { fill: var(--ink-muted); }
+.coach-avatar .av-scarf, .coach-avatar .av-scarf-tail { fill: var(--accent); }
+.coach-avatar .av-neck, .coach-avatar .av-face { fill: var(--surface-raised); stroke: var(--ink); stroke-width: 2; }
+.coach-avatar .av-hair { fill: var(--ink); }
+.coach-avatar .av-glasses { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.coach-avatar .av-eyes { fill: var(--ink); }
+.coach-avatar .av-brows path, .coach-avatar .av-mouth path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: none; }
+.coach-avatar .m-cheer { fill: var(--surface-raised); }
+.coach-avatar[data-mood="talk"] :is(.b-talk, .m-talk),
+.coach-avatar[data-mood="ask"] :is(.b-ask, .m-ask),
+.coach-avatar[data-mood="warn"] :is(.b-warn, .m-warn),
+.coach-avatar[data-mood="cheer"] :is(.b-cheer, .m-cheer) { display: inline; }
+
+.coach-bubble {
+  position: relative; display: grid; gap: var(--space-2); align-content: start; min-width: 0;
+  padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface-sunken); color: var(--ink); font-size: var(--text-sm); line-height: var(--leading-sm); text-wrap: pretty;
+  min-height: calc(var(--leading-sm) * 13 + var(--space-3) * 2);
+}
+.coach-bubble::before {
+  content: ""; position: absolute; left: calc(var(--space-2) * -1 - var(--border-width) / 2); top: var(--space-5);
+  width: var(--space-3); height: var(--space-3); background: var(--surface-sunken);
+  border-left: var(--border-width) solid var(--border); border-bottom: var(--border-width) solid var(--border); transform: rotate(45deg);
+}
+.coach-bubble p { margin: 0; }
+.coach-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-md); line-height: var(--leading-md); font-weight: var(--weight-semibold); }
+.coach-score { margin-left: auto; color: var(--ink-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.coach-bubble .san { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); white-space: nowrap; }
+.coach-lead { display: block; font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--ink-subtle); }
+.coach-para--the-good, .coach-para--the-bad { padding-left: var(--space-3); border-left: 2px solid var(--divider); }
+.coach-para--the-good { border-left-color: var(--mark-green); }
+.coach-para--the-bad { border-left-color: var(--mark-red); }
+.coach-para--line .t-mono { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); overflow-wrap: anywhere; }
+.coach-item { display: block; }
+.coach-item + .coach-item { margin-top: var(--space-1); }
+.coach-note { color: var(--ink-muted); }
+.coach-bubble.is-busy .coach-note::before, .coach-bubble.is-busy .coach-title::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--space-2); border-radius: 50%; background: var(--accent); vertical-align: 1px;
+}
+.coach-bubble.is-busy .coach-title::after { margin: 0 0 0 var(--space-1); }
+.coach-bubble.is-speaking .say { animation: coach-say var(--dur-fade-in) var(--ease-enter) both; animation-delay: calc(var(--i, 0) * var(--dur-fade)); }
+@keyframes coach-say { from { opacity: 0; } to { opacity: 1; } }
+
+.coach-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.coach-chips[hidden] { display: none; }
+.chip {
+  position: relative; display: inline-flex; align-items: baseline; gap: var(--space-2); height: var(--control-height-sm); padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-pill); background: transparent; color: var(--ink-muted);
+  font-size: var(--text-sm); line-height: calc(var(--control-height-sm) - 2px); font-weight: var(--weight-medium); cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard), color var(--dur-hover) var(--ease-standard);
+}
+.chip::after { content: ""; position: absolute; inset: -6px -2px; }
+.chip:hover { background: var(--surface-hover); color: var(--ink); }
+.chip[aria-current="step"] { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); }
+.chip-name { font-variant-numeric: tabular-nums; }
+.chip-eval { font-size: var(--text-xs); color: var(--ink-subtle); }
+.chip[aria-current="step"] .chip-eval { color: var(--accent-ink); }
+
+.coach-foot { display: flex; align-items: center; gap: var(--space-2); }
+.coach-foot .btn { gap: var(--space-1); }
+.coach-foot svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.coach-count { white-space: nowrap; margin-right: auto; margin-left: var(--space-1); color: var(--ink-subtle); font-size: var(--text-xs); }
+.coach-foot #coach-play[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .coach-bubble.is-speaking .say { animation: none; } }
+:root[data-motion="reduce"] .coach-bubble.is-speaking .say { animation: none; }
