@@ -12,11 +12,49 @@
  * promotion picker 20.
  */
 
+/* Board colours: Green, the default (#317). Its home is here and not in tokens.css so the
+   stone and tide tokens stay untouched. With no data-board on <html> the page is green;
+   a saved choice of stone or tide sets the attribute and wins. In the dark UI the colours
+   are dimmed by about 11%, as the other boards are (docs/site/design.md, Themes). */
+:root:not([data-board]),
+[data-board="green"] {
+  --board-light: #eeeed2;
+  --board-dark: #769656;
+  --board-coord-on-light: #46602f;
+  --board-coord-on-dark: #17210d;
+  --hl-last-move: rgb(255 214 0 / 0.58); /* the stock tint is faint on cream */
+  --mark-green: #0a4a1f;                 /* the stock green vanishes on green squares */
+}
+
+:root[data-theme="dark"]:not([data-board]),
+:root[data-theme="dark"] [data-board="green"],
+:root[data-theme="dark"][data-board="green"] {
+  --board-light: #d4d4bb;
+  --board-dark: #69864d;
+  --board-coord-on-light: #34481f;
+  --board-coord-on-dark: #0f1808;
+  --hl-last-move: rgb(255 214 0 / 0.58);
+  --mark-green: #0a4a1f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]):not([data-board]),
+  :root:not([data-theme]) [data-board="green"],
+  :root:not([data-theme])[data-board="green"] {
+    --board-light: #d4d4bb;
+    --board-dark: #69864d;
+    --board-coord-on-light: #34481f;
+    --board-coord-on-dark: #0f1808;
+    --hl-last-move: rgb(255 214 0 / 0.58);
+    --mark-green: #0a4a1f;
+  }
+}
+
 .cb-board {
   /* Two numbers from the design doc's prose (there is no token for them):
      the drag-target ring is 0.05 S wide, and the contact shadow's centre sits
-     0.08 S below the piece's base. The base of the Chessnut pieces is 0.89 S
-     from the top of their box (measured from the SVGs' bounding boxes). */
+     0.08 S below the piece's base. The base of the Chessnut and Cburnett pieces is
+     0.89 S from the top of their box (measured from the SVGs' bounding boxes). */
   --cb-target-ring: 0.05;
   --cb-shadow-drop: 0.08;
   --cb-piece-base: 0.89;
@@ -190,18 +228,18 @@
   background: radial-gradient(closest-side, var(--piece-shadow), transparent);
 }
 
-.cb-piece-img.wK { background-image: url("../assets/pieces/chessnut/wK.svg"); }
-.cb-piece-img.wQ { background-image: url("../assets/pieces/chessnut/wQ.svg"); }
-.cb-piece-img.wR { background-image: url("../assets/pieces/chessnut/wR.svg"); }
-.cb-piece-img.wB { background-image: url("../assets/pieces/chessnut/wB.svg"); }
-.cb-piece-img.wN { background-image: url("../assets/pieces/chessnut/wN.svg"); }
-.cb-piece-img.wP { background-image: url("../assets/pieces/chessnut/wP.svg"); }
-.cb-piece-img.bK { background-image: url("../assets/pieces/chessnut/bK.svg"); }
-.cb-piece-img.bQ { background-image: url("../assets/pieces/chessnut/bQ.svg"); }
-.cb-piece-img.bR { background-image: url("../assets/pieces/chessnut/bR.svg"); }
-.cb-piece-img.bB { background-image: url("../assets/pieces/chessnut/bB.svg"); }
-.cb-piece-img.bN { background-image: url("../assets/pieces/chessnut/bN.svg"); }
-.cb-piece-img.bP { background-image: url("../assets/pieces/chessnut/bP.svg"); }
+.cb-piece-img.wK { background-image: url("../assets/pieces/cburnett/wK.svg"); }
+.cb-piece-img.wQ { background-image: url("../assets/pieces/cburnett/wQ.svg"); }
+.cb-piece-img.wR { background-image: url("../assets/pieces/cburnett/wR.svg"); }
+.cb-piece-img.wB { background-image: url("../assets/pieces/cburnett/wB.svg"); }
+.cb-piece-img.wN { background-image: url("../assets/pieces/cburnett/wN.svg"); }
+.cb-piece-img.wP { background-image: url("../assets/pieces/cburnett/wP.svg"); }
+.cb-piece-img.bK { background-image: url("../assets/pieces/cburnett/bK.svg"); }
+.cb-piece-img.bQ { background-image: url("../assets/pieces/cburnett/bQ.svg"); }
+.cb-piece-img.bR { background-image: url("../assets/pieces/cburnett/bR.svg"); }
+.cb-piece-img.bB { background-image: url("../assets/pieces/cburnett/bB.svg"); }
+.cb-piece-img.bN { background-image: url("../assets/pieces/cburnett/bN.svg"); }
+.cb-piece-img.bP { background-image: url("../assets/pieces/cburnett/bP.svg"); }
 
 /* -------------------------------------------------------- promotion picker */
 
@@ -255,20 +293,20 @@
 }
 
 /* Piece style (#231). The chosen set is one attribute on <html>: data-pieces="<set>".
-   Chessnut is the default above; js/settings/settings.js writes the attribute and the board
+   Cburnett is the default above; js/settings/settings.js writes the attribute and the board
    never needs to know. */
-:root[data-pieces="cburnett"] .cb-piece-img.wK { background-image: url("../assets/pieces/cburnett/wK.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wQ { background-image: url("../assets/pieces/cburnett/wQ.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wR { background-image: url("../assets/pieces/cburnett/wR.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wB { background-image: url("../assets/pieces/cburnett/wB.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wN { background-image: url("../assets/pieces/cburnett/wN.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wP { background-image: url("../assets/pieces/cburnett/wP.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bK { background-image: url("../assets/pieces/cburnett/bK.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bQ { background-image: url("../assets/pieces/cburnett/bQ.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bR { background-image: url("../assets/pieces/cburnett/bR.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bB { background-image: url("../assets/pieces/cburnett/bB.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bN { background-image: url("../assets/pieces/cburnett/bN.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bP { background-image: url("../assets/pieces/cburnett/bP.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wK { background-image: url("../assets/pieces/chessnut/wK.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wQ { background-image: url("../assets/pieces/chessnut/wQ.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wR { background-image: url("../assets/pieces/chessnut/wR.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wB { background-image: url("../assets/pieces/chessnut/wB.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wN { background-image: url("../assets/pieces/chessnut/wN.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.wP { background-image: url("../assets/pieces/chessnut/wP.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bK { background-image: url("../assets/pieces/chessnut/bK.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bQ { background-image: url("../assets/pieces/chessnut/bQ.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bR { background-image: url("../assets/pieces/chessnut/bR.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bB { background-image: url("../assets/pieces/chessnut/bB.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bN { background-image: url("../assets/pieces/chessnut/bN.svg"); }
+:root[data-pieces="chessnut"] .cb-piece-img.bP { background-image: url("../assets/pieces/chessnut/bP.svg"); }
 :root[data-pieces="merida"] .cb-piece-img.wK { background-image: url("../assets/pieces/merida/wK.svg"); }
 :root[data-pieces="merida"] .cb-piece-img.wQ { background-image: url("../assets/pieces/merida/wQ.svg"); }
 :root[data-pieces="merida"] .cb-piece-img.wR { background-image: url("../assets/pieces/merida/wR.svg"); }
