@@ -8,6 +8,7 @@
 
 import { parsePgn } from '../gaps/pgn.js';
 import { moveUci } from '../gaps/board.js';
+import { derived } from '../app/derived.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -20,19 +21,12 @@ export function niceDate(pgnDate) {
 
 const rating = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
 
-/**
- * One stored game as a replay game, or null when its PGN gives no moves.
- * ``positions`` are the report's flagged positions (any game; the right ones are picked).
- */
-export function replayGame(stored, positions) {
+/** What a replay game keeps of the game itself (its moves), or null when its PGN gives no moves. */
+function baseGame(stored) {
   let parsed;
   try { parsed = parsePgn(stored.pgn); } catch { return null; }
   if (!parsed || !parsed.moves.length) return null;
   const h = stored.headers || {};
-  const moves = parsed.moves.map((m) => moveUci(m.move));
-  const moments = positions
-    .filter((p) => p.game.index === stored.index && p.record.ply < moves.length)
-    .map((p) => ({ record: p.record, gap: p.gap }));
   return {
     id: String(stored.index),
     white: { name: h.White || 'White', rating: rating(h.WhiteElo) },
@@ -41,13 +35,37 @@ export function replayGame(stored, positions) {
     date: niceDate(h.Date),
     link: typeof h.Link === 'string' && /^https:\/\//.test(h.Link) ? h.Link : null,
     result: h.Result && h.Result !== '*' ? h.Result : null,
-    moves,
-    moments,
+    moves: parsed.moves.map((m) => moveUci(m.move)),
   };
+}
+
+/** The base game with the report's flagged positions of that game (any game's positions may be given). */
+function withMoments(base, stored, positions) {
+  const moments = positions
+    .filter((p) => p.game.index === stored.index && p.record.ply < base.moves.length)
+    .map((p) => ({ record: p.record, gap: p.gap }));
+  return { ...base, moments };
+}
+
+/**
+ * One stored game as a replay game, or null when its PGN gives no moves.
+ * ``positions`` are the report's flagged positions (any game; the right ones are picked).
+ */
+export function replayGame(stored, positions) {
+  const base = baseGame(stored);
+  return base && withMoments(base, stored, positions);
 }
 
 /** All of the player's stored games that can be replayed, in the order they were stored. */
 export function gamesFromStored(results) {
+  // Reading the moves is the slow part and only changes with the analysis, so it is kept (see ../app/derived.js);
+  // the flagged moments are the report's own records and are attached each time.
+  const bases = derived('replay.games', results, (r) => r.games.map(baseGame));
   const positions = results.report.positions;
-  return results.games.map((g) => replayGame(g, positions)).filter(Boolean);
+  const out = [];
+  results.games.forEach((g, i) => {
+    const base = bases[i];
+    if (base) out.push(withMoments(base, g, positions));
+  });
+  return out;
 }

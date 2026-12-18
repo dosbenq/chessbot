@@ -133,6 +133,7 @@ test('the compare line counts the stored games, not an invented 100', () => {
 
 test('results with no rating, no dates, slimmed records and an empty pgn are still usable (#237)', () => {
   const r = storedResults();
+  r.savedAt = '2026-12-17T03:05:00Z'; // edited results are a new analysis: derived results are kept per savedAt
   r.report.player.rating = null;
   r.report.games.from = ''; r.report.games.to = '';
   delete r.report.games.from;

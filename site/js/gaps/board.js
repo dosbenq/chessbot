@@ -221,10 +221,23 @@ export class Position {
     if (!entry) {
       let moves = [];
       try {
-        moves = new Chess(this._chessJsFen()).moves({ verbose: true }).map((m) => ({
-          from: parseSquare(m.from), to: parseSquare(m.to), promotion: m.promotion ? LETTERS[m.promotion] : null,
-          san: m.san, enPassant: m.flags.includes('e'),
-        }));
+        const chess = new Chess(this._chessJsFen());
+        if (typeof chess._moves === 'function' && typeof chess._moveToSan === 'function') {
+          // chess.js's own list of legal moves, without writing each one in notation (that costs more than the list;
+          // san() asks for the notation of one move when it is needed). 0x88 squares: a8 = 0, h1 = 119.
+          const sq88 = (s88) => (7 - (s88 >> 4)) * 8 + (s88 & 15);
+          const internal = chess._moves({ legal: true });
+          const lazy = { fen: this._chessJsFen(), chess: null, all: null }; // rebuilt only if a notation is asked for
+          moves = internal.map((m, i) => ({
+            from: sq88(m.from), to: sq88(m.to), promotion: m.promotion ? LETTERS[m.promotion] : null,
+            enPassant: (m.flags & 8) !== 0, _lazy: lazy, _i: i,
+          }));
+        } else {
+          moves = chess.moves({ verbose: true }).map((m) => ({
+            from: parseSquare(m.from), to: parseSquare(m.to), promotion: m.promotion ? LETTERS[m.promotion] : null,
+            san: m.san, enPassant: m.flags.includes('e'),
+          }));
+        }
       } catch (error) {
         // chess.js refuses positions that are not a legal game position (no king, ...): no moves, as a position nobody can play.
         moves = [];
@@ -245,6 +258,11 @@ export class Position {
   san(move) {
     const found = this._generate().find((m) => m.from === move.from && m.to === move.to && m.promotion === move.promotion);
     if (!found) throw new UciError(`illegal move: ${moveUci(move)} in ${this.fen()}`);
+    if (found.san === undefined) {
+      const lazy = found._lazy;
+      if (!lazy.chess) { lazy.chess = new Chess(lazy.fen); lazy.all = lazy.chess._moves({ legal: true }); }
+      found.san = lazy.chess._moveToSan(lazy.all[found._i], lazy.all);
+    }
     return found.san;
   }
 

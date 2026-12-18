@@ -38,10 +38,30 @@ function startWalker(start) {
   try { return new Chess(start._chessJsFen()); } catch { return null; }
 }
 
-/** The move chess.js reads from `san` and plays, as {move, san}, or null when it refuses. */
-function walkerMove(walker, san) {
+/**
+ * The move chess.js reads from `san` and plays, as {move, san}, or null when it refuses.
+ * chess.js's public move() writes the notation of every legal move three times over; with the
+ * private move list it is done once, so that is used when this chess.js has it (the vendored 1.4.0
+ * does) and walker.move(san, {strict: true}) otherwise. Both take the same moves: the one whose
+ * notation, without check signs, "=" and marks, is the token's.
+ */
+function walkerMove(walker, token, usePrivate) {
   try {
-    const m = walker.move(san, { strict: true });
+    if (usePrivate && typeof walker._moves === 'function' && typeof walker._moveToSan === 'function' && typeof walker._makeMove === 'function') {
+      const first = token[0];
+      const piece = first === 'O' || first === '0' ? 'k' : first >= 'A' && first <= 'Z' ? first.toLowerCase() : 'p';
+      const want = plain(token);
+      const list = walker._moves({ legal: true, piece });
+      for (const m of list) {
+        const written = walker._moveToSan(m, list);
+        if (plain(written) !== want) continue;
+        const move = { from: squareOf(m.from), to: squareOf(m.to), promotion: m.promotion ? PROMOTION[m.promotion] : null };
+        walker._makeMove(m);
+        return { move, san: written };
+      }
+      return null;
+    }
+    const m = walker.move(token, { strict: true });
     if (!m) return null;
     return { move: { from: parseSquare(m.from), to: parseSquare(m.to), promotion: m.promotion ? PROMOTION[m.promotion] : null }, san: m.san };
   } catch {
@@ -49,11 +69,14 @@ function walkerMove(walker, san) {
   }
 }
 
+// chess.js squares are 0x88 numbers (a8 = 0, h1 = 119); ours are a1 = 0, h8 = 63.
+const squareOf = (s88) => (7 - (s88 >> 4)) * 8 + (s88 & 15);
+
 /**
  * parsePgn: {headers, board(), moves: [{move, san, comment, clock}], result}. Returns null if there is no text.
  * `board()` gives the starting position (the FEN header if there is one).
  */
-export function parsePgn(text) {
+export function parsePgn(text, options = {}) {
   // python-chess starts every game with the seven tag roster's defaults.
   const headers = { Event: '?', Site: '?', Date: '????.??.??', Round: '?', White: '?', Black: '?', Result: '*' };
   let tagged = 0;
@@ -102,7 +125,7 @@ export function parsePgn(text) {
       let move = null;
       let written = null;
       if (walker) {
-        const hit = walkerMove(walker, san);
+        const hit = walkerMove(walker, san, options.privateMoves !== false);
         if (hit) { move = hit.move; written = hit.san; } else walker = null; // out of step from here on
       }
       if (move === null) {

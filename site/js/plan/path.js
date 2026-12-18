@@ -12,6 +12,7 @@
 
 import { buildPlan } from './build.js';
 import { KINDS, PHASES } from './copy.js';
+import { derived } from '../app/derived.js';
 
 export const COURSES = ['openings', 'middlegame', 'endgames'];
 
@@ -70,7 +71,8 @@ export async function loadSummaries(results, importers) {
   await Promise.all(COURSES.map(async (c) => {
     try {
       const mod = await importers[c]();
-      out[c] = typeof mod?.courseSummary === 'function' ? cleanSummary(mod.courseSummary(results), c) : null;
+      // Kept for the visit (see ../app/derived.js): a summary reads every stored game.
+      out[c] = typeof mod?.courseSummary === 'function' ? derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c)) : null;
     } catch {
       out[c] = null;
     }

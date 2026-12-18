@@ -33,6 +33,9 @@ const tokensOf = (movetext) => movetext.replace(/\{[^}]*\}|\([^)]*\)|\$\d+/g, ' 
 function same(pgn, startFen = START, movetext = pgn.split(/\r?\n/).filter((l) => !l.startsWith('[')).join('\n')) {
   const game = parsePgn(pgn);
   assert.deepEqual(game.moves.map((m) => moveUci(m.move)), oldMoves(startFen, tokensOf(movetext)), pgn);
+  // The public chess.js call (walker.move strict) reads the same moves with the same notation.
+  const viaPublic = parsePgn(pgn, { privateMoves: false });
+  assert.deepEqual(viaPublic.moves.map((m) => [moveUci(m.move), m.san]), game.moves.map((m) => [moveUci(m.move), m.san]), pgn);
   return game;
 }
 
@@ -130,4 +133,28 @@ test('the walker is much cheaper than writing out every legal move', () => {
   for (let i = 0; i < 20; i += 1) parsePgn(pgn);
   const walked = performance.now() - t0;
   assert.ok(walked < 5000, `20 parses took ${Math.round(walked)} ms`);
+});
+
+test('a position writes the same notation for every legal move as chess.js does (board.js builds it lazily)', () => {
+  const fens = [
+    START,
+    'r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NP1N2/PPPBQPPP/R3K2R w KQkq - 0 8',
+    'rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3', // en passant
+    '8/P6k/8/8/8/8/p6K/8 w - - 0 1', // promotions
+    '4k3/8/8/8/8/8/4q3/R3K2R w KQ - 0 1', // castling through check
+    'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', // mate threats, checks
+  ];
+  for (const fen of fens) {
+    const position = Position.fromFen(fen);
+    const chess = new Chess(fen);
+    const want = chess.moves({ verbose: true });
+    const have = position.legalMoves;
+    assert.equal(have.length, want.length, fen);
+    have.forEach((m, i) => {
+      assert.equal(moveUci(m), want[i].from + want[i].to + (want[i].promotion || ''), fen);
+      assert.equal(position.san(m), want[i].san, fen);
+    });
+    // asking again, and in another order, gives the same answers
+    for (const m of [...have].reverse()) assert.equal(position.san(m), want[have.indexOf(m)].san);
+  }
 });
