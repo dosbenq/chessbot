@@ -126,6 +126,39 @@
 .chip b { color: var(--ink); font-weight: var(--weight-medium); }
 .goal-note { color: var(--ink-subtle); max-width: var(--prose-max); }
 
+/* ------------------------------------------------------------ the opponent */
+
+.level { display: grid; gap: var(--space-1); margin-top: var(--space-3); max-width: calc(var(--space-10) * 7); }
+.level-label { font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--ink-muted); }
+.level-pick { position: relative; }
+.level-pick select {
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-10) 0 var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  appearance: none;
+  cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-standard);
+}
+.level-pick select:hover { border-color: var(--ink-subtle); }
+.level-pick select:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+.level-pick svg {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin-top: calc(var(--space-2) * -1);
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+.level-note { color: var(--ink-subtle); max-width: var(--prose-max); margin-top: var(--space-1); }
+
 /* ------------------------------------------------------------- engine card */
 
 .engine-card { border-color: var(--warning); background: var(--surface-raised); }
@@ -273,6 +306,8 @@
   .icon-btn { width: var(--target-min); height: var(--target-min); }
   .goal-side { font-size: var(--text-xl); line-height: var(--leading-xl); }
   .goal-text { font-size: var(--text-md); line-height: var(--space-6); }
+  .level { max-width: none; }
+  .level-pick select { min-height: var(--control-height-lg); }
   .actions .btn, .note-actions .btn, .confirm .btn { height: var(--control-height-lg); }
   .note-actions .btn { flex: 1 1 auto; }
   .foot { padding: 0 var(--space-4) var(--space-8); }

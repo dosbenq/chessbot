@@ -2,20 +2,22 @@
 <!--
   Play it out (#215, story CB-22).
 
-  Continue from a position where you went wrong (or the one just before it) against our
-  own engine in your browser, then see from the engine's scores whether you kept, lost
+  Continue from a position where you went wrong (or the one just before it) against
+  Stockfish in your browser (#300), then see from its scores whether you kept, lost
   or gained the advantage.
 
   ES modules and web workers do not load from file:// URLs: serve the site folder over
-  http (python -m http.server inside site/). The engine is built with
-  `sh scripts/build_wasm.sh site/engine`; without it the page says so.
+  http (python -m http.server inside site/). Stockfish is fetched with
+  `sh scripts/fetch_stockfish.sh`; without it the page says so.
 
   Query parameters:
     fen=<FEN>              the position (default: a sample)
     side=white|black       who you are (default: the side to move)
     goal=keep|convert|hold|try
-    rating=<n>             your rating; picks the bot's node budget (a first guess)
-    nodes=<n>              set the node budget directly (50 to 2,000,000)
+    level=<id or 1-8>      the opponent's level (beginner ... maximum), see js/play/levels.js
+    rating=<n>             your rating; picks the nearest level when there is no level=
+    nodes=<n>              set the node limit per move directly (50 to 2,000,000)
+    engine=chessbot        play our own engine instead of Stockfish (not offered in the page)
     before=<centipawns>    the engine's score for you at the start, if known
     moves=<n>              your moves before the note is offered (default 15)
     theme=light|dark, motion=full|reduce
@@ -36,6 +38,7 @@
 <link rel="modulepreload" href="js/nav/nav.js">
 <link rel="modulepreload" href="js/play/play.js">
 <link rel="modulepreload" href="js/play/logic.js">
+<link rel="modulepreload" href="js/play/levels.js">
 <link rel="modulepreload" href="js/board/board.js">
 <link rel="modulepreload" href="vendor/chess.js/chess.js">
 <link rel="preload" href="assets/fonts/instrument-sans/instrument-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -75,6 +78,14 @@
     <p class="t-overline" id="goal-title">Play it out</p>
     <p class="goal-side" id="goal-side"></p>
     <p class="goal-text" id="goal-text"></p>
+    <div class="level" id="level-box">
+      <label class="level-label" for="level">Opponent</label>
+      <div class="level-pick">
+        <select id="level" aria-describedby="level-note"></select>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5l4 4 4-4"/></svg>
+      </div>
+      <p class="t-caption level-note" id="level-note"></p>
+    </div>
     <ul class="chips" role="list" id="chips"></ul>
     <p class="t-caption goal-note" id="goal-note" hidden></p>
   </section>
@@ -82,7 +93,7 @@
   <section class="card engine-card" id="engine-card" hidden aria-labelledby="engine-title">
     <h2 id="engine-title" class="card-title">This page needs the engine</h2>
     <p id="engine-text"></p>
-    <p class="code-line"><code>sh scripts/build_wasm.sh site/engine</code></p>
+    <p class="code-line"><code id="engine-command">sh scripts/fetch_stockfish.sh</code></p>
     <p class="t-caption">Run it once from the repository, then reload. The position is shown so you can look at it meanwhile.</p>
   </section>
 
@@ -144,7 +155,7 @@
 </main>
 
 <footer class="foot">
-  <p class="t-caption" id="foot-note">Scores are this engine's, in pawns from your side. They are not Lichess or FIDE ratings. The bot's strength is a number of positions searched per move, a first guess for your level.</p>
+  <p class="t-caption" id="foot-note">Scores are Stockfish's, in pawns from your side. The levels are approximate: they are not chess.com, Lichess or FIDE ratings. Each level limits the positions Stockfish searches per move, never the time it takes.</p>
 </footer>
 
 <div class="sr-only" id="announcer" aria-live="polite"></div>
