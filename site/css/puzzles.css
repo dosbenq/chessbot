@@ -16,7 +16,8 @@
 
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-10) var(--space-16);
+  /* The left padding holds the evaluation bar (32 px and a gap) beside the board. */
+  padding: var(--space-8) var(--space-10) var(--space-16) var(--space-12);
 }
 
 .skip {
@@ -163,6 +164,140 @@
 }
 
 .pz-chip[data-side="black"] { background: var(--ink); }
+
+/* -------------------------------------------------- evaluation bar (#318) */
+/* Hidden before the first move so it cannot give the answer away, then it slides in
+   beside the board, in the page's left padding, so the board never changes size.
+   The two colours are those of the pieces the bar stands for, as on the analysis page. */
+
+.pz-board-wrap { position: relative; }
+
+.pz-bar {
+  --bar-white: #f1eee6;
+  --bar-black: #2a2824;
+  --share: 50%;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(100% + var(--space-2));
+  width: var(--space-8);
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bar-black);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(var(--space-3));
+  transition:
+    opacity var(--dur-panel) var(--ease-move),
+    transform var(--dur-panel) var(--ease-move),
+    visibility 0s linear var(--dur-panel);
+}
+
+.pz-bar[data-on="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.pz-bar-white {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--share);
+  background: var(--bar-white);
+  transition: height var(--dur-panel) var(--ease-move), opacity var(--dur-hover) var(--ease-standard);
+}
+
+.pz-bar.is-flipped .pz-bar-white { inset: 0 0 auto 0; }
+
+/* The number is on the side that is ahead, so it is dark on the light fill and light on the dark one. */
+.pz-bar-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: var(--space-2) 0;
+  text-align: center;
+  white-space: nowrap;
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums slashed-zero;
+  pointer-events: none;
+  transition: opacity var(--dur-hover) var(--ease-standard);
+}
+
+.pz-bar-label.at-bottom { bottom: 0; }
+.pz-bar-label.at-top { top: 0; }
+.pz-bar-label.on-white { color: var(--bar-black); }
+.pz-bar-label.on-black { color: var(--bar-white); }
+
+/* While the next position is searched the last number stays, dimmed. */
+.pz-bar.is-idle .pz-bar-white { opacity: 0.5; }
+.pz-bar.is-idle .pz-bar-label { opacity: 0.5; }
+
+.pz-engine-note { margin-top: var(--space-2); color: var(--ink-subtle); max-width: 46ch; text-wrap: pretty; }
+
+/* ------------------------------------------- free play after a puzzle (#318) */
+
+.pz-free {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.pz-free[hidden] { display: none; }
+
+.pz-free-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pz-free-nav { display: flex; gap: var(--space-2); }
+.pz-free-nav .btn { padding: 0 var(--space-3); }
+.pz-free-nav svg {
+  width: var(--space-4);
+  height: var(--space-4);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pz-free-hint { margin: 0; color: var(--ink-muted); text-wrap: pretty; }
+
+.pz-free-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.pz-free-line[hidden] { display: none; }
+.pz-free-line li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.pz-mv-n { color: var(--ink-subtle); margin-left: var(--space-1); }
+
+.pz-mv {
+  position: relative;
+  height: var(--space-8);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+
+.pz-mv::after { content: ""; position: absolute; inset: calc((var(--space-8) - var(--target-min)) / 2) 0; }
+.pz-mv:hover { background: var(--surface-hover); }
+.pz-mv[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 
 .pz-panel {
   display: grid;
@@ -356,6 +491,30 @@
   .pz-board-col { margin-bottom: var(--space-5); }
   .pz-panel { padding: var(--space-4); gap: var(--space-4); }
   .pz-pick { margin: var(--space-8) 0 0; }
+
+  /* No room beside the board on a phone: the bar is a strip under it, which opens downwards. */
+  .pz-board-wrap { display: grid; }
+  .pz-bar {
+    position: relative;
+    inset: auto;
+    order: 2;
+    width: auto;
+    height: 0;
+    margin-top: 0;
+    border-width: 0;
+    transform: none;
+    transition:
+      opacity var(--dur-panel) var(--ease-move),
+      height var(--dur-panel) var(--ease-move),
+      margin-top var(--dur-panel) var(--ease-move),
+      visibility 0s linear var(--dur-panel);
+  }
+  .pz-bar[data-on="true"] { height: var(--space-6); margin-top: var(--space-3); border-width: var(--border-width); }
+  .pz-bar-white { inset: 0 auto 0 0; width: var(--share); height: auto; transition-property: width, opacity; }
+  .pz-bar.is-flipped .pz-bar-white { inset: 0 0 0 auto; }
+  .pz-bar-label { top: 0; bottom: 0; display: flex; align-items: center; padding: 0 var(--space-2); text-align: left; }
+  .pz-bar-label.at-bottom { left: 0; right: auto; }
+  .pz-bar-label.at-top { left: auto; right: 0; }
   .pz-status { min-height: calc(var(--space-16) + var(--space-3)); }
 }
 

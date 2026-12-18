@@ -5,9 +5,14 @@
 // with no wrong move and no help. Which gap, whose positions and which band
 // come from the URL (see puzzles.html).
 //
-// Rules of a puzzle: solver.js. Choosing the puzzles: data.js. No engine is
-// used: the answers are in the data (the engine's move for your own mistakes,
-// the Lichess solution otherwise).
+// Rules of a puzzle: solver.js. Choosing the puzzles: data.js. The engine is
+// not used to check a move: the answers are in the data (the engine's move for
+// your own mistakes, the Lichess solution otherwise).
+//
+// The evaluation bar (#318) is hidden until the first move, right or wrong, and
+// then follows every position on the board (evalbar.js, live.js: Stockfish,
+// node limits only). When the puzzle is over both sides can be moved freely,
+// and the moves can be stepped through (free.js).
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
@@ -21,6 +26,13 @@ import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.j
 import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { ownFromStored } from './own.js';
+import { startStockfish } from '../engine/stockfish.js';
+import { CachedEngine } from '../analysis/analysis.js';
+import { scoreWords } from '../analysis/helpers.js';
+import { evalText } from '../analysis/depth.js';
+import { EvalBar } from './evalbar.js';
+import { LiveEval } from './live.js';
+import { FreeLine } from './free.js';
 
 const $ = (sel) => document.querySelector(sel);
 const root = document.documentElement;
@@ -65,7 +77,40 @@ const S = {
   streak: Number.parseInt(store.get('puzzle-streak'), 10) || 0,
   best: Number.parseInt(store.get('puzzle-best'), 10) || 0,
   first: true,
+  bar: null,
+  live: null,
+  engineGone: false, // Stockfish could not be started: no bar, and a line that says so
+  free: null, // the FreeLine once the puzzle is over
+  endText: '', // what the line under the board says at the puzzle's own position
+  whyMarks: null,
 };
+
+// ------------------------------------------------------------------ the engine and the bar
+
+let enginePromise = null;
+/** Stockfish, started once and only when it is first needed (or warmed up at the start). */
+const getEngine = () => (enginePromise ??= startStockfish().then((engine) => new CachedEngine(engine)));
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function engineUnavailable() {
+  S.engineGone = true;
+  S.bar.setVisible(false);
+  const note = $('#engine-note');
+  note.textContent = 'The evaluation bar needs Stockfish, which could not be started here. The puzzle works without it.';
+  note.hidden = false;
+}
+
+/**
+ * Evaluate the position on the board. The first call after a puzzle starts slides the bar in, so a move,
+ * right or wrong, is what shows it. Resolves to the first score, or null.
+ */
+function evalHere() {
+  if (S.engineGone) return Promise.resolve(null);
+  S.bar.setOrientation(S.board.orientation);
+  S.bar.setVisible(true);
+  return S.live.evaluate(S.board.fen());
+}
 
 /** Wait ``ms``, then continue only if the puzzle has not changed meanwhile. */
 function later(ms, fn) {
@@ -148,6 +193,11 @@ function startPuzzle(i, { animateSetup }) {
   S.hintShown = 0;
   const p = (S.puzzle = S.queue[i]);
   S.run = new Run(p.steps);
+  S.live.stop();
+  S.bar.setVisible(false); // no spoilers: the bar comes back with the first move
+  S.free = null;
+  S.whyMarks = null;
+  $('#free').hidden = true;
   S.marks.clear({ fade: false });
   $('#why').hidden = true;
   $('#why').innerHTML = '';
@@ -162,6 +212,7 @@ function startPuzzle(i, { animateSetup }) {
   const board = S.board;
   board.setMovableColor('none');
   board.setOrientation(solver);
+  S.bar.setOrientation(solver);
   if (setup.length && !animateSetup) {
     board.setPosition(probe.fen(), { animate: false, lastMove: [lastSetup.at(-1).from, lastSetup.at(-1).to] });
   } else {
@@ -207,12 +258,14 @@ function url() {
 
 /** The user moved a piece. */
 function onMove(m, { source }) {
+  if (source === 'user' && S.free) { freeMoved(m); return; }
   if (source !== 'user' || S.busy || !S.run) return;
   const uci = m.from + m.to + (m.promotion || '');
   const mate = S.board.chess.isCheckmate();
   const r = S.run.attempt(uci, { mate });
   S.busy = true;
   S.board.setMovableColor('none');
+  const looked = evalHere(); // the bar slides in on the first move, whether it was right or not
 
   if (!r.ok) {
     if (S.streak > 0) setStreak(0);
@@ -223,11 +276,24 @@ function onMove(m, { source }) {
         ? (own ? 'The engine prefers a different move here. Take another look.' : 'Take another look.')
         : 'A hint is one tap away if you would like one.',
       'wrong');
-    later(beat(650), () => {
-      S.board.undo();
-      S.busy = false;
-      S.board.setMovableColor(S.puzzle.solver);
-      later(0, () => { if (S.board.el.matches(':focus-within')) S.board.el.focus({ preventScroll: true }); });
+    // The wrong move stays on the board until the bar has said how it stands, so the player sees why it was wrong.
+    const epoch = S.epoch;
+    looked.then((score) => {
+      if (epoch !== S.epoch) return;
+      if (score && S.run.mistakes === n) {
+        const sub = $('#status-sub');
+        sub.textContent = `${sub.textContent} After that move the bar reads ${evalText(score)}. ${scoreWords(score)}`;
+      }
+    });
+    Promise.race([looked, delay(2500)]).then(() => {
+      if (epoch !== S.epoch) return;
+      later(beat(650), () => {
+        S.board.undo();
+        S.busy = false;
+        S.board.setMovableColor(S.puzzle.solver);
+        evalHere(); // the bar follows the board back to the puzzle
+        later(0, () => { if (S.board.el.matches(':focus-within')) S.board.el.focus({ preventScroll: true }); });
+      });
     });
     return;
   }
@@ -253,6 +319,7 @@ function afterRight(r, { revealed }) {
       say('Good. Keep going.', `${colorName(c.turn() === 'w' ? 'b' : 'w')} played ${sans.join(', ')}. Your move.`, 'right');
       S.busy = false;
       board.setMovableColor(S.puzzle.solver);
+      evalHere();
     });
   });
 }
@@ -262,7 +329,8 @@ function finish() {
   const p = S.puzzle;
   S.board.setMovableColor('none');
   setActions({ solved: true });
-  $('#turn-text').textContent = run.revealed ? 'Solution shown' : 'Solved';
+  S.endText = run.revealed ? 'Solution shown' : 'Solved';
+  $('#turn-text').textContent = S.endText;
   if (run.revealed) {
     say('That was the move.', 'A shown move does not count towards your streak.', 'shown');
   } else if (run.clean) {
@@ -280,6 +348,7 @@ function finish() {
     renderBand();
   }
   later(60, () => $('#btn-next').focus({ preventScroll: true }));
+  startFree();
 }
 
 /** After an own-mistake puzzle: what was played, and the classifier's reason, word for word. */
@@ -300,10 +369,13 @@ function showWhy(p) {
   why.append(reason);
   why.hidden = false;
   const m1 = split(o.best), m2 = split(o.played);
-  later(60, () => {
-    S.marks.add({ from: m2.from, to: m2.to, color: 'red' });
-    S.marks.add({ from: m1.from, to: m1.to, color: 'green' });
-  });
+  S.whyMarks = [{ from: m2.from, to: m2.to, color: 'red' }, { from: m1.from, to: m1.to, color: 'green' }];
+  later(60, drawWhy);
+}
+
+/** The two arrows of an own-position puzzle: your move in red, the engine's in green. */
+function drawWhy() {
+  if (S.whyMarks && (!S.free || S.free.atPuzzle)) for (const m of S.whyMarks) S.marks.add(m);
 }
 
 function keyItem(color, text) {
@@ -339,6 +411,7 @@ function onShow() {
   S.busy = true;
   S.board.setMovableColor('none');
   S.board.move(m.from, m.to, m.promotion);
+  evalHere(); // showing the move is a guess given up: the bar comes in
   // A line with more moves: the replies and your next moves are not played for you.
   if (!r.done) {
     S.run.revealed = false; // only the shown move is given away; the rest is still yours to find
@@ -359,6 +432,76 @@ function onNext() {
   }
   startPuzzle(S.index + 1, { animateSetup: true });
 }
+
+// ------------------------------------------------------------------ free play
+
+/** The puzzle is over: both sides can be moved, and the bar follows every position. */
+function startFree() {
+  S.free = new FreeLine({ fen: S.board.fen(), lastMove: S.board.lastMove });
+  S.board.setMovableColor('both');
+  renderFree();
+  $('#free').hidden = false;
+}
+
+/** The player made a move after the puzzle. */
+function freeMoved(m) {
+  S.free.push({ uci: m.from + m.to + (m.promotion || ''), san: m.san, fen: S.board.fen() });
+  S.marks.clear();
+  renderFree();
+  evalHere();
+}
+
+/** Show the position ``i`` moves into the free line (0 is the puzzle's own). */
+function freeGo(i) {
+  const f = S.free;
+  if (!f) return;
+  const from = f.index;
+  f.goTo(i);
+  if (f.index === from) return;
+  S.board.cancelInteraction();
+  S.board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1, lastMove: f.lastMove });
+  S.marks.clear({ fade: false });
+  if (f.atPuzzle) drawWhy();
+  renderFree();
+  evalHere();
+}
+
+function renderFree() {
+  const f = S.free;
+  $('#free-back').disabled = !f.canBack;
+  $('#free-fwd').disabled = !f.canForward;
+  $('#btn-restore').disabled = f.atPuzzle;
+  $('#link-analyse').href = `analysis.html?fen=${encodeURIComponent(f.fen)}`;
+  $('#turn-text').textContent = f.atPuzzle ? S.endText : `${colorName(S.board.turn())} to move`;
+  const list = $('#free-line');
+  list.hidden = f.length === 0;
+  list.replaceChildren(...f.items().map((it) => {
+    const li = el('li');
+    if (it.n) li.append(el('span', 'pz-mv-n', it.n));
+    const b = el('button', 'pz-mv', it.san);
+    b.type = 'button';
+    b.setAttribute('aria-current', String(it.i === f.index));
+    b.addEventListener('click', () => freeGo(it.i));
+    li.append(b);
+    return li;
+  }));
+}
+
+// Capture phase: when the board has the focus from a click (not the keyboard's own square cursor), the arrows are ours.
+document.addEventListener('keydown', (e) => {
+  if (!S.free || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (S.board.cursor && S.board.el.contains(e.target)) return; // the board's cursor uses the arrows
+  const to = { ArrowLeft: S.free.index - 1, ArrowRight: S.free.index + 1, Home: 0, End: S.free.length }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  freeGo(to);
+}, true);
+
+$('#free-back').addEventListener('click', () => freeGo(S.free.index - 1));
+$('#free-fwd').addEventListener('click', () => freeGo(S.free.index + 1));
+$('#btn-restore').addEventListener('click', () => freeGo(0));
 
 // ------------------------------------------------------------------ views
 
@@ -538,4 +681,14 @@ S.b = newBand({ rating: rated, nudge: savedInt('puzzle-nudge'), climb: savedInt(
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
+S.bar = new EvalBar($('#bar'));
+S.live = new LiveEval({
+  getEngine,
+  onStart: () => S.bar.busy(),
+  onScore: ({ score }) => S.bar.set(score),
+  onUnavailable: engineUnavailable,
+});
 await select({ gap: params.gap, source: params.source, index: params.n - 1 });
+
+// Start the engine while the player reads the position, so the first number is quick. A failure is told at the first move.
+getEngine().catch(() => {});

@@ -22,8 +22,11 @@
                            from data/puzzles/ instead of the sample
       theme=light|dark, motion=full|reduce, board=stone|tide
 
-  Nothing here uses the engine and nothing makes a network request except
-  reading the puzzle files from this site.
+  The answers are in the data: the engine is not used to check a move. Once you
+  make your first move, an evaluation bar appears (Stockfish in a worker,
+  fetched by scripts/fetch_stockfish.sh) and follows the board; after the puzzle
+  you can keep moving both sides. Nothing makes a network request except reading
+  the puzzle files and the engine from this site.
 -->
 <html lang="en">
 <head>
@@ -102,8 +105,30 @@
 
   <section class="pz-stage" id="stage" aria-label="Puzzle" hidden>
     <div class="pz-board-col">
-      <div class="pz-board" id="board" aria-label="Puzzle board"></div>
+      <div class="pz-board-wrap">
+        <!-- Hidden until the first move, so it cannot give the answer away; then it slides in. -->
+        <div class="pz-bar" id="bar" data-on="false" aria-hidden="true" role="img" aria-label="Evaluation bar: waiting for the engine">
+          <div class="pz-bar-white"></div>
+          <span class="pz-bar-label" aria-hidden="true"></span>
+        </div>
+        <div class="pz-board" id="board" aria-label="Puzzle board"></div>
+      </div>
       <p class="pz-turn" id="turn"><span class="pz-chip" id="turn-chip" aria-hidden="true"></span><span id="turn-text"></span></p>
+      <p class="pz-engine-note t-caption" id="engine-note" hidden></p>
+
+      <!-- After the puzzle is over: move both sides freely and step through the moves. -->
+      <section class="pz-free" id="free" aria-label="Move the pieces freely" hidden>
+        <div class="pz-free-row">
+          <div class="pz-free-nav" role="group" aria-label="Step through your moves">
+            <button type="button" class="btn" id="free-back" title="Back (Left arrow)" aria-label="Back one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+            <button type="button" class="btn" id="free-fwd" title="Forward (Right arrow)" aria-label="Forward one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+          </div>
+          <button type="button" class="btn" id="btn-restore">Back to the puzzle</button>
+          <a class="btn btn--ghost" id="link-analyse" href="analysis.html">Analyse this position</a>
+        </div>
+        <p class="pz-free-hint t-caption" id="free-hint">Move the pieces for either side. The bar follows. Arrow keys step back and forward.</p>
+        <ol class="pz-free-line" id="free-line" aria-label="Moves after the puzzle" hidden></ol>
+      </section>
     </div>
 
     <div class="pz-panel card">

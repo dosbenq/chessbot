@@ -1,0 +1,139 @@
+// Browser checks for the evaluation bar and free play on the puzzle page (#318), with Playwright,
+// Chromium and the fetched Stockfish (sh scripts/fetch_stockfish.sh; the tests are skipped without it).
+//
+//   NODE_PATH="$(npm root -g)" node --test site/js/puzzles/test/eval.test.mjs
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { serve, SITE } from '../../app/test/server.mjs';
+import { Chess } from '../../../vendor/chess.js/chess.js';
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { chromium = null; }
+const hasEngine = existsSync(join(SITE, 'engine-sf', 'stockfish.js')) && existsSync(join(SITE, 'engine-sf', 'stockfish.wasm'));
+const skip = !chromium ? 'Playwright is not installed (set NODE_PATH to a folder that has it)' : !hasEngine ? 'Stockfish is not fetched (sh scripts/fetch_stockfish.sh)' : false;
+
+let server, browser, base;
+before(async () => {
+  if (skip) return;
+  if (process.env.SITE_URL) base = process.env.SITE_URL;
+  else { server = await serve(); base = server.url; }
+  browser = await chromium.launch();
+});
+after(async () => {
+  if (browser) await browser.close();
+  if (server) server.close();
+});
+
+async function open(path, opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto(`${base}puzzles.html?${path}&data=sample&motion=reduce`);
+  await page.waitForSelector('#stage:not([hidden])');
+  return { ctx, page, problems };
+}
+
+async function click(page, sq, black = false) {
+  const box = await page.locator('#board').boundingBox();
+  const f = sq.charCodeAt(0) - 97, r = Number(sq[1]) - 1;
+  const col = black ? 7 - f : f, row = black ? r : 7 - r;
+  await page.mouse.click(box.x + ((col + 0.5) * box.width) / 8, box.y + ((row + 0.5) * box.height) / 8);
+}
+
+const barOn = (page) => page.locator('#bar').getAttribute('data-on');
+const label = (page) => page.locator('.pz-bar-label').textContent();
+const fenOf = async (page) => decodeURIComponent((await page.locator('#link-analyse').getAttribute('href')).split('fen=')[1]);
+const waitNumber = (page) => page.waitForFunction(() => document.querySelector('.pz-bar-label').textContent.trim() !== '' && !document.querySelector('#bar').classList.contains('is-idle'));
+
+test('no bar before the first move; a wrong move brings it in with the number, then the move slides back', { skip }, async () => {
+  const { ctx, page, problems } = await open('gap=king_safety&source=lichess&band=850');
+  assert.equal(await barOn(page), 'false');
+  assert.equal(await page.locator('#bar').isVisible(), false, 'nothing to see, nothing to spoil');
+  assert.equal(await label(page), '');
+  await click(page, 'a7', true); await click(page, 'a6', true);
+  await page.waitForFunction(() => document.querySelector('#bar').dataset.on === 'true');
+  await waitNumber(page);
+  assert.match(await label(page), /^[+-]?(\d+(\.\d)?|M\d+)$/);
+  assert.match(await page.locator('#status-sub').textContent(), /After that move the bar reads/);
+  // Then the wrong move slides back and the bar follows the puzzle position again.
+  await page.waitForTimeout(1500);
+  await click(page, 'd8', true); await click(page, 'h4', true);
+  await page.waitForFunction(() => /Solved/.test(document.querySelector('#status-head').textContent));
+  assert.equal(await page.locator('#streak-num').textContent(), '0', 'the streak rules are as before');
+  await page.waitForFunction(() => document.querySelector('.pz-bar-label').textContent === '0-1' || document.querySelector('.pz-bar-label').textContent === '1-0');
+  assert.deepEqual(problems.filter((p) => !/404/.test(p)), []);
+  await ctx.close();
+});
+
+test('the bar hides again for the next puzzle', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=lichess&band=800');
+  await page.click('#btn-show');
+  await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
+  assert.equal(await barOn(page), 'true');
+  await page.click('#btn-next');
+  await page.waitForFunction(() => /2 of/.test(document.querySelector('.pz-count').textContent));
+  assert.equal(await barOn(page), 'false');
+  await ctx.close();
+});
+
+test('after a puzzle both sides move freely, the bar follows, and Back, Forward and Back to the puzzle work', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=lichess&band=800');
+  assert.equal(await page.locator('#free').isVisible(), false);
+  await page.click('#btn-show');
+  await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
+  await page.waitForSelector('#free:not([hidden])');
+  assert.equal(await page.locator('#btn-restore').isDisabled(), true, 'already at the puzzle');
+  const end = await fenOf(page);
+  const black = (await page.locator('#turn-chip').getAttribute('data-side')) === 'black';
+  assert.equal(black, end.split(' ')[1] === 'w', 'the board is oriented to the solver, who has just moved');
+
+  const played = [];
+  const chess = new Chess(end);
+  for (let i = 0; i < 2; i += 1) { // one move for each side
+    const m = chess.moves({ verbose: true }).find((x) => !x.promotion) ?? chess.moves({ verbose: true })[0];
+    await click(page, m.from, black); await click(page, m.to, black);
+    chess.move(m.san);
+    played.push(m.san);
+    await page.waitForFunction((n) => document.querySelectorAll('#free-line .pz-mv').length === n, i + 1);
+    assert.equal(await fenOf(page), chess.fen(), 'the board and the line agree');
+    await page.waitForFunction(() => !document.querySelector('#bar').classList.contains('is-idle'));
+  }
+  assert.deepEqual(await page.locator('#free-line .pz-mv').allTextContents(), played);
+  assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[1]);
+  assert.equal(await page.locator('#turn-text').textContent(), `${chess.turn() === 'w' ? 'White' : 'Black'} to move`);
+
+  await page.click('#free-back');
+  assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[0]);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await fenOf(page), end, 'two steps back is the puzzle position');
+  assert.equal(await page.locator('#free-back').isDisabled(), true);
+  await page.keyboard.press('ArrowRight');
+  await page.click('#free-fwd');
+  assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[1]);
+  await page.click('#btn-restore');
+  assert.equal(await fenOf(page), end);
+  assert.equal(await page.locator('#turn-text').textContent(), 'Solution shown');
+  assert.equal(await page.locator('#free-line .pz-mv').count(), 2, 'the moves are kept: Forward still works');
+  await page.waitForFunction(() => !document.querySelector('#bar').classList.contains('is-idle'));
+  assert.match(await page.locator('#link-analyse').getAttribute('href'), /^analysis\.html\?fen=/);
+  await ctx.close();
+});
+
+test('on a phone the bar is a strip under the board and nothing scrolls sideways', { skip }, async () => {
+  const { ctx, page } = await open('gap=king_safety&source=lichess&band=850', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await click(page, 'a7', true); await click(page, 'a6', true);
+  await waitNumber(page);
+  const bar = await page.locator('#bar').boundingBox();
+  const board = await page.locator('#board').boundingBox();
+  assert.ok(bar.y >= board.y + board.height, 'under the board');
+  assert.ok(Math.abs(bar.width - board.width) < 2, 'as wide as the board');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await ctx.close();
+});
