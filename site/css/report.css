@@ -459,3 +459,90 @@
   }
   .pos { scroll-snap-align: start; }
 }
+
+/* ------------------------------------------------------------ wide screens
+ *
+ * From 1024 px the page stops being one narrow column. The container grows
+ * with the window (to 1600 px), the answer and the band sit side by side, each
+ * gap puts its words on the left and its example on the right with a board that
+ * scales with the space, and the two closing sections share a row.
+ */
+
+@media (min-width: 1024px) {
+  .report {
+    --wide-max: calc(var(--space-16) * 25);   /* 1600 px */
+    max-width: var(--wide-max);
+    padding-left: var(--space-12);
+    padding-right: var(--space-12);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-16);
+    align-items: start;
+  }
+
+  /* The header and footer line up with the wider page. */
+  .top-in, .foot { max-width: calc(var(--space-16) * 25); }
+  .top-in { padding-left: var(--space-12); padding-right: var(--space-12); }
+  .foot { padding-left: var(--space-12); padding-right: var(--space-12); }
+
+  .r-intro, .gaps { grid-column: 1 / -1; }
+  .also, .method { max-width: none; }
+  .also[hidden] + .method { grid-column: 1 / -1; max-width: var(--text-col); }
+
+  /* The answer on the left, where you stand on the right. */
+  .r-intro {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 7));
+    column-gap: var(--space-16);
+    align-items: end;
+  }
+  .r-intro > * { grid-column: 1; }
+  .r-intro .band, .r-intro .band-none {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    align-self: end;
+    max-width: none;
+    margin-top: 0;
+  }
+  .r-lead { max-width: calc(var(--space-16) * 10); }
+
+  /* A gap: its words and actions on the left, its example on the right. */
+  .gap { padding: var(--space-12) 0; }
+  .gap-body {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-areas:
+      "text    example"
+      "actions example"
+      "gallery gallery";
+    column-gap: var(--space-12);
+    align-items: start;
+  }
+  .gap-body > .gap-text { grid-area: text; max-width: none; }
+  .gap-body > .gap-actions { grid-area: actions; }
+  .gap-body > .example { grid-area: example; margin-top: 0; }
+  .gap-body > .gallery { grid-area: gallery; }
+
+  /* The example: the board takes the room, the two moves and the reason sit beside it. */
+  .gallery-list--one .pos {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 4));
+    gap: var(--space-8);
+  }
+
+  /* More examples: three boards in a row, each as wide as the space allows. */
+  .gallery-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Past 1440 px there is room for a bigger board and a larger name. */
+@media (min-width: 1440px) {
+  .gap-body { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); column-gap: var(--space-16); }
+  .gap-name { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 5)); }
+}
+
+/* Between a phone and a laptop the single example is a column, not a row,
+   so the board is as wide as the text and no wider than is comfortable. */
+@media (min-width: 601px) and (max-width: 880px) {
+  .gallery-list--one .pos { grid-template-columns: minmax(0, calc(var(--space-16) * 8)); }
+}

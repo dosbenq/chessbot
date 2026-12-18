@@ -1,4 +1,4 @@
-// Screenshots of the gap report, light and dark, desktop and phone, at device
+// Screenshots of the gap report, light and dark, at 390, 768, 1280, 1440 and 1920 px, at device
 // scale 2, into site/report-shots/. For review only.
 //
 //   NODE_PATH="$(npm root -g)" node site/js/report/test/shots.mjs
@@ -17,10 +17,15 @@ const OUT = join(SITE, 'report-shots');
 
 const DEVICES = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 },
+  tablet: { viewport: { width: 768, height: 1024 }, deviceScaleFactor: 1 },
+  wide: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+  xwide: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 // Sample report (no stored results) and the player's real results (a fixture in localStorage).
 const VARIANTS = { '': 'open=none', '-open': 'open=all', '-real': 'open=none', '-real-open': 'open=all', '-norating': 'open=none' };
+// Tablet and the two wide screens only for the sample and the open real report.
+const EXTRA = { tablet: 1, wide: 1, xwide: 1 };
 const only = process.argv.slice(2);
 
 await mkdir(OUT, { recursive: true });
@@ -29,6 +34,7 @@ const browser = await chromium.launch();
 for (const [suffix, query] of Object.entries(VARIANTS)) {
   for (const theme of ['light', 'dark']) {
     for (const [device, opts] of Object.entries(DEVICES)) {
+      if (EXTRA[device] && suffix !== '' && suffix !== '-real-open') continue;
       const name = `report-${theme}-${device}${suffix}`;
       if (only.length && !only.some((o) => name.includes(o))) continue;
       const ctx = await browser.newContext({ ...opts, colorScheme: theme });
