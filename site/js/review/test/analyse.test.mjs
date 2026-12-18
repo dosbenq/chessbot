@@ -40,3 +40,12 @@ test('a mated position is not searched', async () => {
   assert.equal(r.positions[mated.length].mate, 0);
   assert.equal(walk(mated)[1].san, 'f3');
 });
+
+test('a game that could not be kept is still returned, and says it was not stored', async () => {
+  const full = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
+  const r = await reviewGame({ gameId: 'q1', moves: MOVES, engines: fake(), storage: full });
+  assert.equal(r.positions.length, MOVES.length + 1);
+  assert.equal(r.stored, false);
+  const ok = await reviewGame({ gameId: 'q2', moves: MOVES, engines: fake(), storage: memory() });
+  assert.equal(ok.stored, true);
+});

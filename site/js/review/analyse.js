@@ -78,7 +78,7 @@ export function writeCache(gameId, moves, positions, engine, storage = globalThi
  *   engines           one or more engines with analyse({fen, nodes, multipv, signal}); positions are shared out
  *   onProgress(done, total)
  *   signal            an AbortSignal
- * Resolves to {positions, engine, cached}. `positions[k]` is the search of the position after k plies
+ * Resolves to {positions, engine, cached, stored} (`stored` is false when the browser had no room to keep it). `positions[k]` is the search of the position after k plies
  * ({score, mate, bestmove, pv, lines}, from the side to move) or its terminal evaluation.
  */
 export async function reviewGame({ gameId, moves, engines, onProgress = () => {}, signal, storage = globalThis.localStorage }) {
@@ -86,7 +86,7 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
   const total = moves.length + 1;
   if (cached) {
     onProgress(total, total);
-    return { positions: cached.positions, engine: cached.engine, cached: true };
+    return { positions: cached.positions, engine: cached.engine, cached: true, stored: true };
   }
   const list = Array.isArray(engines) ? engines : [engines];
   const where = walk(moves);
@@ -107,6 +107,6 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
   }
   await Promise.all(list.map(worker));
   const engine = list[0]?.engine || 'Stockfish';
-  writeCache(gameId, moves, positions, engine, storage);
-  return { positions, engine, cached: false };
+  const stored = writeCache(gameId, moves, positions, engine, storage);
+  return { positions, engine, cached: false, stored };
 }

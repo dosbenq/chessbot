@@ -1,6 +1,8 @@
 // A small static board for the summary's turning points (#291): the squares, the pieces, and the
 // squares of the last move washed like the main board. Markup only; the page makes it a button.
 
+import { currentSettings } from '../settings/settings.js';
+
 const PIECE_ROOT = new URL('../../assets/pieces/', import.meta.url);
 
 /** Pieces of a FEN as a map square index (0 = a1, 63 = h8) -> piece code ('wN', 'bP', ...). */
@@ -17,6 +19,11 @@ export function piecesOf(fen) {
     }
   });
   return out;
+}
+
+/** The piece set the page shows now; 'cburnett' (the site default) only when the settings cannot be read. */
+function defaultSet() {
+  try { return currentSettings().pieces || 'cburnett'; } catch { return 'cburnett'; }
 }
 
 const sq = (name) => (name.charCodeAt(0) - 97) + (Number(name[1]) - 1) * 8;
@@ -48,7 +55,7 @@ export function arrowSvg({ from, to }, orientation = 'white') {
  * squares to wash (names such as 'e4'); `badge` is {square, html} for a class badge on a square; `arrow` is
  * {from, to} (square names) for a move drawn over the pieces.
  */
-export function miniBoard(fen, { orientation = 'white', marks = [], badge = null, arrow = null, set = document.documentElement.getAttribute('data-pieces') || 'chessnut' } = {}) {
+export function miniBoard(fen, { orientation = 'white', marks = [], badge = null, arrow = null, set = defaultSet() } = {}) {
   const pieces = piecesOf(fen);
   const washed = new Set(marks.map(sq));
   let cells = '';
