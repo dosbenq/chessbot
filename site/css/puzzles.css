@@ -263,6 +263,7 @@
 }
 
 .pz-free-hint { margin: 0; color: var(--ink-muted); text-wrap: pretty; }
+@media (pointer: coarse) { .pz-keys-hint { display: none; } }
 
 .pz-free-line {
   display: flex;
@@ -481,14 +482,21 @@
 @media (max-width: 880px) {
   .pz {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "intro" "board" "panel" "pick";
+    grid-template-areas: "intro" "board" "turn" "note" "panel" "free" "pick";
     grid-template-rows: none;
     max-width: calc(var(--board-col) + var(--space-20));
     padding: var(--space-6) var(--space-5) var(--space-12);
   }
 
   .pz-intro { margin-bottom: var(--space-5); }
-  .pz-board-col { margin-bottom: var(--space-5); }
+  /* The board column's parts become grid items, so the result and Next sit right under the board
+     and the free-play controls come after them. */
+  .pz-board-col { display: contents; }
+  .pz-board-wrap { grid-area: board; }
+  .pz-turn { grid-area: turn; }
+  .pz-engine-note { grid-area: note; }
+  .pz-free { grid-area: free; }
+  .pz-panel { margin-top: var(--space-5); }
   .pz-panel { padding: var(--space-4); gap: var(--space-4); }
   .pz-pick { margin: var(--space-8) 0 0; }
 
@@ -499,17 +507,13 @@
     inset: auto;
     order: 2;
     width: auto;
-    height: 0;
-    margin-top: 0;
-    border-width: 0;
+    /* Its height is kept while it is hidden, so nothing moves when it appears. */
+    height: var(--space-6);
+    margin-top: var(--space-3);
     transform: none;
-    transition:
-      opacity var(--dur-panel) var(--ease-move),
-      height var(--dur-panel) var(--ease-move),
-      margin-top var(--dur-panel) var(--ease-move),
-      visibility 0s linear var(--dur-panel);
   }
-  .pz-bar[data-on="true"] { height: var(--space-6); margin-top: var(--space-3); border-width: var(--border-width); }
+  .pz-bar[hidden] { display: none; }
+  .pz-free-row #link-analyse { flex: 1 0 100%; justify-content: flex-start; padding-left: 0; }
   .pz-bar-white { inset: 0 auto 0 0; width: var(--share); height: auto; transition-property: width, opacity; }
   .pz-bar.is-flipped .pz-bar-white { inset: 0 0 0 auto; }
   .pz-bar-label { top: 0; bottom: 0; display: flex; align-items: center; padding: 0 var(--space-2); text-align: left; }

@@ -62,8 +62,13 @@ test('no bar before the first move; a wrong move brings it in with the number, t
   await waitNumber(page);
   assert.match(await label(page), /^[+-]?(\d+(\.\d)?|M\d+)$/);
   assert.match(await page.locator('#status-sub').textContent(), /After that move the bar reads/);
-  // Then the wrong move slides back and the bar follows the puzzle position again.
-  await page.waitForTimeout(1500);
+  // Then the wrong move slides back. The bar must not search the puzzle position (that would give the
+  // answer away): it keeps the number the sentence quotes, dimmed, until the next move.
+  const quoted = (await page.locator('#status-sub').textContent()).match(/the bar reads ([+-]?[\dM.]+?)\. /)[1];
+  await page.waitForFunction(() => document.querySelector('#bar').classList.contains('is-idle'), null, { timeout: 8000 });
+  await page.waitForTimeout(800);
+  assert.equal(await label(page), quoted, 'the bar and the sentence agree');
+  assert.equal(await page.locator('#bar').evaluate((e) => e.classList.contains('is-idle')), true, 'dimmed: not a fresh reading');
   await click(page, 'd8', true); await click(page, 'h4', true);
   await page.waitForFunction(() => /Solved/.test(document.querySelector('#status-head').textContent));
   assert.equal(await page.locator('#streak-num').textContent(), '0', 'the streak rules are as before');
@@ -135,5 +140,32 @@ test('on a phone the bar is a strip under the board and nothing scrolls sideways
   assert.ok(bar.y >= board.y + board.height, 'under the board');
   assert.ok(Math.abs(bar.width - board.width) < 2, 'as wide as the board');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await ctx.close();
+});
+
+test('on a phone nothing jumps when the strip appears, and a puzzle that ends in mate has no free-play section', { skip }, async () => {
+  const { ctx, page } = await open('gap=king_safety&source=lichess&band=850', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const panel = (await page.locator('.pz-panel').boundingBox()).y;
+  await click(page, 'a7', true); await click(page, 'a6', true);
+  await waitNumber(page);
+  assert.ok(Math.abs((await page.locator('.pz-panel').boundingBox()).y - panel) < 2, 'nothing jumps when the strip appears');
+  await page.waitForTimeout(1500);
+  await page.click('#btn-show');
+  await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
+  assert.equal(await page.locator('#free').isVisible(), false, 'the line ended in mate: nothing to move');
+  await ctx.close();
+});
+
+test('on a phone the result and Next come before the free-play controls', { skip }, async () => {
+  const { ctx, page } = await open('gap=hung_piece&source=lichess&band=800', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.click('#btn-show');
+  await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
+  await page.waitForSelector('#free:not([hidden])');
+  const status = await page.locator('#status').boundingBox();
+  const next = await page.locator('#btn-next').boundingBox();
+  const free = await page.locator('#free').boundingBox();
+  assert.ok(next.y + next.height <= 844, 'Next puzzle is on the first screen');
+  assert.ok(status.y < free.y && next.y < free.y, 'the free controls come after');
+  assert.equal(await page.locator('.pz-keys-hint').isVisible(), false, 'no arrow keys on a touch screen');
   await ctx.close();
 });

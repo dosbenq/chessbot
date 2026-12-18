@@ -96,6 +96,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function engineUnavailable() {
   S.engineGone = true;
   S.bar.setVisible(false);
+  S.bar.el.hidden = true; // and its place on a phone is given back
   const note = $('#engine-note');
   note.textContent = 'The evaluation bar needs Stockfish, which could not be started here. The puzzle works without it.';
   note.hidden = false;
@@ -266,6 +267,7 @@ function onMove(m, { source }) {
   S.busy = true;
   S.board.setMovableColor('none');
   const looked = evalHere(); // the bar slides in on the first move, whether it was right or not
+  let wrongScore = null; // what the bar was told about the wrong move
 
   if (!r.ok) {
     if (S.streak > 0) setStreak(0);
@@ -281,6 +283,7 @@ function onMove(m, { source }) {
     looked.then((score) => {
       if (epoch !== S.epoch) return;
       if (score && S.run.mistakes === n) {
+        wrongScore = score;
         const sub = $('#status-sub');
         sub.textContent = `${sub.textContent} After that move the bar reads ${evalText(score)}. ${scoreWords(score)}`;
       }
@@ -291,7 +294,11 @@ function onMove(m, { source }) {
         S.board.undo();
         S.busy = false;
         S.board.setMovableColor(S.puzzle.solver);
-        evalHere(); // the bar follows the board back to the puzzle
+        // No search of the puzzle position: that would show the answer (a mate, say). The bar keeps the
+        // wrong move's number, dimmed, until the next move, so it matches the sentence.
+        S.live.stop();
+        if (wrongScore) S.bar.set(wrongScore);
+        S.bar.busy();
         later(0, () => { if (S.board.el.matches(':focus-within')) S.board.el.focus({ preventScroll: true }); });
       });
     });
@@ -437,6 +444,7 @@ function onNext() {
 
 /** The puzzle is over: both sides can be moved, and the bar follows every position. */
 function startFree() {
+  if (S.board.chess.isGameOver()) return; // ended in mate (or a draw): nothing to move, so nothing to show
   S.free = new FreeLine({ fen: S.board.fen(), lastMove: S.board.lastMove });
   S.board.setMovableColor('both');
   renderFree();
