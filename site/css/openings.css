@@ -225,3 +225,236 @@ kbd {
   .op-figure dd { font-size: var(--text-lg); line-height: var(--leading-lg); }
   .op-actions .btn { flex: 1 1 auto; }
 }
+
+/* =================================================================== opening repair (#324) */
+
+.op-views { justify-self: start; margin-top: var(--space-2); }
+.op-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-5);
+  height: var(--space-5);
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+.op-count[hidden] { display: none; }
+
+.rp-lead { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.rp-main { display: grid; gap: var(--space-5); min-width: 0; align-content: start; }
+.rp-section { display: grid; gap: var(--space-3); min-width: 0; padding-top: var(--space-5); border-top: var(--border-width) solid var(--divider); }
+.rp-section[hidden] { display: none; }
+.rp-link { color: var(--accent-ink); }
+.op-status.is-good { color: var(--success); }
+
+/* The board with its evaluation bar. The bar's column is always there, so the board never changes size when it arrives. */
+.rp-boardwrap {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: stretch;
+  position: relative;
+}
+.rp-bar {
+  --bar-white: #f1eee6;
+  --bar-black: #2a2824;
+  --share: 50%;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: var(--border-width) solid transparent;
+  transition: background-color var(--dur-panel) var(--ease-move), border-color var(--dur-panel) var(--ease-move);
+}
+.rp-bar[data-on="true"] { background: var(--bar-black); border-color: var(--border-strong); }
+.rp-bar .pz-bar-white {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--share);
+  background: var(--bar-white);
+  opacity: 0;
+  transition: height var(--dur-panel) var(--ease-move), opacity var(--dur-hover) var(--ease-standard);
+}
+.rp-bar[data-on="true"] .pz-bar-white { opacity: 1; }
+.rp-bar.is-flipped .pz-bar-white { inset: 0 0 auto 0; }
+.rp-bar .pz-bar-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: var(--space-2) 0;
+  text-align: center;
+  white-space: nowrap;
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums slashed-zero;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-hover) var(--ease-standard);
+}
+.rp-bar[data-on="true"] .pz-bar-label { opacity: 1; }
+.rp-bar .pz-bar-label.at-bottom { bottom: 0; }
+.rp-bar .pz-bar-label.at-top { top: 0; }
+.rp-bar .pz-bar-label.on-white { color: var(--bar-black); }
+.rp-bar .pz-bar-label.on-black { color: var(--bar-white); }
+.rp-bar[data-on="true"].is-idle .pz-bar-white,
+.rp-bar[data-on="true"].is-idle .pz-bar-label { opacity: 0.5; }
+
+/* The verdict on a move: a tick or a cross in the corner of the square it went to. */
+.rp-badge {
+  position: absolute;
+  z-index: var(--z-board-marks);
+  width: var(--space-6);
+  height: var(--space-6);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  transform: translate(-85%, -15%);
+  pointer-events: none;
+  animation: rp-pop var(--dur-fade-in) var(--ease-enter) both;
+}
+.rp-badge svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.rp-badge.is-ok { background: var(--success); color: var(--on-accent); }
+.rp-badge.is-bad { background: var(--danger); color: var(--on-accent); }
+@keyframes rp-pop { from { opacity: 0; } to { opacity: 1; } }
+:root[data-motion="reduce"] .rp-badge { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rp-badge { animation: none; } }
+
+/* The usual move against the better one. */
+.rp-verdict { color: var(--ink); }
+.rp-evals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
+.rp-evals > div { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); display: grid; gap: 2px; }
+.rp-evals dt { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
+.rp-evals dt small { color: var(--ink-subtle); font-size: inherit; }
+.rp-evals dd { margin: 0; font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold); }
+.rp-evals dd.is-bad { color: var(--danger); }
+.rp-evals dd.is-good { color: var(--success); }
+
+.rp-result { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-sm); border: var(--border-width) solid var(--border); background: var(--surface-sunken); }
+.rp-result.is-right { border-color: var(--success); background: var(--success-soft); }
+.rp-result.is-shown, .rp-result.is-late { border-color: var(--accent); background: var(--accent-soft); }
+.rp-verdict-h { font-size: var(--text-xl); line-height: var(--leading-xl); }
+.rp-drill { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-sm); border: var(--border-width) solid var(--accent); background: var(--accent-soft); }
+
+/* The free board: steps, your moves, the engine's lines. */
+.rp-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rp-step { display: flex; gap: var(--space-2); }
+.rp-step .btn { padding: 0 var(--space-3); }
+.rp-step svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rp-keys { display: none; }
+@media (pointer: fine) { .rp-keys { display: inline; } }
+.rp-moves { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--text-sm); }
+.rp-moves li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.rp-n { color: var(--ink-subtle); margin-left: var(--space-1); }
+.rp-mv { position: relative; height: var(--space-8); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.rp-mv::after { content: ""; position: absolute; inset: -6px -2px; }
+.rp-mv:hover { background: var(--surface-hover); }
+.rp-mv.is-on { background: var(--accent-soft); color: var(--accent-ink); }
+
+.rp-lines-wrap { display: grid; gap: var(--space-2); min-height: calc(var(--space-12) * 3); align-content: start; }
+.rp-lines { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-1); }
+.rp-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--space-12) minmax(0, 1fr);
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--space-10);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard), border-color var(--dur-hover) var(--ease-standard);
+}
+.rp-line:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.rp-ev { font-weight: var(--weight-semibold); }
+.rp-pv { font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; color: var(--ink-muted); }
+
+/* Prepare: the coach of the Lessons page. */
+.rp-step-n { color: var(--ink-subtle); }
+.rp-talk { display: grid; grid-template-columns: var(--space-20) minmax(0, 1fr); align-items: start; gap: var(--space-4); }
+.rp-avatar { width: var(--space-20); height: var(--space-20); }
+.coach-avatar { display: block; width: 100%; height: 100%; }
+.coach-avatar .av-disc { fill: var(--accent-soft); }
+.coach-avatar .av-shoulders { fill: var(--ink-muted); }
+.coach-avatar .av-scarf,
+.coach-avatar .av-scarf-tail { fill: var(--accent); }
+.coach-avatar .av-neck,
+.coach-avatar .av-face { fill: var(--surface-raised); stroke: var(--ink); stroke-width: 2; }
+.coach-avatar .av-hair { fill: var(--ink); }
+.coach-avatar .av-glasses { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.coach-avatar .av-eyes { fill: var(--ink); }
+.coach-avatar .av-brows path,
+.coach-avatar .av-mouth path { display: none; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.coach-avatar .m-cheer { fill: var(--surface-raised); }
+.coach-avatar[data-mood="talk"] :is(.b-talk, .m-talk),
+.coach-avatar[data-mood="ask"] :is(.b-ask, .m-ask),
+.coach-avatar[data-mood="warn"] :is(.b-warn, .m-warn),
+.coach-avatar[data-mood="cheer"] :is(.b-cheer, .m-cheer) { display: inline; }
+
+.rp-bubble {
+  position: relative;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  line-height: var(--leading-md);
+  text-wrap: pretty;
+  min-height: calc(var(--leading-md) * 5 + var(--space-4) * 2);
+}
+.rp-bubble::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--space-2) * -1 - var(--border-width) / 2);
+  top: var(--space-5);
+  width: var(--space-3);
+  height: var(--space-3);
+  border-left: var(--border-width) solid var(--border);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface-sunken);
+  transform: rotate(45deg);
+}
+.rp-bubble[data-kind="leak"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.rp-bubble[data-kind="deviation"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.san { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); white-space: nowrap; }
+.say { animation: rp-say var(--dur-fade-in) var(--ease-enter) both; animation-delay: calc(var(--i, 0) * var(--dur-fade)); }
+@keyframes rp-say { from { opacity: 0; } to { opacity: 1; } }
+:root[data-motion="reduce"] .say { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .say { animation: none; } }
+
+.rp-dots { display: flex; align-items: center; flex-wrap: wrap; }
+.rp-dot { position: relative; display: grid; place-items: center; width: var(--space-6); height: var(--target-min); padding: 0; border: 0; background: transparent; cursor: pointer; }
+.rp-dot::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: var(--border-strong); transition: width var(--dur-hover) var(--ease-standard), background-color var(--dur-hover) var(--ease-standard); }
+.rp-dot.is-done::before { background: var(--ink-subtle); }
+.rp-dot:hover::before { background: var(--ink); }
+.rp-dot.is-on::before { width: var(--space-5); background: var(--accent); }
+.rp-keys-line { color: var(--ink-subtle); }
+
+/* A phone has no room beside the board: the bar is a strip under it. */
+@media (max-width: 1080px) {
+  .rp-boardwrap { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .rp-bar { order: 2; height: var(--space-6); }
+  .rp-bar .pz-bar-white { inset: 0 auto 0 0; width: var(--share); height: auto; transition-property: width, opacity; }
+  .rp-bar.is-flipped .pz-bar-white { inset: 0 0 0 auto; }
+  .rp-bar .pz-bar-label { top: 0; bottom: 0; display: flex; align-items: center; padding: 0 var(--space-2); text-align: left; }
+  .rp-bar .pz-bar-label.at-bottom { left: 0; right: auto; }
+  .rp-bar .pz-bar-label.at-top { left: auto; right: 0; }
+}
+
+@media (max-width: 900px) {
+  .rp-talk { grid-template-columns: minmax(0, 1fr); }
+  .rp-avatar { width: var(--space-16); height: var(--space-16); }
+  .rp-bubble::before { display: none; }
+  .rp-evals dd { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .rp-lines-wrap { min-height: 0; }
+}

@@ -15,6 +15,8 @@
 
   Query parameters / address:
       #<id>                  an opening, e.g. #white-sicilian-defense or #black-ruy-lopez--closed
+      repair=<id>            the repair view for an opening (#324), e.g. ?repair=white-sicilian-defense;
+                             a bare ?repair opens the one that costs most
       theme=light|dark, board=stone|tide, motion=full|reduce
 
   Without stored results the page shows sample games and says so.
@@ -68,9 +70,13 @@
     <p class="t-overline op-kicker">Practice · Openings</p>
     <h1 class="op-title">Your openings</h1>
     <p class="op-note" id="source-note">Reading your games.</p>
+    <div class="seg op-views" role="group" aria-label="View" id="views">
+      <button type="button" data-view="repertoire" aria-pressed="true">Your repertoire</button>
+      <button type="button" data-view="repair" aria-pressed="false">Repair<span class="op-count t-mono" id="repair-count" hidden></span></button>
+    </div>
   </div>
 
-  <div class="op-grid">
+  <div class="op-grid" id="repertoire-view">
     <section class="op-side" aria-labelledby="rep-title">
       <div class="op-side-head">
         <h2 class="op-h2" id="rep-title">Your repertoire</h2>
@@ -88,6 +94,30 @@
         <p class="op-caption t-caption" id="caption" aria-live="polite"></p>
       </div>
       <div class="op-panel card" id="panel"></div>
+    </section>
+  </div>
+
+  <!-- Opening repair (#324): where your openings go wrong, a drill, a free board and a guided walk. -->
+  <div class="op-grid rp" id="repair-view" hidden>
+    <section class="op-side" aria-labelledby="rp-title">
+      <div class="op-side-head"><h2 class="op-h2" id="rp-title">Where your openings go wrong</h2></div>
+      <p class="op-text rp-lead" id="rp-lead"></p>
+      <nav id="rp-list" class="op-tree" aria-label="Positions to repair"></nav>
+    </section>
+
+    <section class="op-detail rp-detail" id="rp-detail" tabindex="-1" aria-label="The position">
+      <div class="op-stage">
+        <div class="rp-boardwrap">
+          <!-- Hidden until the drill is answered, so it cannot give the answer away; then it slides in. -->
+          <div class="rp-bar" id="rp-bar" data-on="false" aria-hidden="true" role="img" aria-label="Evaluation bar: waiting for the engine">
+            <div class="pz-bar-white"></div>
+            <span class="pz-bar-label" aria-hidden="true"></span>
+          </div>
+          <div class="op-board" id="rp-board" aria-label="Repair board"></div>
+        </div>
+        <p class="op-caption t-caption" id="rp-caption" aria-live="polite"></p>
+      </div>
+      <div class="op-panel card" id="rp-panel"></div>
     </section>
   </div>
 </main>
