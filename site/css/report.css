@@ -545,3 +545,62 @@
 @media (min-width: 601px) and (max-width: 880px) {
   .gallery-list--one .pos { grid-template-columns: minmax(0, calc(var(--space-16) * 8)); }
 }
+
+/* ------------------------------------------------------- mistakes by type */
+
+.types { margin-top: var(--space-20); }
+.types[hidden] { display: none; }
+.types-lead { margin-top: var(--space-2); max-width: var(--text-col); color: var(--ink-muted); text-wrap: pretty; }
+
+.type-grid {
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+  padding: 0;
+}
+
+.type {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) * 2) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+  padding: var(--space-5);
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+}
+
+.type-thumb { min-width: 0; }
+
+/* The thumbnail is the review page's small board; its rules are repeated here so this page needs no other stylesheet. */
+.type-thumb .mb { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-xs); box-shadow: 0 0 0 var(--border-width) var(--border); }
+.type-thumb .mb-sq { position: relative; display: block; }
+.type-thumb .mb-sq.is-light { background: var(--board-light); }
+.type-thumb .mb-sq.is-dark { background: var(--board-dark); }
+.type-thumb .mb-sq img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.type-thumb .mb-arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.type-thumb .mb-arrow line { stroke: var(--mark-red); stroke-width: 0.34; stroke-linecap: round; opacity: 0.9; }
+.type-thumb .mb-arrow path { fill: var(--mark-red); opacity: 0.9; }
+
+.type-body { display: grid; gap: var(--space-2); min-width: 0; }
+.type-name { font-size: var(--text-xl); line-height: var(--leading-xl); text-wrap: balance; }
+.type-meta { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); }
+.type-meta b { font-weight: var(--weight-semibold); color: var(--ink); }
+.type-explain { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); text-wrap: pretty; }
+.type-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.type-link { text-decoration: none; border: var(--border-width) solid var(--border-strong); }
+
+@media (min-width: 768px) {
+  .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+  .type { grid-template-columns: calc(var(--space-16) * 1.5) minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4); }
+}
+
+@media (min-width: 1024px) {
+  .types { grid-column: 1 / -1; }
+}
