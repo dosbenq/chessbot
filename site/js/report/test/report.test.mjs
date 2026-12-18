@@ -216,7 +216,7 @@ test('shared header: Report is current, the logo is normal size', { skip }, asyn
   const { ctx, page } = await open();
   assert.equal(await page.getAttribute('#site-nav a[aria-current="page"]', 'href'), 'report.html');
   // Four section links; the Practice pages sit in a closed menu and are not counted.
-  assert.deepEqual(await page.getByRole('navigation', { name: 'Sections' }).getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Analysis board']);
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Sections' }).getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Game review', 'Analysis board']);
   const box = await page.locator('.brand-mark').boundingBox();
   assert.ok(box.width <= 32 && box.height <= 32, `logo is ${box.width}x${box.height}`);
   await ctx.close();

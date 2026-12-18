@@ -7,7 +7,7 @@ import { PRODUCT_NAME } from '../app/config.js';
 import { niceDate } from '../replay/stored.js';
 import { sourceNote } from '../plan/stored.js';
 import { startStockfish } from '../engine/stockfish.js';
-import { loadGames, gameLabel, resultWords } from './games.js';
+import { loadGames, gameLabel, listRow } from './games.js';
 import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
 import { classifyGame, CLASSES, CLASS_BY_ID, evalText } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
@@ -41,13 +41,31 @@ $('#source-note').textContent = sourceNote(read, {
   sampleNote: 'Sample games: the players, ratings and dates are made up.',
 });
 
+/** The player's accuracy in a game that has been reviewed before (its evaluations are kept), else null. */
+function keptAccuracy(g) {
+  const cached = readCache(g.id, g.moves);
+  if (!cached) return null;
+  try { return classifyGame({ moves: g.moves, positions: cached.positions }).accuracy[g.player === 'black' ? 'black' : 'white']; } catch { return null; }
+}
+
+function gameRow(g) {
+  const r = listRow(g, keptAccuracy(g));
+  const who = `${r.rating ? `<span class="t-mono rv-game-rating">${r.rating}</span>` : ''}`;
+  return `<li><a class="rv-game" href="?game=${encodeURIComponent(g.id)}">
+    <span class="rv-game-main"><span class="rv-game-opp">${esc(r.opponent)}</span>${who}</span>
+    <span class="rv-game-date t-subtle">${esc(r.date)}</span>
+    <span class="rv-game-result" data-tone="${r.tone}">${esc(r.outcome)}</span>
+    <span class="rv-game-acc t-mono">${r.accuracy === null ? '<span class="t-subtle">Not reviewed</span>' : `${r.accuracy.toFixed(1)}<span class="t-subtle"> accuracy</span>`}</span>
+  </a></li>`;
+}
+
 if (!game) {
   $('#grid').hidden = true;
   const list = $('#list');
   list.hidden = false;
   list.innerHTML = `<h2 class="rv-h2">Pick a game to review</h2>
-    <p class="rv-text">${games.length ? 'Each move is marked from brilliant to blunder, with an accuracy for both sides.' : 'There are no games to review yet. Analyse your games on the start page first.'}</p>
-    ${games.length ? `<ul class="rv-games" role="list">${games.map((g) => `<li><a class="rv-game" href="?game=${encodeURIComponent(g.id)}"><span class="t-mono">${esc(gameLabel(g, own))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span><span class="t-subtle">${esc(resultWords(g.result) || g.date)}</span></a></li>`).join('')}</ul>` : ''}`;
+    <p class="rv-text">${games.length ? 'Each move is marked from brilliant to blunder, with an accuracy for both sides. Newest game first.' : 'There are no games to review yet. Analyse your games on the start page first.'}</p>
+    ${games.length ? `<ul class="rv-games" role="list">${games.map(gameRow).join('')}</ul>` : '<p><a class="btn btn--primary" href="index.html">Analyse my games</a></p>'}`;
   await new Promise(() => {}); // the list is the whole page
 }
 

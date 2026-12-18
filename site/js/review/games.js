@@ -18,3 +18,31 @@ export const gameLabel = (game, own) => (own ? `Game ${Number(game.id) + 1}` : g
 export function resultWords(result) {
   return { '1-0': 'White won', '0-1': 'Black won', '1/2-1/2': 'Drawn' }[result] || '';
 }
+
+/** The player's result in words: "Won", "Lost", "Drawn"; '' when the game has no result or no known side. */
+export function outcomeWords(game) {
+  if (game.result === '1/2-1/2') return 'Drawn';
+  if (game.player !== 'white' && game.player !== 'black') return '';
+  const won = (game.result === '1-0') === (game.player === 'white');
+  return game.result === '1-0' || game.result === '0-1' ? (won ? 'Won' : 'Lost') : '';
+}
+
+/**
+ * What one row of the game list shows. ``accuracy`` is the player's accuracy once the game has been reviewed
+ * (a number, or null). Games come newest first, so the list keeps their order.
+ * Returns {id, opponent, rating, outcome, tone, date, accuracy}; tone is 'won', 'lost', 'drawn' or ''.
+ */
+export function listRow(game, accuracy = null) {
+  const side = game.player === 'black' ? 'black' : 'white';
+  const opp = game[side === 'white' ? 'black' : 'white'];
+  const outcome = outcomeWords(game);
+  return {
+    id: game.id,
+    opponent: opp.name,
+    rating: opp.rating || null,
+    outcome,
+    tone: outcome.toLowerCase() || '',
+    date: game.date || '',
+    accuracy: Number.isFinite(accuracy) ? accuracy : null,
+  };
+}

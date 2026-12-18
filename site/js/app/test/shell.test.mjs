@@ -227,11 +227,11 @@ test('reduced motion: no smoothing, no spinning, moves land at once', { skip }, 
   await p2.context().close();
 });
 
-test('header: five sections, the current one marked, keyboard reachable', { skip }, async () => {
+test('header: six sections, the current one marked, keyboard reachable', { skip }, async () => {
   const page = await open('');
   const nav = page.getByRole('navigation', { name: 'Sections' });
   // Practice is a menu button now; its three pages are links that only show once it is open.
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Analysis board']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Start', 'Report', 'Your plan', 'Game review', 'Analysis board']);
   assert.equal(await nav.getByRole('button', { name: 'Practice' }).getAttribute('aria-expanded'), 'false');
   assert.equal(await nav.locator('[aria-current="page"]').textContent(), 'Start');
   assert.equal(await page.getByRole('link', { name: /home$/ }).getAttribute('href'), 'index.html');
@@ -243,7 +243,7 @@ test('header: five sections, the current one marked, keyboard reachable', { skip
     await page.keyboard.press('Tab');
     order.push(await page.evaluate(() => document.activeElement.textContent.trim() || document.activeElement.id));
   }
-  assert.deepEqual(order, ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board', 'theme-toggle']);
+  assert.deepEqual(order, ['Start', 'Report', 'Your plan', 'Practice', 'Game review', 'Analysis board', 'theme-toggle']);
   assert.deepEqual(page.problems, []);
   await page.context().close();
 });
@@ -271,7 +271,7 @@ test('header on a phone: a menu that opens, closes with Escape, and returns focu
     walked.push(await page.evaluate(() => document.activeElement.textContent.trim()));
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'menu stays open while tabbing its links');
   }
-  assert.deepEqual(walked, ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
+  assert.deepEqual(walked, ['Start', 'Report', 'Your plan', 'Practice', 'Game review', 'Analysis board']);
   await page.keyboard.press('Escape');
   await toggle.click();
   await page.mouse.click(200, 700);

@@ -140,6 +140,6 @@ test('the mock reads as many games as each depth asks for', async () => {
 });
 
 test('the header lists the five sections, in order', () => {
-  assert.deepEqual(SECTIONS.map((s) => s.label), ['Start', 'Report', 'Your plan', 'Practice', 'Analysis board']);
-  assert.deepEqual(SECTIONS.map((s) => s.href), ['index.html', 'report.html', 'plan.html', 'replay.html', 'analysis.html']);
+  assert.deepEqual(SECTIONS.map((s) => s.label), ['Start', 'Report', 'Your plan', 'Practice', 'Game review', 'Analysis board']);
+  assert.deepEqual(SECTIONS.map((s) => s.href), ['index.html', 'report.html', 'plan.html', 'replay.html', 'review.html', 'analysis.html']);
 });

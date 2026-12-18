@@ -215,11 +215,13 @@
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    visibility: visible;
     opacity: 1;
     transform: none;
     transition: none;
   }
+  /* The submenu follows the panel: while the panel is closed (visibility: hidden) its links must not
+     be hit-testable either, or they sit invisibly over the page and steal taps (#305). */
+  .nav-sub, .has-menu.is-open .nav-sub { visibility: inherit; }
   .has-menu.is-open .nav-sub { display: block; }
   .nav-sub-link { min-height: var(--target-min); align-content: center; }
   .nav-menu-btn[aria-current="page"] { background: var(--accent-soft); }

@@ -1,5 +1,5 @@
 // The shared site header (#210, stories CB-16 and CB-17): the product mark and the
-// five sections. Plain DOM, no build step. A page adopts it with one line:
+// six sections. Plain DOM, no build step. A page adopts it with one line:
 //
 //   import { mountNav } from '../nav/nav.js';
 //   mountNav(document.getElementById('site-header'), { current: 'start', productName: 'Gapfinder' });
@@ -32,6 +32,7 @@ export const SECTIONS = [
       { id: 'endgames', label: 'Endgames', note: 'The ideas that matter', href: 'endgames.html' },
     ],
   },
+  { id: 'review', label: 'Game review', href: 'review.html' },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
 
