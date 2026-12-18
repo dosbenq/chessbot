@@ -1,49 +1,62 @@
-// Plays the analysed games into the live view at a readable pace (CB-26, #229).
+// Plays the analysed games into the live view at a pace a person can follow
+// (CB-26, #229; paced in #286).
 //
-// The engine finishes a whole game at a time and far faster than a person can
-// read it, so finished games wait in a queue and their moves are shown one after
-// another, the newest analysed moves of the game being read. The queue never
-// drops a game: when several are waiting the pace picks up, and when the run is
-// over flush() shows everything that is left at once. The timer here only paces
-// the view; nothing in the analysis reads it.
+// The engine finishes a whole game at a time, far faster than anyone can read.
+// So the view shows one game at a time, the interesting part of it (see
+// js/live/pace.js): about a move a second, a pause on every flagged moment.
+// When a game ends and others have been analysed meanwhile, the view skips to
+// the newest one; the counter still counts every analysed game, the moment it
+// is analysed. Nothing here waits for the display: push() returns at once,
+// flush() ends the show at once, and nothing in the analysis reads these timers.
 
-const GAME_MS = 3200; // aim: one game takes about this long to play out
-const MIN_STEP = 40;
-const MAX_STEP = 180;
-const CATCH_UP_STEP = 16; // when two or more games wait behind this one
+import { planGame, END_MS } from '../live/pace.js';
 
 export class LiveFeeder {
   /**
    * @param {object} view   createLiveView(...)'s result
    * @param {object} [o]    scale: multiplies every wait (0 shows moves at once)
+   *                        timers: {setTimeout, clearTimeout}, a fake clock for tests
    */
-  constructor(view, { scale = 1 } = {}) {
+  constructor(view, { scale = 1, timers = globalThis } = {}) {
     this.view = view;
     this.scale = scale;
-    this.queue = [];
-    this.current = null; // {game, next}
+    this.timers = timers;
+    this.queue = []; // analysed, not shown yet; only the newest is ever shown
+    this.current = null; // {game, steps, next}
+    this.analysed = 0;
+    this.total = 0;
     this.timer = null;
     this.stopped = false;
   }
 
-  /** A game finished: {index, total, white, black, color, result, records, flagged}. */
+  /** A game was analysed: {index, total, white, black, color, result, records, flagged}. */
   push(game) {
     if (this.stopped) return;
+    this.analysed += 1;
+    if (Number.isFinite(game.total)) this.total = game.total;
+    this.view.setAnalysed(this.analysed);
     this.queue.push(game);
     if (!this.current && this.timer === null) this._schedule(0);
   }
 
+  /** Games analysed and not shown yet (and the one on screen). */
   get waiting() { return this.queue.length + (this.current ? 1 : 0); }
 
   _schedule(ms) {
-    this.timer = setTimeout(() => { this.timer = null; this._tick(); }, ms * this.scale);
+    this.timer = this.timers.setTimeout(() => { this.timer = null; this._tick(); }, ms * this.scale);
   }
 
   _begin() {
-    const game = this.queue.shift();
+    const skipped = Math.max(0, this.queue.length - 1);
+    const game = this.queue.pop(); // the newest; the older ones are skipped
+    this.queue = [];
     if (!game) return false;
-    this.view.startGame({ id: game.index + 1, total: game.total, white: game.white, black: game.black, color: game.color });
-    this.current = { game, next: 0 };
+    const steps = planGame(game.records);
+    const first = steps.find((s) => s.wait > 0);
+    const rec = first && game.records[first.i];
+    const from = rec && Number.isFinite(rec.ply) ? Math.ceil(rec.ply / 2) : 0; // the move number the board starts at
+    this.view.startGame({ id: game.index + 1, total: game.total, white: game.white, black: game.black, color: game.color, from, skipped });
+    this.current = { game, steps, next: 0, replied: false };
     return true;
   }
 
@@ -56,33 +69,46 @@ export class LiveFeeder {
   _tick() {
     if (this.stopped) return;
     if (!this.current && !this._begin()) return;
-    const { game } = this.current;
-    if (this.current.next < game.records.length) {
-      this.view.move(game.records[this.current.next]);
-      this.current.next += 1;
-      const base = Math.min(MAX_STEP, Math.max(MIN_STEP, GAME_MS / Math.max(1, game.records.length)));
-      this._schedule(this.queue.length >= 2 ? CATCH_UP_STEP : base);
-      return;
+    const cur = this.current;
+    while (cur.next < cur.steps.length) {
+      const step = cur.steps[cur.next];
+      const record = cur.game.records[step.i];
+      let wait = step.wait;
+      if (step.reply > 0 && !cur.replied) {
+        // The opponent's reply goes on the board first, as a beat of its own.
+        if (typeof this.view.reply === 'function' && this.view.reply(record)) {
+          cur.replied = true;
+          this._schedule(step.reply);
+          return;
+        }
+        wait += step.reply; // nothing to show: the move keeps the whole beat
+      }
+      cur.replied = false;
+      cur.next++;
+      if (cur.next >= cur.steps.length && step.reply > 0 && wait === step.wait) wait += step.reply; // the last move keeps its whole beat
+      this.view.move(record);
+      if (wait > 0) { this._schedule(wait); return; }
     }
     this._finish();
-    if (this.queue.length) this._schedule(this.queue.length >= 2 ? CATCH_UP_STEP : 500);
+    if (this.queue.length) this._schedule(END_MS);
   }
 
-  /** Show everything still waiting, at once (the run is over). */
+  /** The run is over: finish the game on screen at once. The ones never shown stay skipped. */
   flush() {
-    clearTimeout(this.timer);
+    this.timers.clearTimeout(this.timer);
     this.timer = null;
-    while (this.current || this.queue.length) {
-      if (!this.current) this._begin();
-      const { game } = this.current;
-      while (this.current.next < game.records.length) this.view.move(game.records[this.current.next++]);
+    if (this.current) {
+      const { game, steps } = this.current;
+      while (this.current.next < steps.length) this.view.move(game.records[steps[this.current.next++].i]);
       this._finish();
     }
+    this.queue = [];
+    this.view.setAnalysed(Math.max(this.analysed, this.total));
   }
 
   stop() {
     this.stopped = true;
-    clearTimeout(this.timer);
+    this.timers.clearTimeout(this.timer);
     this.timer = null;
     this.queue = [];
     this.current = null;
