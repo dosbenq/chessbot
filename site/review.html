@@ -4,7 +4,7 @@
   (brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder), an accuracy
   for each side, an evaluation graph and a summary of the turning points. The engine is Stockfish
   (site/engine-sf, fetched with `sh scripts/fetch_stockfish.sh`); its answers are kept per game in
-  localStorage under gapfinder.review.v1.<game>, so reopening a review is instant.
+  localStorage under a key naming the engine version, the node limit and the game, so reopening a review is instant.
 
   ES modules and workers do not load from file:// URLs. Serve the site folder over HTTP:
 

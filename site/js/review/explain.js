@@ -4,7 +4,8 @@
 // board, the sentence says what happens in it.
 
 import { Position, moveFromUci } from '../gaps/board.js';
-import { moveFacts } from '../gaps/facts.js';
+import { moveFacts, attackedTargets, sanOf, NAME, VALUE } from '../gaps/facts.js';
+import { squareName } from '../gaps/board.js';
 import { gapsEvaluation } from './classify.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -105,7 +106,58 @@ export function betterSentence(facts, san) {
   return null;
 }
 
-/** The sentence for the sacrifice a brilliant move makes: what is left to be taken. */
-export const sacrificeSentence = (pawns) => `This leaves ${points(pawns)} of material to be taken, and the position is still at least as good afterwards.`;
+/** The sentence for the sacrifice a brilliant move makes: what is left to be taken (`what` is {piece, square}). */
+export function sacrificeSentence(pawns, what = null) {
+  const left = what ? `The ${what.piece} on ${what.square} is left to be taken` : `This leaves ${points(pawns)} of material to be taken`;
+  return `${left}, and the position is still at least as good afterwards.`;
+}
+
+/**
+ * What the engine's reply to the move does, as one sentence: the reply in notation and what it takes,
+ * attacks or checks. Never null when the reply line has a legal move; null only without a line.
+ */
+export function replySentence(fen, uci, replyLine) {
+  try {
+    const board = Position.fromFen(fen).pushed(moveFromUci(uci));
+    const reply = replyLine?.[0] ? moveFromUci(replyLine[0]) : null;
+    if (!reply || !board.isLegal(reply)) return null;
+    const label = sanOf(board, reply);
+    const victim = board.pieceAt(reply.to);
+    const next = board.pushed(reply);
+    if (next.isCheckmate()) return `After this, ${label} is checkmate.`;
+    if (victim) return `After this, ${label} is strong: it takes the ${NAME[victim.type]} on ${squareName(reply.to)}.`;
+    if (next.isCheck()) return `After this, ${label} is strong: it gives check.`;
+    const targets = attackedTargets(next, reply.to).filter((t) => VALUE[next.pieceAt(t).type] >= 3 || next.pieceAt(t).type === 6);
+    if (targets.length) return `After this, ${label} is strong: it attacks ${list(targets.map((t) => `the ${NAME[next.pieceAt(t).type]} on ${squareName(t)}`))}.`;
+    return `After this, ${label} is the strongest reply.`;
+  } catch {
+    return null;
+  }
+}
+
+/** The checked sentences for move `m` (a classified move) of a game: {played, better, reply}. */
+export function explainMove(m, positions) {
+  const i = m.index;
+  const [playedFacts, betterFacts] = factsFor({
+    fen: m.fenBefore, uci: m.uci, best: m.best,
+    bestLine: positions[i].pv, replyLine: positions[i + 1].pv,
+    before: positions[i], after: positions[i + 1],
+  });
+  return {
+    played: playedSentence(playedFacts),
+    better: m.bestSan ? betterSentence(betterFacts, m.bestSan) : null,
+    reply: replySentence(m.fenBefore, m.uci, positions[i + 1].pv),
+  };
+}
+
+const BAD_CLASSES = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+
+/** The one-line reason for a move's mark: the board's own sentence, else what the engine's reply does. Not empty for a played move with a line. */
+export function reasonFor(m, ex) {
+  if (BAD_CLASSES.has(m.class)) return ex.played || ex.better || ex.reply || '';
+  if (m.class === 'brilliant') return ex.better || sacrificeSentence(m.sacrifice, m.sacrificeWhat);
+  if (m.class === 'great') return ex.better || `Every other move is worse: the next best one loses ${Math.round((m.gap ?? 0) * 100)} points of winning chances.`;
+  return ex.better || ex.reply || '';
+}
 
 export { a, plural };

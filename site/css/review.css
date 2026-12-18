@@ -311,6 +311,7 @@
 .cm-state { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 .cm-keys { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 .cm-keys kbd { padding: 0 var(--space-1); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-xs); }
+@media (hover: none) { .cm-keys, .cm-show kbd { display: none; } }
 
 .ml {
   display: grid;

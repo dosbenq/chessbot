@@ -24,6 +24,11 @@ for (const theme of ['light', 'dark']) {
     const page = await ctx.newPage();
     const problems = [];
     page.on('pageerror', (e) => problems.push(e.message));
+    const boardInView = async (what) => {
+      await page.waitForTimeout(900); // the page scrolls smoothly
+      const r = await page.evaluate(() => { const b = document.querySelector('#board').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: innerHeight }; });
+      assert.ok(r.top >= -1 && r.bottom <= r.h + 1, `the board is in view after ${what} (${device}): ${JSON.stringify(r)}`);
+    };
     const shot = async (name) => { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); await page.screenshot({ path: join(OUT, `review-${name}-${theme}-${device}.png`), fullPage: true }); };
 
     await page.goto(`${server.url}review.html?theme=${theme}`);
@@ -38,6 +43,7 @@ for (const theme of ['light', 'dark']) {
     await page.click('[data-act=start]');
     assert.match(await page.locator('.cm-title').innerText(), /1\. /, 'Start review opens at move 1');
     assert.equal(await page.locator('#t-play.is-playing').count(), 0, 'and paused');
+    await boardInView('Start review');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await shot('2-moves');
@@ -55,6 +61,13 @@ for (const theme of ['light', 'dark']) {
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(300);
     assert.equal(await page.locator('.cb-mark').count(), 0, 'stepping on clears the arrows');
+
+    // a turning point on the summary: the board comes into view with the arrow on it
+    await page.click('#tabs [data-view=summary]');
+    await page.evaluate(() => document.querySelector('.tp-list').scrollIntoView({ block: 'center' }));
+    await page.click('.tp.is-mistake, .tp.is-blunder, .tp.is-miss');
+    await boardInView('tapping a turning point');
+    assert.equal(await page.locator('.cb-mark--green').count(), 1, 'the best-move arrow is drawn');
 
     // the graph jumps
     await page.click('#graph', { position: { x: 200, y: 20 } });

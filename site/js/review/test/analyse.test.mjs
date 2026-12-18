@@ -17,12 +17,13 @@ test('every position is searched once, at a node limit, with two lines', async (
   assert.ok(e.calls.every((c) => c.nodes === NODES && c.multipv === MULTIPV));
 });
 
-test('the answers are kept under gapfinder.review.v1.<game> and reused', async () => {
+test('the answers are kept under the engine, limit and game and reused', async () => {
   const store = memory();
   const a = fake();
   const first = await reviewGame({ gameId: 'g7', moves: MOVES, engines: a, storage: store });
-  assert.ok(store.m.has('gapfinder.review.v1.g7'));
-  assert.equal(cacheKey('g7'), 'gapfinder.review.v1.g7');
+  assert.ok(store.m.has(cacheKey('g7')));
+  assert.match(cacheKey('g7'), /^gapfinder\.review\.v2\.stockfish-19\.0\.2-lite\.40000n\.2l\.g7$/);
+  assert.equal(readCache('g7', MOVES, { getItem: () => store.m.get(cacheKey('g7')).replace('"nodes":40000', '"nodes":1000') }), null); // another limit
   const b = fake();
   const second = await reviewGame({ gameId: 'g7', moves: MOVES, engines: b, storage: store });
   assert.equal(b.calls.length, 0);

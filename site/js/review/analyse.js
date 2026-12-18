@@ -3,7 +3,7 @@
 // One search per position of the game (the position after a move is also the one before the next, so
 // every position is searched once), the best two lines each, at a fixed node count: never time, so a
 // game reviews to the same result on any machine. The answers are kept per game in localStorage under
-// `gapfinder.review.v1.<gameId>`, so reopening a review is instant and shows the same numbers.
+// `gapfinder.review.v2.<engine>.<nodes>n.<lines>l.<gameId>`, so reopening a review is instant and shows the same numbers.
 
 import { Position, moveFromUci } from '../gaps/board.js';
 import { terminalEvaluation } from './classify.js';
@@ -14,8 +14,11 @@ export const NODES = 40000;
 export const MULTIPV = 2;
 /** Moves of each line that are kept (the board facts read a short line). */
 export const KEEP_PLIES = 8;
-export const CACHE_PREFIX = 'gapfinder.review.v1.';
-const VERSION = 1;
+/** The engine the page fetches (scripts/fetch_stockfish.sh pins this version). It is part of the cache key, so a
+ *  review made by another engine version or at another limit is never shown as this one. */
+export const ENGINE_ID = 'stockfish-19.0.2-lite';
+export const CACHE_PREFIX = `gapfinder.review.v2.${ENGINE_ID}.${NODES}n.${MULTIPV}l.`;
+const VERSION = 2;
 
 export const cacheKey = (gameId) => `${CACHE_PREFIX}${gameId}`;
 

@@ -8,9 +8,12 @@
 // Classes, best to worst: brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss,
 // blunder. The rules, in the order they are tried for the move at ply i (mover M):
 //   book        the game so far is a named opening of the table (../openings/names.js)
-//   brilliant   the engine's move (or a great one) that leaves material to be taken, when M was not
-//               already completely winning, and is not worse afterwards
-//   great       the engine's move, and every other move loses >= GREAT_GAP expected points
+//   brilliant   the engine's move (or a great one) that leaves material to be taken (and the engine's
+//               line does not win it straight back), when M would not be completely winning even
+//               without it (the second line), and is not worse afterwards
+//   great       the engine's move, and every other move loses >= GREAT_GAP expected points; not a
+//               recapture on the square the last capture was made on, nor a capture of what the last
+//               move left hanging (those stay "best": anybody sees them)
 //   best        the engine's move
 //   miss        the opponent's last move was a mistake or blunder, M's move loses >= MISS_LOSS and
 //               the best move would have won; M still stands no worse than equal afterwards
@@ -19,8 +22,8 @@
 import {
   winPercent, expectedPoints, classifyMove, secondBestGap, gameAccuracy,
 } from '../engine/score.js';
-import { Position, moveFromUci, WHITE } from '../gaps/board.js';
-import { balance, settled } from '../gaps/facts.js';
+import { Position, moveFromUci, squareName, WHITE } from '../gaps/board.js';
+import { balance, exchangeGain, NAME } from '../gaps/facts.js';
 import { defaultNamer } from '../openings/names.js';
 
 /** Every other move loses at least this many expected points: the move is "great". */
@@ -100,14 +103,70 @@ export function evalText(evaluation, whiteToMove = true) {
 
 /**
  * How many pawns of material the move gives up, as far as the board shows: the mover's balance before
- * the move minus the balance once the opponent's best captures after it are settled (the checked facts
- * of ../gaps/facts.js: exchange gain, cheapest capturer first). A trade is 0; a piece left to be taken,
- * or an exchange that loses material, is what the opponent could win. The engine's line is not asked:
- * a sacrifice that wins its material back later is still a sacrifice.
+ * the move minus the balance once the opponent's best capture is played out (the checked facts of
+ * ../gaps/facts.js: exchange gain, cheapest capturer first). When the mover can win that much back at once
+ * by a capture on another square, it is a trade, 0; a
+ * piece left to be taken, or an exchange that loses material, is what the opponent could win. The engine's
+ * line is not asked here: a sacrifice that wins its material back later is still a sacrifice.
  */
 export function sacrifice(board, move) {
   const mover = board.turn;
-  return Math.max(0, balance(board, mover) - settled(board.pushed(move), mover));
+  const after = board.pushed(move);
+  let best = 0;
+  for (const m of after.legalMoves) {
+    if (!after.isCapture(m)) continue;
+    const next = after.pushed(m);
+    let back = 0;
+    for (const r of next.legalMoves) if (r.to !== m.to && next.isCapture(r)) back = Math.max(back, exchangeGain(next, r));
+    const gain = exchangeGain(after, m);
+    if (back < gain) best = Math.max(best, gain); // won back in full is a trade; anything less is a piece given up
+  }
+  return Math.max(0, balance(board, mover) - (balance(after, mover) - best));
+}
+
+/**
+ * The piece the move leaves to be taken: {piece, square}, from the engine's reply when that is a capture,
+ * else the piece the opponent wins most by capturing; null when nothing can be taken.
+ */
+export function sacrificeTarget(board, move, reply) {
+  try {
+    const after = board.pushed(move);
+    const r = reply ? moveFromUci(reply) : null;
+    let target = r && after.isLegal(r) && after.isCapture(r) ? r : null;
+    if (!target) {
+      let best = 0;
+      for (const m of after.legalMoves) {
+        const gain = after.isCapture(m) ? exchangeGain(after, m) : 0;
+        if (gain > best) { best = gain; target = m; }
+      }
+    }
+    const victim = target && after.pieceAt(target.to);
+    return victim ? { piece: NAME[victim.type], square: squareName(target.to) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The material the move gives up once the engine's line is read: the mover's balance before it minus the
+ * balance after `reply` (the opponent's best move, when it is a capture) and `recapture` (the mover's answer).
+ * A trade where the piece taken is won straight back comes out 0. Without a reply that takes the piece left
+ * to be taken there is nothing to read, and the static figure stands.
+ */
+export function lineSacrifice(board, move, reply, recapture, fallback) {
+  try {
+    const mover = board.turn;
+    const after = board.pushed(move);
+    const r = reply ? moveFromUci(reply) : null;
+    if (!r || !after.isLegal(r) || !after.isCapture(r)) return fallback;
+    if (squareName(r.to) !== sacrificeTarget(board, move, null)?.square) return fallback; // it takes something else: the piece left is not what is played for
+    let next = after.pushed(r);
+    const c = recapture ? moveFromUci(recapture) : null;
+    if (c && next.isLegal(c)) next = next.pushed(c);
+    return Math.max(0, balance(board, mover) - balance(next, mover));
+  } catch {
+    return fallback;
+  }
 }
 
 // ------------------------------------------------------------------ a game
@@ -146,22 +205,37 @@ export function classifyGame({ moves, positions, namer = defaultNamer, startFen 
     const color = whiteToMove[i] ? 'white' : 'black';
     const { class: byLoss, loss } = classifyMove({ played: uci, bestmove: before.bestmove, before, after });
     const keeps = 1 - expectedPoints(after); // the mover's expected points after the move
-    const wasWin = winPercent(before);
+    // "Not completely winning even if you had not found the move": the best line is the move itself, so
+    // read the second line (when there is none, the best one).
+    const wasWin = winPercent(before.lines?.[1] ?? before);
+    const prevMove = i ? moveFromUci(moves[i - 1]) : null;
+    const prevCapture = prevMove ? boards[i - 1].isCapture(prevMove) : false;
     const gap = secondBestGap(before.lines);
     const bestIsPlayed = uci === before.bestmove;
 
+    // A recapture, or the capture of what the last move left hanging, is not a move a player could miss.
+    const obvious = () => {
+      if (boards[i + 1].isCheckmate()) return true; // mate in one is "best", as on chess.com
+      const move = moveFromUci(uci);
+      if (!boards[i].isCapture(move)) return false;
+      if (prevCapture && move.to === prevMove.to) return true;
+      return i > 0 && BAD.has(out[i - 1].byLoss) && exchangeGain(boards[i], move) > 0;
+    };
     let id = byLoss;
     let sac = 0;
+    let sacWhat = null;
     const inBook = i < bookPlies;
 
     if (inBook) {
       id = 'book';
     } else {
-      if (bestIsPlayed && gap !== null && gap >= GREAT_GAP && keeps >= GREAT_KEEPS) id = 'great';
+      if (bestIsPlayed && gap !== null && gap >= GREAT_GAP && keeps >= GREAT_KEEPS && !obvious()) id = 'great';
       if (bestIsPlayed && (id === 'great' || id === 'best') && wasWin < BRILLIANT_MAX_WIN && keeps >= BRILLIANT_KEEPS
         && !boards[i].isCheck()) { // answering a check is forced, not a sacrifice by choice
-        sac = sacrifice(boards[i], moveFromUci(uci));
-        if (sac >= SACRIFICE_MIN) id = 'brilliant';
+        const move = moveFromUci(uci);
+        sac = sacrifice(boards[i], move);
+        if (sac >= SACRIFICE_MIN) sac = lineSacrifice(boards[i], move, after.pv?.[0], after.pv?.[1], sac);
+        if (sac >= SACRIFICE_MIN) { id = 'brilliant'; sacWhat = sacrificeTarget(boards[i], move, after.pv?.[0]); }
       }
       const prev = out[i - 1];
       if (BAD.has(byLoss) && loss >= MISS_LOSS && prev && BAD.has(prev.byLoss)
@@ -172,7 +246,7 @@ export function classifyGame({ moves, positions, namer = defaultNamer, startFen 
       ply: i + 1, index: i, color, uci, san: sans[i], class: id, byLoss, loss,
       fenBefore: fens[i], fenAfter: fens[i + 1],
       best: before.bestmove, bestSan: before.bestmove ? sanOf(boards[i], before.bestmove) : null,
-      bestIsPlayed, gap, sacrifice: sac,
+      bestIsPlayed, gap, sacrifice: sac, sacrificeWhat: sacWhat,
       opening: inBook ? namer.lookup(sans.slice(0, i + 1)) : null,
       winBefore: wins[i], winAfter: wins[i + 1], // white's win percent
     });

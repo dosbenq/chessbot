@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { StockfishEngine } from '../../engine/stockfish.js';
 import { nodeWorker, SKIP } from '../../engine/test/node-worker.mjs';
-import { classifyGame, sacrifice, evalText, terminalEvaluation, turningPoints, GREAT_GAP } from '../classify.js';
+import { classifyGame, sacrifice, lineSacrifice, evalText, terminalEvaluation, turningPoints, GREAT_GAP } from '../classify.js';
 import { Position, moveFromUci } from '../../gaps/board.js';
 
 const none = { lookup: () => null };
@@ -35,7 +35,7 @@ test('brilliant: a best move that leaves a queen to be taken, unless the mover w
   const board = Position.fromFen(fen);
   assert.equal(sacrifice(board, moveFromUci('d1d4')), 9);
   assert.equal(sacrifice(board, moveFromUci('d1d2')), 0);
-  const won = classifyGame({ moves: ['d1d4'], startFen: fen, namer: none, positions: [{ score: null, mate: 3, bestmove: 'd1d4', pv: [], lines: [{ score: null, mate: 3, pv: [] }, { score: 0, mate: null, pv: [] }] }, ev(-100)] }).moves[0];
+  const won = classifyGame({ moves: ['d1d4'], startFen: fen, namer: none, positions: [{ score: null, mate: 3, bestmove: 'd1d4', pv: [], lines: [{ score: null, mate: 3, pv: [] }, { score: 1500, mate: null, pv: [] }] }, ev(-100)] }).moves[0];
   assert.notEqual(won.class, 'brilliant'); // already completely winning
 });
 
@@ -88,4 +88,93 @@ test('Byrne v Fischer 1956: 17...Be6 is brilliant', { skip: SKIP, timeout: 12000
   const g = classifyGame({ moves, positions });
   assert.equal(g.moves[33].san, 'Be6');
   assert.equal(g.moves[33].class, 'brilliant');
+});
+
+// ---- the review's must-fixes (#291)
+
+const OPERA = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
+const uciOf = (sans) => { const c = new Chess(); return sans.map((s) => { const m = c.move(s); return m.from + m.to + (m.promotion || ''); }); };
+const mateIn = (n, bestmove, second) => ({ score: null, mate: n, bestmove, pv: [bestmove], lines: [{ score: null, mate: n, pv: [bestmove] }, { score: second, mate: null, pv: [] }] });
+
+test('brilliant: a queen sacrifice that mates is brilliant (the second line, not the sacrifice, says if the mover was winning)', () => {
+  const moves = uciOf(OPERA);
+  const i = OPERA.indexOf('Qb8+');
+  const c = new Chess();
+  for (const s of OPERA.slice(0, i)) c.move(s);
+  const before = mateIn(2, moves[i], 259);
+  const after = { score: null, mate: -2, bestmove: moves[i + 1], pv: [moves[i + 1], moves[i + 2]], lines: [{ score: null, mate: -2, pv: [moves[i + 1], moves[i + 2]] }] };
+  const run = (b) => classifyGame({ moves: [moves[i]], startFen: c.fen(), namer: none, positions: [b, after] }).moves[0];
+  assert.equal(run(before).class, 'brilliant');
+  assert.ok(run(before).sacrificeWhat, 'names what is left to be taken');
+  // when even the second best move wins everything, nothing was sacrificed to win
+  assert.notEqual(run(mateIn(2, moves[i], 1500)).class, 'brilliant');
+});
+
+test('a trade is not a sacrifice: the piece left en prise is won back by the engine line', () => {
+  // 1.Re3 leaves Bf5 to ...gxf5, and Rxf3 takes a knight straight back
+  const fen = '6k1/8/6p1/5B2/8/5n2/8/4R2K w - - 0 1';
+  const board = Position.fromFen(fen);
+  assert.equal(sacrifice(board, moveFromUci('e1e3')), 0, 'the bishop left to gxf5 is paid for by Rxf3');
+  assert.equal(sacrifice(Position.fromFen('4k3/8/8/4p3/8/8/8/3QK3 w - - 0 1'), moveFromUci('d1d4')), 9);
+  assert.equal(lineSacrifice(board, moveFromUci('e1e3'), 'g6f5', 'e3f3', 3), 0);
+  const lines = [{ score: 300, mate: null, pv: [] }, { score: 300, mate: null, pv: [] }];
+  const g = classifyGame({
+    moves: ['e1e3'], startFen: fen, namer: none,
+    positions: [{ ...ev(300, 'e1e3', lines), pv: ['e1e3', 'g6f5', 'e3f3'] }, { score: -100, mate: null, bestmove: 'g6f5', pv: ['g6f5', 'e3f3'], lines: [] }],
+  });
+  assert.notEqual(g.moves[0].class, 'brilliant');
+});
+
+test('a recapture on the square of the last capture is best, not great', () => {
+  const fen = '4k3/8/8/3p4/4N3/8/8/4K2Q b - - 0 1';
+  const lines = [{ score: 100, mate: null, pv: [] }, { score: -300, mate: null, pv: [] }];
+  const g = classifyGame({ moves: ['d5e4', 'h1e4'], startFen: fen, namer: none, positions: [ev(0, 'd5e4'), ev(100, 'h1e4', lines), ev(-100)] });
+  assert.equal(g.moves[1].class, 'best');
+  assert.ok(g.moves[1].gap >= GREAT_GAP);
+});
+
+test('taking what the last move left hanging is best, not great; mate in one is best', () => {
+  const fen = '4k3/8/8/8/3q4/8/8/3RK3 b - - 0 1';
+  const lines = [{ score: 900, mate: null, pv: [] }, { score: 0, mate: null, pv: [] }];
+  const g = classifyGame({ moves: ['e8e7', 'd1d4'], startFen: fen, namer: none, positions: [ev(0, 'd4d5'), ev(900, 'd1d4', lines), ev(-900)] });
+  assert.ok(['mistake', 'blunder'].includes(g.moves[0].class));
+  assert.equal(g.moves[1].class, 'best');
+  const mated = classifyGame({ moves: ['g6g7'], startFen: '7k/8/6QK/8/8/8/8/8 w - - 0 1', namer: none, positions: [
+    { score: null, mate: 1, bestmove: 'g6g7', pv: ['g6g7'], lines: [{ score: null, mate: 1, pv: [] }, { score: 0, mate: null, pv: [] }] }, terminalEvaluation(Position.fromFen('7k/6Q1/7K/8/8/8/8/8 b - - 0 1'))] });
+  assert.equal(mated.moves[0].class, 'best');
+});
+
+// A whole game with the real engine: the sample games, as the page runs them.
+async function review(moves) {
+  const engine = new StockfishEngine({ createWorker: nodeWorker });
+  await engine.ready;
+  const replay = new Chess();
+  const positions = [];
+  for (let i = 0; i <= moves.length; i += 1) {
+    const r = replay.isGameOver() ? null : await engine.analyse({ fen: replay.fen(), nodes: 40000, multipv: 2 });
+    positions.push(r ? { score: r.score, mate: r.mate, bestmove: r.bestmove, pv: r.pv.slice(0, 8), lines: r.lines.map((l) => ({ score: l.score, mate: l.mate, pv: l.pv.slice(0, 8) })) }
+      : terminalEvaluation(Position.fromFen(replay.fen())));
+    if (i < moves.length) replay.move({ from: moves[i].slice(0, 2), to: moves[i].slice(2, 4), promotion: moves[i][4] });
+  }
+  engine.terminate();
+  return positions;
+}
+
+test('sample-1: 19.Re3 is not brilliant, and every turning point has a reason', { skip: SKIP, timeout: 300000 }, async () => {
+  const { SAMPLE_GAMES } = await import('../../replay/sample.js');
+  const { explainMove, reasonFor } = await import('../explain.js');
+  const game = SAMPLE_GAMES.find((g) => g.id === 'sample-1');
+  const positions = await review(game.moves);
+  const g = classifyGame({ moves: game.moves, positions });
+  assert.notEqual(g.moves[36].class, 'brilliant', `${g.moves[36].san}`);
+  assert.ok(g.turning.length >= 2);
+  for (const m of g.turning) assert.ok(reasonFor(m, explainMove(m, positions)).length > 10, `${m.san} has a reason`);
+});
+
+test('Opera game: 16.Qb8+ is brilliant, the recaptures are not great', { skip: SKIP, timeout: 300000 }, async () => {
+  const moves = uciOf(OPERA);
+  const g = classifyGame({ moves, positions: await review(moves) });
+  const at = (san) => g.moves[OPERA.indexOf(san)];
+  assert.equal(at('Qb8+').class, 'brilliant');
+  assert.notEqual(at('Rd8#').class, 'great');
 });

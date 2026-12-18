@@ -10,7 +10,7 @@ import { startStockfish } from '../engine/stockfish.js';
 import { loadGames, gameLabel, resultWords } from './games.js';
 import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
 import { classifyGame, CLASSES, CLASS_BY_ID, evalText } from './classify.js';
-import { factsFor, playedSentence, betterSentence, sacrificeSentence } from './explain.js';
+import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
 import { badge } from './symbols.js';
 import { miniBoard } from './miniboard.js';
 import { graphSvg, plyAt } from './graph.js';
@@ -177,6 +177,14 @@ graphEl.addEventListener('pointercancel', endScrub);
 
 // ---------------------------------------------------------------- moving about
 
+/** On a narrow screen the board sits above the panel: after a pick there, bring it into view so the arrow can be seen. */
+function revealBoard() {
+  const el = $('#board');
+  const r = el.getBoundingClientRect();
+  if (r.top >= 0 && r.bottom <= innerHeight) return;
+  el.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' });
+}
+
 /** Show position `k`. `bestShown` also draws the better move (and shows the position it was played in). */
 function go(k, { animate = true, showBest = false, view = null } = {}) {
   const next = Math.max(0, Math.min(N, k));
@@ -299,25 +307,16 @@ function summaryHtml() {
 }
 
 const explainCache = new Map();
-/** The checked sentences for a move: {played, better}. */
+/** The checked sentences for a move: {played, better, reply}. */
 function explain(ply) {
-  if (explainCache.has(ply)) return explainCache.get(ply);
-  const m = state.review.moves[ply - 1];
-  const i = ply - 1;
-  const [playedFacts, betterFacts] = factsFor({
-    fen: m.fenBefore, uci: m.uci, best: m.best,
-    bestLine: state.positions[i].pv, replyLine: state.positions[i + 1].pv,
-    before: state.positions[i], after: state.positions[i + 1],
-  });
-  const out = { played: playedSentence(playedFacts), better: m.bestSan ? betterSentence(betterFacts, m.bestSan) : null };
-  explainCache.set(ply, out);
-  return out;
+  if (!explainCache.has(ply)) explainCache.set(ply, explainMove(state.review.moves[ply - 1], state.positions));
+  return explainCache.get(ply);
 }
 
 function tpHtml(m) {
   const ex = explain(m.ply);
   const bad = SHOW_BEST.has(m.class) || m.class === 'miss';
-  const reason = bad ? (ex.played || ex.better) : (ex.better || (m.sacrifice ? sacrificeSentence(m.sacrifice) : ''));
+  const reason = reasonFor(m, ex);
   const mover = m.color === 'white' ? 'White' : 'Black';
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
   const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : '';
@@ -335,14 +334,14 @@ function drawSummary() {
 
 $('#view-summary').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'start') { pause(); go(1, { view: 'moves', animate: false }); return; }
+  if (act === 'start') { pause(); go(1, { view: 'moves', animate: false }); revealBoard(); return; }
   if (act === 'watch') { pause(); go(0, { animate: false }); play(); return; }
   const tp = e.target.closest('.tp');
   if (tp) {
     pause();
     const ply = Number(tp.dataset.ply);
     go(ply, { view: 'moves', showBest: SHOW_BEST.has(classOf(ply)?.class), animate: false });
-   
+    revealBoard();
   }
 });
 
@@ -363,12 +362,13 @@ function commentaryHtml() {
   const chance = `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[k - 1]))} to ${pct(mine(m.winAfter))}.`;
   const tone = { brilliant: 'a brilliant move', great: 'a great move', best: 'the best move', excellent: 'an excellent move', good: 'a good move', book: 'a book move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', miss: 'a miss', blunder: 'a blunder' }[m.class];
   if (m.class === 'book') lines.push(`<p>${m.opening ? `<b>${esc(m.opening.name)}</b>, ${esc(m.opening.eco)}.` : 'A move from the opening table.'}</p>`);
-  if (m.class === 'brilliant') lines.push(`<p>${esc(sacrificeSentence(m.sacrifice))}</p>`);
+  if (m.class === 'brilliant') lines.push(`<p>${esc(sacrificeSentence(m.sacrifice, m.sacrificeWhat))}</p>`);
   if (m.class === 'great') lines.push(`<p>Every other move is worse: the next best one loses ${Math.round((m.gap ?? 0) * 100)} points of winning chances.</p>`);
   if (['brilliant', 'great', 'best'].includes(m.class) && ex.better) lines.push(`<p>${esc(ex.better)}</p>`);
   if (m.class === 'miss') lines.push('<p>The last move left a winning chance, and this move lets it go.</p>');
   if (SHOW_BEST.has(m.class) || m.class === 'miss') {
     if (ex.played) lines.push(`<p>${esc(ex.played)}</p>`);
+    else if (!ex.better && ex.reply) lines.push(`<p>${esc(ex.reply)}</p>`);
     lines.push(`<p>${esc(chance)}</p>`);
   }
   if (HAS_BETTER.has(m.class) && m.bestSan) lines.push(`<p>Best was <b class="t-mono">${esc(m.bestSan)}</b>.${ex.better ? ` ${esc(ex.better.replace(`${m.bestSan} `, '').replace(/^./, (c) => c.toUpperCase()))}` : ''}</p>`);
@@ -408,6 +408,7 @@ function drawMoves() {
       pause();
       const ply = Number(b.dataset.ply);
       go(ply, { showBest: SHOW_BEST.has(classOf(ply)?.class), animate: Math.abs(ply - state.cursor) === 1 });
+      revealBoard();
     });
     host.addEventListener('click', (e) => {
       const b = e.target.closest('[data-show]');
