@@ -49,11 +49,20 @@ export function spellLine(fen, line) {
   return out;
 }
 
-/** The moments of a game, in order, optionally only those of one gap type. */
-export function listMoments(game, gap = null) {
+/** The mistake type of a moment by ``classify`` (``classifyMistake`` of js/report/mistakes.js), or null if it cannot say. */
+function typeOf(m, classify) {
+  try { return classify(m.record)?.type ?? null; } catch { return null; }
+}
+
+/**
+ * The moments of a game, in order, optionally only those of one gap type and, with
+ * ``filter = {type, classify}``, only those whose ``classify(record).type`` is ``type`` (#325, from #326).
+ */
+export function listMoments(game, gap = null, filter = null) {
   return game.moments
     .map((m, i) => ({ ...m, ply: m.record.ply, order: i }))
     .filter((m) => !gap || m.gap.label === gap)
+    .filter((m) => !filter?.type || !filter.classify || typeOf(m, filter.classify) === filter.type)
     .sort((a, b) => a.ply - b.ply)
     .map((m, i) => ({ ...m, index: i }));
 }
@@ -223,11 +232,24 @@ export function nearestMoment(moments, ply) {
  * (and, if several do, a moment nearest the ply) is used (#228).
  * With ``own`` (the player's stored games) a game number is an index into those games and
  * never falls back: an unknown one is a problem, not another game (#232).
- * Returns {game, gap, start, problem}; ``problem`` is a short message or null.
+ *   type=<id>   only the moments of this mistake type (the report's cards link with it, #326). It needs
+ *               ``classify``; without one the parameter is ignored. If no moment has the type, the
+ *               ``gap`` set is used and ``typeNote`` says so.
+ * Returns {game, gap, type, filter, typeNote, start, problem}; ``problem`` is a short message or null.
+ * ``type`` is the type applied (null when none), ``filter`` is what to hand to ``listMoments``.
  */
-export function chooseFromQuery(games, search, { own = false } = {}) {
+export function chooseFromQuery(games, search, { own = false, classify = null } = {}) {
   const q = new URLSearchParams(search);
   const gap = q.get('gap') || null;
+  const wanted = classify ? q.get('type') || null : null;
+  const id0 = q.get('game');
+  const named = id0 ? games.filter((g) => g.id === id0) : [];
+  const pool = named.length ? named : games;
+  const typed = wanted && pool.some((g) => listMoments(g, gap, { type: wanted, classify }).length);
+  const type = typed ? wanted : null;
+  const typeNote = wanted && !typed ? 'No position of that kind was found, so these are all the flagged positions.' : null;
+  const filter = type ? { type, classify } : null;
+  const momentsOf = (g, gp) => listMoments(g, gp, filter);
   const id = q.get('game');
   const plyN = parseInt(q.get('ply'), 10);
   const ply = Number.isInteger(plyN) && plyN >= 0 ? plyN : null;
@@ -239,9 +261,9 @@ export function chooseFromQuery(games, search, { own = false } = {}) {
     if (!game && own) {
       problem = `There is no game ${/^\d+$/.test(id) ? Number(id) + 1 : id} among the games analysed.`;
     } else if (!game && (/^\d+$/.test(id) || ply !== null)) {
-      const gap_ = games.filter((g) => listMoments(g, gap).length);
+      const gap_ = games.filter((g) => momentsOf(g, gap).length);
       const dist = (g) => {
-        const ms = listMoments(g, gap);
+        const ms = momentsOf(g, gap);
         return ply === null ? 0 : Math.abs(ms[nearestMoment(ms, ply)].ply - ply);
       };
       game = gap_.reduce((b, g) => (!b || dist(g) < dist(b) ? g : b), null);
@@ -250,11 +272,11 @@ export function chooseFromQuery(games, search, { own = false } = {}) {
       problem = `There is no game called ${id} in this set.`;
     }
   }
-  if (!game && !problem) game = games.find((g) => listMoments(g, gap).length) || null;
-  if (game && !listMoments(game, gap).length) problem = gap ? `This game has no flagged moment of that kind.` : 'This game has no flagged moments.';
+  if (!game && !problem) game = games.find((g) => momentsOf(g, gap).length) || null;
+  if (game && !momentsOf(game, gap).length) problem = gap ? `This game has no flagged moment of that kind.` : 'This game has no flagged moments.';
   let start = 0;
   if (game && !problem) {
-    const ms = listMoments(game, gap);
+    const ms = momentsOf(game, gap);
     const n = parseInt(q.get('moment'), 10);
     if (ply !== null) start = nearestMoment(ms, ply);
     else if (Number.isInteger(n) && n >= 1) start = n - 1;
@@ -262,5 +284,5 @@ export function chooseFromQuery(games, search, { own = false } = {}) {
     const n = parseInt(q.get('moment'), 10);
     start = Number.isInteger(n) && n >= 1 ? n - 1 : 0;
   }
-  return { game: problem ? null : game, gap, start, ply, jump: ply !== null || Number.isInteger(parseInt(q.get('moment'), 10)), problem };
+  return { game: problem ? null : game, gap, type, filter, typeNote, start, ply, jump: ply !== null || Number.isInteger(parseInt(q.get('moment'), 10)), problem };
 }

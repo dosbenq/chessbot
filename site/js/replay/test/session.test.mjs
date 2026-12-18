@@ -160,3 +160,30 @@ test('the plan page link (report game number and ply) opens the sample game that
   assert.equal(none.game, null);
   assert.doesNotMatch(none.problem, /no game called/);
 });
+
+test('?type= keeps only the moments the classifier gives that type (#325)', () => {
+  // A stub in place of classifyMistake: the ply decides the type.
+  const classify = (record) => ({ type: record.ply === 52 ? 'missed_fork' : record.ply === 22 ? 'hanging_piece' : 'other' });
+  const c = chooseFromQuery(SAMPLE_GAMES, '?type=missed_fork&gap=missed_tactic', { classify });
+  assert.equal(c.game.id, 'sample-1');
+  assert.equal(c.type, 'missed_fork');
+  assert.equal(c.typeNote, null);
+  assert.deepEqual(listMoments(c.game, c.gap, c.filter).map((m) => m.ply), [52]);
+  // Another game that has the type is found when none is named.
+  assert.equal(chooseFromQuery(SAMPLE_GAMES, '?type=hanging_piece', { classify }).game.id, 'sample-3');
+  // A named game without that type falls back to its gap set, with a note.
+  const none = chooseFromQuery(SAMPLE_GAMES, '?game=sample-2&type=missed_fork&gap=hung_piece', { classify });
+  assert.equal(none.type, null);
+  assert.equal(none.filter, null);
+  assert.match(none.typeNote, /No position of that kind/);
+  assert.deepEqual(listMoments(none.game, none.gap, none.filter).map((m) => m.ply), [28]);
+  // No classifier (the report module is not there): the parameter is ignored, with no note.
+  const plain = chooseFromQuery(SAMPLE_GAMES, '?type=missed_fork&gap=missed_tactic');
+  assert.equal(plain.type, null);
+  assert.equal(plain.typeNote, null);
+  assert.equal(listMoments(plain.game, plain.gap, plain.filter).length, 2);
+  // A classifier that throws counts as "no match", not as a crash.
+  const boom = chooseFromQuery(SAMPLE_GAMES, '?type=missed_fork', { classify: () => { throw new Error('x'); } });
+  assert.equal(boom.type, null);
+  assert.ok(boom.typeNote);
+});

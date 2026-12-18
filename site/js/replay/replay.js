@@ -54,7 +54,11 @@ const panel = $('#panel');
 const stored = readResults();
 const own = stored.state === 'real';
 const GAMES = own ? gamesFromStored(stored.results) : SAMPLE_GAMES;
-const choice = chooseFromQuery(GAMES, location.search, { own });
+// The report's mistake types (#326) when that module is on the site; without it ``?type=`` is ignored.
+let mistakes = null;
+try { mistakes = await import('../report/mistakes.js'); } catch { mistakes = null; }
+const classify = typeof mistakes?.classifyMistake === 'function' ? mistakes.classifyMistake : null;
+const choice = chooseFromQuery(GAMES, location.search, { own, classify });
 const gameLabel = (g) => (own ? `Game ${Number(g.id) + 1}` : g.id);
 const replayable = () => GAMES.filter((g) => g.moments.length);
 // Other games to open. No counts: how many positions a game will ask about is only known once it is checked.
@@ -161,6 +165,14 @@ if (!choice.game) {
 }
 
 const { game, gap } = choice;
+/** " · Missed forks · 3 positions" for ?type=, or the short note when none matched. */
+function typeLabel() {
+  if (choice.typeNote) return ` · ${esc(choice.typeNote)}`;
+  if (!choice.type) return '';
+  const n = listMoments(game, gap, choice.filter).length;
+  const name = mistakes?.TYPES?.[choice.type]?.name || choice.type.replace(/_/g, ' ');
+  return ` · ${esc(name)} · ${n} position${n === 1 ? '' : 's'}`;
+}
 const color = game.player === 'black' ? 'black' : 'white';
 
 const board = new Board($('#board'), {
@@ -173,7 +185,7 @@ $('#board').setAttribute('aria-label', `Chess board, ${color} at the bottom`);
 
 const opp = color === 'white' ? game.black : game.white;
 const me = color === 'white' ? game.white : game.black;
-$('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}`;
+$('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}${typeLabel()}`;
 
 // ---------------------------------------------------------------- which positions to ask about (#292)
 // Each flagged position is screened once with a quick search (analysis.js). It is asked only when it is
@@ -183,7 +195,7 @@ $('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <
 // changes. The engine's best move and line replace the recorded ones, so what is shown is what is judged.
 
 for (const b of document.querySelectorAll('#transport button')) b.disabled = true;
-const flagged = listMoments(game, gap);
+const flagged = listMoments(game, gap, choice.filter);
 const engine = await loadEngine();
 
 const fromRecord = () => flagged.filter((m) => m.record.drop >= CRITICAL_GAP - 1e-9);
@@ -839,9 +851,17 @@ function playEngineTo(lineIdx, j) {
 function hoverLine(lineIdx, j) {
   const l = exInfo.lines[lineIdx];
   if (!l) return;
+  clearTimeout(hoverTimer);
+  boardWrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (replay.css)
   marks.set(l.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
 }
-function hoverClear() { marks.set([]); }
+let hoverTimer = 0;
+const boardWrap = document.querySelector('.rp-board-wrap');
+function hoverClear() {
+  marks.set([]);
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => boardWrap.classList.remove('is-hover'), 300); // after the fade-out is hidden
+}
 
 function renderExplore() {
   const f = ex.line;
