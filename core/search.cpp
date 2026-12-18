@@ -146,6 +146,9 @@ constexpr int asp_delta = 16;
 constexpr int asp_open = 300;
 // Iir: nodes of at least this depth with no table move are searched one ply less.
 constexpr int iir_min_depth = 4;
+// Singular: depth and margin (per ply of depth) of the extension search.
+constexpr int sing_min_depth = 7;
+constexpr int sing_margin = 2;
 // A node tries at most this many quiet moves into its malus list (HistoryMalus, ContHistory); later ones are not penalised.
 constexpr int tried_max = 64;
 
@@ -434,6 +437,7 @@ public:
           aspiration_(options.aspiration),
           improving_(options.improving),
           iir_(options.iir && options.hash_mb > 0),
+          singular_(options.singular && options.hash_mb > 0),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -526,7 +530,8 @@ private:
     bool pvs_; // principal variation search (issue #89)
     bool lmr_log_, null_dynamic_;
     bool partial_root_, aspiration_; // root upgrades (see SearchOptions)
-    bool improving_, iir_;
+    bool improving_, iir_, singular_;
+    std::array<Move, max_ply + 4> excluded_{}; // Singular: the move left out of the verification search running at each ply
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
     std::array<int, max_ply + 4> evals_;     // static evaluation of the node at each ply (Improving)
     bool qs_tt_;
@@ -1064,6 +1069,7 @@ private:
         visit_node();
         CORE_STAT(main_nodes);
         check_state(board, ply);
+        const Move excluded = singular_ ? excluded_[ply] : no_move;
 
         // Path-dependent draws are checked before either the table or the
         // evaluation. Mate still takes priority over the fifty-move rule.
@@ -1094,6 +1100,9 @@ private:
         Move tt_move = no_move;
         std::uint64_t hash = 0;
         int tt_eval = tt_no_eval;
+        bool tt_found = false; // Singular: the entry of the position (fixed table only)
+        int tt_depth = 0, tt_value = 0;
+        Bound tt_bound = Bound::upper;
         if (fixed_) {
             hash = key_hash64(key);
             CORE_STAT(tt_probes);
@@ -1101,14 +1110,18 @@ private:
                 CORE_STAT(tt_hits);
                 tt_move = FixedTable::decode(entry.move);
                 tt_eval = entry.eval;
-                if (entry.depth >= depth) {
-                    int score = entry.score;
-                    if (score > mate_bound) {
-                        score -= ply;
-                    } else if (score < -mate_bound) {
-                        score += ply;
-                    }
-                    const Bound bound = FixedTable::bound_of(entry);
+                int score = entry.score;
+                if (score > mate_bound) {
+                    score -= ply;
+                } else if (score < -mate_bound) {
+                    score += ply;
+                }
+                const Bound bound = FixedTable::bound_of(entry);
+                tt_found = true;
+                tt_depth = entry.depth;
+                tt_value = score;
+                tt_bound = bound;
+                if (entry.depth >= depth && excluded == no_move) {
                     if (bound == Bound::exact || (bound == Bound::lower && score >= beta)
                         || (bound == Bound::upper && score <= alpha)) {
                         return score;
@@ -1170,13 +1183,13 @@ private:
         // Shallow pruning: not on the principal line, not in check, no mate-score bounds.
         const bool prunable = (rfp_ || futility_ || lmp_) && !pv && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
-        if (rfp_ && prunable && depth <= rfp_max_depth && -mate_bound < beta && beta < mate_bound) {
+        if (rfp_ && prunable && excluded == no_move && depth <= rfp_max_depth && -mate_bound < beta && beta < mate_bound) {
             const int margin = rfp_margin_per_depth * (depth - (improving ? 1 : 0));
             if (node_eval() - margin >= beta) {
                 return eval - margin;
             }
         }
-        if (selective_ && allow_null && depth >= null_min_depth && !in_check
+        if (selective_ && allow_null && excluded == no_move && depth >= null_min_depth && !in_check
             && -mate_bound < beta && beta < mate_bound && has_pieces(board)
             && node_eval() >= beta) {
             keys_.push_back(key);
@@ -1215,6 +1228,26 @@ private:
             }
         }
 
+        // Singular extension (see SearchOptions::singular): the verification search is a node of this
+        // very position, so it runs before this node's key goes on the repetition stack.
+        int singular_ext = 0;
+        if (singular_ && excluded == no_move && depth >= sing_min_depth && tt_found && tt_move != no_move
+            && tt_depth >= depth - 3 && tt_bound != Bound::upper && std::abs(tt_value) < mate_bound
+            && ply < 2 * iter_depth_ && ply + depth + 1 <= ext_sum_cap
+            && std::find(moves.begin(), moves.end(), tt_move) != moves.end()) {
+            const int singular_beta = tt_value - sing_margin * depth;
+            excluded_[ply] = tt_move;
+            const int verified = negamax(board, (depth - 1) / 2, singular_beta - 1, singular_beta, ply, false, false);
+            excluded_[ply] = no_move;
+            if (verified < singular_beta) {
+                singular_ext = 1;
+            } else if (singular_beta >= beta) {
+                return singular_beta;
+            } else if (tt_value >= beta) {
+                singular_ext = -1;
+            }
+        }
+
         const int original_alpha = alpha;
         int best_score = -inf;
         Move best_move = no_move;
@@ -1234,6 +1267,10 @@ private:
         for ([[maybe_unused]] std::size_t position = 0; position < ordered_list.size(); ++position) {
             const OrderedMove& ordered = ordered_list[position];
             const Move move = ordered.move;
+            if (move == excluded) {
+                ++index;
+                continue;
+            }
             const bool quiet = !board.is_capture(move);
             if ((futile || late) && quiet && !move.promotion) {
                 ++quiet_seen;
@@ -1279,6 +1316,7 @@ private:
                 reduction = depth >= lmr_deep_min_depth && index >= lmr_deep_first ? 2 : 1;
             }
             const bool child_pv = pv && index == 0;
+            const int child_depth = depth - 1 + (move == tt_move ? singular_ext : 0);
             // Pvs: a move after the first searched at a node whose window is wider than one gets a
             // null-window scout first. In a null-window node the search already is one, so there is
             // nothing to scout and nothing to search again.
@@ -1289,32 +1327,32 @@ private:
             if (reduction) {
                 // Reduced probe with a null window; look again at full depth if it beats alpha.
                 CORE_STAT(lmr_reduced);
-                score = -negamax(child, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1);
+                score = -negamax(child, child_depth - reduction, -alpha - 1, -alpha, ply + 1);
                 if (score > alpha) {
                     CORE_STAT(lmr_researched);
                     if (scout || (lmr_log_ && beta - alpha > 1)) {
                         // Pvs: the order is reduced null window, full-depth null window, full window.
-                        score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
+                        score = -negamax(child, child_depth, -alpha - 1, -alpha, ply + 1);
                         pvs_stat_scout();
                         if (score > alpha && score < beta) {
                             pvs_stat_research();
-                            score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                            score = -negamax(child, child_depth, -beta, -alpha, ply + 1);
                             pvs_stat_research_done();
                         }
                     } else {
-                        score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                        score = -negamax(child, child_depth, -beta, -alpha, ply + 1);
                     }
                 }
             } else if (scout) {
-                score = -negamax(child, depth - 1, -alpha - 1, -alpha, ply + 1);
+                score = -negamax(child, child_depth, -alpha - 1, -alpha, ply + 1);
                 pvs_stat_scout();
                 if (score > alpha && score < beta) {
                     pvs_stat_research();
-                    score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                    score = -negamax(child, child_depth, -beta, -alpha, ply + 1);
                     pvs_stat_research_done();
                 }
             } else {
-                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, true, child_pv);
+                score = -negamax(child, child_depth, -beta, -alpha, ply + 1, true, child_pv);
             }
             line_pop();
             if (score > best_score) {
@@ -1356,7 +1394,9 @@ private:
             } else if (stored < -mate_bound) {
                 stored -= ply;
             }
-            fixed_->store(hash, depth, bound, stored, have_eval ? eval : tt_no_eval, best_move);
+            if (excluded == no_move) {
+                fixed_->store(hash, depth, bound, stored, have_eval ? eval : tt_no_eval, best_move);
+            }
             return best_score;
         }
         const auto old = table_.find(key);

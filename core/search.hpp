@@ -161,6 +161,13 @@ struct SearchOptions {
     // iir (needs hash_mb > 0): internal iterative reduction: a node of depth 4 or more with no table move
     // (no entry, or an entry without a move) is searched one ply less.
     bool iir = false;
+    // singular (needs hash_mb > 0): singular extensions. At a node of depth 7 or more whose table entry holds
+    // a move, a lower or exact bound at depth - 3 or more and a score that is not a mate, every other move
+    // is searched to (depth - 1) / 2 with the window (s - 1, s), s = table score - 2 * depth. If all fail low
+    // the table move is searched one ply deeper; if the other moves reach beta, the node returns s (a
+    // multi-cut); otherwise, when the table score itself is at least beta, the table move is searched one
+    // ply less. Not at the root, and not inside such a verification search.
+    bool singular = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
