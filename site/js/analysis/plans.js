@@ -73,13 +73,18 @@ export function plansOf(board, color, limit = 3) {
   const who = side(color);
   const out = [];
   const turn = board.turn === color;
-  for (const w of winnable(board, color).slice(0, 2)) {
+  // In the first ten moves a pawn that can be taken is usually a gambit pawn that is won back, so it is not called a threat.
+  const early = board.fullmoveNumber <= 10;
+  for (const w of winnable(board, color).filter((x) => !(early && x.piece === 'pawn')).slice(0, 2)) {
     out.push({
       text: turn ? `${who} can win the ${w.piece} on ${w.square} by capturing it.` : `${who} threatens to win the ${w.piece} on ${w.square}.`,
       rings: [w.square], danger: true,
     });
   }
-  if (f.canCastle && f.kingAtHome) out.push({ text: `${who} still has the right to castle, and wants to use it to bring the king to safety.`, rings: [] });
+  // "Castle to be safe" is true of both sides in every opening position, so it is said only when it sets this side apart.
+  const other = sideFacts(board, !color);
+  const bothCastle = f.canCastle && f.kingAtHome && other.canCastle && other.kingAtHome;
+  if (f.canCastle && f.kingAtHome && !bothCastle) out.push({ text: `${who} still has the right to castle, and wants to use it to bring the king to safety.`, rings: [] });
   if (f.atHome.length >= 2 && board.fullmoveNumber <= 15) {
     const names = f.atHome.map((p) => `${LETTER[p.type]}${p.square}`);
     out.push({ text: `${who} wants to bring out the pieces still at home: ${listOf(names)}.`, rings: [] });

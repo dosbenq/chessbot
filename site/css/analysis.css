@@ -13,7 +13,7 @@
 
 .stage {
   --panel: 380px;
-  --bar: 28px;
+  --bar: 32px;
   --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-24)), calc(100% - var(--panel) - var(--space-10) - var(--bar) - var(--space-3)));
   max-width: var(--content-max); margin: 0 auto;
   display: grid; grid-template-columns: calc(var(--board-size) + var(--bar) + var(--space-3)) var(--panel);
@@ -39,19 +39,19 @@
 .evalbar-label {
   /* the number, White's view ("+1.4", "M3"), at the end of the leading side's fill */
   position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap;
-  font: var(--weight-semibold) 11px/1 var(--font-mono); letter-spacing: -0.04em;
+  font: var(--weight-semibold) 12px/1 var(--font-mono); letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums slashed-zero; writing-mode: horizontal-tb;
   padding: var(--space-2) 0; pointer-events: none;
 }
-.evalbar-label[data-long="1"] { font-size: 9px; letter-spacing: -0.06em; }
+.evalbar-label[data-long="1"] { font-size: 10px; letter-spacing: -0.06em; }
 .evalbar-label.at-bottom { bottom: 0; color: #2a2824; }
 .evalbar-label.at-top { top: 0; color: #f1eee6; }
 
 /* ---- controls under the board */
-.nav { display: flex; gap: var(--space-2); padding-left: calc(var(--bar) + var(--space-3)); }
-.nav .btn { padding: 0 var(--space-3); flex: 1 1 0; max-width: var(--space-16); }
-.nav .btn#flip { max-width: none; flex: 2 1 0; }
-.nav svg, .actions svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.board-nav { display: flex; gap: var(--space-2); padding-left: calc(var(--bar) + var(--space-3)); }
+.board-nav .btn { padding: 0 var(--space-3); flex: 1 1 0; max-width: var(--space-16); }
+.board-nav .btn#flip { max-width: none; flex: 2 1 0; }
+.board-nav svg, .actions svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---- cards */
 .panel { display: grid; gap: var(--space-4); min-width: 0; }
@@ -176,9 +176,9 @@
   .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
   .panel .card { padding: var(--space-4); }
   .hide-phone { display: none; }
-  .nav { padding-left: 0; }
-  .nav .btn { max-width: none; height: var(--control-height-lg); }
-  .board-row { --bar: 24px; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-2); }
+  .board-nav { padding-left: 0; }
+  .board-nav .btn { max-width: none; height: var(--control-height-lg); }
+  .board-row { --bar: 30px; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-2); }
   .coach-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
   .coach-face { width: var(--space-12); height: var(--space-12); }
   .coach-bubble { padding: var(--space-3); min-height: 0; }

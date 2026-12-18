@@ -389,7 +389,7 @@ function coachEngine() {
 
 const coach = createCoachPanel($('#coach'), {
   onSelect: () => syncMarks(),
-  onPlay: (uci) => playOnBoard(uci),
+  onPlay: (uci) => { flow.remember(uci); playOnBoard(uci); },
   onMode: (mode) => { if (mode === coach.mode) return; coach.setMode(mode); flow.modeChanged(); },
   onHide: (hidden) => {
     try { localStorage.setItem(COACH_KEY, hidden ? '1' : '0'); } catch { /* the choice is only not kept */ }

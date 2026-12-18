@@ -10,8 +10,8 @@
 // through a move). Every arrow is a legal move of the position, or the next move of the engine's own
 // line after it (a test checks both).
 
-import { Position, moveFromUci, moveUci, WHITE } from '../gaps/board.js';
-import { Line, moveFacts } from '../gaps/facts.js';
+import { Position, moveFromUci, moveUci, parseSquare, WHITE } from '../gaps/board.js';
+import { Line, moveFacts, exchangeGain, NAME } from '../gaps/facts.js';
 import { makeEvaluation } from '../gaps/analyse.js';
 import { describeFacts, moveValue, scoreWords, CLEAR_GAP } from './helpers.js';
 import { whiteView, evalText } from './depth.js';
@@ -24,6 +24,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const strip = (s) => s.replace(/\.$/, '');
 /** scoreWords without its full stop, and "Level" as a sentence: "White is slightly better", "the position is level". */
 const wordsOf = (score) => { const w = strip(scoreWords(score)); return w === 'Level' ? 'the position is level' : w; };
+/** "0.3 pawns": the number as the person sees it (one decimal), then "pawns". */
+const pawnsText = (pawns) => `${pawns.toFixed(1)} pawns`;
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** "3.Bc4" for White, "3...Nc6" for Black: the move with its number, written the way the coach's text parser reads it. */
@@ -87,31 +89,64 @@ function engineWords(m, best, mover) {
   } else if (gap < CLEAR_GAP) {
     good.push(`The engine rates it about as well as ${best.san}, its highest.`);
   } else {
-    bad.push(`The engine rates ${best.san} higher, by ${(gap / 100).toFixed(1)} of a pawn.`);
+    bad.push(`The engine rates ${best.san} higher, by ${pawnsText(gap / 100)}.`);
   }
   return [good, bad];
 }
 
-/** The checked facts of a move: {good: [sentence], bad: [sentence], danger: boolean} (see ../gaps/facts.js). */
+/** Name the pieces a pin fact is about (the fact only carries squares), looked up on the board the pin stands on. */
+function namePin(fact, board) {
+  if (fact.kind !== 'pin') return fact;
+  const name = (sq) => NAME[board.pieceTypeAt(parseSquare(sq))] ?? 'piece';
+  return { ...fact, pinned_piece: name(fact.pinned), behind_piece: fact.absolute ? 'king' : name(fact.behind) };
+}
+
+/**
+ * The checked facts of a move: {good: [sentence], bad: [sentence], danger: boolean} (see ../gaps/facts.js).
+ * facts.js reads material off the whole engine line; the coach credits it to the move itself only when the
+ * move (or the capture that answers it) wins it by exchange on the board where it is played. Material that
+ * changes hands further down the line is worded as what happens "later in the engine's line".
+ */
 export function factsOfMove(board, m, best) {
   const mover = board.turn;
   const move = moveFromUci(m.uci);
   const bestEval = evalOf(best.score, best.uci, best.pv);
   const thisEval = evalOf(m.score, m.uci, m.pv);
+  const afterBoard = board.pushed(move);
+  const reply = m.pv.length > 1 && afterBoard.isLegal(moveFromUci(m.pv[1])) ? moveFromUci(m.pv[1]) : null;
   // What the move allows: the facts of "played" against the engine's best line.
   const [playedFacts] = moveFacts(board, move, bestEval, thisEval, best.pv, m.pv.slice(1));
   // What the move does: the facts of "better" for a line that starts with it. The other move only has to be a different legal one.
   const other = board.legalMoves.find((x) => !(x.from === move.from && x.to === move.to && x.promotion === move.promotion));
   const betterFacts = other ? moveFacts(board, other, thisEval, thisEval, m.pv, [])[1] : [];
-  const bad = playedFacts.map((f) => f.public());
-  const good = betterFacts.map((f) => f.public());
+  const afterReply = reply ? afterBoard.pushed(reply) : null;
+  const recaptured = reply && afterBoard.isCapture(reply) && reply.to === move.to;
+
+  const bad = [];
+  for (const fact of playedFacts.map((f) => f.public())) {
+    if (fact.kind === 'loses_material') {
+      // Red arrow and "wins the piece" only when the punishing capture itself wins material by exchange.
+      const gain = reply && afterBoard.isCapture(reply) ? exchangeGain(afterBoard, reply) : 0;
+      if (gain > 0) bad.push({ ...fact, loss: gain });
+      else bad.push({ kind: 'loses_late', loss: fact.loss });
+    } else bad.push(afterReply ? namePin(fact, afterReply) : fact);
+  }
+  const good = [];
+  for (const fact of betterFacts.map((f) => f.public())) {
+    if (fact.kind === 'wins_material') {
+      const gain = board.isCapture(move) ? exchangeGain(board, move) : 0;
+      if (gain > 0) good.push({ ...fact, gain });
+      else good.push({ kind: 'wins_late', gain: fact.gain });
+    } else if (fact.kind === 'centre' && recaptured) continue; // a pawn taken straight back holds nothing
+    else good.push(namePin(fact, afterBoard));
+  }
   return { good: describeFacts(good), bad: describeFacts(bad), danger: bad.some((f) => ['loses_material', 'allows_mate', 'allows_promotion', 'fork', 'pin', 'skewer', 'discovered'].includes(f.kind)), mover };
 }
 
 const arrow = (uci, color) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
 
 /** The step for one move. `info` is what opening theory says about it ({name, eco, rows}) or null; `rank` its place in the list. */
-export function replyStep({ board, move, best, info = null, rank = 0, mode = 'explain' }) {
+export function replyStep({ board, move, best, info = null, rank = 0, mode = 'explain', staleDepth = null }) {
   const mover = board.turn;
   const label = moveLabel(board, move.san);
   const [eGood, eBad] = engineWords(move, best, mover);
@@ -120,7 +155,8 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
   const bad = [...facts.bad, ...eBad];
   if (info?.rows >= 2) good.push(`Opening theory knows it well: ${plural(info.rows, 'named line')} go through it.`);
   const lead = [];
-  if (info?.name) lead.push(`${label} leads to the ${info.name}${info.eco ? ` (${info.eco})` : ''}.`);
+  if (staleDepth !== null) lead.push(`${label} is no longer among the engine\u2019s top three; the numbers below are from depth ${staleDepth}.`);
+  else if (info?.name) lead.push(`${label} leads to the ${info.name}${info.eco ? ` (${info.eco})` : ''}.`);
   else if (mode === 'explain') lead.push(`${label} is the engine's ${ORDINAL[rank] ?? `number ${rank + 1}`} choice.`);
   else if (move === best) lead.push(`${label} is the engine\u2019s choice here; opening theory has no named line for it.`);
   else lead.push(`${label} is not a named line; the engine looked at it as well.`);

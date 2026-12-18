@@ -206,7 +206,8 @@ await check('coach, explain: overview, three replies with arrows, Back and Next,
   assert.match(await page.textContent('#coach-bubble'), /Black to move/);
   await page.click('#nav-prev');
   await settled(page);
-  assert.match(await page.textContent('#coach-bubble'), /White to move/);
+  assert.match(await page.textContent('#coach-bubble'), /The good.*The bad/s, 'Back returns to the reply that was played');
+  assert.equal(await page.getAttribute('#coach-play', 'data-uci'), san);
   await page.click('#coach-hide');
   assert.equal(await page.isVisible('#coach-bubble'), false);
   assert.equal(await page.locator('.cb-marks-arrows .cb-mark').count(), 0, 'hidden coach, no coach arrows');
@@ -237,6 +238,19 @@ await check('phone: the coach fits and nothing overflows', async () => {
   await settled(page);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.context().close();
+});
+
+await check('phone: the bar number is whole, and the board buttons are visible', async () => {
+  for (const fen of ['?fen=r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R%20w%20KQkq%20-%202%203', '?fen=1nb1kbn1/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR%20w%20KQ%20-%200%201', '?fen=4k3/8/8/8/8/8/2QQ4/4K3%20w%20-%20-%200%201']) {
+    const page = await open('phone', fen);
+    await page.waitForFunction(() => /\d/.test(document.querySelector('#evalbar-label').textContent), null, { timeout: 60000 });
+    await settled(page);
+    const fits = await page.evaluate(() => { const l = document.querySelector('#evalbar-label'); return { text: l.textContent, scroll: l.scrollWidth, client: l.clientWidth }; });
+    assert.ok(fits.text.length >= 2 && fits.scroll <= fits.client, `label "${fits.text}" ${fits.scroll} > ${fits.client}`);
+    for (const id of ['#nav-prev', '#nav-next', '#flip']) assert.equal(await page.isVisible(id), true, `${id} visible at 390 px`);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.board-nav')).position), 'static');
+    await page.context().close();
+  }
 });
 
 await check('phone: no horizontal overflow', async () => {

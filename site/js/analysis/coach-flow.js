@@ -49,14 +49,23 @@ const WAITING = {
 export function createCoachFlow({ panel, ctx, coachEngine }) {
   let token = 0;
   let control = null;
+  const back = new Map();  // fen -> the reply the person left the coach's walk for with "Play X": the walk resumes there on Back
+  let resume = null;       // the reply to stop at when this position's steps first arrive
+  let seen = { fen: null, byUci: new Map() }; // every reply of this position the page has shown, so one that drops out of the top three can stay on show
 
-  const cancel = () => { token += 1; control?.abort(); control = null; };
+  const cancel = () => { token += 1; control?.abort(); control = null; opening.searching = false; };
+
+  /** "Play X" was pressed on the reply `uci` of the position on the board. */
+  function remember(uci) { back.set(ctx().fen, uci); }
 
   /** The position changed: forget the old steps and begin the new walk. */
   function positionChanged() {
     cancel();
+    const c = ctx();
+    resume = back.get(c.fen) ?? null;
+    if (seen.fen !== c.fen) seen = { fen: c.fen, byUci: new Map() };
     if (panel.mode === 'opening') runOpening();
-    else panel.say(WAITING[ctx().engine] ?? WAITING.absent, { busy: ['ready', 'loading'].includes(ctx().engine) });
+    else panel.say(WAITING[c.engine] ?? WAITING.absent, { busy: ['ready', 'loading'].includes(c.engine) });
   }
 
   /** The page's search reached another step. */
@@ -64,6 +73,7 @@ export function createCoachFlow({ panel, ctx, coachEngine }) {
     const c = ctx();
     if (panel.mode === 'explain') explain(c);
     else if (opening.fallback) openingFallback(c);
+    else openingSync();
   }
 
   function modeChanged() {
@@ -74,17 +84,36 @@ export function createCoachFlow({ panel, ctx, coachEngine }) {
 
   const note = (best) => (best.final ? null : `Still looking deeper: depth ${best.depth} so far, and the numbers may change.`);
 
+  /** The step to stand on: the reply the person came back from, when it is there and the coach has not moved on yet. */
+  function wantedKey(steps) {
+    if (!resume || !(panel.step === null || panel.step.kind === 'overview')) return {};
+    if (!steps.some((s) => s.key === resume)) return {};
+    const key = resume;
+    resume = null;
+    return { key };
+  }
+
   function explain(c) {
     const best = c.best;
     if (!best || best.fen !== c.fen) { panel.say('Looking at the position.', { busy: true }); return; }
     if (best.over) { panel.setSteps([overStep(c.fen)]); return; }
+    if (seen.fen !== c.fen) seen = { fen: c.fen, byUci: new Map() };
     const moves = best.moves;
+    for (const m of moves) seen.byUci.set(m.uci, m);
     const book = c.sans ? bookInfo(c.sans, c.fen, moves) : {};
-    panel.setSteps(explainSteps({ fen: c.fen, moves, depth: best.depth, book }), { note: note(best), busy: !best.final });
+    const steps = explainSteps({ fen: c.fen, moves, depth: best.depth, book });
+    // A reply being read stays on show when a deeper search drops it out of the top three, with a note.
+    const shown = panel.step;
+    if (shown && shown.kind === 'reply' && !moves.some((m) => m.uci === shown.key) && seen.byUci.has(shown.key) && moves.length) {
+      const top = moves.reduce((b, m) => (m.value > b.value ? m : b), moves[0]);
+      const old = seen.byUci.get(shown.key);
+      steps.push(replyStep({ board: Position.fromFen(c.fen), move: old, best: top, info: book[old.uci] ?? null, rank: moves.length, staleDepth: old.depth ?? null }));
+    }
+    panel.setSteps(steps, { ...wantedKey(steps), note: note(best), busy: !best.final });
   }
 
   // ---- prepare an opening
-  const opening = { fallback: false };
+  const opening = { fallback: false, fen: null, replies: [], named: null, searched: new Map(), searching: false };
 
   /** No named move here: the engine's own choices, in the same shape. */
   function openingFallback(c) {
@@ -94,53 +123,82 @@ export function createCoachFlow({ panel, ctx, coachEngine }) {
     const o = c.sans ? openingOf(c.sans) : null;
     const steps = explainSteps({ fen: c.fen, moves: best.moves, depth: best.depth });
     steps[0] = openingStep({ fen: c.fen, opening: o, replies: [], best: best.moves[0]?.uci });
-    panel.setSteps(steps, { note: note(best), busy: !best.final });
+    panel.setSteps(steps, { ...wantedKey(steps), note: note(best), busy: !best.final });
   }
 
-  async function runOpening() {
+  function runOpening() {
     const c = ctx();
-    const mine = ++token;
+    ++token;
     opening.fallback = false;
+    opening.searching = false;
+    opening.searched = new Map();
+    opening.fen = c.fen;
     if (!c.sans) {
       panel.say('Preparing an opening works from the starting position, so the coach can name the lines. Press \u201cStart position\u201d, then choose an opening or play its moves.');
       return;
     }
     const board = Position.fromFen(c.fen);
     if (board.isGameOver()) { panel.setSteps([overStep(c.fen)]); return; }
-    const replies = repliesAfter(c.fen, c.sans);
-    const named = openingOf(c.sans);
-    if (!replies.length) {
+    opening.replies = repliesAfter(c.fen, c.sans);
+    opening.named = openingOf(c.sans);
+    if (!opening.replies.length) {
       opening.fallback = true;
       if (c.best && c.best.fen === c.fen) openingFallback(c);
-      else panel.setSteps([openingStep({ fen: c.fen, opening: named, replies: [], best: null })], { busy: true, note: 'Asking the engine for its choices.' });
+      else panel.setSteps([openingStep({ fen: c.fen, opening: opening.named, replies: [], best: null })], { busy: true, note: 'Asking the engine for its choices.' });
       return;
     }
-    panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: null })], { busy: true, note: 'Checking the replies with the engine.' });
-    control = new AbortController();
-    const { signal } = control;
-    try {
-      const engine = await coachEngine();
-      const ucis = replies.map((r) => r.uci);
-      const done = (n, total) => { if (mine === token) panel.setNote?.(`Checked ${n} of ${total + 1} moves with the engine.`); };
-      const moves = await evaluateMoves(engine, c.fen, ucis, { nodes: OPENING_NODES, signal, onEach: done });
-      // The engine's own choice joins the list when theory does not name it.
-      const own = await engine.analyse({ fen: c.fen, nodes: OPENING_NODES, multipv: 1, signal });
-      const pick = own.bestmove && own.bestmove !== '0000' ? own.bestmove : null;
-      if (pick && !ucis.includes(pick) && Position.fromFen(c.fen).isLegal(moveFromUci(pick))) {
-        moves.push(...await evaluateMoves(engine, c.fen, [pick], { nodes: OPENING_NODES, signal }));
-      }
-      if (mine !== token) return;
-      const best = moves.reduce((b, m) => (m.value > b.value ? m : b), moves[0]);
-      const info = Object.fromEntries(replies.map((r) => [r.uci, { name: r.name, eco: r.eco, rows: r.rows }]));
-      const steps = [openingStep({ fen: c.fen, opening: named, replies, best: best.uci })];
-      moves.forEach((move, rank) => steps.push(replyStep({ board, move, best, info: info[move.uci] ?? null, rank, mode: 'book' })));
-      panel.setSteps(steps);
-    } catch (error) {
-      if (error?.name === 'AbortError' || mine !== token) return;
-      if (error?.code === 'no-engine') panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: null })], { note: 'The engine is not here, so the coach can only name the lines.' });
-      else panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: null })], { note: `The engine stopped (${error?.message ?? error}).` });
-    }
+    openingSync();
   }
 
-  return { positionChanged, bestUpdated, modeChanged, cancel, runOpening };
+  /**
+   * The replies of theory with the engine's numbers. The numbers come from the page's own lines (the Engine card),
+   * so the two never disagree, and they follow the page as it deepens. Only a theory move that is not among the
+   * page's lines is searched here, once, by a second engine; the page's best move is always the one called best.
+   */
+  async function openingSync() {
+    const c = ctx();
+    if (opening.fen !== c.fen || opening.fallback || !opening.replies.length) return;
+    const { replies, named } = opening;
+    const page = c.best && c.best.fen === c.fen && !c.best.over ? c.best : null;
+    if (!page || !page.moves.length) {
+      panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: null })], { busy: true, note: 'Waiting for the engine to look at the position.' });
+      return;
+    }
+    const pageBy = new Map(page.moves.map((m) => [m.uci, m]));
+    const missing = replies.filter((r) => !pageBy.has(r.uci) && !opening.searched.has(r.uci));
+    const board = Position.fromFen(c.fen);
+    if (missing.length) {
+      if (opening.searching) return;
+      opening.searching = true;
+      const mine = token;
+      control = new AbortController();
+      const { signal } = control;
+      panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: page.moves[0].uci })], { busy: true, note: 'Checking the replies with the engine.' });
+      try {
+        const engine = await coachEngine();
+        const done = (n, total) => { if (mine === token) panel.setNote?.(`Checked ${n} of ${total} moves with the engine.`); };
+        const found = await evaluateMoves(engine, c.fen, missing.map((r) => r.uci), { nodes: OPENING_NODES, signal, onEach: done });
+        if (mine !== token) return;
+        for (const m of found) opening.searched.set(m.uci, m);
+        opening.searching = false;
+      } catch (error) {
+        opening.searching = false;
+        if (error?.name === 'AbortError' || mine !== token) return;
+        const why = error?.code === 'no-engine' ? 'The engine is not here, so the coach can only name the lines.' : `The engine stopped (${error?.message ?? error}).`;
+        panel.setSteps([openingStep({ fen: c.fen, opening: named, replies, best: null })], { note: why });
+        return;
+      }
+      openingSync();
+      return;
+    }
+    const moves = replies.map((r) => pageBy.get(r.uci) ?? opening.searched.get(r.uci));
+    const best = page.moves[0];
+    if (!moves.includes(best)) moves.push(best); // the engine's own choice joins the list when theory does not name it
+    const info = Object.fromEntries(replies.map((r) => [r.uci, { name: r.name, eco: r.eco, rows: r.rows }]));
+    const steps = [openingStep({ fen: c.fen, opening: named, replies, best: best.uci })];
+    moves.forEach((move, rank) => steps.push(replyStep({ board, move, best, info: info[move.uci] ?? null, rank, mode: 'book' })));
+    panel.setSteps(steps, { ...wantedKey(steps), note: note(page), busy: !page.final });
+  }
+
+  return { positionChanged, bestUpdated, modeChanged, cancel, runOpening, remember };
 }
