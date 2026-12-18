@@ -23,6 +23,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isStr = (v) => typeof v === 'string' && v !== '';
 const isInt = (v) => Number.isInteger(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isBandOrNull = (v) => v === null || v === undefined || isNum(v);
 const isUci = (v) => typeof v === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(v);
 const uciList = (v) => Array.isArray(v) && v.every(isUci);
 
@@ -46,9 +47,9 @@ export function problemWith(results) {
   const rep = results.report;
   if (!isObj(rep)) return 'no report';
   const p = rep.player;
-  if (!isObj(p) || !isStr(p.username) || !isNum(p.band) || !isNum(p.nextBand)) return 'no player';
+  if (!isObj(p) || !isStr(p.username) || !isBandOrNull(p.band) || !isBandOrNull(p.nextBand)) return 'no player';
   if (!isObj(rep.games) || !isNum(rep.games.analysed)) return 'no game count';
-  if (!isObj(rep.gaps) || !isObj(rep.norms) || !isObj(rep.norms[p.band]) || !isObj(rep.norms[p.nextBand])) return 'no gaps or norms';
+  if (!isObj(rep.gaps)) return 'no gaps';
   if (!Array.isArray(rep.positions)) return 'no positions';
   for (const pos of rep.positions) {
     if (!isObj(pos) || !isObj(pos.game) || !isInt(pos.game.index)) return 'a position has no game';

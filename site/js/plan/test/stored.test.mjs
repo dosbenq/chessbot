@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { storedResults, storedText } from './fixture.mjs';
 import { RESULTS_KEY, parseStored, readResults, problemWith, sourceNote } from '../stored.js';
 import { buildPlan } from '../build.js';
-import { compareLine } from '../copy.js';
+import { GAPS, UNITS } from '../../report/copy.js';
 import { gamesFromStored } from '../../replay/stored.js';
 import { chooseFromQuery, createSession, playOut, listMoments } from '../../replay/session.js';
 import { ownFromStored } from '../../puzzles/own.js';
@@ -37,11 +37,11 @@ test('corrupt results are reported, never thrown', () => {
     JSON.stringify({ ...storedResults(), report: null }),
     JSON.stringify({ ...storedResults(), games: 'x' }),
   ];
-  const noNorms = storedResults(); delete noNorms.report.norms;
+  const noGaps = storedResults(); delete noGaps.report.gaps;
   const badRecord = storedResults(); badRecord.report.positions[0].record.fen = 7;
   const badGame = storedResults(); delete badGame.games[0].pgn;
   const badUci = storedResults(); badUci.report.positions[0].record.best = 'zz';
-  bad.push(JSON.stringify(noNorms), JSON.stringify(badRecord), JSON.stringify(badGame), JSON.stringify(badUci));
+  bad.push(JSON.stringify(noGaps), JSON.stringify(badRecord), JSON.stringify(badGame), JSON.stringify(badUci));
   for (const text of bad) {
     const r = parseStored(text);
     assert.equal(r.state, 'corrupt', text.slice(0, 40));
@@ -67,10 +67,11 @@ test('the plan is built from the stored report, linking to stored game indexes',
     const m = /^replay\.html\?gap=(\w+)&game=(\d+)&ply=(\d+)$/.exec(s.href);
     assert.ok(m, s.href);
     assert.ok(report.positions.some((p) => p.gap.label === m[1] && p.game.index === +m[2] && p.record.ply === +m[3]));
-    assert.match(s.detail, new RegExp(`^Game ${+m[2] + 1},`));
+    assert.match(s.detail, /^Move \d+, (white|black) to move\.$/);
+    assert.doesNotMatch(s.detail, /game/i);
   }
-  // The sample plan still numbers games as the sample report does.
-  assert.match(buildPlan(SAMPLE, { start: '2026-12-17' }).sessions[0].detail, /^Game \d+,/);
+  // A replay carries the position to draw, from the report.
+  assert.match(replays[0].position.fen, / [wb] /);
 });
 
 test('stored games replay: legal moves, moments at their plies, the player at the bottom', () => {
@@ -122,13 +123,24 @@ test('own puzzles come from the stored flagged positions, biggest loss first', (
   }
 });
 
-test('the compare line counts the stored games, not an invented 100', () => {
+test('a gap counts the stored games, not an invented 100', () => {
   const plan = buildPlan(storedResults().report, { start: '2026-12-17', gameBase: 1 });
-  const hung = plan.gaps.find((g) => g.type === 'hung_piece');
-  assert.equal(compareLine(hung, '1600'), `Showed up in 2 of your 4 games. Players at 1600: ${hung.next} of 100 games.`);
-  const missed = plan.gaps.find((g) => g.type === 'missed_tactic');
-  assert.match(compareLine(missed, '1600'), /^Showed up in 1 of your 4 games\./);
-  for (const g of plan.gaps) assert.doesNotMatch(compareLine(g, '1600'), /of your 100/);
+  const yours = (type) => { const g = plan.gaps.find((x) => x.type === type); return UNITS[GAPS[type].unit].yours(g.games, g.measured); };
+  assert.equal(yours('hung_piece'), 'Showed up in 2 of your 4 games');
+  assert.match(yours('missed_tactic'), /^Showed up in 1 of your 4 games/);
+  for (const g of plan.gaps) assert.doesNotMatch(UNITS[GAPS[g.type].unit].yours(g.games, g.measured), /of your 100/);
+});
+
+test('an unrated player (band and nextBand null, norms empty) is real, not corrupt (#297)', () => {
+  for (const shape of [{ band: null, nextBand: null, norms: {} }, { band: 1450, nextBand: 1600, norms: {} }, { band: 1450, nextBand: null }]) {
+    const r = storedResults();
+    Object.assign(r.report.player, { band: shape.band, nextBand: shape.nextBand });
+    if ('norms' in shape) r.report.norms = shape.norms; else delete r.report.norms;
+    const read = parseStored(JSON.stringify(r));
+    assert.equal(read.state, 'real', JSON.stringify(shape));
+  }
+  const bad = storedResults(); bad.report.player.band = 'x';
+  assert.equal(parseStored(JSON.stringify(bad)).state, 'corrupt');
 });
 
 test('results with no rating, no dates, slimmed records and an empty pgn are still usable (#237)', () => {
