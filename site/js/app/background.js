@@ -1,361 +1,189 @@
-// Background analysis (CB-34, #245): while the player practises, fetch more of their
-// games and analyse them one at a time, so the learning path gets deeper.
+// More of the player's games, analysed on request (#273).
 //
-// How it works
-//   * Only results that came from a chess.com or Lichess account have more to fetch
-//     (report.player.site and .username, already stored by the start page). A PGN
-//     upload has nothing more: the runner says so once, quietly.
-//   * The games are fetched newest first up to the "deep" depth (200) with the start
-//     page's importers; the ones already stored are left out. The rest is the queue,
-//     kept in localStorage with the progress, so leaving a page and coming back resumes.
-//   * Each game is analysed alone, in the engine worker, at BACKGROUND_NODES per
-//     position (a node count, never time), then merged into the stored results with
-//     mergeResults and saved: progress is durable after every game.
-//   * Every engine search first waits at a gate: paused, or the page hidden, or another
-//     open page holding the lock. Nothing is cancelled; the work picks up where it was.
-//   * Only one open page works at a time (a lock in localStorage with a short expiry).
+// Nothing here runs by itself. The Replay page asks for the list of the player's other recent
+// games, and analyses one of them only when the player clicks it.
 //
-// The runner is DOM-free: it takes the page's `document` (for visibility) and `storage`
-// as options so tests can drive it with fakes. The pill that shows it is nav/background-pill.js.
+//   * loadMoreGames: for a chess.com or Lichess import (report.player.site and .username, stored by
+//     the start page) fetch the newest games up to the "deep" depth (200) with the start page's
+//     importers and keep them in localStorage with a timestamp (MORE_KEY). A cached list younger than
+//     MORE_TTL is used as it is, so a visit does not fetch again; `force` refreshes. The games already
+//     stored are left out each time the list is read, so the cache stays right after one is analysed.
+//     A PGN upload has no more games: the list is empty and nothing is fetched.
+//   * createAnalyser: analyses one chosen game in the engine worker at NODES_PER_POSITION (the
+//     foreground node count, a node count and never time), merges it into the stored results with
+//     mergeResults and writes them once with saveResults. Only one game runs at a time.
+//
+// DOM-free, with storage, fetch, engine and the clock as options, so tests drive it with fakes.
 
 import { AdapterError } from './adapter.js';
 import { importChessCom, importLichess, sleep as realSleep } from './importers.js';
 import { loadResults, saveResults, mergeResults, RESULTS_KEY } from './results.js';
-import { PRESETS } from './depth.js';
+import { PRESETS, NODES_PER_POSITION } from './depth.js';
+import { analyseGames, parsePgn } from '../gaps/index.js';
 
-export const BACKGROUND_KEY = 'gapfinder.background.v1';
-export const LOCK_KEY = 'gapfinder.background.lock';
-export const PAUSE_KEY = 'gapfinder.background.paused';
-/** Lower than the foreground run (depth.js NODES_PER_POSITION, 20000): this work must stay out of the way. */
-export const BACKGROUND_NODES = 8000;
-/** How many games the path may grow to: the "deep" depth. */
-export const BACKGROUND_LIMIT = PRESETS.deep.limit;
-/** A lock not refreshed for this long is taken to be left by a closed page (ms). */
-const LOCK_TTL = 15000;
-/** Pause between games, so the page stays responsive and the device is not pinned (ms). */
-const BREATH = 150;
+export const MORE_KEY = 'gapfinder.more.v1';
+/** A cached list older than this is fetched again (ms). */
+export const MORE_TTL = 60 * 60 * 1000;
+/** How many of the newest games the list holds at most: the "deep" depth. */
+export const MORE_LIMIT = PRESETS.deep.limit;
+/** The node count of a click-to-analyse run: the same as the start page's. */
+export const ANALYSE_NODES = NODES_PER_POSITION;
 
-const read = (storage, key) => { try { return JSON.parse(storage.getItem(key)); } catch { return null; } };
-const write = (storage, key, value) => { try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+const tagOf = (pgn, tag) => new RegExp(`^\\[${tag}\\s+"([^"]*)"\\]`, 'm').exec(pgn)?.[1] ?? '';
+const fold = (s) => String(s).trim().toLowerCase();
 
-/** What the pill shows for a runner state: {text, short, progress (0..1 or null), toggle ('pause'|'resume'|null), dismiss, visible}. */
-export function describe(s) {
-  if ((s.phase === 'running' || s.phase === 'elsewhere') && !s.total) s = { ...s, phase: 'checking' };
-  const of = `${s.done} of ${s.total}`;
-  const frac = s.total ? Math.min(1, s.done / s.total) : null;
-  switch (s.phase) {
-    case 'checking': return { visible: true, text: 'Looking for more of your games', short: '\u2026', progress: null, toggle: 'pause', dismiss: false };
-    case 'running': return { visible: true, text: `Analysing more games: ${of}`, short: `${s.done}/${s.total}`, progress: frac, toggle: 'pause', dismiss: false };
-    case 'elsewhere': return { visible: true, text: `Analysing more games: ${of}`, short: `${s.done}/${s.total}`, progress: frac, toggle: 'pause', dismiss: false };
-    case 'paused': return { visible: true, text: `Paused: ${of}`, short: `${s.done}/${s.total}`, progress: frac, toggle: 'resume', dismiss: false };
-    case 'done': return { visible: true, text: `Your path now uses ${s.games} games`, short: `${s.games} games`, progress: 1, toggle: null, dismiss: true };
-    case 'nothing': return { visible: true, text: 'A PGN file has no more games to fetch', short: 'PGN', progress: null, toggle: null, dismiss: true };
-    case 'error': return { visible: true, text: 'Could not fetch more games just now', short: 'Offline', progress: null, toggle: null, dismiss: true };
-    default: return { visible: false, text: '', short: '', progress: null, toggle: null, dismiss: false };
+/** What a row shows for a game: {pgn, date, opponent, color, result ('win'|'loss'|'draw'|'unknown'), link}. Reads tags only, no moves. */
+export function describeGame(pgn, username) {
+  const white = tagOf(pgn, 'White');
+  const black = tagOf(pgn, 'Black');
+  const color = fold(white) === fold(username) ? 'white' : fold(black) === fold(username) ? 'black' : null;
+  const res = tagOf(pgn, 'Result');
+  let result = 'unknown';
+  if (res === '1/2-1/2') result = 'draw';
+  else if ((res === '1-0' || res === '0-1') && color) result = (res === '1-0') === (color === 'white') ? 'win' : 'loss';
+  const date = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(tagOf(pgn, 'Date'));
+  const link = tagOf(pgn, 'Link') || tagOf(pgn, 'Site');
+  return {
+    pgn,
+    date: date ? `${date[1]}-${date[2]}-${date[3]}` : '',
+    opponent: (color === 'white' ? black : white) || '?',
+    color,
+    result,
+    link: /^https:\/\//.test(link) ? link : '',
+  };
+}
+
+const readJson = (storage, key) => { try { return JSON.parse(storage.getItem(key)); } catch { return null; } };
+
+/**
+ * The player's other recent games, newest first, minus those already stored.
+ * @param {object} [o]
+ * @param {Storage} [o.storage]
+ * @param {typeof fetch} [o.fetch]
+ * @param {() => number} [o.now]  only to age the cache
+ * @param {boolean} [o.force]  fetch even when the cached list is fresh
+ * @param {AbortSignal} [o.signal]
+ * @returns {Promise<{applicable: boolean, games: object[], fetchedAt: number|null, cached: boolean, stale: boolean}>}
+ *   applicable false: no stored results or a PGN upload (nothing to list, nothing fetched).
+ *   stale true: the fetch failed and an older cached list is shown instead.
+ *   Throws the importer's AdapterError when the fetch fails and there is no cached list.
+ */
+export async function loadMoreGames({
+  storage = (() => { try { return globalThis.localStorage; } catch { return null; } })(),
+  fetch = globalThis.fetch?.bind(globalThis), now = () => Date.now(), force = false, signal, sleep = realSleep, limit = MORE_LIMIT,
+} = {}) {
+  const none = { applicable: false, games: [], fetchedAt: null, cached: false, stale: false };
+  const results = storage ? loadResults(storage) : null;
+  if (!results) return none;
+  const { site, username } = results.report.player;
+  if (site !== 'chesscom' && site !== 'lichess') return none;
+
+  const have = new Set(results.games.map((g) => g.pgn.trim()));
+  const rows = (pgns) => pgns.filter((p) => !have.has(p.trim())).map((p) => describeGame(p, username));
+  const c = readJson(storage, MORE_KEY);
+  const mine = c && c.version === 1 && c.site === site && fold(c.username) === fold(username) && Array.isArray(c.pgns) ? c : null;
+  if (mine && !force && now() - mine.fetchedAt < MORE_TTL && now() >= mine.fetchedAt) {
+    return { applicable: true, games: rows(mine.pgns), fetchedAt: mine.fetchedAt, cached: true, stale: false };
   }
+  const importer = site === 'chesscom' ? importChessCom : importLichess;
+  let pgns;
+  try {
+    pgns = await importer({ username, limit, signal, emit: () => {}, fetch, sleep });
+  } catch (err) {
+    if (mine && !signal?.aborted) return { applicable: true, games: rows(mine.pgns), fetchedAt: mine.fetchedAt, cached: true, stale: true };
+    throw err;
+  }
+  const fetchedAt = now();
+  // No room for the list is not an error: it is fetched again next time.
+  try { storage.setItem(MORE_KEY, JSON.stringify({ version: 1, site, username, fetchedAt, pgns })); } catch { /* quota or blocked */ }
+  return { applicable: true, games: rows(pgns), fetchedAt, cached: false, stale: false };
+}
+
+/** The default engine: the page's engine worker, loaded when a game is first clicked. */
+async function defaultEngine() {
+  if (globalThis.window?.ChessbotEngine) { // another script on the page already loaded the worker code: do not add it twice
+    const e = new globalThis.window.ChessbotEngine();
+    await e.ready;
+    return e;
+  }
+  return (await import('./real-adapter.js')).loadEngine();
 }
 
 /**
- * Create the runner.
- * @param {object} [o]
- * @param {Storage} [o.storage]  localStorage by default
- * @param {typeof fetch} [o.fetch]
- * @param {{analyse: Function}} [o.engine]  default: the page's engine worker (loaded only when there is work)
- * @param {Document} [o.document]  for visibility; without one the page counts as visible
- * @param {() => number} [o.now]  for the lock's expiry only
- * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [o.sleep]
- * @param {number} [o.nodes]
- * @param {number} [o.limit]
- * @param {{request: Function}|null} [o.locks]  navigator.locks by default; null uses the localStorage lock
- * @param {number} [o.poll]  how often a waiting page looks again at the lock (ms)
- * @param {boolean} [o.passive]  show the stored progress but never fetch or analyse (the start page runs its own analysis)
+ * Keep the merged results without losing a game that was stored: one saveResults, and when it had to
+ * drop games to fit (or stored nothing) the previous results are put back and false is returned.
  */
-export function createBackground({
+function persist(merged, storage) {
+  const prev = storage.getItem(RESULTS_KEY);
+  const saved = saveResults(merged, storage);
+  if (saved.ok && saved.games === merged.games.length) return true;
+  try { if (prev !== null) storage.setItem(RESULTS_KEY, prev); } catch { /* it fitted before */ }
+  return false;
+}
+
+/**
+ * The runner for one game at a time.
+ * @param {object} [o]
+ * @param {Storage} [o.storage]
+ * @param {{analyse: Function}|null} [o.engine]  default: the engine worker, loaded on the first click
+ * @param {number} [o.nodes]
+ */
+export function createAnalyser({
   storage = (() => { try { return globalThis.localStorage; } catch { return null; } })(),
-  fetch = globalThis.fetch?.bind(globalThis), engine = null, document: doc = globalThis.document, now = () => Date.now(),
-  sleep = realSleep, nodes = BACKGROUND_NODES, limit = BACKGROUND_LIMIT, passive = false, poll = 2000,
-  locks = (() => { try { return globalThis.navigator?.locks ?? null; } catch { return null; } })(),
+  engine = null, nodes = ANALYSE_NODES,
 } = {}) {
-  const id = Math.random().toString(36).slice(2);
+  let busy = false;
   const listeners = new Set();
-  const abort = new AbortController();
-  let view = { phase: 'idle', done: 0, total: 0, games: 0, note: '' };
-  let wake = null;
-  let started = false;
-  let job = null; // the stored progress, mirrored here
-
-  const visible = () => !doc || doc.visibilityState !== 'hidden';
+  let view = { phase: 'idle', pgn: null, done: 0, total: 0 };
   const set = (patch) => { view = { ...view, ...patch }; for (const f of listeners) f(view); };
-  const poke = () => { const w = wake; wake = null; w?.(); };
-  const waitForChange = (ms = 0) => new Promise((resolve) => {
-    wake = resolve;
-    if (ms) realSleep(ms, abort.signal).then(poke, () => {});
-  });
-  let lastRaw = null; // the job record as this page last wrote or read it: another page's write is the difference
-  const saveJob = () => {
-    if (!storage || !job) return;
-    const { paused: _gone, ...rec } = job; // paused is shared in PAUSE_KEY, not kept per page
-    let raw = JSON.stringify(rec);
-    try { storage.setItem(BACKGROUND_KEY, raw); } catch {
-      raw = JSON.stringify({ ...rec, queue: null }); // no room for the queue: refetch on resume
-      try { storage.setItem(BACKGROUND_KEY, raw); } catch { raw = null; }
-    }
-    lastRaw = raw;
-  };
-
-  // ---- the lock: one open page works at a time.
-  // navigator.locks when the browser has it (atomic, released when the page closes); otherwise a
-  // record in localStorage with an expiry, written then read back to see who won.
-  let haveLock = false;
-  let requesting = false;
-  let releaseLock = null;
-  let lastRefresh = -Infinity;
-  const lockHeld = () => {
-    if (!storage) return true;
-    const l = read(storage, LOCK_KEY);
-    return !l || l.id === id || now() - l.t > LOCK_TTL;
-  };
-  /** True when this page holds the lock now (and starts asking for it when it does not). */
-  function takeLock() {
-    if (locks) {
-      if (!haveLock && !requesting) {
-        requesting = true;
-        locks.request(LOCK_KEY, () => new Promise((resolve) => { haveLock = true; releaseLock = resolve; poke(); }))
-          .catch(() => {}).finally(() => { haveLock = false; requesting = false; releaseLock = null; });
-      }
-      return haveLock;
-    }
-    if (!storage) return true;
-    if (!lockHeld()) return false;
-    // Refresh now and then, not for every search.
-    if (read(storage, LOCK_KEY)?.id !== id || now() - lastRefresh > LOCK_TTL / 3) {
-      write(storage, LOCK_KEY, { id, t: now() });
-      lastRefresh = now();
-    }
-    return read(storage, LOCK_KEY)?.id === id;
-  }
-  const holdsLock = () => (locks ? haveLock : !storage || read(storage, LOCK_KEY)?.id === id);
-  function dropLock() {
-    if (locks) { releaseLock?.(); haveLock = false; return; }
-    if (storage && read(storage, LOCK_KEY)?.id === id) { try { storage.removeItem(LOCK_KEY); } catch { /* ignore */ } }
-  }
-  // Pause is shared by every open page: it lives in its own small key.
-  const isPaused = () => !!storage && storage.getItem(PAUSE_KEY) === '1';
-
-  /** Wait until this page may work: not paused, visible, holding the lock. Throws when stopped. */
-  async function gate() {
-    for (;;) {
-      if (abort.signal.aborted) throw new AdapterError('aborted', 'Stopped.');
-      if (isPaused()) { dropLock(); if (view.phase !== 'paused') set({ phase: 'paused' }); await waitForChange(poll); continue; }
-      if (!visible()) { dropLock(); await waitForChange(); continue; }
-      if (!takeLock()) { if (view.phase !== 'elsewhere') set({ phase: 'elsewhere' }); await waitForChange(poll); continue; }
-      if (view.phase !== 'running') set({ phase: 'running' });
-      return;
-    }
-  }
-
-  const progress = () => ({ done: job.done, total: job.total });
-
-  async function fetchMore(results) {
-    const { site, username } = results.report.player;
-    const have = new Set(results.games.map((g) => g.pgn.trim()));
-    const importer = site === 'chesscom' ? importChessCom : importLichess;
-    const pgns = await importer({ username, limit, signal: abort.signal, emit: () => {}, fetch, sleep });
-    return pgns.filter((p) => !have.has(p.trim()));
-  }
-
-  /**
-   * Bring this page's job and the stored results in step (called each time this page takes its turn).
-   * The job another page advanced is adopted, and games the results already hold are taken off the queue,
-   * so work is never repeated. Returns the results, or null when the job is void or finished elsewhere.
-   */
-  function sync() {
-    const results = loadResults(storage);
-    if (!results) { job = null; return null; }
-    const { site, username } = results.report.player;
-    if (site !== job.site || username !== job.username) { job = null; return null; }
-    const raw = storage.getItem(BACKGROUND_KEY);
-    let base = job;
-    if (raw !== lastRaw) {
-      lastRaw = raw;
-      const s = read(storage, BACKGROUND_KEY);
-      if (s && s.version === 1 && s.site === job.site && s.username === job.username) base = { ...s, queue: s.queue ?? job.queue };
-    }
-    if (base.finished) { job = base; set({ phase: 'idle' }); return null; }
-    if (base.queue) {
-      const have = new Set(results.games.map((g) => g.pgn.trim()));
-      const queue = base.queue.filter((p) => !have.has(p.trim()));
-      base = { ...base, queue, done: base.done + (base.queue.length - queue.length) };
-      base.total = base.done + queue.length;
-    }
-    base.stamp = results.savedAt;
-    job = base;
-    set(progress());
-    return results;
-  }
-
-  /** Keep the merged results without losing any game that was stored; false when they do not fit. */
-  function persist(merged) {
-    const prev = storage.getItem(RESULTS_KEY);
-    const full = () => { try { storage.setItem(RESULTS_KEY, JSON.stringify(merged)); return true; } catch { return false; } };
-    if (full()) return true;
-    // Free the queue first (it is fetched again on resume), so it never pushes the results into slimming.
-    write(storage, BACKGROUND_KEY, { ...job, queue: null }); lastRaw = null;
-    if (full()) return true;
-    const saved = saveResults(merged, storage);
-    if (saved.ok && saved.games === merged.games.length) return true;
-    try { if (prev !== null) storage.setItem(RESULTS_KEY, prev); } catch { /* it fitted before */ }
-    return false;
-  }
-
-  async function run() {
-    const { analyseGames } = await import('../gaps/index.js');
-    const gated = {
-      analyse: async (args) => {
-        await gate();
-        const e = engine || (engine = await (await import('./real-adapter.js')).loadEngine());
-        return e.analyse(args);
-      },
-    };
-    for (;;) {
-      await gate();
-      const results = sync();
-      if (!results) return;
-      if (!job.queue) return; // the queue did not fit in storage: the next page fetches again
-      if (!job.queue.length) break;
-      const pgn = job.queue[0];
-      let analysis = null;
-      try {
-        analysis = await analyseGames({ games: [pgn], username: job.username, engine: gated, nodes, signal: abort.signal });
-      } catch (err) {
-        if (err instanceof AdapterError || err?.name === 'AbortError' || abort.signal.aborted) throw err;
-        if (err?.code === 'no-engine') throw err;
-        analysis = null; // a game that cannot be read is skipped, not fatal
-      }
-      // Another page may have worked or saved meanwhile: then this game's analysis is dropped and the loop syncs again.
-      const fresh = loadResults(storage);
-      if (!holdsLock() || !fresh || fresh.savedAt !== results.savedAt) continue;
-      if (analysis?.games.length) {
-        let stamp = new Date().toISOString();
-        if (stamp <= results.savedAt) stamp = new Date(Date.parse(results.savedAt) + 1).toISOString();
-        const merged = mergeResults(results, { pgns: [pgn], analysis, savedAt: stamp });
-        if (!persist(merged)) { job.queue = []; job.note = 'space'; set({ note: 'space' }); break; } // the browser keeps no more: stop here
-        job.stamp = merged.savedAt;
-        job.added = (job.added || 0) + 1;
-        try { doc?.dispatchEvent?.(new CustomEvent('gf:results', { detail: { games: merged.games.length } })); } catch { /* no DOM */ }
-        set({ games: merged.games.length });
-      }
-      job.queue.shift();
-      job.done += 1;
-      saveJob();
-      set(progress());
-      if (job.queue.length) await sleep(BREATH, abort.signal);
-    }
-    job.finished = true;
-    job.shown = job.added > 0; // the pill on this page says so; later pages stay quiet
-    saveJob();
-    dropLock();
-    const games = loadResults(storage)?.games.length ?? 0;
-    if (job.added > 0) set({ phase: 'done', games });
-    else set({ phase: 'idle' });
-  }
-
-  async function begin() {
-    if (!storage) return;
-    const results = loadResults(storage);
-    if (!results) return;
-    const { site, username } = results.report.player;
-    const games = results.games.length;
-    set({ games });
-    const saved = read(storage, BACKGROUND_KEY);
-    const same = saved && saved.version === 1 && saved.site === site && saved.username === username && saved.stamp === results.savedAt;
-
-    if (site !== 'chesscom' && site !== 'lichess') {
-      if (same && saved.noticed) return;
-      write(storage, BACKGROUND_KEY, { version: 1, site, username, stamp: results.savedAt, finished: true, noticed: true });
-      set({ phase: 'nothing' });
-      return;
-    }
-    if (same) {
-      job = saved;
-      lastRaw = storage.getItem(BACKGROUND_KEY);
-      if (job.finished) {
-        if (job.added > 0 && !job.shown) { job.shown = true; saveJob(); set({ phase: 'done', games }); }
-        return;
-      }
-      set({ ...progress(), phase: 'checking' });
-    } else {
-      job = { version: 1, site, username, stamp: results.savedAt, queue: null, total: 0, done: 0, added: 0, finished: false };
-      set({ done: 0, total: 0, phase: 'checking' });
-    }
-    if (passive) { set({ phase: job.finished ? 'idle' : (isPaused() ? 'paused' : 'running') }); return; }
-
-    if (!job.queue) {
-      await gate();
-      const current = sync(); // another page may have fetched the queue while this one waited
-      if (!current) return;
-      if (!job.queue) {
-        const fresh = await fetchMore(current);
-        job.queue = fresh;
-        job.total = job.done + fresh.length;
-        saveJob();
-        set(progress());
-      }
-    }
-    if (!job.queue.length) { job.finished = true; saveJob(); dropLock(); set({ phase: 'idle' }); return; }
-    set({ ...progress(), phase: 'running' });
-    await run();
-  }
-
-  const onVisibility = () => poke();
-  const onStorage = (e) => {
-    if (e && e.key && e.key !== LOCK_KEY && e.key !== BACKGROUND_KEY && e.key !== PAUSE_KEY) return;
-    // Lock-only events are only a wake-up: the job record is parsed when it changed.
-    if (e?.key === BACKGROUND_KEY && (passive || view.phase === 'elsewhere')) {
-      const s = read(storage, BACKGROUND_KEY);
-      if (s && job && s.stamp !== undefined) { job.done = s.done ?? job.done; job.total = s.total ?? job.total; set(progress()); }
-    }
-    if (e?.key === PAUSE_KEY && job && !job.finished) {
-      if (isPaused()) { if (view.phase !== 'paused') set({ phase: 'paused' }); }
-      else if (view.phase === 'paused') set({ phase: passive ? 'running' : 'elsewhere' });
-    }
-    poke();
-  };
 
   return {
     get state() { return view; },
+    get busy() { return busy; },
     subscribe(fn) { listeners.add(fn); fn(view); return () => listeners.delete(fn); },
-    /** Begin (once). Resolves when the work is finished, stopped or failed; it never rejects. */
-    start() {
-      if (started) return Promise.resolve();
-      started = true;
-      doc?.addEventListener?.('visibilitychange', onVisibility);
-      globalThis.addEventListener?.('storage', onStorage);
-      globalThis.addEventListener?.('pagehide', dropLock);
-      return begin().catch((err) => {
-        if (err?.code === 'aborted' || abort.signal.aborted) return;
-        set({ phase: 'error', note: err?.message || String(err) });
-        dropLock();
-      });
-    },
-    pause() {
-      if (job && !job.finished) { try { storage.setItem(PAUSE_KEY, '1'); } catch { /* blocked */ } dropLock(); set({ phase: 'paused' }); poke(); }
-    },
-    resume() {
-      if (job && !job.finished) {
-        try { storage.removeItem(PAUSE_KEY); } catch { /* blocked */ }
-        set({ phase: view.phase === 'paused' ? 'running' : view.phase }); poke();
+    /**
+     * Analyse ``pgn`` (one of the listed games) and add it to the stored results. Resolves with
+     * {index, games, flagged}: the game's index in the stored results, how many are stored now and
+     * how many moments were flagged. Rejects with code 'busy' while another game runs, 'no-results',
+     * 'unreadable' (the PGN has no moves of the player's), 'space' (the browser keeps no more) or the engine's error.
+     */
+    async analyse(pgn, { signal } = {}) {
+      if (busy) throw new AdapterError('busy', 'Another game is being analysed.');
+      busy = true;
+      try {
+        const results = storage ? loadResults(storage) : null;
+        if (!results) throw new AdapterError('no-results', 'There are no stored results to add this game to.');
+        const { username } = results.report.player;
+        let total = 1;
+        try { total = Math.max(1, Math.ceil(parsePgn(pgn).moves.length / 2)); } catch { /* the analysis reports it */ }
+        set({ phase: 'running', pgn, done: 0, total });
+        engine ||= await defaultEngine();
+        // The engine is asked about positions in move order: the move number of the latest one is the progress.
+        const counting = {
+          analyse: async (args) => {
+            const r = await engine.analyse(args);
+            const n = Number(String(args.fen).split(' ')[5]);
+            if (n > view.done) set({ done: Math.min(n, total) });
+            return r;
+          },
+        };
+        const analysis = await analyseGames({ games: [pgn], username, engine: counting, nodes, signal });
+        if (!analysis.games.length) throw new AdapterError('unreadable', 'That game could not be read.');
+        // Another tab may have saved meanwhile: merge into what is stored now.
+        const fresh = loadResults(storage) || results;
+        let savedAt = new Date().toISOString();
+        if (savedAt <= fresh.savedAt) savedAt = new Date(Date.parse(fresh.savedAt) + 1).toISOString();
+        const merged = mergeResults(fresh, { pgns: [pgn], analysis, savedAt });
+        if (!persist(merged, storage)) throw new AdapterError('space', 'The browser has no room left to keep another game.');
+        set({ phase: 'done', done: total });
+        return { index: merged.games[merged.games.length - 1].index, games: merged.games.length, flagged: analysis.positions.length };
+      } catch (err) {
+        set({ phase: 'idle', pgn: null, done: 0, total: 0 });
+        throw err;
+      } finally {
+        busy = false;
+        if (view.phase === 'done') set({ phase: 'idle', pgn: null });
       }
     },
-    /** Stop for good (leaving the page in tests); progress stays stored. */
-    stop() {
-      abort.abort();
-      doc?.removeEventListener?.('visibilitychange', onVisibility);
-      globalThis.removeEventListener?.('storage', onStorage);
-      globalThis.removeEventListener?.('pagehide', dropLock);
-      dropLock();
-      poke();
-    },
-    dismiss() { set({ phase: 'idle' }); },
   };
 }
