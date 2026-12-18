@@ -128,6 +128,30 @@ await check('a move on the board restarts the analysis', async () => {
   await page.context().close();
 });
 
+await check('mates, lost positions and results are worded plainly; labels never wrap', async () => {
+  for (const device of ['desktop', 'phone']) {
+    const page = await open(device, '?fen=6k1/5ppp/8/8/8/8/5PPP/R2R2K1%20w%20-%20-%200%201');
+    await settled(page);
+    assert.match(await page.textContent('#best'), /^Ra8# and Rd8# both give checkmate\.$/);
+    assert.equal(await page.isVisible('#threat-row'), false, 'White mates: Black has no threat to show');
+    assert.equal(await page.locator('.cb-marks-arrows .cb-mark--red').count(), 0);
+    assert.equal(await page.locator('.cb-marks-arrows .cb-mark--green').count(), 1, 'the first mate is drawn');
+    const heights = await page.$$eval('.facts dt', (els) => els.filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+    assert.ok(heights.every((h) => h < 1.5), `a label wraps: ${heights}`);
+    await page.context().close();
+  }
+  let page = await open('desktop', '?fen=8/8/8/4k3/8/8/3QK3/8%20b%20-%20-%200%201');
+  await settled(page);
+  assert.match(await page.textContent("#best"), /^Every move loses; these last longest: /);
+  assert.doesNotMatch(await page.textContent('#best'), /fine/);
+  await page.context().close();
+  page = await open('desktop', '?fen=R5k1/5ppp/8/8/8/8/5PPP/6K1%20b%20-%20-%200%201');
+  await settled(page);
+  assert.equal(await page.textContent('#best-label'), 'Result');
+  assert.doesNotMatch(await page.textContent('#best'), /game is over/);
+  await page.context().close();
+});
+
 await check('phone: no horizontal overflow', async () => {
   const page = await open('phone', '?sample=1');
   await settled(page);

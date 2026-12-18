@@ -12,7 +12,6 @@ import { Line, moveFacts, exchangeGain, motifAfter, sanOf } from '../gaps/facts.
 import { passFen, describeFacts, expectedOf, moveValue, bestVerdict, isRealThreat, threatText } from './helpers.js';
 
 export const NODES = 100000;
-export const LINE_NODES = 20000; // the pass search that looks for a threat
 export const LINE_PLIES = 4; // the engine's line: its move and four replies, cut from Stockfish's own line
 export const MULTIPV = 3; // the lines asked for in the position itself
 
@@ -51,8 +50,10 @@ async function lookup(engine, fen, nodes, multipv) {
   const sign = board.turn === WHITE ? 1 : -1; // the engine scores for the side to move
   const lines = r.lines?.length ? r.lines : [{ score: r.score, mate: r.mate, pv: r.pv?.length ? r.pv : (r.bestmove && r.bestmove !== '0000' ? [r.bestmove] : []) }];
   const moves = [];
+  const seen = new Set();
   for (const l of lines) {
-    if (!l.pv?.length || !board.isLegal(moveFromUci(l.pv[0]))) continue;
+    if (!l.pv?.length || seen.has(l.pv[0]) || !board.isLegal(moveFromUci(l.pv[0]))) continue;
+    seen.add(l.pv[0]); // the same move twice must never reach the page
     const isMate = l.mate !== null && l.mate !== undefined;
     moves.push({
       uci: l.pv[0], san: board.san(moveFromUci(l.pv[0])), line: l.pv.slice(0, LINE_PLIES + 1), value: moveValue(l),
@@ -83,7 +84,7 @@ export function numberedLine(board, ucis) {
  *   {type: 'why', ...}                                   the move played against the engine's
  * Returns when all are delivered. Errors from the engine reach `onUpdate({type: 'error', message})`.
  */
-export async function runAnalysis({ engine, fen, previous = null, isStale = () => false, onUpdate, nodes = NODES, lineNodes = LINE_NODES }) {
+export async function runAnalysis({ engine, fen, previous = null, isStale = () => false, onUpdate, nodes = NODES, lineNodes = null }) {
   const guarded = {
     analyse: (request) => {
       if (isStale()) throw abort();
@@ -100,7 +101,8 @@ export async function runAnalysis({ engine, fen, previous = null, isStale = () =
       verdict: bestVerdict(here.moves), best: here.line[0] ?? null, bestSan: here.line.length ? Line.fromUcis(board, here.line).sans[0] : null,
       line: here.line, text: here.line.length ? numberedLine(board, here.line) : '', nodes: here.evaluation.nodes,
     });
-    emit(await threatOf(guarded, board, here, lineNodes));
+    // The pass search gets the same node budget as the position itself, so the two scores are comparable.
+    emit(await threatOf(guarded, board, here, lineNodes ?? nodes));
     if (previous) emit(await whyOf(guarded, here, previous, nodes));
   } catch (error) {
     if (error?.name === 'AbortError') return;

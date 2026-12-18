@@ -188,6 +188,10 @@ export function bestVerdict(moves) {
  * THREAT_SWING centipawns or more in the other side's favour.
  */
 export function isRealThreat({ hereValue, thereValue }) {
+  // The side to move mates: whatever the other side could do on a pass is only a defence, not a threat.
+  if (hereValue >= MATE_VALUE - 1000) return false;
+  // A threat is something the other side gains, so the pass must be good for them in itself.
+  if (thereValue <= 0) return false;
   const already = -hereValue; // what the position is worth to the other side now
   if (thereValue >= MATE_VALUE - 1000 && already < MATE_VALUE - 1000) return true;
   return thereValue - already >= THREAT_SWING;
@@ -203,7 +207,25 @@ export function threatText({ attacker, san, mateIn, gain, taken, swing }) {
     const value = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 }[taken];
     return value === gain ? `${head}, winning ${article(taken)} ${taken}.` : `${head}, winning ${pawns(gain)} of material.`;
   }
-  return `${head}, which would be worth about ${pawns(Math.round(swing))} to ${who}.`;
+  return `${head}, with a strong attack.`;
+}
+
+/**
+ * How to introduce several equal moves, by what they are worth to the side to move.
+ * {label, intro, arrow}: `intro` is followed by the moves; `arrow` is true when the first should be drawn
+ * (every move mates, so the first is as good as any). `moves` are {san, value}, best first.
+ */
+export function severalWords(moves) {
+  const value = moves[0].value;
+  if (value >= MATE_VALUE - 1000) {
+    const sans = moves.map((m) => m.san);
+    const all = moves.length === 2 ? 'both' : 'all';
+    return { label: 'Moves', intro: '', outro: sans.every((s) => s.endsWith('#')) ? ` ${all} give checkmate.` : ` ${all} force mate.`, arrow: true };
+  }
+  if (value >= 300) return { label: 'Moves', intro: 'Several moves win equally well: ', outro: '', arrow: false };
+  if (value <= -300) return { label: 'Moves', intro: 'Every move loses; these last longest: ', outro: '', arrow: false };
+  if (value <= -100) return { label: 'Moves', intro: 'These moves defend about equally well: ', outro: '', arrow: false };
+  return { label: 'Moves', intro: 'Several moves are fine here: ', outro: '', arrow: false };
 }
 
 /** The FEN with the other side to move, as if the side to move passed. null while in check or when the game is over. */

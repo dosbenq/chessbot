@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   START_FEN, looksLikeFen, readInput, withMove, moveRows, whiteScore, scoreText, barShare, scoreWords,
   passFen, describeFact, describeFacts, dropWords, buildGame, scoreFor, expectedOf,
-  moveValue, bestVerdict, isRealThreat, threatText,
+  moveValue, bestVerdict, isRealThreat, threatText, severalWords,
 } from '../helpers.js';
 import { runAnalysis, CachedEngine } from '../analysis.js';
 
@@ -119,13 +119,35 @@ test('runAnalysis: best line, threat and the why of a blunder, with checked fact
   const [best, threat, why] = updates;
   assert.equal(best.bestSan, 'Qxf7#');
   assert.deepEqual(best.score, { cp: null, mate: 1 });
-  assert.equal(threat.available, true);
-  assert.equal(threat.moveSan, 'Nxh5');
-  assert.equal(threat.sentence, 'Black threatens Nxh5, winning a queen.');
+  assert.equal(threat.available, false, 'White mates in 1: what Black could do on a pass is only a defence');
   assert.equal(why.playedSan, 'Nf6');
   assert.equal(why.bestSan, 'g6');
   assert.ok(why.playedSentences.includes('It allows mate in 1.'));
   assert.ok(why.expectedBefore - why.expectedAfter > 0.3);
+});
+
+test('runAnalysis: a real threat is worded, and the pass search gets the position\'s node budget', async () => {
+  const seen = [];
+  const table = {
+    [TRAP]: ['h5f7', 20],
+    'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b': ['f6h5', 900],
+  };
+  const inner = scripted(table);
+  const engine = { analyse: (r) => { seen.push([r.fen.split(' ')[1], r.nodes]); return inner.analyse(r); } };
+  const updates = [];
+  await runAnalysis({ engine, fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', nodes: 777, onUpdate: (u) => updates.push(u) });
+  const threat = updates.find((u) => u.type === 'threat');
+  assert.equal(threat.available, true);
+  assert.equal(threat.sentence, 'Black threatens Nxh5, winning a queen.');
+  assert.deepEqual(seen, [['w', 777], ['b', 777]]);
+});
+
+test('runAnalysis: the same move in two lines is listed once', async () => {
+  const engine = { async analyse() { return { bestmove: 'e2e4', score: 10, mate: null, nodes: 1, lines: [
+    { score: 10, mate: null, pv: ['e2e4'] }, { score: 9, mate: null, pv: ['d2d4'] }, { score: 8, mate: null, pv: ['e2e4'] }] }; } };
+  const updates = [];
+  await runAnalysis({ engine, fen: START_FEN, onUpdate: (u) => updates.push(u) });
+  assert.deepEqual(updates[0].verdict.moves.map((m) => m.uci), ['e2e4', 'd2d4']);
 });
 
 test('runAnalysis: a stale run asks the engine nothing more and reports nothing', async () => {
@@ -222,6 +244,9 @@ test('a threat is a mate or a swing of 1.5 pawns, not every pass', () => {
   assert.equal(isRealThreat({ hereValue: -900, thereValue: 950 }), false, 'already lost: no news');
   assert.equal(isRealThreat({ hereValue: 0, thereValue: moveValue({ mate: 2 }) }), true);
   assert.equal(isRealThreat({ hereValue: moveValue({ mate: -2 }), thereValue: moveValue({ mate: 2 }) }), false, 'the mate is already on the board');
+  assert.equal(isRealThreat({ hereValue: moveValue({ mate: 1 }), thereValue: moveValue({ score: -30 }) }), false, 'the side to move mates: the other side only defends');
+  assert.equal(isRealThreat({ hereValue: moveValue({ mate: 1 }), thereValue: moveValue({ mate: -3 }) }), false);
+  assert.equal(isRealThreat({ hereValue: 800, thereValue: -700 }), false, 'a pass that is still bad for the other side is no threat');
 });
 
 test('threat wording says what it does', () => {
@@ -230,7 +255,7 @@ test('threat wording says what it does', () => {
   assert.equal(threatText({ attacker: true, san: 'Rxd5', gain: 2, taken: 'pawn', swing: 2 }), 'White threatens Rxd5, winning 2 pawns of material.');
   assert.equal(threatText({ attacker: true, san: 'Qxf7#', mateIn: 1, swing: 99 }), 'White threatens Qxf7#, checkmate.');
   assert.equal(threatText({ attacker: false, san: 'Qh4', mateIn: 2, swing: 99 }), 'Black threatens Qh4, with mate in 2.');
-  assert.equal(threatText({ attacker: true, san: 'Nd5', gain: 0, swing: 2.4 }), 'White threatens Nd5, which would be worth about 2 pawns to White.');
+  assert.equal(threatText({ attacker: true, san: 'Nd5', gain: 0, swing: 2.4 }), 'White threatens Nd5, with a strong attack.');
 });
 
 test('runAnalysis: the start position and 1.e4 have no threat to show', async () => {
@@ -273,4 +298,15 @@ test('runAnalysis asks for three lines in the position and one for the pass', as
   const engine = { async analyse(r) { asked.push(r.multipv); return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1, pv: ['e2e4'] }; } };
   await runAnalysis({ engine, fen: START_FEN, onUpdate: () => {} });
   assert.deepEqual(asked, [3, 1]);
+});
+
+test('several equal moves are worded by what they are worth', () => {
+  const m = (san, score, mate) => ({ san, value: moveValue(mate === undefined ? { score } : { mate }) });
+  assert.equal(severalWords([m('e4', 20), m('d4', 10)]).intro, 'Several moves are fine here: ');
+  assert.equal(severalWords([m('Kf5', -634), m('Kf6', -634)]).intro, 'Every move loses; these last longest: ');
+  assert.equal(severalWords([m('Qxd4', 900), m('Qxa7', 890)]).intro, 'Several moves win equally well: ');
+  const mates = severalWords([m('Ra8#', 0, 1), m('Rd8#', 0, 1)]);
+  assert.deepEqual([mates.intro, mates.outro, mates.arrow], ['', ' both give checkmate.', true]);
+  assert.equal(severalWords([m('Qh7', 0, 3), m('Qg7', 0, 3)]).outro, ' both force mate.');
+  assert.equal(severalWords([m('a', 0)]).label, 'Moves');
 });

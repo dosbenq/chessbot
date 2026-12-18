@@ -7,7 +7,7 @@ import { Position } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { runAnalysis, CachedEngine } from './analysis.js';
 import {
-  START_FEN, readInput, buildGame, withMove, moveRows, scoreText, scoreWords, barShare, scoreFor, dropWords,
+  START_FEN, readInput, buildGame, withMove, moveRows, scoreText, scoreWords, barShare, scoreFor, dropWords, severalWords,
 } from './helpers.js';
 
 const $ = (s) => document.querySelector(s);
@@ -148,7 +148,9 @@ $('#board').addEventListener('board:move', (e) => {
 /** The one move the page points at: only when it is clearly better than the others (or the only one). */
 function bestPick() {
   const verdict = state.result.best?.verdict;
-  return verdict && verdict.kind !== 'several' ? verdict.moves[0] : null;
+  if (!verdict) return null;
+  if (verdict.kind !== 'several') return verdict.moves[0];
+  return severalWords(verdict.moves).arrow ? verdict.moves[0] : null; // several mates: draw the first
 }
 
 function syncMarks() {
@@ -228,13 +230,17 @@ function renderEngine() {
 
   const verdict = best.verdict;
   if (!verdict) {
-    bestEl.textContent = best.over ? 'The game is over' : 'No move';
+    bestLabel.textContent = best.over ? 'Result' : 'Best move';
+    bestEl.textContent = best.over ? wordsText : 'No move';
     bestEl.className = 'is-quiet';
     lineEl.textContent = '';
   } else if (verdict.kind === 'several') {
     // Several moves are about as good: name them, point at none.
-    bestLabel.textContent = 'Good moves';
-    bestEl.replaceChildren(text('Several moves are fine here: '), ...verdict.moves.flatMap((m, i) => [...(i ? [text(', ')] : []), el('span', { class: 'san' }, m.san)]));
+    const words_ = severalWords(verdict.moves);
+    bestLabel.textContent = words_.label;
+    const sans = verdict.moves.map((m) => el('span', { class: 'san' }, m.san));
+    const joined = words_.outro && sans.length === 2 ? [sans[0], text(' and '), sans[1]] : sans.flatMap((n, i) => [...(i ? [text(', ')] : []), n]);
+    bestEl.replaceChildren(text(words_.intro), ...joined, text(words_.outro));
   } else {
     bestLabel.textContent = verdict.kind === 'only' ? 'Only move' : 'Best move';
     bestEl.replaceChildren(el('span', { class: 'san' }, best.bestSan));
@@ -247,6 +253,7 @@ function renderEngine() {
   if (t?.available) {
     threatRow.hidden = false;
     const kids = [text(t.sentence)];
+    if (t.sentences.length) kids.push(text(' '));
     if (t.sentences.length) kids.push(el('span', { class: 'why-small' }, t.sentences.join(' ')));
     threatEl.replaceChildren(...kids);
   }
