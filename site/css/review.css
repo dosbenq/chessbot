@@ -349,14 +349,15 @@
 
 .rv-list { max-width: calc(var(--space-16) * 10); display: grid; gap: var(--space-4); }
 .rv-games { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.rv-item { content-visibility: auto; contain-intrinsic-size: auto calc(var(--space-6) * 4); }
 .rv-game {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "main result acc" "date result acc";
+  grid-template-columns: calc(var(--space-6) * 3) minmax(0, 1fr) auto auto;
+  grid-template-areas: "thumb main result acc" "thumb date result acc";
   column-gap: var(--space-4);
   row-gap: 2px;
   align-items: center;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
   min-height: var(--target-min);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-sm);
@@ -367,16 +368,74 @@
 }
 .rv-game:hover { background: var(--surface-hover); }
 .rv-game:active { background: var(--surface-pressed); }
-.rv-game-main { grid-area: main; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.rv-thumb { grid-area: thumb; display: block; width: calc(var(--space-6) * 3); aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
+.rv-game-main { grid-area: main; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; align-self: end; }
 .rv-game-opp { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-game-rating { color: var(--ink-subtle); font-size: var(--text-xs); }
-.rv-game-date { grid-area: date; font-size: var(--text-xs); line-height: var(--leading-xs); }
+.rv-game-date { grid-area: date; font-size: var(--text-xs); line-height: var(--leading-xs); align-self: start; }
 .rv-game-result { grid-area: result; justify-self: end; text-align: right; font-weight: var(--weight-medium); min-width: calc(var(--space-6) * 2); }
 .rv-game-result[data-tone="won"] { color: var(--success); }
 .rv-game-result[data-tone="lost"] { color: var(--danger); }
 .rv-game-result[data-tone="drawn"] { color: var(--ink-muted); }
-.rv-game-acc { grid-area: acc; text-align: right; min-width: calc(var(--space-12) * 2); font-size: var(--text-sm); }
+.rv-game-acc { grid-area: acc; justify-self: end; text-align: right; min-width: calc(var(--space-12) * 3); font-size: var(--text-sm); }
 .rv-game-acc .t-subtle { font-family: var(--font-sans); font-size: var(--text-xs); }
+.rv-acc-pair { display: inline-flex; align-items: baseline; gap: var(--space-3); }
+.rv-acc-who { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--ink-subtle); }
+.rv-acc b { font-weight: var(--weight-semibold); }
+.rv-acc:first-child b { color: var(--ink); }
+.rv-acc + .rv-acc b { color: var(--ink-muted); font-weight: var(--weight-medium); }
+
+/* ---------------------------------------------------------- brilliant moves */
+
+.bf { display: grid; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
+.bf .rv-h2, .bf .rv-text { margin: 0; }
+.bf-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+.bf-head { display: grid; gap: var(--space-2); flex: 1 1 calc(var(--space-16) * 4); min-width: 0; }
+.bf-line { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.bf-line b { color: var(--ink); font-weight: var(--weight-medium); }
+.bf-hint { margin: 0; font-size: var(--text-xs); }
+.bf-actions { flex: none; }
+.bf-none { color: var(--ink-muted); }
+.bf-cards { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-16) * 3), 1fr)); gap: var(--space-3); }
+.bf-card {
+  display: grid;
+  grid-template-columns: calc(var(--space-6) * 4) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  transition: background-color var(--dur-hover) var(--ease-standard);
+}
+.bf-card:hover { background: var(--surface-hover); }
+.bf-card:active { background: var(--surface-pressed); }
+.bf-thumb { display: block; width: calc(var(--space-6) * 4); }
+.bf-body { display: grid; gap: 2px; min-width: 0; }
+.bf-move { display: flex; align-items: center; gap: var(--space-2); }
+.bf-move .cls { width: var(--space-4); height: var(--space-4); }
+.bf-class { font-weight: var(--weight-medium); }
+.bf-class.is-brilliant { color: color-mix(in srgb, var(--mark-violet), var(--ink) 28%); }
+.bf-class.is-great { color: color-mix(in srgb, var(--mark-blue), var(--ink) 28%); }
+.bf-where { font-size: var(--text-xs); line-height: var(--leading-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mb { position: relative; }
+.mb-arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mb-arrow line { stroke: var(--mark-green); stroke-width: 0.34; stroke-linecap: round; opacity: 0.9; }
+.mb-arrow path { fill: var(--mark-green); opacity: 0.9; }
+
+/* ---------------------------------------------------------- between games */
+
+.rv-gamenav { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.rv-gamenav:empty { display: none; }
+.rv-gn-pos { flex: 1 1 auto; min-width: 0; font-size: var(--text-sm); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-gn-steps { display: flex; gap: var(--space-2); }
+.rv-gn-step { gap: var(--space-1); }
+.rv-gn-step svg { width: var(--space-4); height: var(--space-4); }
+.rv-gn-step[aria-disabled="true"] { color: var(--ink-subtle); pointer-events: none; opacity: 0.55; }
 
 .rv-foot { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-10) var(--space-8); color: var(--ink-subtle); }
 
@@ -401,6 +460,9 @@
   .rv-foot { padding: 0 var(--space-4) var(--space-6); }
   .rv-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .ml { max-height: calc(var(--space-12) * 5); }
-  .rv-game { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main result" "date acc"; }
-  .rv-game-acc { min-width: 0; }
+  .rv-game { grid-template-columns: calc(var(--space-6) * 3) minmax(0, 1fr) auto; grid-template-areas: "thumb main result" "thumb date result" "thumb acc acc"; row-gap: var(--space-1); }
+  .rv-game-acc { min-width: 0; justify-self: start; }
+  .bf { padding: var(--space-4); }
+  .rv-gn-pos { order: -1; flex-basis: 100%; text-align: left; }
+  .rv-gn-back { margin-right: auto; }
 }
