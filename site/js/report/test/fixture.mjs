@@ -11,7 +11,7 @@ export function fixture() {
   delete report.sampleNote;
   report.normsSample = true;
   report.player = { username: 'knight_errant', site: 'lichess', rating: 1710, band: 1700, nextBand: 1900 };
-  report.norms = { 1700: SAMPLE.norms[1450], 1900: SAMPLE.norms[1600] }; // as the import stores them, for the plan page
+  report.norms = SAMPLE.norms; // as the import stores them, still keyed 1450/1600
   report.games = { analysed: 64, from: '2 October', to: '15 December 2026' };
   report.gaps = {
     hung_piece: { measured: 64, games: 27 },

@@ -69,7 +69,7 @@ function bandBlock(player) {
 
 let galleryCount = 0;
 
-function gapItem(row, rank, report) {
+function gapItem(row, rank) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
   const li = el('li', 'gap');
@@ -242,7 +242,7 @@ function render(report, real) {
   }
 
   const list = $('#gap-list');
-  const items = top.map((row, i) => gapItem(row, i + 1, report));
+  const items = top.map((row, i) => gapItem(row, i + 1));
   list.append(...items);
   for (const li of items) li._drawExample?.();
   $('#gaps').hidden = !top.length;

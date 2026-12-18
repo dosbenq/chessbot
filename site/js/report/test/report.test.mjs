@@ -50,7 +50,7 @@ test('renders without console errors: at most three gaps, ranked on the player\'
   const { ctx, page, problems } = await open('?open=all');
   await page.waitForSelector('.pos .cb-board');
   const gaps = await page.$$eval('.gap', (els) => els.map((e) => e.dataset.type));
-  assert.deepEqual(gaps, ['threw_away_win', 'hung_piece', 'missed_tactic']);
+  assert.deepEqual(gaps, ['hung_piece', 'missed_tactic', 'threw_away_win']);
   // The sample player is rated 1462: band 1400, aiming at 1600.
   assert.equal(await page.getAttribute('#band', 'aria-label'), '1400 now, aiming at 1600.');
   assert.deepEqual(problems, []);
@@ -59,8 +59,8 @@ test('renders without console errors: at most three gaps, ranked on the player\'
 
 test('the top says what holds you back and what to do; each gap has one example, the rest are collapsed', { skip }, async () => {
   const { ctx, page } = await open();
-  assert.equal(await page.textContent('#report-title'), 'Winning positions that slip away cost you the most.');
-  assert.equal(await page.textContent('#report-lead'), 'When you are clearly ahead, choose the simple, safe move and trade pieces.');
+  assert.equal(await page.textContent('#report-title'), 'Pieces left where they can be taken cost you the most.');
+  assert.equal(await page.textContent('#report-lead'), 'Before each move, check what your opponent could take afterwards.');
   assert.equal(await page.locator('.gap').count(), 3);
   for (const gap of await page.locator('.gap').all()) {
     assert.equal(await gap.locator('.example .pos').count(), 1);
@@ -100,11 +100,12 @@ test('no made-up comparisons: no band figures anywhere, no promise', { skip }, a
 });
 
 test('the first gap measured on fewer than 30 games is marked as an early signal', { skip }, async () => {
-  const { ctx, page } = await open();
-  // threw_away_win is measured on 21 games in the sample.
+  // Hung pieces measured on 25 games only: the first gap is the early one.
+  const stored = fixture();
+  stored.report.gaps.hung_piece = { measured: 25, games: 15 };
+  const { ctx, page } = await open('', {}, stored);
   const early = await page.$$eval('.gap', (els) => els.map((e) => !!e.querySelector('.early')));
   assert.deepEqual(early, [true, false, false]);
-  assert.match(await page.textContent('#sample-note'), /^Sample report/);
   await ctx.close();
 });
 
@@ -228,7 +229,7 @@ test('sample fallback: note, a link to analyse your games, links lead somewhere'
   assert.equal(await page.locator('#start-link').isVisible(), true);
   assert.equal(await page.locator('.soon').count(), 0);
   const practise = await page.$$eval('.practise', (as) => as.map((a) => a.getAttribute('href')));
-  assert.deepEqual(practise, ['plan.html#threw_away_win', 'plan.html#hung_piece', 'plan.html#missed_tactic']);
+  assert.deepEqual(practise, ['plan.html#hung_piece', 'plan.html#missed_tactic', 'plan.html#threw_away_win']);
   assert.equal(await page.locator('button.practise').count(), 0);
   await ctx.close();
 });

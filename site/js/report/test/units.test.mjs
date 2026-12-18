@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { SAMPLE } from '../sample.js';
 import { GAPS, EARLY_GAMES } from '../copy.js';
-import { rankByImpact, bandFor, costOf, per100, nowLabel, gamesSpan } from '../data.js';
+import { betterWhy, rankByImpact, bandFor, costOf, per100, nowLabel, gamesSpan } from '../data.js';
 
 test('the band follows the rating: the hundred below, aiming two hundred higher; none without a rating', () => {
   assert.deepEqual(bandFor(1710), { band: 1700, nextBand: 1900 });
@@ -19,7 +19,7 @@ test('the band follows the rating: the hundred below, aiming two hundred higher;
 
 // A report with just the numbers the ranking reads.
 const pos = (label, drop) => ({ gap: { label }, record: { drop } });
-const report = (gaps, positions) => ({ engine: { threshold: 0.15 }, gaps, positions });
+const report = (gaps, positions, analysed = 100) => ({ engine: { threshold: 0.15 }, games: { analysed }, gaps, positions });
 
 test('ranks gaps by the player\'s own rate times what each one cost', () => {
   const r = report(
@@ -45,20 +45,31 @@ test('a gap\'s positions come biggest drop first, so the first is the clearest e
   assert.deepEqual(rankByImpact(r)[0].positions.map((p) => p.record.drop), [0.7, 0.4, 0.2]);
 });
 
+test('impact uses games analysed, so a wins-only count does not outrank a more frequent gap', () => {
+  // 13 of 33 wins is 39% of wins but 13 in 100 games; hung pieces happen in 27 of 100.
+  const r = report(
+    { threw_away_win: { measured: 33, games: 13 }, hung_piece: { measured: 100, games: 27 } },
+    [pos('threw_away_win', 0.27), pos('hung_piece', 0.27)],
+  );
+  const rows = rankByImpact(r);
+  assert.deepEqual(rows.map((x) => x.type), ['hung_piece', 'threw_away_win']);
+  assert.ok(Math.abs(rows[1].impact - 0.13 * 0.27) < 1e-9);
+  assert.equal(rows[1].you, 39, 'the displayed per-wins figure stays');
+});
+
 test('ties keep the order of the gap list; a gap with no positions costs the threshold; rates use measured games', () => {
   const r = report({ time_trouble: { measured: 10, games: 2 }, hung_piece: { measured: 10, games: 2 } }, []);
   assert.deepEqual(rankByImpact(r).map((x) => x.type), ['hung_piece', 'time_trouble']);
   assert.equal(costOf([], 0.15), 0.15);
-  // 9 of 21 wins is a bigger rate than 9 of 100 games, whatever the positions.
+  // The shown rate of wins let slip is per win (9 of 21 = 43 in 100), but it ranks per game analysed.
   const w = report({ threw_away_win: { measured: 21, games: 9 }, hung_piece: { measured: 100, games: 9 } }, []);
-  assert.equal(rankByImpact(w)[0].type, 'threw_away_win');
   assert.equal(rankByImpact(w).find((x) => x.type === 'threw_away_win').you, 43);
   assert.equal(per100(9, 21), 43);
 });
 
 test('the sample ranks without any band figures, and every gap type has its words', () => {
   const rows = rankByImpact(SAMPLE);
-  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['threw_away_win', 'hung_piece', 'missed_tactic']);
+  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['hung_piece', 'missed_tactic', 'threw_away_win']);
   for (const t of Object.keys(GAPS)) {
     assert.ok(GAPS[t].headline.endsWith('.'), t);
     assert.ok(GAPS[t].fix.endsWith('.'), t);
@@ -167,4 +178,15 @@ test('a missing rating and empty dates leave their clause out, never "null" or "
   assert.equal(nowLabel({}), 'now');
   assert.equal(gamesSpan({ analysed: 3, from: '2 October', to: '15 December 2026' }, 'Lichess'), 'Your last 3 games on Lichess, from 2 October to 15 December 2026,');
   assert.equal(gamesSpan({ analysed: 3, from: '', to: '' }, 'Lichess'), 'Your last 3 games on Lichess');
+});
+
+test('the better move\'s reason comes from checked facts only, and is empty without any', () => {
+  
+  assert.equal(betterWhy([], 'Qd5'), '');
+  assert.equal(betterWhy([{ kind: 'loses_material', side: 'played', loss: 4 }], 'Qd5'), '');
+  assert.equal(betterWhy([{ kind: 'wins_material', side: 'better', gain: 2 }], 'Qd5'), "Qd5 wins material (about 2 pawns' worth).");
+  assert.equal(
+    betterWhy([{ kind: 'wins_material', side: 'better', gain: 1, takes: 'e5', taken: 'pawn' }, { kind: 'saves_piece', side: 'better', square: 'f5', piece: 'knight', to: 'e7' }], 'Nxe5'),
+    'Nxe5 wins the pawn on e5 and saves your knight on f5.',
+  );
 });

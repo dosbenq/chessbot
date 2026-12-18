@@ -13,6 +13,7 @@
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
+import { betterWhy } from './data.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -132,6 +133,11 @@ function positionItem(p, index, total, hrefFor) {
   const why = el('p', 'pos-why');
   why.appendChild(el('span', 't-overline', 'Checked on the board'));
   why.appendChild(reasonNodes(gap.reason));
+  const because = gap.label === 'threw_away_win' ? betterWhy(gap.facts, bestSan) : '';
+  if (because) {
+    why.append(' ');
+    why.appendChild(reasonNodes(because));
+  }
   cap.appendChild(why);
   if (hrefFor) {
     const find = el('a', 'pos-find');

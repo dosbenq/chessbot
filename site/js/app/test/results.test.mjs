@@ -28,12 +28,13 @@ test('with no rating there is no band, and none is invented', () => {
   assert.equal(report.player.rating, null);
   assert.equal(report.player.band, null);
   assert.equal(report.player.nextBand, null);
-  assert.deepEqual(report.norms, {});
 });
 
-test('the sample norms sit under the player\'s own bands, so the plan page keeps reading them', () => {
-  const { norms } = build(1710).report;
-  assert.deepEqual(Object.keys(norms), ['1700', '1900']);
+test('the sample norms stay under 1450/1600, never under the player\'s own band', () => {
+  for (const elo of [1710, null]) {
+    const { norms } = build(elo).report;
+    assert.deepEqual(Object.keys(norms), ['1450', '1600']);
+  }
 });
 
 test('adding games keeps the band in step with the rating', () => {
@@ -42,5 +43,5 @@ test('adding games keeps the band in step with the rating', () => {
   assert.equal(merged.report.player.rating, 1710);
   assert.equal(merged.report.player.band, 1700);
   assert.equal(merged.report.player.nextBand, 1900);
-  assert.deepEqual(Object.keys(merged.report.norms), ['1700', '1900']);
+  assert.deepEqual(Object.keys(merged.report.norms), ['1450', '1600']);
 });

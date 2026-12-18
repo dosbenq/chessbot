@@ -28,7 +28,7 @@ export function costOf(positions, threshold) {
 
 /**
  * The report page's ranking. Every gap type with the player's own rate and what it cost, ranked by
- * impact = rate x cost: how often it happened (per game measured) times how
+ * impact = rate x cost: how often it happened (per game analysed) times how
  * much of the position it gave away each time. Nothing is compared with other
  * players. Gaps that never happened come last (impact 0). Ties keep the order
  * of GAPS. ``positions`` of a row are its flagged positions, biggest drop first.
@@ -39,7 +39,11 @@ export function rankByImpact(report) {
   const rows = order.filter((t) => report.gaps[t]).map((type) => {
     const g = report.gaps[type];
     const positions = report.positions.filter((p) => p.gap.label === type).sort((a, b) => b.record.drop - a.record.drop);
-    const rate = g.measured ? g.games / g.measured : 0;
+    // Per game analysed, so the gaps are comparable ("how often per 100 games"). A wins-only count
+    // (``measured`` = games that were won) would inflate wins let slip; time trouble, measured only
+    // where clocks exist, keeps its own base.
+    const base = GAPS[type].unit === 'wins' ? report.games?.analysed ?? g.measured : g.measured;
+    const rate = base ? g.games / base : 0;
     const cost = costOf(positions, threshold);
     return { type, ...g, you: per100(g.games, g.measured), cost, impact: rate * cost, positions };
   });
@@ -78,4 +82,22 @@ export function nowLabel(player) {
 export function gamesSpan(games, site) {
   const dates = games.from && games.to ? `, from ${games.from} to ${games.to},` : '';
   return `Your last ${games.analysed} games on ${site}${dates}`;
+}
+
+/**
+ * Why the better move was better, from the checked facts only (nothing is made up): what it would
+ * have won, saved or traded. '' when no such fact was verified. Used for wins let slip, whose reason
+ * alone gives only the drop in score.
+ */
+export function betterWhy(facts, bestSan) {
+  const f = (kind) => (facts || []).find((x) => x.side === 'better' && x.kind === kind);
+  const wins = f('wins_material');
+  const saves = f('saves_piece');
+  const trades = f('trades_instead');
+  const parts = [];
+  if (wins) parts.push(wins.taken && wins.takes ? `wins the ${wins.taken} on ${wins.takes}` : `wins material (about ${wins.gain} ${wins.gain === 1 ? 'pawn' : 'pawns'}' worth)`);
+  if (saves) parts.push(`saves your ${saves.piece} on ${saves.square}`);
+  if (trades) parts.push(`trades your ${trades.piece} for their ${trades.for}`);
+  if (!parts.length) return '';
+  return `${bestSan ? `${bestSan} ` : 'The better move '}${parts.join(' and ')}.`;
 }

@@ -178,9 +178,7 @@ test('the end to end run: events, the contract shape of the stored results, dete
   assert.equal(stored.report.games.analysed, summary.games);
   assert.match(stored.report.games.from, /\d+ (November|December)/);
   assert.equal(stored.report.engine.nodes, 20000);
-  // The sample norms sit under the player's own bands (#287), so the plan page keeps reading them.
-  assert.deepEqual(Object.values(stored.report.norms), [SAMPLE.norms[1450], SAMPLE.norms[1600]]);
-  assert.deepEqual(Object.keys(stored.report.norms), [String(stored.report.player.band), String(stored.report.player.nextBand)]);
+  assert.deepEqual(stored.report.norms, SAMPLE.norms);
   for (const g of Object.values(stored.report.gaps)) assert.ok(g.games <= g.measured && g.measured <= summary.games);
   assert.ok(stored.report.gaps.time_trouble, 'the fixtures carry clocks');
   assert.equal(stored.games.length, summary.games);
