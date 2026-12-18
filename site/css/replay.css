@@ -216,7 +216,6 @@ kbd {
 .rp-note.is-bad { color: var(--danger); }
 
 /* Review. */
-.rp-verdict { display: grid; gap: var(--space-2); justify-items: start; }
 .rp-linehead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 
 .rp-line { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
@@ -272,7 +271,6 @@ kbd {
 .rp-res-gap { color: var(--ink-muted); }
 .rp-res-word { color: var(--ink-subtle); }
 
-.rp-actions [data-act=played][aria-pressed="true"] { background: var(--surface-hover); color: var(--ink); }
 .rp-more { font-size: var(--text-sm); color: var(--ink-muted); }
 .rp-more summary { cursor: pointer; padding: var(--space-2) 0; }
 
@@ -406,5 +404,178 @@ kbd {
   overflow: hidden;
 }
 
-.rp-also { margin: 0; color: var(--ink-muted); }
-.rp-also[hidden] { display: none; }
+
+/* ------------------------------------------------------------------ the answer on the board (#311) */
+
+/* The tick or cross on the square a piece was moved to. Only opacity and transform move. */
+.rp-badge {
+  --badge-c: var(--success);
+  --badge-dur: 360ms;
+  /* No z-index and no opacity here: the square's tint is a child under the pieces, the dot a child above them. */
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  pointer-events: none;
+}
+
+.rp-badge--bad { --badge-c: var(--danger); }
+.rp-badge--pending { --badge-c: var(--accent); }
+.rp-badge-ring, .rp-badge-dot { transition: opacity var(--dur-fade) var(--ease-exit); }
+.rp-badge.is-leaving .rp-badge-ring, .rp-badge.is-leaving .rp-badge-dot { opacity: 0; }
+
+.rp-badge-ring {
+  position: absolute;
+  z-index: var(--z-board-highlight);
+  inset: 0;
+  background: color-mix(in srgb, var(--badge-c) 34%, transparent);
+  box-shadow: inset 0 0 0 2px var(--badge-c);
+  animation: rp-ring var(--badge-dur) var(--ease-enter) both;
+}
+
+.rp-badge--pending .rp-badge-ring {
+  background: transparent;
+  animation: rp-pulse 900ms var(--ease-in-out) infinite;
+}
+
+.rp-badge-dot {
+  position: absolute;
+  z-index: 6;
+  top: 3%;
+  right: 3%;
+  width: 48%;
+  height: 48%;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--badge-c);
+  color: var(--surface-raised);
+  box-shadow: 0 0 0 2px var(--surface-raised), var(--shadow-1);
+  animation: rp-pop var(--badge-dur) var(--ease-enter) 40ms both;
+}
+
+.rp-badge-dot svg { width: 66%; height: 66%; }
+
+@keyframes rp-pop {
+  0% { transform: scale(0.2); opacity: 0; }
+  55% { transform: scale(1.22); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes rp-ring { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+@keyframes rp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes rp-spin { to { transform: rotate(360deg); } }
+
+:root[data-motion="reduce"] .rp-badge { --badge-dur: 1ms; }
+:root[data-motion="reduce"] .rp-badge--pending .rp-badge-ring,
+:root[data-motion="reduce"] .rp-spin,
+:root[data-motion="reduce"] .rp-result-icon { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .rp-badge { --badge-dur: 1ms; }
+  :root:not([data-motion="full"]) .rp-badge--pending .rp-badge-ring,
+  :root:not([data-motion="full"]) .rp-spin,
+  :root:not([data-motion="full"]) .rp-result-icon { animation: none; }
+}
+
+/* The verdict in the panel: a large mark, the headline, what to learn from it. */
+.rp-result {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.rp-result--good { --result-c: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 38%, transparent); }
+.rp-result--bad { --result-c: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 38%, transparent); }
+.rp-result--info { --result-c: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 38%, transparent); }
+
+.rp-result-icon {
+  flex: none;
+  width: var(--space-10);
+  height: var(--space-10);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--result-c);
+  color: var(--surface-raised);
+  animation: rp-pop 360ms var(--ease-enter) both;
+}
+
+.rp-result--info .rp-result-icon { color: var(--on-accent); }
+.rp-result-icon svg { width: 60%; height: 60%; }
+.rp-result-body { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; }
+.rp-result-h { margin: 0; font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); color: var(--result-c); }
+.rp-result .rp-text { color: var(--ink); }
+.rp-result .btn { margin-top: var(--space-1); }
+.rp-panel a.btn, .rp-panel a.btn:hover { text-decoration: none; }
+.rp-evs { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.rp-evs b { color: var(--ink); font-weight: var(--weight-semibold); }
+
+.rp-wait { display: flex; align-items: center; }
+.rp-prog { display: grid; gap: var(--space-2); }
+.rp-prog-text { margin: 0; color: var(--ink-muted); }
+.rp-bar { display: block; height: var(--space-2); border-radius: var(--radius-pill); background: var(--surface-sunken); border: var(--border-width) solid var(--border); overflow: hidden; }
+.rp-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width var(--dur-panel) var(--ease-enter); }
+.rp-spin {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin-right: var(--space-3);
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-pill);
+  animation: rp-spin 800ms linear infinite;
+}
+
+/* The lines to look at: one row each, the selected one says why. */
+.rp-rows { list-style: none; padding: 0; display: grid; gap: var(--space-2); }
+
+.rp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard), border-color var(--dur-hover) var(--ease-standard);
+}
+
+.rp-row:hover { background: var(--surface-hover); }
+.rp-row:active { background: var(--surface-pressed); }
+.rp-row:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+.rp-row.is-on { background: var(--surface-hover); border-color: var(--border-strong); }
+.rp-row--best.is-on, .rp-row--yours.is-on, .rp-row--alt.is-on { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.rp-row--try.is-on { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.rp-row-tag { font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--ink-muted); }
+.rp-row-tag--best { color: var(--success); }
+.rp-row-tag--yours { color: var(--accent-ink); }
+.rp-row-tag--try { color: var(--danger); }
+.rp-row-san { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.rp-row-ev { min-width: 3.2em; text-align: right; font-size: var(--text-sm); color: var(--ink-muted); }
+.rp-row-ev.is-in { animation: rp-ring var(--dur-panel) var(--ease-enter) both; }
+.rp-row-why { margin: var(--space-2) var(--space-3) var(--space-1); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); max-width: var(--prose-max); }
+
+/* Stepping through a line on the board. */
+.rp-vctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.rp-vctl .rp-icon { color: var(--ink-muted); }
+.rp-vctl .rp-icon:disabled { color: var(--ink-subtle); }
+.rp-vplay { margin-left: auto; }
+#viewer { display: grid; gap: var(--space-3); }
+#viewer:empty { display: none; }
+.rp-hintline { margin: 0; }
+
+@media (hover: none) { .rp-hintline { display: none; } }
+@media (max-width: 900px) {
+  .rp-result { padding: var(--space-3); gap: var(--space-3); }
+  .rp-result-icon { width: var(--space-8); height: var(--space-8); }
+  .rp-vplay { padding: 0 var(--space-3); }
+}

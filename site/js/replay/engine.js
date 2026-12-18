@@ -2,18 +2,28 @@
 // not fetched (sh scripts/fetch_stockfish.sh), loadEngine() resolves to null and the page uses
 // the recorded answers.
 //
-// Node limits only, never time. All judging goes through one analysis per position (analysis.js).
+// Node limits only, never time. All judging goes through one analysis per position (analysis.js):
+// ``analysis`` is the quick one that screens positions, ``deep`` the one behind every verdict (#311).
 
 import { startStockfish } from '../engine/stockfish.js';
-import { createAnalysis, NODES } from './analysis.js';
+import { createAnalysis, NODES, DEEP_NODES, DEEP_MULTIPV, DEEP_AFTER_NODES } from './analysis.js';
+import { createQueue } from './queue.js';
 
-export { NODES };
+export { NODES, DEEP_NODES };
 
 /** Start the engine, or resolve to null when it is not there. */
 export async function loadEngine() {
   try {
     const engine = await startStockfish();
-    return { nodes: NODES, analysis: createAnalysis((req) => engine.analyse(req)), terminate: () => engine.terminate() };
+    const queue = createQueue((req) => engine.analyse(req));
+    const send = ({ priority, ...req }) => queue.run(req, priority);
+    return {
+      nodes: NODES,
+      deepNodes: DEEP_NODES,
+      analysis: createAnalysis(send),
+      deep: createAnalysis(send, { nodes: DEEP_NODES, multipv: DEEP_MULTIPV, afterNodes: DEEP_AFTER_NODES, prune: true }),
+      terminate: () => engine.terminate(),
+    };
   } catch {
     return null;
   }

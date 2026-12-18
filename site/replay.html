@@ -3,8 +3,10 @@
   Replay and find a better move (#213, story CB-20).
 
   Replays one of the player's own games and stops at each critical moment to ask
-  for a better move, with three steps of hints, the checked explanation and the
-  line after each answer, and a short summary at the end.
+  for a better move, with three steps of hints. An answer is a move on the board: a
+  tick or a cross lands on the square, a wrong move goes back, and the engine's lines
+  (the best move, other good moves, why a try fails, what was played) are played on
+  the board and stepped through. Then on to the next position, and a summary at the end.
 
   ES modules do not load from file:// URLs. Serve the site folder over HTTP:
 
@@ -15,11 +17,13 @@
       game=sample-1..sample-4   which game (default: the first with a matching moment)
       gap=hung_piece|missed_tactic|opening_trouble|...   only moments of this gap
       moment=N                  start at the N-th moment (skips the replay to it)
+      from=plan&step=..&item=.. opened from the plan: the next exercise is offered after an answer (#308)
       theme=light|dark, board=stone|tide, motion=full|reduce
 
   The sample games are sample data (site/js/replay/sample.js) and the page says so.
-  With the engine built (sh scripts/build_wasm.sh site/engine) any move it scores
-  close to the best is accepted; without it only the recorded move is.
+  With Stockfish fetched (sh scripts/fetch_stockfish.sh) any move it scores close to
+  the best is accepted, at 500,000 nodes per asked position; without it only the
+  recorded move is.
 -->
 <html lang="en">
 <head>
@@ -65,6 +69,7 @@
 </script>
 
 <main id="main" class="rp">
+  <p class="sr-only" id="live" role="status" aria-live="polite"></p>
   <div class="rp-head">
     <p class="t-overline rp-kicker" id="kicker">Replay</p>
     <h1 class="rp-title">Find the move</h1>
