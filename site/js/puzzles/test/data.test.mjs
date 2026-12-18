@@ -7,9 +7,9 @@ import { readParams, buildQueue, levelOf, GAP_ORDER } from '../data.js';
 const sample = JSON.parse(readFileSync(new URL('../../../data/puzzles-sample.json', import.meta.url)));
 
 test('parameters are checked and defaulted', () => {
-  assert.deepEqual(readParams(''), { gap: 'hung_piece', source: null, band: null, n: 1, real: true });
+  assert.deepEqual(readParams(''), { theme: null, tab: 'gaps', gap: 'hung_piece', source: null, band: null, n: 1, real: true });
   const p = readParams('?gap=king_safety&source=lichess&band=1700&n=3&data=sample');
-  assert.deepEqual(p, { gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: false });
+  assert.deepEqual(p, { theme: null, tab: 'gaps', gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: false });
   assert.equal(readParams('?gap=nope&source=x&band=12&n=-1').gap, 'hung_piece');
   assert.equal(readParams('?band=12').band, null);
 });
@@ -38,4 +38,17 @@ test('level labels', () => {
   assert.deepEqual(levelOf(1437, 1450), { range: '1400 to 1599', relation: 'near your band', tone: 'accent' });
   assert.equal(levelOf(1900, 1450).relation, 'above your band');
   assert.equal(levelOf(800, 1450).relation, 'below your band');
+});
+
+test('theme parameters: a puzzle theme opens the Themes tab, light and dark stay the colour theme', () => {
+  assert.deepEqual([readParams('?theme=fork').theme, readParams('?theme=fork').tab], ['fork', 'themes']);
+  assert.deepEqual([readParams('?tab=themes').theme, readParams('?tab=themes').tab], [null, 'themes']);
+  for (const v of ['dark', 'light', 'nope', '']) assert.deepEqual([readParams(`?theme=${v}`).theme, readParams(`?theme=${v}`).tab], [null, 'gaps'], v);
+  assert.equal(readParams('?theme=mateIn2&n=4').n, 4);
+});
+
+test('buildQueue can keep the given order', () => {
+  const items = [{ id: 'a', fen: '', moves: ['e2e4', 'e7e5'], rating: 2000 }, { id: 'b', fen: '', moves: ['e2e4', 'e7e5'], rating: 1000 }];
+  assert.deepEqual(buildQueue('lichess', items, 1000).map((p) => p.id), ['b', 'a']);
+  assert.deepEqual(buildQueue('lichess', items, 1000, { keepOrder: true }).map((p) => p.id), ['a', 'b']);
 });

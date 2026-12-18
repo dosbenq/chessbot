@@ -14,6 +14,7 @@
 
 import { stepsFromLichess, stepsFromOwn } from './solver.js';
 import { rankOwn } from './rank.js';
+import { isTheme } from './themes.js';
 
 export const GAP_ORDER = [
   'hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble',
@@ -21,6 +22,8 @@ export const GAP_ORDER = [
 
 export const DEFAULT_BAND = 1450;
 const SAMPLE_URL = new URL('../../data/puzzles-sample.json', import.meta.url);
+const THEME_INDEX_URL = new URL('../../data/puzzles/themes.json', import.meta.url);
+const THEME_URL = (id) => new URL(`../../data/puzzles/theme-${id}.json`, import.meta.url);
 const REAL_URL = (gap) => new URL(`../../data/puzzles/puzzles-${gap}.json`, import.meta.url);
 
 /** Query parameters, checked: anything unknown falls back to a default. */
@@ -30,7 +33,11 @@ export function readParams(search) {
   const source = ['own', 'lichess'].includes(q.get('source')) ? q.get('source') : null;
   const band = Number.parseInt(q.get('band'), 10);
   const n = Number.parseInt(q.get('n'), 10);
+  // ``theme`` is also the light/dark choice of every page; a Lichess theme id is never one of those two words.
+  const theme = isTheme(q.get('theme')) ? q.get('theme') : null;
   return {
+    theme,
+    tab: theme || q.get('tab') === 'themes' ? 'themes' : 'gaps',
     gap,
     source,
     band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : null, // null: from the player's results
@@ -57,6 +64,21 @@ export class PuzzleData {
 
   static async load(real, mine = null) {
     return new PuzzleData(await getJson(SAMPLE_URL), real, mine);
+  }
+
+  /** The index of the Themes tab ({themes: [{id, count, min, max, thumb}], credit, sample, sampleNote, ...}). */
+  themeIndex() { return (this.indexPromise ??= getJson(THEME_INDEX_URL)); }
+
+  /**
+   * The puzzles of one theme, read only when the theme is opened ({puzzles, bandWidth}). The theme files are
+   * the committed ones; ``data=sample`` does not change them.
+   */
+  theme(id) {
+    if (!this.themeCache) this.themeCache = new Map();
+    if (!this.themeCache.has(id)) {
+      this.themeCache.set(id, getJson(THEME_URL(id)).catch((err) => { this.themeCache.delete(id); throw err; }));
+    }
+    return this.themeCache.get(id);
   }
 
   /** Positions from the player's own games for ``gap`` (maybe none). */
@@ -100,13 +122,13 @@ export class PuzzleData {
  * Own positions are ranked by difficulty and labelled (rank.js); ``band`` is
  * then the player's rating, which decides whether the harder ones lead.
  */
-export function buildQueue(kind, items, band) {
+export function buildQueue(kind, items, band, { keepOrder = false } = {}) {
   if (kind === 'own') {
     return rankOwn(items, band).map((o) => ({ id: o.id, kind, fen: o.fen, steps: stepsFromOwn(o.best), own: o }));
   }
   return items
     .map((p, i) => ({ p, i }))
-    .sort((a, b) => Math.abs(a.p.rating - band) - Math.abs(b.p.rating - band) || a.p.rating - b.p.rating || a.i - b.i)
+    .sort(keepOrder ? (a, b) => a.i - b.i : (a, b) => Math.abs(a.p.rating - band) - Math.abs(b.p.rating - band) || a.p.rating - b.p.rating || a.i - b.i)
     .map(({ p }) => ({ id: p.id, kind, fen: p.fen, steps: stepsFromLichess(p.moves), rating: p.rating, themes: p.themes }));
 }
 

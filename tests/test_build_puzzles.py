@@ -143,7 +143,7 @@ def test_written_files(tmp_path):
     src = tmp_path / "db.csv"
     src.write_text("\n".join([HEADER, row("m1", "mateIn1 short", rating=900), row("f1", "fork")]) + "\n")
     out = tmp_path / "out"
-    assert bp.main([str(src), "--out", str(out)]) == 0
+    assert bp.main([str(src), "--out", str(out), "--no-themes"]) == 0
     assert sorted(p.name for p in out.iterdir()) == sorted(f"puzzles-{g}.json" for g in bp.GAP_THEMES)
     doc = json.loads((out / "puzzles-king_safety.json").read_text())
     assert doc["gap"] == "king_safety" and doc["license"] == "CC0 1.0" and "CC0" in doc["credit"]
@@ -152,7 +152,7 @@ def test_written_files(tmp_path):
     assert json.loads((out / "puzzles-time_trouble.json").read_text())["puzzles"] == []
     # the same input gives byte-identical files
     first = (out / "puzzles-missed_tactic.json").read_bytes()
-    bp.main([str(src), "--out", str(out)])
+    bp.main([str(src), "--out", str(out), "--no-themes"])
     assert (out / "puzzles-missed_tactic.json").read_bytes() == first
 
 
@@ -219,4 +219,122 @@ def test_files_over_the_size_budget_fail(tmp_path, capsys):
 def test_built_files_in_the_site_stay_within_the_budget():
     built = Path(__file__).resolve().parents[1] / "site" / "data" / "puzzles"
     if built.is_dir():
-        assert sum(p.stat().st_size for p in built.glob("*.json")) <= bp.BUDGET_BYTES
+        assert sum(p.stat().st_size for p in built.glob("puzzles-*.json")) <= bp.BUDGET_BYTES
+        assert sum(p.stat().st_size for p in built.glob("theme*.json")) <= bp.THEME_BUDGET_BYTES
+
+
+# ---------------------------------------------------------------- themes (#323)
+
+def test_theme_list_matches_the_page_catalog_and_is_unique():
+    import re
+
+    assert len(set(bp.THEMES)) == len(bp.THEMES)
+    catalog = (ROOT / "site" / "js" / "puzzles" / "themes.js").read_text(encoding="utf-8")
+    assert set(re.findall(r"\['(\w+)', '", catalog)) == set(bp.THEMES)
+
+
+def test_a_puzzle_goes_into_every_listed_theme_it_has():
+    chosen, themed, _ = bp.select_all(rows(row("a", "fork mateIn1 backRankMate short extraThemeNobodyListed")))
+    assert [p["id"] for p in themed["fork"]] == ["a"]
+    assert [p["id"] for p in themed["mateIn1"]] == ["a"] and [p["id"] for p in themed["backRankMate"]] == ["a"]
+    assert themed["pin"] == []
+    # ... and still to one gap, as before
+    assert [p["id"] for p in chosen["missed_tactic"]] == ["a"]
+
+
+def test_a_row_with_only_a_theme_is_kept_for_the_theme_and_not_for_a_gap():
+    chosen, themed, stats = bp.select_all(rows(row("e", "rookEndgame equality long")))
+    assert [p["id"] for p in themed["rookEndgame"]] == ["e"]
+    assert all(not v for v in chosen.values()) and stats["no_theme"] == 0
+    _, _, stats = bp.select_all(rows(row("n", "endgame equality long")))
+    assert stats["no_theme"] == 1
+
+
+def test_theme_rating_range_and_per_band_quota():
+    lines = [row(f"r{r}", "fork", rating=r) for r in (700, 800, 1000, 1010, 1020, 2600, 2700)]
+    _, themed, stats = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=2, min_rating=3000, max_rating=3100)
+    # the 1000 band keeps two of its three (a tie on popularity and plays goes to the higher id)
+    assert [p["rating"] for p in themed["fork"]] == [800, 1010, 1020, 2600]
+    assert stats["rating"] == 2
+
+
+def test_theme_selection_is_deterministic_and_independent_of_row_order():
+    lines = [row(f"id{i}", "pin", rating=900 + i * 41, pop=80 + i % 9) for i in range(40)]
+    a = bp.select_all(rows(*lines), theme_per_band=3)[1]
+    b = bp.select_all(rows(*reversed(lines)), theme_per_band=3)[1]
+    assert a == b and len(a["pin"]) <= 3 * 9
+
+
+def test_illegal_lines_never_reach_a_theme_file():
+    lines = [row("bad", "fork", pop=99, moves="g2g4 d8d1"), row("good", "fork", pop=90)]
+    _, themed, _ = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=1)
+    assert [p["id"] for p in themed["fork"]] == ["good"]
+
+
+def test_thumbnail_is_the_position_after_the_setup_move():
+    thumb = bp.thumbnail([{"id": "x", "fen": FOOL_FEN, "moves": FOOL_MOVES.split(), "rating": 900}])
+    board = chess.Board(FOOL_FEN)
+    board.push_uci("g2g4")
+    assert thumb == {"fen": board.fen(), "move": "d8h4", "side": "black", "id": "x"}
+    assert bp.thumbnail([]) is None
+
+
+def test_written_theme_files_and_index(tmp_path):
+    src = tmp_path / "db.csv"
+    src.write_text("\n".join([HEADER, row("m1", "mateIn1 backRankMate short", rating=900),
+                              row("f1", "fork", rating=1500)]) + "\n")
+    out = tmp_path / "out"
+    assert bp.main([str(src), "--out", str(out), "--sample-note", "made up"]) == 0
+    names = {p.name for p in out.iterdir()}
+    assert {"themes.json", "theme-mateIn1.json", "theme-backRankMate.json", "theme-fork.json"} <= names
+    assert "theme-pin.json" not in names  # a theme with no puzzles has no file
+    index = json.loads((out / "themes.json").read_text())
+    by_id = {e["id"]: e for e in index["themes"]}
+    assert index["sample"] is True and index["sampleNote"] == "made up" and "CC0" in index["credit"]
+    assert set(by_id) == set(bp.THEMES)
+    assert by_id["fork"]["count"] == 1 and by_id["fork"]["min"] == by_id["fork"]["max"] == 1500
+    assert by_id["pin"]["count"] == 0 and by_id["pin"]["thumb"] is None
+    doc = json.loads((out / "theme-mateIn1.json").read_text())
+    assert doc["theme"] == "mateIn1" and doc["puzzles"][0]["moves"] == FOOL_MOVES.split()
+    assert " " not in (out / "theme-mateIn1.json").read_text().split('"fen"')[0]  # compact JSON
+    first = (out / "theme-fork.json").read_bytes()
+    bp.main([str(src), "--out", str(out), "--sample-note", "made up"])
+    assert (out / "theme-fork.json").read_bytes() == first
+
+
+def test_stale_theme_files_are_removed_and_no_themes_skips_them(tmp_path):
+    src = tmp_path / "db.csv"
+    src.write_text("\n".join([HEADER, row("f1", "fork")]) + "\n")
+    (tmp_path / "theme-pin.json").write_text("{}")
+    assert bp.main([str(src), "--out", str(tmp_path)]) == 0
+    assert not (tmp_path / "theme-pin.json").exists() and (tmp_path / "theme-fork.json").exists()
+    out = tmp_path / "plain"
+    assert bp.main([str(src), "--out", str(out), "--no-themes"]) == 0
+    assert not (out / "themes.json").exists()
+
+
+def test_theme_files_over_the_budget_fail(tmp_path, capsys):
+    src = tmp_path / "db.csv"
+    src.write_text("\n".join([HEADER, row("f1", "fork")]) + "\n")
+    assert bp.main([str(src), "--out", str(tmp_path / "big"), "--theme-budget-bytes", "10"]) == 1
+    assert "lower --theme-per-band" in capsys.readouterr().err
+
+
+def test_shipped_theme_files_are_legal_and_consistent():
+    built = ROOT / "site" / "data" / "puzzles"
+    index = json.loads((built / "themes.json").read_text())
+    assert set(e["id"] for e in index["themes"]) == set(bp.THEMES)
+    for entry in index["themes"]:
+        if not entry["count"]:
+            assert not (built / f"theme-{entry['id']}.json").exists()
+            continue
+        doc = json.loads((built / f"theme-{entry['id']}.json").read_text())
+        assert doc["theme"] == entry["id"] and len(doc["puzzles"]) == entry["count"]
+        ratings = [p["rating"] for p in doc["puzzles"]]
+        assert ratings == sorted(ratings) and (ratings[0], ratings[-1]) == (entry["min"], entry["max"])
+        for p in doc["puzzles"]:
+            assert bp.legal_line(p["fen"], p["moves"]) and len(p["moves"]) % 2 == 0, p["id"]
+            assert entry["id"] in p["themes"] or p["id"].startswith("s-"), p["id"]
+        board = chess.Board(entry["thumb"]["fen"])
+        assert chess.Move.from_uci(entry["thumb"]["move"]) in board.legal_moves
+    assert index["sample"] is True and index["sampleNote"]
