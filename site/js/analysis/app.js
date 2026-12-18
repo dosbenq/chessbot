@@ -67,12 +67,16 @@ async function startEngine() {
     return;
   }
   try {
-    await new Promise((ok, fail) => {
-      const s = document.createElement('script');
-      s.src = 'engine/engine-worker.js';
-      s.onload = ok; s.onerror = () => fail(new Error('script'));
-      document.head.append(s);
-    });
+    // once only: a second copy would declare its constants again ("already been declared")
+    if (!window.ChessbotEngine) {
+      await new Promise((ok, fail) => {
+        const url = new URL('engine/engine-worker.js', document.baseURI).href;
+        const tag = [...document.querySelectorAll('script[src]')].find((t) => t.src === url) || document.createElement('script');
+        tag.addEventListener('load', ok, { once: true });
+        tag.addEventListener('error', () => fail(new Error('script')), { once: true });
+        if (!tag.src) { tag.src = 'engine/engine-worker.js'; document.head.append(tag); } else if (window.ChessbotEngine) ok();
+      });
+    }
     const engine = new window.ChessbotEngine();
     await engine.ready;
     state.engine = new CachedEngine(engine);

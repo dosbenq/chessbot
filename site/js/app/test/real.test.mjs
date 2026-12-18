@@ -26,8 +26,11 @@ after(async () => { await browser?.close(); server?.close(); });
 
 const GAMES4 = FIXTURE_GAMES.slice(0, 4);
 
-async function open({ stub = {}, query = '', width = 1280, height = 800 } = {}) {
+// cores: what navigator.hardwareConcurrency says, so how many engine workers the run uses (cores - 1, at most 4).
+// The default of 2 is one worker: the live-view tests below watch a run that is slow enough to be seen.
+async function open({ stub = {}, query = '', width = 1280, height = 800, cores = 2 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  await ctx.addInitScript((n) => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => n }), cores);
   const log = await stubNetwork(ctx, { games: GAMES4, ...stub });
   const page = await ctx.newPage();
   page.log = log;
