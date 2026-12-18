@@ -28,6 +28,11 @@ def core_binary(tmp_path_factory):
 
 def model_limits(time_ms: int, inc_ms: int, togo: int, overhead: int) -> tuple[int, int]:
     avail = max(0, min(max(time_ms, 0), MAX_MS) - min(max(overhead, 0), 1_000_000))
+    if togo <= 0 and min(max(inc_ms, 0), MAX_MS) == 0:  # sudden death: latency reserve, longer horizon
+        spend = avail - min(avail // 2, 3000)
+        soft = spend // 40
+        hard = min(3 * soft, spend // 5)
+        return min(soft, hard), hard
     moves = min(max(togo if togo > 0 else 25, 1), 100)
     soft = avail // moves + min(max(inc_ms, 0), MAX_MS) * 3 // 4
     hard = min(5 * soft, avail * 2 // 5)
@@ -72,6 +77,17 @@ def test_limits_shape(core_binary):
     assert hard < 400 and soft < hard
     assert limits(core_binary, "movetime", 500, "overhead", 30) == (470, 470)
     assert limits(core_binary, "movetime", 10, "overhead", 30) == (0, 0)
+
+
+def test_sudden_death_keeps_a_latency_reserve(core_binary):
+    # 3+0 at move ~45 with 19 s left (the game lost on time): spend well under a second per move,
+    # and with 2 s left keep at least 1 s back for the moves still to come.
+    soft, hard = limits(core_binary, "time", 19_000, "inc", 0, "overhead", 300)
+    assert soft <= 400 and hard <= 1200
+    soft, hard = limits(core_binary, "time", 2000, "inc", 0, "overhead", 300)
+    assert hard <= 200
+    # An increment or moves-to-go keeps the ordinary rule.
+    assert limits(core_binary, "time", 19_000, "inc", 2000, "overhead", 300)[0] > 1000
 
 
 def play(binary, commands, timeout=30):

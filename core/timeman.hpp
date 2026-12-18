@@ -38,6 +38,8 @@ std::uint64_t movetime_budget(std::int64_t movetime_ms, const Speed& speed);
 // ---- ClockSearch ("Lichess mode"): time limits instead of a node budget.
 
 constexpr int clock_moves_left = 25;  // horizon when the clock has no moves-to-go
+constexpr int sudden_death_moves_left = 40;          // horizon with no increment and no moves-to-go
+constexpr std::int64_t sudden_death_reserve_ms = 3000;  // latency reserve with no increment (at most half the clock)
 
 // soft_ms: do not start a new iteration once this much of the move has been used.
 // hard_ms: abort the running iteration at this point. Both count from the moment
