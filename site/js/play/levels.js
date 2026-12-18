@@ -5,20 +5,24 @@
 // limits on any machine (Stockfish's weaker levels also choose among near-best moves at random,
 // as its Skill Level is meant to).
 //
-// The rough strengths are approximate and are NOT chess.com, Lichess or FIDE ratings: Stockfish
-// calibrates UCI_Elo against its own test games, and the node limit makes a level a little weaker
-// again. The page says so wherever it shows a number.
+// Strengths are NOT shown as numbers: the ladder was measured only against itself (self-play, each
+// level against the one below, see the pull request for #300), which proves the order and nothing
+// about chess.com, Lichess or FIDE ratings. The page calls the levels "approximate". `rough` is a
+// guess used only to turn a link's `rating=` into the nearest level; it is never displayed.
 
-/** Level 1 to 3 use Skill Level (UCI_Elo cannot go below 1320); 4 to 7 use UCI_LimitStrength + UCI_Elo;
- *  the last is full strength. `nodes` is the search limit for one move. */
+/** Every limited level uses Stockfish's Skill Level (UCI_Elo turns into a Skill Level of about 1 at
+ *  1500 and is weaker than Skill 6, so it cannot be mixed with Skill Level in one ladder), and
+ *  Skill Level and nodes rise together. `nodes` is the search limit for one move. `pause` is a
+ *  display-only delay in ms before a reply shows, so a very fast level does not look instant; it is
+ *  never sent to the engine. */
 export const LEVELS = [
-  { id: 'beginner', name: 'Beginner', rough: 600, skill: 0, nodes: 10 },
-  { id: 'casual', name: 'Casual', rough: 900, skill: 3, nodes: 30 },
-  { id: 'improver', name: 'Improver', rough: 1200, skill: 6, nodes: 100 },
-  { id: 'club', name: 'Club', rough: 1500, elo: 1500, nodes: 3000 },
-  { id: 'strong-club', name: 'Strong club', rough: 1800, elo: 1800, nodes: 8000 },
-  { id: 'expert', name: 'Expert', rough: 2100, elo: 2100, nodes: 20000 },
-  { id: 'master', name: 'Master', rough: 2500, elo: 2500, nodes: 50000 },
+  { id: 'beginner', name: 'Beginner', rough: 600, skill: 0, nodes: 10, pause: 400 },
+  { id: 'casual', name: 'Casual', rough: 900, skill: 3, nodes: 30, pause: 250 },
+  { id: 'improver', name: 'Improver', rough: 1200, skill: 7, nodes: 200 },
+  { id: 'club', name: 'Club', rough: 1500, skill: 10, nodes: 700 },
+  { id: 'strong-club', name: 'Strong club', rough: 1800, skill: 13, nodes: 1500 },
+  { id: 'expert', name: 'Expert', rough: 2100, skill: 17, nodes: 5000 },
+  { id: 'master', name: 'Master', rough: 2500, skill: 20, nodes: 20000 },
   { id: 'maximum', name: 'Full strength', rough: 2900, nodes: 100000, full: true },
 ];
 
@@ -67,12 +71,7 @@ export function optionCommands(options) {
   return options.map(([name, value]) => `setoption name ${name} value ${value}`);
 }
 
-/** "about 1,500". */
-export function roughLabel(level) {
-  return `about ${level.rough.toLocaleString('en-US')}`;
-}
-
-/** One line for the picker: "Club, about 1,500". */
+/** One line for the picker: the level's number and name, "4. Club". No rating is claimed. */
 export function levelLabel(level) {
-  return `${level.name}, ${roughLabel(level)}`;
+  return `${LEVELS.indexOf(level) + 1}. ${level.name}`;
 }

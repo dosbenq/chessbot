@@ -99,7 +99,7 @@ function drawLevel() {
   }
   select.value = game.level.id;
   $('#level-note').textContent =
-    `Searches up to ${botNodes().toLocaleString('en-US')} positions a move. Strengths are approximate, not chess.com, Lichess or FIDE ratings.`;
+    `Up to ${botNodes().toLocaleString('en-US')} positions a move. Levels are approximate, not ratings.`;
 }
 
 $('#level').addEventListener('change', (e) => {
@@ -213,6 +213,7 @@ async function botTurn() {
   setMovable();
   paintStatus();
   const token = ++game.token;
+  const asked = performance.now();
   let result;
   try {
     result = await game.engine.analyse({ fen: params.fen, moves: game.uci.slice(), nodes: botNodes(), options: botOptions() });
@@ -222,6 +223,12 @@ async function botTurn() {
     return;
   }
   if (token !== game.token) return; // restarted or taken back meanwhile
+  // A very fast level waits a moment before its move shows. Display only: never sent to the engine.
+  const wait = (stockfish && game.level.pause ? game.level.pause : 0) - (performance.now() - asked);
+  if (wait > 0) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (token !== game.token) return;
+  }
   const mv = parseUci(result.bestmove);
   // Every move must pass the library's legality check. An illegal one is a loss, and is said.
   if (!mv || !board.move(mv.from, mv.to, mv.promotion)) {
@@ -407,11 +414,11 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------ the engine card
 
 function showEngineCard(kind, detail) {
-  const [name, command, verb] = stockfish ? ['Stockfish', FETCH_COMMAND, 'Fetch'] : ['The engine', BUILD_COMMAND, 'Build'];
+  const [name, command, verb] = stockfish ? ['Stockfish', FETCH_COMMAND, 'Fetch'] : ['the engine', BUILD_COMMAND, 'Build'];
   $('#engine-command').textContent = command;
   $('#engine-text').textContent = kind === 'missing'
     ? `Playing on needs ${name}, which runs in your browser as WebAssembly. ${stockfish ? 'It has not been fetched here yet' : 'It has not been built here yet'}, so the bot cannot answer. ${verb} it with:`
-    : `${name}'s files are here but did not start${detail ? ` (${detail})` : ''}. ${verb} them again with:`;
+    : `${name[0].toUpperCase()}${name.slice(1)}\u2019s files are here but did not start${detail ? ` (${detail})` : ''}. ${verb} them again with:`;
   $('#engine-card').hidden = false;
   $('#game-title').closest('.card').classList.add('is-quiet');
 }

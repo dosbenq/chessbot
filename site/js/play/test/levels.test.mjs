@@ -10,6 +10,11 @@ import { parseParams } from '../logic.js';
 
 test('levels climb: strength and node limit never go down, ids are unique, nodes are positive whole numbers', () => {
   assert.equal(LEVELS.length, 8);
+  for (let i = 1; i < LEVELS.length; i += 1) {
+    const skill = (l) => (l.full ? 20 : l.skill);
+    assert.ok(skill(LEVELS[i]) >= skill(LEVELS[i - 1]), `${LEVELS[i].id} skill`);
+  }
+  assert.ok(LEVELS.every((l) => l.elo == null), 'one mechanism: Skill Level, never UCI_Elo, in the ladder');
   assert.equal(new Set(LEVELS.map((l) => l.id)).size, LEVELS.length);
   for (let i = 1; i < LEVELS.length; i += 1) {
     assert.ok(LEVELS[i].rough > LEVELS[i - 1].rough, LEVELS[i].id);
@@ -22,9 +27,10 @@ test('levels climb: strength and node limit never go down, ids are unique, nodes
 test('level -> Stockfish options', () => {
   const by = (id) => Object.fromEntries(levelOptions(levelById(id)));
   assert.deepEqual(by('beginner'), { UCI_LimitStrength: false, 'Skill Level': 0 });
-  assert.deepEqual(by('improver'), { UCI_LimitStrength: false, 'Skill Level': 6 });
-  assert.deepEqual(by('club'), { 'Skill Level': 20, UCI_LimitStrength: true, UCI_Elo: 1500 });
-  assert.deepEqual(by('master'), { 'Skill Level': 20, UCI_LimitStrength: true, UCI_Elo: 2500 });
+  assert.deepEqual(by('improver'), { UCI_LimitStrength: false, 'Skill Level': 7 });
+  assert.deepEqual(by('club'), { UCI_LimitStrength: false, 'Skill Level': 10 });
+  assert.deepEqual(by('master'), { UCI_LimitStrength: false, 'Skill Level': 20 });
+  assert.deepEqual(Object.fromEntries(levelOptions({ elo: 1500 })), { 'Skill Level': 20, UCI_LimitStrength: true, UCI_Elo: 1500 });
   assert.deepEqual(by('maximum'), { UCI_LimitStrength: false, 'Skill Level': 20 });
   assert.deepEqual(levelOptions(levelById('maximum')), FULL_STRENGTH);
   for (const l of LEVELS) {
@@ -38,7 +44,7 @@ test('level -> Stockfish options', () => {
 });
 
 test('options become UCI setoption commands', () => {
-  assert.deepEqual(optionCommands(levelOptions(levelById('club'))), [
+  assert.deepEqual(optionCommands(levelOptions({ elo: 1500 })), [
     'setoption name Skill Level value 20',
     'setoption name UCI_LimitStrength value true',
     'setoption name UCI_Elo value 1500',
@@ -60,9 +66,9 @@ test('starting level: link level, then rating, then the last pick, then the defa
   assert.equal(levelForRating(-5), null);
 });
 
-test('labels say "about" and never claim a rating', () => {
-  assert.equal(levelLabel(levelById('club')), 'Club, about 1,500');
-  for (const l of LEVELS) assert.match(levelLabel(l), /about/);
+test('labels are the level number and name, and never a rating', () => {
+  assert.equal(levelLabel(levelById('club')), '4. Club');
+  for (const l of LEVELS) assert.doesNotMatch(levelLabel(l), /\d{3}/);
 });
 
 test('links: engine=chessbot is read, anything else is Stockfish; level is passed on', () => {

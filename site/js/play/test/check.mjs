@@ -63,8 +63,8 @@ if (haveEngine) {
     assert.equal(await text(page, '#goal-side'), "You're White.");
     assert.equal(await text(page, '#goal-text'), 'You were better here; keep the advantage.');
     assert.equal(await page.inputValue('#level'), 'club', 'rating 1500 picks Club');
-    assert.match(await text(page, '#level-note'), /3,000 positions a move/);
-    assert.match(await text(page, '#level-note'), /not chess\.com, Lichess or FIDE ratings/);
+    assert.match(await text(page, '#level-note'), /700 positions a move/);
+    assert.match(await text(page, '#level-note'), /approximate, not ratings/);
     assert.equal(await page.evaluate(() => window.play.params.engine), 'stockfish');
     assert.match(await text(page, 'footer'), /Stockfish/);
     assert.match(await text(page, '#chips'), /\+9\.0/);
@@ -117,7 +117,7 @@ if (haveEngine) {
     await play(page, 'a2', 'a3');
     await page.selectOption('#level', 'expert');
     assert.equal(await page.evaluate(() => localStorage.getItem('gf-play-level')), 'expert');
-    assert.match(await text(page, '#level-note'), /20,000 positions a move/);
+    assert.match(await text(page, '#level-note'), /5,000 positions a move/);
     await play(page, 'b2', 'b3');
     await page.click('#resign');
     await page.click('#confirm-yes');
@@ -127,10 +127,10 @@ if (haveEngine) {
     const goes = sent.filter((m) => m.startsWith('go '));
     assert.ok(goes.every((g) => /^go nodes \d+$/.test(g)), `only node limits: ${goes}`);
     assert.ok(!sent.some((m) => /movetime|wtime|btime|infinite/.test(m)), 'no clock anywhere');
-    assert.deepEqual(goes.slice(0, 2), ['go nodes 10', 'go nodes 20000']);
+    assert.deepEqual(goes.slice(0, 2), ['go nodes 10', 'go nodes 5000']);
     const opts = sent.filter((m) => m.startsWith('setoption name') && /Skill|UCI_/.test(m));
     assert.deepEqual(opts.slice(0, 2), ['setoption name UCI_LimitStrength value false', 'setoption name Skill Level value 0']);
-    assert.ok(opts.includes('setoption name UCI_Elo value 2100'));
+    assert.ok(opts.includes('setoption name Skill Level value 17'));
     // the score for the note: full strength, 100,000 positions
     assert.equal(goes.at(-1), 'go nodes 100000');
     assert.equal(opts.at(-1), 'setoption name Skill Level value 20');

@@ -306,8 +306,11 @@
   .icon-btn { width: var(--target-min); height: var(--target-min); }
   .goal-side { font-size: var(--text-xl); line-height: var(--leading-xl); }
   .goal-text { font-size: var(--text-md); line-height: var(--space-6); }
-  .level { max-width: none; }
+  /* Compact on a phone: the label beside the picker, and the one-line note kept for screen readers
+     only (the footer says the same), so the board stays near the top. */
+  .level { max-width: none; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-3); margin-top: var(--space-2); }
   .level-pick select { min-height: var(--control-height-lg); }
+  .level-note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .actions .btn, .note-actions .btn, .confirm .btn { height: var(--control-height-lg); }
   .note-actions .btn { flex: 1 1 auto; }
   .foot { padding: 0 var(--space-4) var(--space-8); }
