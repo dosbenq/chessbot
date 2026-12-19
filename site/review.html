@@ -65,19 +65,20 @@
 
 <main id="main" class="rv">
   <div class="rv-top">
-    <div class="rv-head">
-      <p class="t-overline rv-kicker" id="kicker">Game review</p>
-      <h1 class="rv-title">Game review</h1>
-      <p class="rv-note" id="source-note"></p>
-    </div>
+    <h1 class="rv-title">Game review</h1>
     <nav class="rv-gamenav" id="gamenav" aria-label="Games"></nav>
+    <div class="rv-card" id="card" hidden>
+      <div class="rv-match" id="match"></div>
+      <button type="button" class="rv-tool rv-info" id="info" data-icon="info" aria-label="About these games" data-tip="About these games" aria-expanded="false" aria-controls="source-note"></button>
+    </div>
+    <p class="rv-note" id="source-note" hidden></p>
   </div>
 
   <div class="rv-grid" id="grid">
     <section class="rv-stage" aria-label="Board">
       <div class="rv-player rv-player--top" id="p-top"></div>
       <div class="rv-boardrow">
-        <div class="rv-bar" id="bar" role="img" aria-label="Evaluation bar"><span class="rv-bar-fill" id="bar-fill"></span><span class="rv-bar-num t-mono" id="bar-num"></span></div>
+        <div class="rv-bar" id="bar" role="img" aria-label="Evaluation bar"><span class="rv-bar-fill" id="bar-fill"></span><span class="rv-bar-num" id="bar-num"></span></div>
         <div class="rv-boardwrap">
           <div class="rv-board" id="board"></div>
           <div class="rv-badges" id="badges" aria-hidden="true"></div>
@@ -85,27 +86,19 @@
       </div>
       <div class="rv-player rv-player--bottom" id="p-bottom"></div>
 
-      <div class="rv-transport" id="transport">
-        <button type="button" class="btn btn--ghost rv-icon" id="t-start" aria-label="Back to the start">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v12M15 4.5v11L8 10z"/></svg>
-        </button>
-        <button type="button" class="btn btn--ghost rv-icon" id="t-back" aria-label="Previous move">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
-        </button>
-        <button type="button" class="btn rv-play" id="t-play" aria-label="Play the game through">
-          <svg class="i-play" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 4.2v11.6a.6.6 0 0 0 .9.5l9-5.8a.6.6 0 0 0 0-1L7.4 3.7a.6.6 0 0 0-.9.5Z"/></svg>
-          <svg class="i-pause" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1"/><rect x="11.5" y="4" width="3.5" height="12" rx="1"/></svg>
-        </button>
-        <button type="button" class="btn btn--ghost rv-icon" id="t-fwd" aria-label="Next move">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>
-        </button>
-        <button type="button" class="btn btn--ghost rv-icon" id="t-end" aria-label="Forward to the end">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4v12M5 4.5v11L12 10z"/></svg>
-        </button>
-        <span class="rv-eval t-mono" id="eval" aria-live="off"></span>
-        <button type="button" class="btn btn--ghost rv-icon rv-flip" id="t-flip" aria-label="Flip the board">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v13M6 3.5 3 6.5M6 3.5l3 3M14 16.5v-13M14 16.5l-3-3M14 16.5l3-3"/></svg>
-        </button>
+      <div class="rv-transport" id="transport" role="toolbar" aria-label="Moves">
+        <span class="rv-eval" id="eval" aria-live="off"></span>
+        <span class="rv-steps">
+          <button type="button" class="rv-tool" id="t-start" data-icon="first" aria-label="First move" data-tip="First move · Home" aria-keyshortcuts="Home"></button>
+          <button type="button" class="rv-tool" id="t-back" data-icon="prev" aria-label="Previous move" data-tip="Previous · ←" aria-keyshortcuts="ArrowLeft"></button>
+          <button type="button" class="rv-tool rv-play" id="t-play" aria-label="Play the game through" data-tip="Play · Space" aria-keyshortcuts="Space"></button>
+          <button type="button" class="rv-tool" id="t-fwd" data-icon="next" aria-label="Next move" data-tip="Next · →" aria-keyshortcuts="ArrowRight"></button>
+          <button type="button" class="rv-tool" id="t-end" data-icon="last" aria-label="Last move" data-tip="Last move · End" aria-keyshortcuts="End"></button>
+        </span>
+        <span class="rv-more">
+          <button type="button" class="rv-tool" id="t-flip" data-icon="flip" aria-label="Flip the board" data-tip="Flip board"></button>
+          <button type="button" class="rv-tool" id="t-settings" data-icon="settings" aria-label="Board settings" data-tip="Settings" aria-haspopup="dialog"></button>
+        </span>
       </div>
     </section>
 
@@ -114,6 +107,8 @@
         <div class="rv-graph-art" id="graph-art"></div>
         <div class="rv-graph-dots" id="graph-dots"></div>
         <span class="rv-graph-now" id="graph-now"></span>
+        <span class="rv-graph-pt" id="graph-pt"></span>
+        <span class="rv-graph-tip" id="graph-tip" aria-hidden="true" hidden></span>
       </div>
 
       <section class="rv-side" id="side" tabindex="-1" aria-label="Review">

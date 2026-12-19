@@ -132,7 +132,7 @@ for (const theme of ['light', 'dark']) {
     await page.click(`#ml [data-ply="${blunder}"]`);
     const lines = await page.locator('.ml-var').count();
     await page.click('[data-act=follow]');
-    assert.equal(await page.locator('#ml [aria-current="true"]').getAttribute('class'), 'ml-v t-mono');
+    assert.equal(await page.locator('#ml [aria-current="true"]').getAttribute('class'), 'ml-v');
     assert.ok(await page.locator('.ml-var').count() >= lines, 'the follow-up is a side line');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');

@@ -26,10 +26,11 @@ const FIGURES = {
   excellent: '<path d="M5.4 10.6l3.1 3.1 6.1-6.7"/>',
   good: '<path d="M6.4 10.5l2.7 2.6 4.6-5.1" stroke-width="1.6"/>',
   book: '<path d="M10 6.4C8.6 5.2 6.6 4.8 4.8 5.2v8.2c1.8-.4 3.8 0 5.2 1.2 1.4-1.2 3.4-1.6 5.2-1.2V5.2c-1.8-.4-3.8 0-5.2 1.2zM10 6.4v8.2" stroke-width="1.5"/>',
-  inaccuracy: query(6.6, 0.82) + bang(13.8, 0.82),
+  // two figures share the disc: each is drawn smaller and the pair is spread so the hook of ? never meets the !
+  inaccuracy: query(7.2, 0.74) + bang(13.6, 0.74),
   mistake: query(10, 1),
   miss: '<path d="M6.6 6.6l6.8 6.8M13.4 6.6l-6.8 6.8"/>',
-  blunder: query(6.6, 0.82) + query(13.4, 0.82),
+  blunder: query(6.5, 0.74) + query(13.6, 0.74),
 };
 
 /** The inside of a badge's SVG: the disc and the figure. */

@@ -24,10 +24,11 @@ for (const theme of ['light', 'dark']) {
     const page = await ctx.newPage();
     const problems = [];
     page.on('pageerror', (e) => problems.push(e.message));
+    // after a pick in the panel some of the board is on the screen: the page scrolls only when none of it is (#339)
     const boardInView = async (what) => {
       await page.waitForTimeout(900); // the page scrolls smoothly
       const r = await page.evaluate(() => { const b = document.querySelector('#board').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: innerHeight }; });
-      assert.ok(r.top >= -1 && r.bottom <= r.h + 1, `the board is in view after ${what} (${device}): ${JSON.stringify(r)}`);
+      assert.ok(r.bottom > 0 && r.top < r.h, `the board is in view after ${what} (${device}): ${JSON.stringify(r)}`);
     };
     const shot = async (name) => { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); await page.screenshot({ path: join(OUT, `review-${name}-${theme}-${device}.png`), fullPage: true }); };
 

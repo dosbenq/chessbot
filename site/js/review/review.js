@@ -24,6 +24,8 @@ import {
 } from './tree.js';
 import { classifySide, explainSide, retryVerdict, RETRY } from './sideline.js';
 import { SideEvals, DeepestLines, bestFirst, fenKey } from './sideengine.js';
+import { icon, listBadge, shouldReveal, resultMark } from './ui.js';
+import { openSettings } from '../settings/settings.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -52,7 +54,6 @@ $('#source-note').textContent = sourceNote(read, {
   what: 'the games on this page',
   sampleNote: 'Sample games: the players, ratings and dates are made up.',
 });
-$('#source-note').title = $('#source-note').textContent; // cut to one line beside the board
 
 if (!game) {
   $('#grid').hidden = true;
@@ -105,24 +106,44 @@ let timer = 0;
 const cur = () => node(state.at);
 const onMain = () => cur().main;
 
-$('#kicker').innerHTML = `Game review · <span class="rv-names"><span class="t-mono">${esc(game.white.name)}</span> v <span class="t-mono">${esc(game.black.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}`;
+// ---- the header card: both players with their accuracy, the result and the opening, on one line
+
+$('#card').hidden = false;
+$('#source-note').textContent = [game.date, $('#source-note').textContent].filter(Boolean).join(' · ');
+$('#info').addEventListener('click', () => {
+  const note = $('#source-note');
+  note.hidden = !note.hidden;
+  $('#info').setAttribute('aria-expanded', String(!note.hidden));
+});
+
+function drawMatch() {
+  const side = (c) => {
+    const acc = state.review?.accuracy[c];
+    const known = acc !== null && acc !== undefined;
+    const rating = names[c].rating ? ` (${names[c].rating})` : '';
+    return `<span class="rv-pl rv-pl--${c}" title="${esc(names[c].name)}${rating}"><span class="rv-disc rv-disc--${c}" aria-hidden="true"></span><span class="rv-pl-name">${esc(names[c].name)}</span><span class="rv-pacc rv-pacc--${c}${known ? '' : ' is-wait'}" aria-label="${known ? `accuracy ${acc.toFixed(1)}` : 'accuracy not known yet'}">${known ? acc.toFixed(1) : ''}</span></span>`;
+  };
+  const res = resultMark(game.result);
+  const open = state.review?.opening;
+  $('#match').innerHTML = `${side('white')}<span class="rv-res"${res ? '' : ' aria-hidden="true"'}>${res || 'v'}</span>${side('black')}${open ? `<span class="rv-open" title="${esc(open.name)} (${esc(open.eco)})">${esc(open.name)}</span>` : ''}`;
+}
 
 // ---- between games: previous, next and back to the list (plain links, so Back and Forward work)
 
 const where = neighbours(games, game.id);
 const looks = location.search;
-const CHEVRON = { prev: 'M12.5 4.5 7 10l5.5 5.5', next: 'M7.5 4.5 13 10l-5.5 5.5' };
 function stepHtml(g, dir, key) {
   const label = dir === 'prev' ? 'Previous' : 'Next';
-  const icon = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CHEVRON[dir]}"/></svg>`;
-  const inner = dir === 'prev' ? `${icon}<span>${label}</span>` : `<span>${label}</span>${icon}`;
-  if (!g) return `<span class="btn btn--ghost rv-gn-step" aria-disabled="true">${inner}</span>`;
-  return `<a class="btn btn--ghost rv-gn-step" href="${esc(reviewHref(g.id, looks))}" rel="${dir}" title="${label} game, v ${esc(listRow(g).opponent)} (${key})" aria-keyshortcuts="${key}">${inner}</a>`;
+  const inner = dir === 'prev' ? `${icon('prev')}<span>${label}</span>` : `<span>${label}</span>${icon('next')}`;
+  const cls = `btn btn--ghost rv-gn rv-gn--${dir}`;
+  if (!g) return `<span class="${cls}" aria-disabled="true">${inner}</span>`;
+  return `<a class="${cls}" href="${esc(reviewHref(g.id, looks))}" rel="${dir}" aria-label="${label} game, v ${esc(listRow(g).opponent)}" data-tip="${label} game · ${key}" aria-keyshortcuts="${key}">${inner}</a>`;
 }
 function drawGameNav() {
-  $('#gamenav').innerHTML = `<a class="btn btn--ghost rv-gn-back" href="${esc(reviewHref(null, looks))}">All games</a>
-    <span class="rv-gn-pos" role="status"><b class="t-mono">Game ${where.index + 1} of ${where.total}</b><span class="t-subtle"> · v ${esc(listRow(game).opponent)}</span></span>
-    <span class="rv-gn-steps">${stepHtml(where.prev, 'prev', '[')}${stepHtml(where.next, 'next', ']')}</span>`;
+  $('#gamenav').innerHTML = `${stepHtml(where.prev, 'prev', '[')}
+    <a class="btn btn--ghost rv-gn rv-gn--all" href="${esc(reviewHref(null, looks))}" data-tip="All games">${icon('list')}<span>All games</span></a>
+    <span class="rv-gn-pos" role="status" aria-label="Game ${where.index + 1} of ${where.total}">${where.index + 1} / ${where.total}</span>
+    ${stepHtml(where.next, 'next', ']')}`;
 }
 drawGameNav();
 const gotoGame = (g) => { if (g) location.assign(reviewHref(g.id, looks)); };
@@ -292,7 +313,7 @@ function drawEval() {
   // while a move is being looked for, the number would give the answer away
   const asking = !!state.retry && state.at === state.retry.from;
   num.textContent = asking ? '' : v.text;
-  num.className = `rv-bar-num t-mono at-${v.side} on-${v.ahead}`;
+  num.className = `rv-bar-num at-${v.side} on-${v.ahead}`;
   $('#eval').textContent = asking ? '' : v.text;
   el.setAttribute('aria-label', asking ? 'Evaluation bar' : `Evaluation ${v.text}, ${v.spoken}, white's chances ${pct(win)}`);
 }
@@ -302,8 +323,7 @@ function drawStrips() {
   const bottom = orientation;
   for (const [el, side] of [[$('#p-top'), top], [$('#p-bottom'), bottom]]) {
     const who = names[side];
-    const acc = state.review?.accuracy[side];
-    el.innerHTML = `<span class="rv-disc rv-disc--${side}" aria-hidden="true"></span><span class="rv-player-name t-mono">${esc(who.name)}</span>${who.rating ? `<span class="rv-player-rating t-mono">${who.rating}</span>` : ''}${acc !== null && acc !== undefined ? `<span class="rv-player-acc">Accuracy <b class="t-mono">${acc.toFixed(1)}</b></span>` : ''}`;
+    el.innerHTML = `<span class="rv-disc rv-disc--${side}" aria-hidden="true"></span><span class="rv-player-name">${esc(who.name)}</span>${who.rating ? `<span class="rv-player-rating">${who.rating}</span>` : ''}`;
   }
 }
 
@@ -314,44 +334,71 @@ function drawGraph() {
   if (!state.review) { $('#graph-art').innerHTML = ''; $('#graph-dots').innerHTML = ''; graphEl.hidden = true; return; }
   graphEl.hidden = false;
   $('#graph-art').innerHTML = graphSvg(state.review.whiteWin);
-  $('#graph-dots').innerHTML = state.review.moves.filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%" title="${esc(moveLabel(m.ply))}: ${className(m.class)}"></span>`).join('');
+  $('#graph-dots').innerHTML = state.review.moves.filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%"></span>`).join('');
   drawNow();
 }
 
 function drawNow() {
   const k = state.cursor;
   $('#graph-now').style.left = `${(k / N) * 100}%`;
+  const pt = $('#graph-pt');
+  const w = state.review?.whiteWin[k];
+  pt.hidden = w === undefined;
+  if (w !== undefined) { pt.style.left = `${(k / N) * 100}%`; pt.style.top = `${100 - w}%`; }
   graphEl.classList.toggle('is-side', !onMain());
   graphEl.setAttribute('aria-valuenow', String(k));
   graphEl.setAttribute('aria-valuemax', String(N));
   graphEl.setAttribute('aria-valuetext', k ? `${moveLabel(k)}${classOf(k) ? `, ${className(classOf(k).class).toLowerCase()}` : ''}` : 'Start position');
 }
 
+/** The move under the pointer, as a small label over the graph: "23. Qxf7 · +1.2 · Blunder". */
+function graphTip(k) {
+  const tip = $('#graph-tip');
+  if (k === null || !state.review) { tip.hidden = true; return; }
+  const p = state.positions?.[k];
+  const score = p ? barView(whiteOf(p, steps[k].fen), 'white').text : '';
+  const m = classOf(k);
+  const cls = m && GRAPH_DOTS.has(m.class) ? `<span class="is-${m.class}">${className(m.class)}</span>` : '';
+  tip.innerHTML = [k ? `<b>${esc(moveLabel(k))}</b>` : '<b>Start</b>', score && esc(score), cls].filter(Boolean).join('<span class="rv-graph-sep" aria-hidden="true">·</span>');
+  tip.hidden = false;
+  tip.style.left = `${(k / N) * 100}%`;
+  tip.classList.toggle('is-left', k / N > 0.7);
+  tip.classList.toggle('is-right', k / N < 0.3);
+}
+
 let scrubbing = false;
-const scrubTo = (e) => {
-  const r = graphEl.getBoundingClientRect();
-  go(plyAt(e.clientX - r.left, r.width, N), { animate: false });
-};
+const plyOf = (e) => { const r = graphEl.getBoundingClientRect(); return plyAt(e.clientX - r.left, r.width, N); };
 graphEl.addEventListener('pointerdown', (e) => {
   if (!state.review || e.button > 0) return;
   scrubbing = true;
   graphEl.setPointerCapture(e.pointerId);
   pause();
   openMoves();
-  scrubTo(e);
+  go(plyOf(e), { animate: false });
+  graphTip(state.cursor);
 });
-graphEl.addEventListener('pointermove', (e) => { if (scrubbing) scrubTo(e); });
-const endScrub = () => { scrubbing = false; };
+graphEl.addEventListener('pointermove', (e) => {
+  if (!state.review) return;
+  const k = plyOf(e);
+  if (scrubbing && k !== state.cursor) go(k, { animate: false });
+  if (scrubbing || e.pointerType === 'mouse') graphTip(k);
+});
+const endScrub = (e) => { scrubbing = false; if (e.pointerType !== 'mouse') graphTip(null); };
 graphEl.addEventListener('pointerup', endScrub);
 graphEl.addEventListener('pointercancel', endScrub);
+graphEl.addEventListener('pointerleave', () => { if (!scrubbing) graphTip(null); });
 
 // ---------------------------------------------------------------- moving about
 
-/** On a narrow screen the board sits above the panel: after a pick there, bring it into view so the arrow can be seen. */
+/**
+ * On a narrow screen the board sits above the panel: after a pick there (a turning point, a move in the list, the
+ * follow-up), bring the board back when none of it is on the screen. Never on a wide screen, never for a board that
+ * is partly in view, never for a move made on the board (#339: the page used to jump on most moves).
+ */
 function revealBoard() {
   const el = $('#board');
   const r = el.getBoundingClientRect();
-  if (r.top >= 0 && r.bottom <= innerHeight) return;
+  if (!shouldReveal({ top: r.top, bottom: r.bottom, height: innerHeight, width: innerWidth })) return;
   el.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' });
 }
 
@@ -418,8 +465,13 @@ function play() {
 function syncPlay() {
   const b = $('#t-play');
   b.classList.toggle('is-playing', state.playing);
+  b.innerHTML = icon(state.playing ? 'pause' : 'play');
   b.setAttribute('aria-label', state.playing ? 'Pause' : 'Play the game through');
+  b.dataset.tip = state.playing ? 'Pause · Space' : 'Play · Space';
 }
+for (const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon));
+syncPlay();
+$('#t-settings').addEventListener('click', openSettings);
 
 const back = () => { pause(); const p = cur().parent; if (p) goNode(p); };
 const forward = () => { pause(); const n = nextOf(tree, state.at); if (n) goNode(n); };
@@ -533,23 +585,16 @@ function summaryHtml() {
   }
   const r = state.review;
   const open = r.opening;
-  const sideBox = (side) => {
-    const a = r.accuracy[side];
-    return `<div class="sm-side"><span class="sm-side-name"><span class="rv-disc rv-disc--${side}" aria-hidden="true"></span><span class="t-mono">${esc(names[side].name)}</span></span>
-      <span class="sm-num t-mono">${a === null ? '-' : a.toFixed(1)}</span>
-      <span class="sm-meter" aria-hidden="true"><span style="width:${a ?? 0}%"></span></span></div>`;
-  };
   const order = orientation === 'white' ? ['white', 'black'] : ['black', 'white'];
   const rows = CLASSES.map((c) => `<tr><td><span class="sm-cls">${badge(c.id, { label: false })}<span>${c.label}</span></span></td>${order.map((s) => {
     const n = r.counts[s][c.id];
-    return `<td class="${n ? `is-${c.id}` : 'is-zero'}"><b class="t-mono">${n}</b></td>`;
+    return `<td class="${n ? `is-${c.id}` : 'is-zero'}"><b>${n}</b></td>`;
   }).join('')}</tr>`).join('');
   const turning = r.turning.length ? r.turning.map((m) => tpHtml(m)).join('') : '<p class="rv-text">No moment decided this game: both sides stayed close to the engine\'s choices.</p>';
   return `
-    <div class="sm-open"><span class="rv-h3">Opening</span>${open ? `<b>${esc(open.name)}</b><span class="sm-eco t-mono">${esc(open.eco)}</span>` : '<span class="rv-text">Not in the opening table.</span>'}</div>
-    <div class="sm-acc">${order.map(sideBox).join('')}</div>
-    <div class="rv-actions"><button type="button" class="btn btn--primary" data-act="start">Start review</button><button type="button" class="btn btn--ghost" data-act="watch">Watch it play</button></div>
-    <table class="sm-table"><thead><tr><th scope="col">Moves</th>${order.map((s) => `<th scope="col">${s === 'white' ? 'White' : 'Black'}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+    ${open ? `<p class="sm-open"><b>${esc(open.name)}</b> <span class="sm-eco">${esc(open.eco)}</span></p>` : ''}
+    <div class="rv-actions"><button type="button" class="btn btn--primary" data-act="start">Start review</button><button type="button" class="btn btn--ghost" data-act="watch">${icon('play')}Watch</button></div>
+    <table class="sm-table"><thead><tr><th scope="col"><span class="sr-only">Move class</span></th>${order.map((s) => `<th scope="col"><span class="sm-who"><span class="rv-disc rv-disc--${s}" aria-hidden="true"></span><span class="sr-only">${s === 'white' ? 'White' : 'Black'}</span></span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
     <div class="tp-wrap"><h3 class="rv-h3">Turning points</h3><div class="tp-list">${turning}</div></div>`;
 }
 
@@ -569,10 +614,8 @@ function tpHtml(m) {
   const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : '';
   return `<button type="button" class="tp is-${m.class}" data-ply="${m.ply}" aria-label="Go to ${esc(moveLabel(m.ply))}, ${className(m.class).toLowerCase()}">
     ${miniBoard(m.fenAfter, { orientation, marks: [m.uci.slice(0, 2), m.uci.slice(2, 4)], badge: { square: m.uci.slice(2, 4), html: badge(m.class, { label: false }) } })}
-    <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="t-mono">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span></span>
-      ${bad && m.bestSan ? `<span class="tp-line">Best was <b class="t-mono">${esc(m.bestSan)}</b>.</span>` : ''}
-      <span class="tp-line">${esc(reason || chance)}</span>
-      ${reason && chance ? `<span class="tp-line">${esc(chance)}</span>` : ''}</span></button>`;
+    <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="tp-move">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span>${bad && m.bestSan ? `<span class="tp-best">Best <b>${esc(m.bestSan)}</b></span>` : ''}</span>
+      <span class="tp-line">${esc(reason || chance)}</span></span></button>`;
 }
 
 function drawSummary() {
@@ -603,7 +646,7 @@ function mainCommentaryHtml() {
   }
   const m = classOf(k);
   const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
-  if (!m) return `<div class="cm-head"><span class="cm-title"><b class="t-mono">${esc(moveLabel(k))}</b><span>Not classified yet.</span></span></div>`;
+  if (!m) return `<div class="cm-head"><span class="cm-title"><b>${esc(moveLabel(k))}</b><span>Not classified yet.</span></span></div>`;
   const ex = explain(k);
   const lines = [];
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
@@ -619,18 +662,18 @@ function mainCommentaryHtml() {
     else if (!ex.better && ex.reply) lines.push(`<p>${esc(ex.reply)}</p>`);
     lines.push(`<p>${esc(chance)}</p>`);
   }
-  if (HAS_BETTER.has(m.class) && m.bestSan) lines.push(`<p>Best was <b class="t-mono">${esc(m.bestSan)}</b>.${ex.better ? ` ${esc(ex.better.replace(`${m.bestSan} `, '').replace(/^./, (c) => c.toUpperCase()))}` : ''}</p>`);
+  if (HAS_BETTER.has(m.class) && m.bestSan) lines.push(`<p>Best was <b>${esc(m.bestSan)}</b>.${ex.better ? ` ${esc(ex.better.replace(`${m.bestSan} `, '').replace(/^./, (c) => c.toUpperCase()))}` : ''}</p>`);
   const canShow = HAS_BETTER.has(m.class) && m.best;
   const canRetry = RETRY.has(m.class);
   const stateText = state.bestShown || state.playedShown ? `Showing the position before ${moveLabel(k)}.` : '';
   const buttons = [];
   if (canRetry) buttons.push('<button type="button" class="btn btn--primary" data-act="retry">Retry</button>');
   if (canShow) {
-    buttons.push(`<button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd class="t-mono">B</kbd></button>`);
+    buttons.push(`<button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd>B</kbd></button>`);
     buttons.push('<button type="button" class="btn btn--ghost" data-act="follow">Show the follow-up</button>');
     buttons.push(`<button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Show the move played</button>`);
   }
-  return `<div class="cm-head is-${m.class}">${badge(m.class)}<span class="cm-title"><b class="t-mono">${esc(moveLabel(k))}</b><span>is <span class="is-tone">${tone}</span></span></span></div>
+  return `<div class="cm-head is-${m.class}">${badge(m.class)}<span class="cm-title"><b>${esc(moveLabel(k))}</b><span>is <span class="is-tone">${tone}</span></span></span></div>
     <div class="cm-lines">${lines.join('')}</div>
     ${buttons.length ? `<div class="cm-show">${buttons.join('')}</div>` : ''}${stateText ? `<p class="cm-state" role="status">${esc(stateText)}</p>` : ''}`;
 }
@@ -644,7 +687,7 @@ function retryAskHtml() {
   const r = state.retry;
   const m = classOf(r.ply);
   const mover = r.ply % 2 ? 'White' : 'Black';
-  return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span class="t-mono">${esc(moveLabel(r.ply).replace('. ', '.'))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
+  return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span>${esc(moveLabel(r.ply).replace('. ', '.'))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
     <div class="cm-lines"><p>Move a piece on the board. Every try stays in the move list as a side line.</p></div>
     <div class="cm-show"><button type="button" class="btn" data-act="retry-best">Show the best move</button><button type="button" class="btn btn--ghost" data-act="retry-stop">Stop</button></div>`;
 }
@@ -659,18 +702,18 @@ function sideCommentaryHtml() {
   const tried = state.retry && state.retry.tries.has(id);
   const label = esc(nodeLabel(id));
   let head;
-  if (tried && verdict === 'found') head = `<div class="cm-head is-found"><span class="cm-mark is-found">${TICK}</span><span class="cm-title"><b class="t-mono">${label}</b><span>Found it${mark ? `: <span class="is-tone">${TONE[mark.class]}</span>` : ''}.</span></span></div>`;
-  else if (tried && verdict === 'wrong') head = `<div class="cm-head is-wrong"><span class="cm-mark is-wrong">${CROSS}</span><span class="cm-title"><b class="t-mono">${label}</b><span>${n.main ? 'This is the move that was played.' : `Not better${mark ? `: <span class="is-tone is-${mark.class}">${TONE[mark.class]}</span>` : ''}.`}</span></span></div>`;
-  else if (mark) head = `<div class="cm-head is-${mark.class}">${badge(mark.class)}<span class="cm-title"><b class="t-mono">${label}</b><span>is <span class="is-tone">${TONE[mark.class]}</span></span></span></div>`;
+  if (tried && verdict === 'found') head = `<div class="cm-head is-found"><span class="cm-mark is-found">${TICK}</span><span class="cm-title"><b>${label}</b><span>Found it${mark ? `: <span class="is-tone">${TONE[mark.class]}</span>` : ''}.</span></span></div>`;
+  else if (tried && verdict === 'wrong') head = `<div class="cm-head is-wrong"><span class="cm-mark is-wrong">${CROSS}</span><span class="cm-title"><b>${label}</b><span>${n.main ? 'This is the move that was played.' : `Not better${mark ? `: <span class="is-tone is-${mark.class}">${TONE[mark.class]}</span>` : ''}.`}</span></span></div>`;
+  else if (mark) head = `<div class="cm-head is-${mark.class}">${badge(mark.class)}<span class="cm-title"><b>${label}</b><span>is <span class="is-tone">${TONE[mark.class]}</span></span></span></div>`;
   else {
     const why = sideEvals.failed ? 'The engine is not here, so this move is not marked.' : 'Checking the move…';
-    head = `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b class="t-mono">${label}</b><span>${why}</span></span></div>`;
+    head = `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${label}</b><span>${why}</span></span></div>`;
   }
   const lines = [];
   if (mark) {
     // a bad move: what it allows, then the better move; a good one: the better move, then what that does
     const reason = explainSide({ fen: parent.fen, uci: n.uci, before: evalOf(n.parent), after: evalOf(id), mark });
-    const best = mark.bestSan && mark.class !== 'best' ? `<p>Best was <b class="t-mono">${esc(mark.bestSan)}</b>.</p>` : '';
+    const best = mark.bestSan && mark.class !== 'best' ? `<p>Best was <b>${esc(mark.bestSan)}</b>.</p>` : '';
     const bad = ['inaccuracy', 'mistake', 'blunder'].includes(mark.class);
     if (best && !bad) lines.push(best);
     const lost = Math.round(mark.loss * 100);
@@ -681,7 +724,7 @@ function sideCommentaryHtml() {
   const buttons = [];
   if (tried && verdict === 'wrong') buttons.push('<button type="button" class="btn btn--primary" data-act="retry-again">Try again</button>');
   if (mark?.bestSan && mark.class !== 'best') buttons.push('<button type="button" class="btn" data-act="follow">Show the follow-up</button>');
-  buttons.push(`<button type="button" class="btn btn--ghost" data-act="back-game">Back to game <kbd class="t-mono">Esc</kbd></button>`);
+  buttons.push(`<button type="button" class="btn btn--ghost" data-act="back-game">Back to game <kbd>Esc</kbd></button>`);
   return `${head}${lines.length ? `<div class="cm-lines">${lines.join('')}</div>` : ''}<div class="cm-show">${buttons.join('')}</div>`;
 }
 
@@ -709,7 +752,7 @@ function drawLines() {
   else head.textContent = 'Searching';
   if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
   if (!lines) {
-    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: n.main ? MULTIPV : 3 }, () => '<li class="el-row is-wait"><span class="el-ev t-mono">…</span><span class="el-moves"></span></li>').join('');
+    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: n.main ? MULTIPV : 3 }, () => '<li class="el-row is-wait"><span class="el-ev">…</span><span class="el-moves"></span></li>').join('');
     return;
   }
   if (!lines.length) { list.innerHTML = `<li class="el-row is-note">${evalOf(state.at)?.terminal === 'checkmate' ? 'Checkmate.' : 'The game is over here.'}</li>`; return; }
@@ -718,7 +761,7 @@ function drawLines() {
   list.innerHTML = lines.map((l, i) => {
     const nums = numberLine(n.fen, l.steps);
     const ahead = barView(l.score, orientation).ahead;
-    return `<li class="el-row"><span class="el-ev t-mono on-${ahead}">${esc(l.text)}</span><span class="el-moves">${nums.map((m, j) => `<button type="button" class="el-mv t-mono" data-row="${i}-${j}" aria-label="Play the line up to ${esc(m.label)}">${esc(m.label)}</button>`).join('')}</span></li>`;
+    return `<li class="el-row"><span class="el-ev on-${ahead}">${esc(l.text)}</span><span class="el-moves">${nums.map((m, j) => `<button type="button" class="el-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(m.label)}">${esc(m.label)}</button>`).join('')}</span></li>`;
   }).join('');
   if (focused) list.querySelector(`[data-row="${focused}"]`)?.focus({ preventScroll: true });
 }
@@ -742,7 +785,7 @@ function mainCell(id) {
   if (!id) return '<span class="ml-empty"></span>';
   const ply = node(id).ply;
   const m = classOf(ply);
-  return `<button type="button" class="ml-m t-mono" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}">${m ? badge(m.class, { label: false }) : '<span class="ml-none"></span>'}${esc(steps[ply].san)}</button>`;
+  return `<button type="button" class="ml-m" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}"><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
 }
 
 function sideHtml(line) {
@@ -750,8 +793,8 @@ function sideHtml(line) {
     if (it.kind === 'line') return sideHtml(it.line);
     const mark = sideMark(it.id);
     const verdict = state.retry?.tries.get(it.id);
-    const icon = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark ? badge(mark.class, { label: false }) : '';
-    return `<button type="button" class="ml-v t-mono" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line">${icon}${esc(it.text)}</button>`;
+    const sign = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark && listBadge(mark.class) ? badge(mark.class, { label: false }) : '';
+    return `<button type="button" class="ml-v" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line">${esc(it.text)}${sign}</button>`;
   });
   const del = `<button type="button" class="ml-x" data-del="${line.start}" aria-label="Delete the side line from ${esc(nodeLabel(line.start))}" title="Delete this line"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>`;
   // the closing parenthesis is kept with the last move (and a sub-line's x), so a wrap never leaves it alone
@@ -766,7 +809,7 @@ function sideHtml(line) {
 }
 
 function listHtml() {
-  return layoutList(tree).map((r) => `<span class="ml-n t-mono">${r.n}.</span>${mainCell(r.white)}${mainCell(r.black)}${r.lines.map(sideHtml).join('')}`).join('');
+  return layoutList(tree).map((r) => `<span class="ml-n">${r.n}.</span>${mainCell(r.white)}${mainCell(r.black)}${r.lines.map(sideHtml).join('')}`).join('');
 }
 
 function drawCommentary() {
@@ -780,7 +823,8 @@ function drawMoves() {
     host.innerHTML = `<div class="el" id="el" aria-label="Engine lines"><div class="el-head"><span class="rv-h3">Engine</span><span class="el-depth t-mono"></span></div><ul class="el-list" role="list"></ul></div>
       <div class="cm" id="cm" aria-live="polite"></div>
       <div class="ml" id="ml" role="group" aria-label="Moves"></div>
-      <p class="cm-keys">Move a piece to try your own line. Arrow keys step through the line on the board, <kbd class="t-mono">Esc</kbd> goes back to the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move, <kbd class="t-mono">[</kbd> and <kbd class="t-mono">]</kbd> switch games.</p>`;
+      <div class="cm-keys"><button type="button" class="rv-tool rv-keys-btn" aria-expanded="false" aria-controls="keys" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts">${icon('keyboard')}</button>
+        <dl class="rv-keys" id="keys" hidden><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step</dd><dt><kbd>Space</kbd></dt><dd>Play, pause</dd><dt><kbd>B</kbd></dt><dd>Better move</dd><dt><kbd>Esc</kbd></dt><dd>Back to the game</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Other games</dd></dl></div>`;
     moveSkeleton = true;
     $('#ml').innerHTML = listHtml();
     $('#ml').addEventListener('click', (e) => {
@@ -795,6 +839,8 @@ function drawMoves() {
       revealBoard();
     });
     host.addEventListener('click', (e) => {
+      const keys = e.target.closest('.rv-keys-btn');
+      if (keys) { const dl = $('#keys'); dl.hidden = !dl.hidden; keys.setAttribute('aria-expanded', String(!dl.hidden)); return; }
       const show = e.target.closest('[data-show]');
       if (show) { toggle(show.dataset.show); return; }
       const mv = e.target.closest('.el-mv');
@@ -880,6 +926,7 @@ function finish(positions, engineName) {
   state.engineName = engineName;
   state.review = classifyGame({ moves, positions });
   explainCache.clear();
+  drawMatch();
   for (let k = 0; k <= N; k += 1) sideEvals.seed(steps[k].fen, positions[k]);
   for (const n of tree.nodes.values()) if (!n.main) wantMarks(n.id);
   $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Side lines are marked at the same limit. Kept in this browser.`;
@@ -891,6 +938,7 @@ function finish(positions, engineName) {
 }
 
 async function start() {
+  drawMatch();
   drawStrips();
   drawSummary();
   const cached = readCache(game.id, moves);
