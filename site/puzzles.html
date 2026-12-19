@@ -20,6 +20,9 @@
       n=3                  start at the third puzzle of the list
       data=puzzles         read the real files built by scripts/build_puzzles.py
                            from data/puzzles/ instead of the sample
+      tab=themes           open the Themes tab (a grid of ideas such as fork or back-rank mate)
+      theme=fork           open one Lichess theme directly (any id of the grid); the values
+                           light and dark still set the colour theme, as on the other pages
       theme=light|dark, motion=full|reduce, board=stone|tide
 
   The answers are in the data: the engine is not used to check a move. Once you
@@ -55,7 +58,10 @@
     var root = document.documentElement;
     ["theme", "board", "motion"].forEach(function (k) {
       var v = q.get(k);
+      if (k === "theme" && v !== "light" && v !== "dark") v = null;
       try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      // On this page "theme" can also name a puzzle theme (theme=fork): only these two are a colour theme.
+      if (k === "theme" && v !== "light" && v !== "dark" && v !== "system") v = null;
       if (v) root.setAttribute("data-" + k, v);
     });
   })();
@@ -75,13 +81,17 @@
 <main class="pz" id="main">
 
   <section class="pz-intro" aria-labelledby="pz-title">
-    <p class="t-overline kicker">Practice · <a class="pz-back" href="report.html">your gap report</a></p>
+    <p class="t-overline kicker" id="pz-kicker">Practice · <a class="pz-back" href="report.html">your gap report</a></p>
     <h1 id="pz-title" class="pz-title">Practice your gaps</h1>
     <p class="t-lead pz-lead" id="pz-lead"></p>
+    <div class="seg pz-tabs" id="tabs" role="group" aria-label="Kind of practice">
+      <button type="button" data-tab="gaps" aria-pressed="true">Your gaps</button>
+      <button type="button" data-tab="themes" aria-pressed="false">Themes</button>
+    </div>
   </section>
 
-  <div class="pz-pick">
-    <div class="pz-pick-block">
+  <div class="pz-pick" id="pick">
+    <div class="pz-pick-block" id="blk-source">
       <p class="t-overline" id="lbl-source">Positions from</p>
       <div class="seg" id="pick-source" role="group" aria-labelledby="lbl-source">
         <button type="button" data-source="own" aria-pressed="false">Your games</button>
@@ -97,11 +107,22 @@
       </div>
       <p class="pz-band-note t-caption" id="band-note"></p>
     </div>
-    <div class="pz-pick-block">
+    <div class="pz-pick-block" id="blk-gap">
       <p class="t-overline" id="lbl-gap">Gap</p>
       <div id="pick-gap" role="group" aria-labelledby="lbl-gap"></div>
     </div>
   </div>
+
+  <!-- The Themes tab: a grid of ideas, each with a small position, the move that works and a count. -->
+  <section class="pz-themes" id="themes" aria-labelledby="pz-title" hidden>
+    <div class="pz-level" id="level" hidden>
+      <p class="t-overline" id="lbl-level">Your level</p>
+      <div class="seg" id="level-seg" role="group" aria-labelledby="lbl-level"></div>
+      <p class="pz-level-note t-caption" id="level-note"></p>
+    </div>
+    <p class="pz-level-known t-caption" id="level-known" hidden></p>
+    <div class="pz-grid-groups" id="theme-grid"></div>
+  </section>
 
   <section class="pz-stage" id="stage" aria-label="Puzzle" hidden>
     <div class="pz-board-col">
