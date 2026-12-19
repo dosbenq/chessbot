@@ -68,6 +68,7 @@ for (const [name, pg] of Object.entries(PAGES)) {
       if (only.length && !only.some((o) => file.includes(o))) continue;
       const ctx = await browser.newContext({ ...opts, deviceScaleFactor: 1, colorScheme: theme });
       if (pg.stub) await stubNetwork(ctx, {});
+      else await ctx.route(/chess\.com|lichess\.org/, (route) => route.abort());
       if (pg.results) await ctx.addInitScript((s) => { try { localStorage.setItem('gapfinder.results.v1', s); } catch {} }, results);
       const page = await ctx.newPage();
       const problems = [];

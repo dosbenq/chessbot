@@ -23,6 +23,10 @@
   padding: 0 var(--space-10);
 }
 
+/* On a board page (.page-wide, board.css) the header spans the same width as the page and
+   shares its side margin, so the brand lines up with the content under it. */
+.page-wide .top-in { padding-left: var(--gutter); padding-right: var(--gutter); }
+
 .brand {
   display: inline-flex;
   align-items: center;

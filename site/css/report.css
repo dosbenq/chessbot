@@ -462,6 +462,12 @@
     border-radius: var(--radius-md);
   }
   .pos { scroll-snap-align: start; }
+
+  /* The gap's own example board reaches nearly to the screen's edges. */
+  .example .pos-board {
+    margin: 0 calc(var(--space-2) - var(--space-5));
+    width: round(down, calc(100% + (var(--space-5) - var(--space-2)) * 2), 8px);
+  }
 }
 
 /* ------------------------------------------------------------ wide screens

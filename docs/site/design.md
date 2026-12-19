@@ -111,6 +111,54 @@ A 4 px grid. Tokens are named by their multiple of 4:
 * Fixed heights are multiples of 4 as well: controls 32 (dense desktop only), 40
   (default), 48 (primary action on touch).
 
+## Board pages
+
+Added by #331. The board is the hero (principle 5), so on every page with a board it is as
+large as the window allows, and the page uses the width of the screen instead of a 1200 px
+column with empty margins. The tokens are in `tokens.css`; the classes are in `board.css`
+(the header's part in `nav.css`). A page adopts them; it does not compute its own sizes.
+
+| Token | Value | Meaning |
+|---|---|---|
+| `--header-h` | 64 px | The site header's row. |
+| `--page-max` | 2400 px | How wide a board page gets. |
+| `--gutter` | 16 px to 64 px (2.5vw) | The page's side margin, and the header's. |
+| `--stage-gap` | 24 px to 48 px | Between the board and its side panel. |
+| `--stage-pad-y` | 16 px to 32 px | Above and below the board. |
+| `--board-min` | 288 px | The board stops shrinking with the window's height here. |
+| `--board-max` | 1280 px | The largest a board ever gets. |
+| `--panel-min` | 340 px | The side panel beside a board is never narrower. |
+| `--panel-max` | 400 px to 960 px (40vw) | ...and grows with the screen up to this. |
+
+* **`.page-wide`** on `<body>`: `--content-max` becomes `--page-max`, so the page's own
+  container, the header and the footer all widen together, with `--gutter` at the sides.
+* **`--board-fit`** is the window's height less the header, `--stage-pad-y` above and below,
+  and `--board-chrome`: whatever the page puts above or below the board in the same column
+  (the buttons under it, a caption, a page title that sits above it). It is defined on
+  `.board-stage` and on `.board-fit`; set `--board-chrome` on that same element (an ancestor
+  is too late, because the value is worked out where `--board-fit` is defined).
+* **`.board-stage`** is the usual layout: the board on the left, its panel on the right.
+  The board's side is `--board-size`, the smallest of `--board-fit`, `--board-max` and the
+  width that still leaves the panel `--panel-min`. The panel takes the rest, up to
+  `--panel-max`, and the pair is centred. Something beside the board in its column (an
+  evaluation bar) is `--board-aside` wide. Under 900 px the two stack, and the board runs
+  edge to edge with 8 px each side; what follows it keeps a 16 px margin.
+* **Other layouts** (a list on the left, cards with a board each) put `.board-fit` on the
+  element that holds the board and size the board column with
+  `min(var(--board-fit), var(--board-max), calc(100% - ...))`.
+* **Whole squares.** `.cb-board` rounds its own width down to a multiple of 8 px. Do not set
+  `width` on the element that becomes the board; size its column instead. To let a board
+  reach past its container's padding on a phone, put the negative margin on a wrapper.
+* **Phones.** A board is the width of the screen less 8 px each side; the words around it
+  keep the page's margin.
+* **Very large screens.** At 2200 x 1200 and up, `.page-wide` steps the text sizes `sm` to
+  `2xl` up one notch (14 to 16 px for `sm`, 16 to 18 px for body text), so the words beside
+  a board over 1100 px keep their proportion. Captions stay at 12 px.
+
+Check a board page at 1280 x 800, 1440 x 900, 1920 x 1080, 2560 x 1440 and 390 x 844, light
+and dark: `site/js/app/test/layout-shots.mjs` takes that matrix for the pages of #331 and
+prints each board's side, the page's side margins and any sideways overflow.
+
 ## Shape and elevation
 
 | Token | Value | Use |
@@ -398,5 +446,6 @@ carry the silhouette, which is why white on a light square still reads.
   `tokens.css` first.
 * The board (stage 5) reads geometry tokens with `getComputedStyle` and multiplies
   by the square size; it must not hard-code 0.17 or 180 ms.
+* A page with a board follows "Board pages" above.
 * Check your page in both UI themes, both board themes and with reduced motion on,
   at 1280 px and 390 px wide, before asking for review.

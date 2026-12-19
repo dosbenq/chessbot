@@ -370,7 +370,6 @@
    The board column's width is --board-size + --board-aside; the board inside it is 100%. */
 
 .page-wide { --content-max: var(--page-max); }
-.page-wide .top-in { padding-left: var(--gutter); padding-right: var(--gutter); }
 
 .board-stage,
 .board-fit {

@@ -418,3 +418,16 @@
     --dur-fade: 100ms;
   }
 }
+
+/* Large screens (#331). On a board page (.page-wide) at 2200 x 1200 and up, where the board
+   grows past 1100 px, the interface text steps up one notch so the words beside the board keep
+   their proportion to it. Line heights stay on the 4 px grid; captions stay at 12 px. */
+@media (min-width: 2200px) and (min-height: 1200px) {
+  .page-wide {
+    --text-sm: 16px;   --leading-sm: 24px;
+    --text-md: 18px;   --leading-md: 28px;
+    --text-lg: 20px;   --leading-lg: 32px;
+    --text-xl: 24px;   --leading-xl: 32px;
+    --text-2xl: 32px;  --leading-2xl: 40px;
+  }
+}
