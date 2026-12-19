@@ -37,6 +37,14 @@ export function scriptOf(step) {
   // What each side wants is for "Why?"; when the lead says nothing, the first of it is said first.
   if (!lines.length && deeper.length) lines.push(deeper.shift());
   if (lines.length && step.marks?.length) lines[0] = { ...lines[0], marks: step.marks };
+  // Every sentence about a move keeps that move drawn, in the colour of what the sentence says about it.
+  if (step.uci) {
+    const own = { from: step.uci.slice(0, 2), to: step.uci.slice(2, 4) };
+    for (const s of [...lines.slice(1), ...deeper]) {
+      if (s.marks.some((m) => m.from === own.from && m.to === own.to)) continue;
+      s.marks = [{ ...own, color: s.tone === 'bad' ? 'red' : s.tone === 'good' ? 'green' : 'blue' }, ...s.marks].slice(0, 4);
+    }
+  }
   const chip = step.kind === 'overview' ? 'Overview' : step.san ?? step.title;
   return {
     key: step.key, kind: step.kind, title: step.title, chip, fen, score: step.score ?? null, chipScore: step.kind === 'overview' || !step.score ? null : evalText(step.score),

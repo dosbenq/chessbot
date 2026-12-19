@@ -75,8 +75,9 @@ export function createCoachPanel(root, { onSelect = () => {}, onShow = () => {},
     const now = sentence();
     pip.setMood(now ? MOOD_OF_TONE[now.tone] ?? t.mood : t.mood);
     const note = $('#coach-note');
-    note.hidden = !model.note;
-    note.textContent = model.note ?? '';
+    const onLead = model.lead && model.index === 0; // the note is about the steps, not the verdict in front of them
+    note.hidden = !model.note || onLead;
+    note.textContent = onLead ? '' : model.note ?? '';
   }
 
   function renderChips() {

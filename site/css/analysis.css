@@ -191,14 +191,16 @@
 .an .btn--icon { width: var(--control-height); padding: 0; justify-content: center; }
 .an .btn--icon.btn--sm { width: var(--control-height-sm); }
 .an [data-tip] { position: relative; }
+/* The tip only exists while shown, so a hidden tip never widens the page. */
 .an [data-tip]::before {
-  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + var(--space-2)); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(100% + var(--space-2)); transform: translateX(-50%);
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-xs); background: var(--surface-inverse); color: var(--ink-inverse);
   font: var(--weight-medium) var(--text-xs)/var(--leading-xs) var(--font-sans); white-space: nowrap; pointer-events: none;
   opacity: 0; transition: opacity var(--dur-hover) var(--ease-standard); z-index: var(--z-popover);
 }
-@media (hover: hover) { .an [data-tip]:hover::before { opacity: 1; transition-delay: 400ms; } }
-.an [data-tip]:focus-visible::before, .an [data-tip].is-tipping::before { opacity: 1; }
+@media (hover: hover) { .an [data-tip]:hover::before { content: attr(data-tip); opacity: 1; animation: an-tip 120ms 400ms both; } }
+.an [data-tip]:focus-visible::before, .an [data-tip].is-tipping::before { content: attr(data-tip); opacity: 1; }
+@keyframes an-tip { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---- the tabs */
 .tabs { width: 100%; }
@@ -377,7 +379,7 @@
   .showing { margin-left: 0; }
   .coach { position: relative; }
   .coach-row { --pip-size: 60px; grid-template-columns: var(--pip-size) minmax(0, 1fr); }
-  .coach-ask { position: absolute; top: var(--space-2); right: var(--space-2); }
+  .an .coach .coach-ask { position: absolute; top: var(--space-2); right: var(--space-2); }
   .coach-title { padding-right: var(--space-8); }
   .coach-bubble { padding: var(--space-3); }
   .coach-say { font-size: var(--text-sm); line-height: var(--leading-sm); }
@@ -385,8 +387,15 @@
   .board-nav #flip { flex: 1 1 0; }
 }
 @media (max-width: 420px) {
-  .cmp { grid-template-columns: minmax(0, 1fr); }
+  .cmp { gap: var(--space-2); }
+  .cmp-mv { padding: 0 var(--space-1); }
+  .cmp-n { min-width: var(--space-4); }
   .prep-pick { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .coach-say.is-new { animation: none; } }
 :root[data-motion="reduce"] .coach-say.is-new { animation: none; }
+
+/* No scroll anchoring on this page (#341): when the coach or the move list changes height above the point the
+   browser anchors to, it would move the window to compensate, and the sticky board would slide with it. The
+   window stays where the player left it. */
+.an { overflow-anchor: none; }

@@ -8,7 +8,7 @@
 // screenshots (light/dark, 390 and 1440 px, at 2x) and a frame sequence and GIF of Pip explaining into
 // site/analysis-shots/ (review only).
 //
-//   NODE_PATH="$(npm root -g)" node site/js/analysis/test/check.mjs [--no-shots]
+//   NODE_PATH="$(npm root -g)" node site/js/analysis/test/check.mjs [--no-shots] [--only=<part of a check's name>]
 
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -31,7 +31,9 @@ const DEVICES = {
 const server = await serve();
 const browser = await chromium.launch();
 let failures = 0;
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? null; // run the checks whose name has this in it
 const check = async (name, fn) => {
+  if (only && !name.includes(only)) return;
   try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); }
 };
 async function open(device, query = '', { block = false } = {}) {
@@ -219,7 +221,8 @@ await check('coach, explain: one sentence at a time, marks in step, Why?, Show m
   assert.match(await sayNow(page), /^3\.\S+ is the engine's first choice\./);
   assert.ok(await marksOf(page, 'green') >= 1, 'the move it talks about is a green arrow');
   assert.equal(await page.isVisible('#toggles'), false, 'the coach draws the arrows');
-  assert.equal(await page.getAttribute('#coach-face svg', 'data-pointing'), 'true', 'Pip points at the board');
+  await page.waitForFunction(() => document.querySelector('#coach-face svg')?.dataset.pointing === 'true', null, { timeout: 3000 })
+    .catch(() => assert.fail('Pip points at the board'));
   const before = await page.locator('#coach-lines .coach-say').count();
   await page.click('#coach-why');
   assert.ok(await page.locator('#coach-lines .coach-say').count() > before, 'Why? says more');
@@ -285,7 +288,7 @@ await check('no window scroll while moving (10 moves, 1440x900 and 390x844)', as
     await page.waitForSelector('.pip');
     await page.evaluate(() => { document.querySelector('#position').open = true; });
     for (const start of [0, 60]) {
-      await page.click('#nav-start');
+      await page.click('#start');
       await page.evaluate((y) => window.scrollTo(0, y), start);
       await page.waitForTimeout(100);
       const y0 = await page.evaluate(() => scrollY);
@@ -432,6 +435,21 @@ if (shots) {
         await page.screenshot({ path: join(OUT, `${name}-${w}-${theme}.png`), fullPage: w === '390' });
         await context.close();
       }
+    }
+  }
+  // Pip on the practice card (play it out), at the first level of "Guide me".
+  for (const [w, device] of Object.entries(SIZES)) {
+    for (const theme of ['light', 'dark']) {
+      const context = await browser.newContext({ ...device, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await page.goto(`${server.url}play.html?level=1&theme=${theme}`);
+      await page.waitForFunction(() => window.play && window.play.game.state === 'player', null, { timeout: 120000 });
+      await page.click('.gc-ask');
+      await page.waitForFunction(() => document.querySelector('.gc-step') && !document.querySelector('.gc-wait'), null, { timeout: 120000 });
+      if (await page.locator('.gc-next').count()) await page.click('.gc-next');
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(OUT, `practice-${w}-${theme}.png`), fullPage: w === '390' });
+      await context.close();
     }
   }
   // Pip explaining, frame by frame: each "Next" draws what the sentence is about (coach-frames/, and a GIF when ffmpeg is there).
