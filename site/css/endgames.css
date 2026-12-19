@@ -140,7 +140,6 @@
 }
 
 .eg-lessons { margin-top: var(--space-4); display: grid; gap: var(--space-3); }
-.eg-blurb { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); max-width: var(--prose-max); text-wrap: pretty; }
 .eg-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 .eg-lesson-btn {
@@ -227,6 +226,13 @@
 .eg-lesson-title:focus-visible { outline-offset: var(--space-1); }
 
 .eg-idea { color: var(--ink); text-wrap: pretty; }
+
+/* The key idea, with the "?" (css/app.css) that opens the longer explanation under it. */
+.eg-idea-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start; }
+.eg-idea-row > .help { grid-column: 2; grid-row: 1; padding-top: var(--space-1); }
+.eg-idea-row > .help[open] { display: contents; }
+.eg-idea-row > .help[open] > summary { grid-column: 2; grid-row: 1; margin-top: var(--space-1); }
+.eg-idea-row > .help[open] > .help-body { grid-column: 1 / -1; max-width: none; }
 
 .eg-text {
   display: grid;

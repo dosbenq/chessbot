@@ -132,7 +132,9 @@ function renderCourse() {
   box.replaceChildren();
   const stage = curriculum.stages.find((s) => s.id === S.stageId);
   if (!stage) return;
-  box.append(el('p', 'eg-blurb', stage.blurb));
+  // The stage's one-line summary is the group's tooltip and is read out; the lesson names say the rest.
+  box.append(el('p', 'eg-blurb sr-only', stage.blurb));
+  box.title = stage.blurb;
   const row = el('div', 'eg-chips');
   for (const l of stage.lessons) {
     const b = el('button', 'eg-lesson-btn');
@@ -170,15 +172,12 @@ function renderPositions() {
 
 function renderLessonText() {
   const l = S.lesson;
-  $('#tags').replaceChildren(
-    el('span', 'tag tag--accent', `Stage ${curriculum.stages.findIndex((s) => s.id === l.stage.id) + 1} · ${l.stage.title}`),
-    el('span', 'tag t-mono', `${l.minutes} min`),
-  );
+  // The stage is the one marked in the course list beside the board; the panel says only the time.
+  $('#tags').replaceChildren(el('span', 'tag t-num', `${l.minutes} min`));
   $('#lesson-title').textContent = l.title;
   $('#idea').textContent = l.idea;
-  const text = $('#text');
-  text.replaceChildren(...l.text.map((t) => el('p', '', t)));
-  text.hidden = false;
+  $('#text').replaceChildren(...l.text.map((t) => el('p', '', t)));
+  $('#text-box').hidden = false;
   $('#positions').hidden = false;
   $('#goal').hidden = false;
 }
@@ -234,12 +233,14 @@ function startPosition(i) {
   renderPositions();
   $('#goal-chip').textContent = goalLabel(pos.goal);
   $('#goal-chip').className = `tag ${pos.goal === 'draw' ? 'tag--warning' : 'tag--success'}`;
-  $('#goal-text').textContent = goalSentence(pos);
+  // The chip already says win or draw; the sentence says how.
+  const goal = goalSentence(pos).replace(/^(Win|Draw|Hold the draw): /i, '');
+  $('#goal-text').textContent = goal.charAt(0).toUpperCase() + goal.slice(1);
   renderCount();
   $('#panel').dataset.mode = 'lesson';
   setActions({ hint: true, back: false, restart: true });
   $('#btn-hint').disabled = false;
-  setTurn(side, `${SIDE[side]} to move. You are ${SIDE[side]}.`);
+  setTurn(side, `You are ${SIDE[side]}`);
   updateSavedNote();
   history.replaceState(null, '', url());
   if (S.engineState === 'ready') {
@@ -256,7 +257,8 @@ function renderCount() {
   const a = S.attempt;
   if (!a) { $('#goal-count').textContent = ''; return; }
   const used = Math.min(a.played, a.moves);
-  $('#goal-count').textContent = `Your moves: ${used} of ${a.moves}`;
+  $('#goal-count').textContent = `${used} / ${a.moves} moves`;
+  $('#goal-count').setAttribute('aria-label', `Your moves: ${used} of ${a.moves}`);
 }
 
 function unavailable() {
@@ -383,7 +385,7 @@ function onBack() {
   renderCount();
   setActions({ hint: true, back: chess.history().length > 0, restart: true });
   say('Taken back.', 'Look again. The hint can show the engine\u2019s move.', '');
-  setTurn(me, `${SIDE[me]} to move. You are ${SIDE[me]}.`);
+  setTurn(me, `You are ${SIDE[me]}`);
   ready();
 }
 
@@ -447,10 +449,10 @@ function startOwn(item) {
   );
   $('#lesson-title').textContent = 'Find the engine\u2019s move';
   $('#idea').textContent = item.what;
-  $('#text').hidden = true;
+  $('#text-box').hidden = true;
   $('#positions').hidden = true;
   $('#goal').hidden = true;
-  setTurn(side, `${SIDE[side]} to move. You are ${SIDE[side]}.`);
+  setTurn(side, `You are ${SIDE[side]}`);
   say(`Find the better move for ${SIDE[side]}`, 'In the game a different move was played here. The engine prefers another.', '');
   setActions({ hint: true, back: false, restart: true });
   $('#btn-hint').disabled = false;
