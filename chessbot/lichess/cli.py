@@ -64,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
                           "Off by default; never used for any measurement (AGENTS.md)")
     run.add_argument("--threads", type=int, default=1, metavar="N",
                      help="Lichess mode: search threads (the core's Threads option, 1 to 16; default 1). Needs --clock-search")
+    run.add_argument("--search-upgrades", action="store_true",
+                     help="turn on the core's PartialRoot, Aspiration and Iir options (off by default)")
     run.add_argument("--no-rated", action="store_true", help="decline rated challenges")
     run.add_argument("--no-casual", action="store_true", help="decline casual challenges")
     run.add_argument("--no-bots", action="store_true", help="decline challenges from bots")
@@ -158,7 +160,8 @@ def cmd_run(args, client: Client) -> int:
         print(f"error: --threads takes 1 to {MAX_THREADS}, and above 1 needs --clock-search", file=sys.stderr)
         return 2
     setup = EngineSetup(binary=args.core, eval_file=args.eval_file, move_overhead_ms=args.move_overhead_ms,
-                        clock_search=args.clock_search, threads=args.threads)
+                        clock_search=args.clock_search, threads=args.threads,
+                        search_upgrades=args.search_upgrades)
     try:
         policy = Policy(speeds=speeds, accept_rated=not args.no_rated, accept_casual=not args.no_casual,
                         accept_bots=not args.no_bots, accept_humans=not args.no_humans, max_games=args.max_games)

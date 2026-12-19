@@ -815,6 +815,27 @@ def test_setup_options_are_off_unless_asked_for():
 
 
 @needs_core
+def test_search_upgrades_are_off_unless_asked_for_and_the_core_takes_them():
+    names = set(engine_mod.UPGRADE_OPTIONS)
+    plain = EngineSetup(clock_search=True)
+    try:
+        assert not names & set(plain.options)
+    finally:
+        plain.cleanup()
+    on = EngineSetup(clock_search=True, threads=2, search_upgrades=True)
+    proc = on.new_engine()
+    try:
+        assert all(on.options[name] is True for name in names)
+        proc.start()  # the handshake fails on any option the core refuses
+        assert proc.best_move([], 2000, 2000, 100, 100) in {m.uci() for m in chess.Board().legal_moves}
+        uci = subprocess.run([str(CORE_BINARY)], input="uci\nquit\n", capture_output=True, text=True, timeout=30).stdout
+        assert all(f"option name {name} type check" in uci for name in names)
+    finally:
+        proc.stop()
+        on.cleanup()
+
+
+@needs_core
 @pytest.mark.parametrize("kwargs", [{"threads": 2}, {"threads": 0, "clock_search": True},
                                     {"threads": 17, "clock_search": True}])
 def test_setup_refuses_threads_without_clock_search_or_out_of_range(kwargs):

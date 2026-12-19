@@ -44,6 +44,8 @@ BASELINE_OPTIONS: dict[str, object] = {
     # Endgame scale factor: draws and hard-to-win endgames scored towards 0.
     "EndgameScale": True,
 }
+#: The search changes that won their timed matches (off by default; ``--search-upgrades``).
+UPGRADE_OPTIONS: dict[str, object] = {"PartialRoot": True, "Aspiration": True, "Iir": True}
 #: The core's own limit for its ``Threads`` option.
 MAX_THREADS = 16
 START_TIMEOUT_S = 60.0
@@ -271,6 +273,7 @@ class EngineSetup:
         move_overhead_ms: int = 300,
         clock_search: bool = False,
         threads: int = 1,
+        search_upgrades: bool = False,
     ) -> None:
         if threads < 1 or threads > MAX_THREADS:
             raise EngineError(f"--threads must be between 1 and {MAX_THREADS}")
@@ -293,6 +296,8 @@ class EngineSetup:
                 self.cleanup()
                 raise EngineError(f"the shipped network could not be exported ({type(exc).__name__})") from None
         self.options: dict[str, object] = {"EvalFile": str(network), **BASELINE_OPTIONS}
+        if search_upgrades:
+            self.options.update(UPGRADE_OPTIONS)
         if clock_search:
             self.options["ClockSearch"] = True
         if threads > 1:

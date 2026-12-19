@@ -91,6 +91,7 @@ Leave it running. It connects, waits for challenges, and plays accepted games on
 | `--no-bots`, `--no-humans` | off | decline challenges from bots / from humans |
 | `--clock-search` | off | Lichess mode: the core searches against the real clock instead of a node budget (see below) |
 | `--threads N` | 1 | Lichess mode: search threads, 1 to 16; needs `--clock-search` |
+| `--search-upgrades` | off | turns on the core's `PartialRoot`, `Aspiration` and `Iir` options |
 | `--eval-file` | the shipped network | another network file for the core |
 | `--core` | `core/chessbot-core` | another build of the core |
 
