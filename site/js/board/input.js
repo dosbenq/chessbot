@@ -36,6 +36,7 @@ export function attachInput(board) {
   };
 
   const onDown = (e) => {
+    board._hover(null); // the press takes over from the hover look
     if (board.picker.open) return;
     if (board.cursor) board.setCursor(null, false); // the pointer took over
     const rect = root.getBoundingClientRect();
@@ -81,6 +82,11 @@ export function attachInput(board) {
   };
 
   const onMove = (e) => {
+    if (!press && !right && e.pointerType === 'mouse' && e.type === 'pointermove') {
+      // Hover: a movable piece under the mouse shows it can be picked up.
+      board._hover(board.squareAt(e.clientX, e.clientY));
+      return;
+    }
     if (right && e.pointerId === right.id) {
       const pt = latest(e);
       const sq = board.squareAt(pt.clientX, pt.clientY, right.rect);
@@ -131,6 +137,8 @@ export function attachInput(board) {
     }
     if (press && e.pointerId === press.id && e.button === 0) finishPress(e, false);
   };
+
+  const onLeave = () => board._hover(null);
 
   const onCancel = (e) => {
     if (right && e.pointerId === right.id) right = null;
@@ -199,6 +207,7 @@ export function attachInput(board) {
   if (raw) root.addEventListener('pointerrawupdate', onMove);
   root.addEventListener('pointerup', onUp);
   root.addEventListener('pointercancel', onCancel);
+  root.addEventListener('pointerleave', onLeave);
   root.addEventListener('focus', onFocus);
   root.addEventListener('blur', onBlur);
   root.addEventListener('keydown', onKey);
@@ -218,6 +227,7 @@ export function attachInput(board) {
     if (raw) root.removeEventListener('pointerrawupdate', onMove);
     root.removeEventListener('pointerup', onUp);
     root.removeEventListener('pointercancel', onCancel);
+    root.removeEventListener('pointerleave', onLeave);
     root.removeEventListener('focus', onFocus);
     root.removeEventListener('blur', onBlur);
     root.removeEventListener('keydown', onKey);

@@ -90,6 +90,7 @@ export class Board {
     this.cursor = null; // keyboard focus square
     this.drag = null; // the piece in the hand, see input.js
     this.pending = null; // a promotion waiting for the picker
+    this._hoverEl = null; // the movable piece under the mouse
     preloadPieces();
     this._build();
     if (options.theme) this.setTheme(options.theme);
@@ -396,6 +397,7 @@ export class Board {
    * appears there at once (it was dropped there by hand).
    */
   _sync({ animate = true, hints = [], snap = null } = {}) {
+    this._hover(null);
     const next = placement(this.chess.fen());
     if (!this.drag) this.ghostEl.hidden = true;
     this._promoEpoch = (this._promoEpoch || 0) + 1; // a promotion still being chosen is void
@@ -468,6 +470,16 @@ export class Board {
 
   // ------------------------------------------------------------ drag helpers (used by input.js)
 
+  /** The mouse is over ``sq`` (null: off the board, or a press began): lift the look of a movable piece there. */
+  _hover(sq) {
+    const el = sq && !this.drag && this.pickable(sq) ? this.pieces.get(sq) || null : null;
+    if (el === this._hoverEl) return;
+    if (this._hoverEl) this._hoverEl.classList.remove('is-hover');
+    this._hoverEl = el;
+    if (el) el.classList.add('is-hover');
+    this.el.classList.toggle('is-grabbable', !!el);
+  }
+
   /** Lift the piece on ``sq`` into the hand. ``rect`` is the board's rectangle, read once by the caller. */
   _startDrag(sq, rect, x, y, lift) {
     const el = this.pieces.get(sq);
@@ -475,6 +487,8 @@ export class Board {
     stopSlide(el);
     const S = rect.width / 8;
     this.drag = { el, sq, rect, S, lift, pos: null, over: null };
+    this._hover(null);
+    this.el.classList.toggle('is-touch-drag', lift > 0);
     el.classList.add('is-dragging');
     this.ghostEl.className = `cb-piece cb-ghost cb-piece-img ${el._code}`;
     const home = toScreen(sq, this.orientation);

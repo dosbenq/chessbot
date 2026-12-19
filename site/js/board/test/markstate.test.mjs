@@ -107,3 +107,17 @@ test('resolveOptions: the old names are honoured, the new names win', () => {
   assert.deepEqual(resolveOptions({ clearOnPress: true }), { clearPageOnPress: true, clearPageOnMove: true });
   assert.deepEqual(resolveOptions({ clearOnMove: false, clearPageOnMove: true }), { clearPageOnPress: false, clearPageOnMove: true });
 });
+
+test('clearAt: a right-click clears the player marks touching a square, never the page ones', () => {
+  const m = createModel();
+  m.toggle(player({ from: 'e2', to: 'e4' }));
+  m.toggle(player({ from: 'g1', to: 'e2', color: 'red' }));
+  m.toggle(player({ square: 'e2', color: 'blue' }));
+  m.toggle(player({ from: 'd2', to: 'd4' }));
+  m.put(page({ from: 'e2', to: 'e3' }));
+  assert.deepEqual(m.touching('e2').map((x) => x.key).sort(), ['player:e2e2', 'player:e2e4', 'player:g1e2']);
+  assert.deepEqual(m.clearAt('e2').sort(), ['player:e2e2', 'player:e2e4', 'player:g1e2']);
+  assert.deepEqual(m.list().map((x) => x.key), ['player:d2d4', 'page:e2e3']);
+  assert.deepEqual(m.clearAt('h8'), []);
+  assert.equal(m.touching('e3').length, 0, 'only the page marks this square');
+});

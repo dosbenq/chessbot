@@ -27,7 +27,9 @@
 //                       crosses into another square, so it never jitters.
 //                       Releasing commits it at --arrow-opacity in 0 ms: the
 //                       preview element itself becomes the arrow.
-//   right-click         (release without leaving the start square) toggles a
+//   right-click         (release without leaving the start square) on a square
+//                       the player has marked (a ring on it, or an arrow from or
+//                       to it) clears those marks; on any other square it draws a
 //                       ring. The ring is previewed from the moment of the press.
 //   modifiers           none green, Shift red, Alt (Option) blue, Ctrl violet.
 //                       The preview follows the keys live; the colour that is
@@ -67,9 +69,10 @@
 
 import { number, durationMs, token } from './motion.js';
 import { COLORS, createModel, isRing, normalise, resolveOptions, shape } from './markstate.js';
+import { arrowGeometry } from './geometry.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-export { COLORS };
+export { COLORS, arrowGeometry };
 
 /** The colour a set of modifier keys asks for (an event, or anything with shiftKey/altKey/ctrlKey). */
 export function colorFor(keys) {
@@ -94,39 +97,6 @@ export function markTokens(el) {
     ringRadius: number('--ring-radius', el),
     ringWidth: number('--ring-width', el),
   };
-}
-
-/**
- * Geometry of an arrow between two square centres ``a`` and ``b`` ({x, y} in
- * squares), copied from the reference arrowGeometry() in styleguide.html.
- * Returns the body's centre line (2 points, or 3 for a knight's L) and the
- * head triangle, already shrunk by the corner radius so that the round stroke
- * lands on the true outline.
- */
-export function arrowGeometry(a, b, t) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const knight = (Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1);
-  const pts = [a];
-  let start = a;
-  if (knight) {
-    // Long leg first, then the one-square leg; the corner is a square centre.
-    const corner = Math.abs(dx) === 2 ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
-    pts.push(corner);
-    start = corner;
-  }
-  let ux = b.x - start.x, uy = b.y - start.y;
-  const len = Math.hypot(ux, uy);
-  ux /= len; uy /= len;
-  const nx = -uy, ny = ux;
-  const tip = { x: b.x - ux * t.inset, y: b.y - uy * t.inset };
-  const base = { x: tip.x - ux * t.headLength, y: tip.y - uy * t.headLength };
-  pts.push(base);
-  const C = t.corner;
-  const tt = { x: tip.x - ux * C, y: tip.y - uy * C };
-  const bb = { x: base.x + ux * C, y: base.y + uy * C };
-  const hw = t.headWidth / 2 - C;
-  const head = [tt, { x: bb.x + nx * hw, y: bb.y + ny * hw }, { x: bb.x - nx * hw, y: bb.y - ny * hw }];
-  return { body: pts, head, width: t.width, corner: C };
 }
 
 function arrowMarkup(a, b, t) {
@@ -192,7 +162,7 @@ export function createMarks(board, options = {}) {
   function fadeIn(el) {
     const dur = durationMs('--dur-fade-in');
     if (dur <= 0) return;
-    const to = number('--arrow-opacity') || 1;
+    const to = number('--arrow-opacity', root) || 1;
     el.animate([{ opacity: 0 }, { opacity: to }], { duration: dur, easing: token('--ease-standard') || 'linear' });
   }
 
@@ -299,7 +269,8 @@ export function createMarks(board, options = {}) {
   }
 
   function showPreview({ fade = false } = {}) {
-    const m = intent(gesture);
+    let m = intent(gesture);
+    if (m && m.from === m.to && model.touching(m.from).length) m = null; // releasing here clears, so no ring
     const key = m ? `${m.from}${m.to}${m.color}${board.orientation}` : '';
     if (key === previewKey) return;
     previewKey = key;
@@ -310,7 +281,7 @@ export function createMarks(board, options = {}) {
     if (fade) {
       const dur = durationMs('--dur-fade-in');
       if (dur > 0) {
-        el.animate([{ opacity: 0 }, { opacity: number('--arrow-preview-opacity') || 1 }],
+        el.animate([{ opacity: 0 }, { opacity: number('--arrow-preview-opacity', root) || 1 }],
           { duration: dur, easing: token('--ease-standard') || 'linear' });
       }
     }
@@ -360,6 +331,16 @@ export function createMarks(board, options = {}) {
     if (keys) g.color = colorFor(keys);
     const m = intent(g);
     if (!m) { end(); return; }
+    // A right-click on something the player drew clears it, instead of ringing the square.
+    if (m.from === m.to && model.touching(m.from).length) {
+      end();
+      const keys = model.clearAt(m.from);
+      const list = keys.map((k) => els.get(k)).filter(Boolean);
+      keys.forEach((k) => els.delete(k));
+      fadeOut(list);
+      changed();
+      return;
+    }
     // The preview becomes the mark: same element, opacity from preview to full in 0 ms.
     showPreview();
     const el = previewG.firstElementChild;
