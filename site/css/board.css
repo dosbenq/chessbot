@@ -23,7 +23,7 @@
   --hl-last-move: rgb(255 238 56 / 0.5);  /* a clear lemon wash on cream and on green */
   --hl-selected: rgb(255 222 32 / 0.66);  /* one step stronger than the last move */
   --hl-hint: rgb(0 0 0 / 0.15);
-  --mark-green: #0a4a1f;                  /* the stock green vanishes on green squares */
+  --mark-green: #22c55e;                  /* a bright green: reads on the green and the cream squares */
 }
 
 :root[data-theme="dark"]:not([data-board]),
