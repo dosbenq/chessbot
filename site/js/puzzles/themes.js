@@ -53,7 +53,14 @@ export const THEMES = [
   ['queenRookEndgame', 'endgame', 'Queen and rook endgame', 'A queen and rooks, with pawns, are left.'],
 ].map(([id, group, name, blurb]) => ({ id, group, name, blurb }));
 
-const BY_ID = new Map(THEMES.map((t) => [t.id, t]));
+// The broad Lichess ids ``mate`` and ``endgame`` (the report links to them) open a group as one mixed queue.
+const GROUP_PAGES = [
+  { id: 'mate', group: 'mate', name: 'Checkmates', blurb: 'Mates in one, two and three, and the patterns behind them.' },
+  { id: 'endgame', group: 'endgame', name: 'Endgames', blurb: 'Positions with few pieces left, where one precise move decides.' },
+];
+const BY_ID = new Map([...THEMES, ...GROUP_PAGES].map((t) => [t.id, t]));
+/** The group a broad id (``mate``, ``endgame``) stands for, or null for a single theme. */
+export const groupOf = (id) => GROUP_PAGES.find((g) => g.id === id)?.group || null;
 export const themeInfo = (id) => BY_ID.get(id) || null;
 export const isTheme = (id) => BY_ID.has(id);
 

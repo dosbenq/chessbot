@@ -43,11 +43,14 @@ async function open(query, { results, viewport = { width: 1280, height: 800 } } 
 
 test('the grid shows every theme with its count, and only themes with puzzles open', { skip }, async () => {
   const { ctx, page, problems } = await open('tab=themes');
-  assert.equal(await page.locator('.pz-theme').count(), 36);
+  const withPuzzles = index.themes.filter((e) => e.count > 0).length;
+  assert.equal(await page.locator('.pz-theme').count(), withPuzzles, 'themes with puzzles are cards');
+  assert.equal(await page.locator('.pz-theme.is-none').count(), 0, 'the empty ones are folded into one line per group');
   const fork = index.themes.find((e) => e.id === 'fork').count;
   assert.match(await page.locator('a.pz-theme[href="?theme=fork"] .pz-theme-n').textContent(), new RegExp(`^${fork} puzzles`));
   assert.equal(await page.locator('a.pz-theme').count(), index.themes.filter((e) => e.count > 0).length);
-  assert.ok((await page.locator('.pz-theme.is-none').count()) > 0);
+  assert.ok((await page.locator('.pz-theme-none').count()) > 0);
+  assert.match(await page.locator('.pz-theme-none').first().textContent(), /^Not in this set yet: .+\.$/);
   assert.equal(await page.locator('a.pz-theme[href="?theme=fork"] .mb-sq').count(), 64, 'a thumbnail board');
   assert.equal(await page.locator('#tabs [data-tab=themes]').getAttribute('aria-pressed'), 'true');
   assert.deepEqual(problems, []);
@@ -145,5 +148,41 @@ test('on a phone the grid is one column and nothing scrolls sideways', { skip },
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const xs = await page.locator('.pz-theme').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().x))).size);
   assert.equal(xs, 1);
+  await ctx.close();
+});
+
+test('?theme=mate and ?theme=endgame open the group as one mixed queue', { skip }, async () => {
+  for (const [id, title, ids] of [['mate', 'Checkmates', ['mateIn1', 'mateIn2', 'mateIn3', 'backRankMate']],
+    ['endgame', 'Endgames', ['pawnEndgame', 'rookEndgame', 'queenEndgame', 'queenRookEndgame', 'knightEndgame']]]) {
+    const { ctx, page, problems } = await open(`theme=${id}`);
+    assert.equal(await page.locator('#pz-title').textContent(), title);
+    assert.match(page.url(), new RegExp(`theme=${id}`));
+    assert.doesNotMatch(page.url(), /gap=/);
+    assert.equal(await page.locator('#stage').isVisible(), true);
+    const n = index.themes.filter((e) => ids.includes(e.id)).reduce((a, e) => a + e.count, 0);
+    assert.ok(n > 0);
+    assert.deepEqual(problems, []);
+    await ctx.close();
+  }
+});
+
+test('a theme the set has no puzzle for gets a plain page, not an error', { skip }, async () => {
+  const empty = ['pin', 'zugzwang'].find((id) => !index.themes.some((e) => e.id === id && e.count > 0));
+  const { ctx, page, problems } = await open(`theme=${empty}`);
+  assert.equal(await page.locator('#empty').isVisible(), true);
+  assert.match(await page.locator('#pz-title').textContent(), /Pin|Zugzwang/);
+  assert.match(await page.locator('#empty-head').textContent(), /puzzles in this set yet/);
+  assert.equal(await page.locator('#pick').isVisible(), false, 'no level block');
+  assert.doesNotMatch(await page.locator('#empty-sub').textContent(), /file is missing/);
+  assert.ok(await page.locator('#empty-actions >> text=All themes').count());
+  assert.deepEqual(problems, [], 'no 404 for a file that does not exist');
+  await ctx.close();
+});
+
+test('a theme page does not claim Lichess while the data is a sample, and the credit is not repeated', { skip }, async () => {
+  const { ctx, page } = await open('theme=mateIn1');
+  assert.doesNotMatch(await page.locator('#pz-lead').textContent(), /Lichess/);
+  assert.match(await page.locator('#sample-note').textContent(), /Sample data/);
+  assert.equal(await page.locator('#credit').textContent(), '');
   await ctx.close();
 });

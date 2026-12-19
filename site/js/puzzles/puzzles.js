@@ -24,7 +24,7 @@ import { durationMs } from '../board/motion.js';
 import { Run } from './solver.js';
 import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
 import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
-import { themeInfo, isTheme, gridOf, LEVELS, levelByRating, adaptTheme, clampClimb } from './themes.js';
+import { THEMES, themeInfo, isTheme, groupOf, gridOf, LEVELS, levelByRating, adaptTheme, clampClimb } from './themes.js';
 import { orderTheme, readDone, addDone } from './themequeue.js';
 import { miniBoard } from '../review/miniboard.js';
 import { readResults, sourceNote } from '../plan/stored.js';
@@ -756,7 +756,7 @@ async function openThemes({ push = true } = {}) {
   const note = $('#sample-note');
   note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
   note.hidden = !note.textContent;
-  $('#credit').textContent = S.themeIndex.credit || '';
+  showCredit();
   renderLevel();
   renderGrid();
   const next = url();
@@ -801,9 +801,17 @@ function renderGrid() {
     h.id = `grp-${g.id}`;
     sec.setAttribute('aria-labelledby', h.id);
     const list = el('ul', 'pz-theme-list');
-    for (const t of g.themes) {
+    const have = g.themes.filter((t) => t.count > 0);
+    const none = g.themes.filter((t) => !t.count);
+    if (have.length > 1 && groupOf(g.id)) {
+      const all = el('a', 'pz-group-all', `Mixed ${g.name.toLowerCase()} queue`);
+      all.href = `?theme=${g.id}`;
+      all.addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); selectTheme(g.id, { push: true }); });
+      h.append(' ', all);
+    }
+    for (const t of have) {
       const li = el('li');
-      const card = t.count ? el('a', 'pz-theme') : el('span', 'pz-theme is-none');
+      const card = el('a', 'pz-theme');
       if (t.count) {
         card.href = `?theme=${t.id}`;
         card.addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); selectTheme(t.id, { push: true }); });
@@ -823,9 +831,38 @@ function renderGrid() {
       li.append(card);
       list.append(li);
     }
-    sec.append(h, list);
+    sec.append(h);
+    if (have.length) sec.append(list);
+    if (none.length) sec.append(el('p', 'pz-theme-none t-caption', `Not in this set yet: ${none.map((t) => t.name).join(', ')}.`));
     return sec;
   }));
+}
+
+/** The credit line, unless the sample note under the board already says where the puzzles come from. */
+function showCredit() {
+  const credit = S.themeIndex.credit || '';
+  $('#credit').textContent = S.themeIndex.sample ? '' : credit;
+}
+
+/** A theme (or group) the set has no puzzle for: say so plainly and offer somewhere to go. */
+function noPuzzles(info, group) {
+  const related = group ? null : THEMES.find((t) => t.group === info.group && t.id !== info.id
+    && S.themeIndex.themes.some((e) => e.id === t.id && e.count > 0));
+  $('#pz-title').textContent = info.name;
+  $('#pz-lead').textContent = '';
+  $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
+  const note = $('#sample-note');
+  note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
+  note.hidden = !note.textContent;
+  showCredit();
+  empty(`No ${info.name.toLowerCase()} puzzles in this set yet.`,
+    `${info.blurb} The puzzles here are a small sample, and none of them shows this idea. The full Lichess set will.`,
+    [
+      { label: 'All themes', primary: true, run: () => openThemes() },
+      ...(related ? [{ label: `Try ${related.name.toLowerCase()}`, run: () => selectTheme(related.id, { push: true }) }] : []),
+    ]);
+  $('#pick').hidden = true;
+  history.replaceState(null, '', `?theme=${info.id}`);
 }
 
 /** Work through the puzzles of one theme, nearest the player's level first. */
@@ -834,10 +871,20 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
   S.tab = 'themes';
   S.theme = id;
   const mine = (S.epoch += 1);
+  const info = themeInfo(id);
   let doc;
   try {
     S.themeIndex ??= await S.data.themeIndex();
-    doc = await S.data.theme(id);
+    const have = new Set(S.themeIndex.themes.filter((e) => e.count > 0).map((e) => e.id));
+    const group = groupOf(id);
+    const ids = group ? THEMES.filter((t) => t.group === group && have.has(t.id)).map((t) => t.id) : have.has(id) ? [id] : [];
+    if (!ids.length) {
+      if (mine === S.epoch) noPuzzles(info, group);
+      return;
+    }
+    const docs = await Promise.all(ids.map((x) => S.data.theme(x)));
+    const seen = new Set();
+    doc = { bandWidth: docs[0].bandWidth, puzzles: docs.flatMap((d) => d.puzzles).filter((p) => !seen.has(p.id) && seen.add(p.id)) };
   } catch {
     empty('That theme could not be loaded.', 'Its file is missing or this page is not served over http.',
       [{ label: 'All themes', primary: true, run: () => openThemes() }]);
@@ -848,14 +895,13 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
   S.bandWidth = doc.bandWidth || 200;
   S.done = readDone(store.get(`theme-done-${id}`));
   S.queue = buildQueue('lichess', orderTheme(doc.puzzles, S.tb, S.done), bandOf(S.tb).target, { keepOrder: true });
-  const info = themeInfo(id);
   $('#pz-title').textContent = info.name;
-  $('#pz-lead').textContent = `${info.blurb} Puzzles near your level, from the Lichess puzzle database.`;
+  $('#pz-lead').textContent = `${info.blurb} ${S.themeIndex.sample ? 'Sample puzzles' : 'Puzzles'} near your level.`;
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
   const note = $('#sample-note');
   note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
   note.hidden = !note.textContent;
-  $('#credit').textContent = S.themeIndex.credit || '';
+  showCredit();
   renderBand();
   if (!S.queue.length) {
     empty('No puzzles in this theme yet.', 'Try another theme.', [{ label: 'All themes', primary: true, run: () => openThemes() }]);

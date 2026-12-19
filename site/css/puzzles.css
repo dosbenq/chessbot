@@ -592,6 +592,8 @@
 .pz-grid-groups { display: grid; gap: var(--space-10); }
 .pz-group { display: grid; gap: var(--space-3); }
 .pz-group-name { margin: 0; }
+.pz-group-all { margin-inline-start: var(--space-2); font-weight: 500; text-transform: none; letter-spacing: 0; }
+.pz-theme-none { margin: 0; color: var(--ink-muted); text-wrap: pretty; }
 
 .pz-theme-list {
   display: grid;

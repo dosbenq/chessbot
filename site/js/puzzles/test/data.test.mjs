@@ -42,6 +42,7 @@ test('level labels', () => {
 
 test('theme parameters: a puzzle theme opens the Themes tab, light and dark stay the colour theme', () => {
   assert.deepEqual([readParams('?theme=fork').theme, readParams('?theme=fork').tab], ['fork', 'themes']);
+  assert.deepEqual([readParams('?theme=mate').theme, readParams('?theme=endgame').theme, readParams('?theme=mate').tab], ['mate', 'endgame', 'themes']);
   assert.deepEqual([readParams('?tab=themes').theme, readParams('?tab=themes').tab], [null, 'themes']);
   for (const v of ['dark', 'light', 'nope', '']) assert.deepEqual([readParams(`?theme=${v}`).theme, readParams(`?theme=${v}`).tab], [null, 'gaps'], v);
   assert.equal(readParams('?theme=mateIn2&n=4').n, 4);
