@@ -53,7 +53,11 @@ export function mountList(host, { games, search = '' }) {
     const g = byId.get(li.dataset.id);
     if (!g) return;
     const thumb = li.querySelector('.rv-thumb');
-    if (!thumb.firstChild) thumb.innerHTML = miniBoard(finalFen(g.moves), { orientation: sideOf(g), set: currentSettings().pieces });
+    if (!thumb.firstChild) {
+      const last = g.moves[g.moves.length - 1];
+      const marks = last ? [last.slice(0, 2), last.slice(2, 4)] : [];
+      thumb.innerHTML = miniBoard(finalFen(g.moves), { orientation: sideOf(g), set: currentSettings().pieces, marks });
+    }
     const review = keptReview(g);
     li.querySelector('.rv-game-acc').innerHTML = accHtml(listRow(g, review?.accuracy).accuracy);
     li.dataset.filled = '1';
