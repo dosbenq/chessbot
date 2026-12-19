@@ -21,10 +21,19 @@
 .op {
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-10) var(--space-10);
+  padding: var(--space-6) var(--gutter) var(--space-10);
 }
 
-.op-head { display: grid; gap: var(--space-2); margin-bottom: var(--space-6); }
+/* The title on the left and the view switch on the right, so the board starts high. */
+.op-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: var(--space-6);
+}
+.op-head > * { grid-column: 1; }
+.op-head > .op-views { grid-column: 2; grid-row: 1 / span 3; align-self: end; }
 .op-kicker { color: var(--ink-muted); }
 
 .op-title {
@@ -38,8 +47,8 @@
 
 .op-grid {
   display: grid;
-  grid-template-columns: minmax(0, calc(var(--space-16) * 4 + var(--space-3))) minmax(0, 1fr);
-  gap: var(--space-8);
+  grid-template-columns: clamp(260px, 17vw, 400px) minmax(0, 1fr);
+  gap: var(--stage-gap);
   align-items: start;
 }
 
@@ -114,17 +123,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 /* ----------------------------------------------------------------- detail */
 
 .op-detail {
-  --pic: min(calc(var(--space-16) * 6), calc(100dvh - var(--space-16) * 4));
+  /* The board is as tall as the window (board.css, .board-fit), less the page title above it
+     and its caption, and leaves the panel at least --panel-min. */
+  --board-chrome: calc(var(--space-16) * 2 + var(--space-2) + var(--space-5) + var(--space-3));
+  --pic: min(var(--board-fit), calc(100% - var(--board-aside) - var(--stage-gap) - var(--panel-min)));
   display: grid;
-  grid-template-columns: minmax(0, var(--pic)) minmax(0, 1fr);
-  gap: var(--space-6);
+  grid-template-columns: calc(var(--pic) + var(--board-aside)) minmax(var(--panel-min), var(--panel-max));
+  gap: var(--stage-gap);
   align-items: start;
   min-width: 0;
 }
 .op-detail:focus { outline: none; }
 
 .op-stage { display: grid; gap: var(--space-3); min-width: 0; position: sticky; top: var(--space-4); }
-.op-board { width: 100%; }
+.op-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .op-caption { min-height: var(--space-5); color: var(--ink-muted); }
 
 .op-panel { padding: var(--space-6); display: grid; gap: var(--space-5); min-width: 0; align-content: start; }
@@ -200,7 +212,7 @@ kbd {
 .op-foot {
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: 0 var(--space-10) var(--space-8);
+  padding: 0 var(--gutter) var(--space-8);
   color: var(--ink-subtle);
   display: flex;
   flex-wrap: wrap;
@@ -211,14 +223,30 @@ kbd {
 
 /* ------------------------------------------------------------------ narrow */
 
+/* From 1000 to 1080 px the list stays on the left and the board sits over its panel on the
+   right, so the board is on the first screen of a small laptop or a tablet held sideways. */
 @media (max-width: 1080px) {
-  .op-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
-  .op-detail { grid-template-columns: minmax(0, 1fr); --pic: 100%; }
+  .op-grid { grid-template-columns: clamp(220px, 24vw, 260px) minmax(0, 1fr); }
+  .op-detail { grid-template-columns: minmax(0, 1fr); --pic: min(var(--board-fit), calc(100% - var(--board-aside))); }
   .op-stage { position: static; }
+}
+
+@media (min-width: 1000px) and (max-width: 1080px) {
+  .op-stage { width: calc(var(--pic) + var(--board-aside)); max-width: 100%; }
+}
+
+@media (max-width: 999px) {
+  .op-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+  .op-detail { --pic: 100%; }
+  .op-head { grid-template-columns: minmax(0, 1fr); }
+  .op-head > .op-views { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 
 @media (max-width: 900px) {
   .op, .op-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
+  /* The board runs edge to edge on a phone. */
+  .op-stage { margin-left: calc(var(--space-3) * -1); margin-right: calc(var(--space-3) * -1); }
+  .op-caption { padding: 0 var(--space-3); }
   .op { padding-top: var(--space-5); }
   .op-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
   .op-panel { padding: var(--space-4); }
@@ -252,6 +280,7 @@ kbd {
 .op-status.is-good { color: var(--success); }
 
 /* The board with its evaluation bar. The bar's column is always there, so the board never changes size when it arrives. */
+.rp-detail { --board-aside: calc(var(--space-8) + var(--space-2)); }
 .rp-boardwrap {
   display: grid;
   grid-template-columns: var(--space-8) minmax(0, 1fr);

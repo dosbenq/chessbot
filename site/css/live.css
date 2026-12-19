@@ -11,6 +11,10 @@
   --lv-white: var(--board-light);
   --lv-black: color-mix(in srgb, var(--board-dark), black 74%);
   --lv-bar: calc(var(--space-8) + var(--space-1));
+  /* The board is as tall as the window allows (#331): the window less the site header, the
+     count and progress above the board and the page's own margins. A page with more above
+     the view sets --lv-chrome on an ancestor. */
+  --lv-board: max(var(--board-min), min(var(--board-max), calc(100dvh - var(--header-h) - var(--lv-chrome, calc(var(--space-16) * 3 + var(--space-6))))));
   display: grid;
   gap: var(--space-6);
   outline: none;
@@ -89,8 +93,9 @@
 
 .lv-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-24) * 3 + var(--space-10)));
-  gap: var(--space-8);
+  --lv-side: calc(var(--space-24) * 3 + var(--space-10));
+  grid-template-columns: min(calc(var(--lv-board) + var(--lv-bar) + var(--space-2)), calc(100% - var(--stage-gap) - var(--lv-side))) minmax(var(--lv-side), 1fr);
+  gap: var(--stage-gap);
   align-items: start;
 }
 
@@ -99,8 +104,8 @@
   grid-template-columns: var(--lv-bar) minmax(0, 1fr);
   gap: var(--space-2);
   align-items: stretch;
-  max-width: calc(var(--board-max) + var(--lv-bar) + var(--space-2));
-  justify-self: center;
+  max-width: calc(var(--lv-board) + var(--lv-bar) + var(--space-2));
+  justify-self: start;
   width: 100%;
 }
 
@@ -301,7 +306,9 @@
   .lv-count-num { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .lv-head { grid-template-columns: minmax(0, 1fr); }
   .lv-game { justify-self: start; text-align: left; }
-  .lv-stage { --lv-bar: var(--space-8); }
+  /* A thin bar, and the board reaches nearly to the screen's edges: the page tells the view
+     how wide its side margin is with --lv-bleed. */
+  .lv-stage { --lv-bar: calc(var(--space-6) + var(--space-1)); gap: var(--space-1); width: auto; justify-self: stretch; margin: 0 calc(var(--space-2) - var(--lv-bleed, var(--space-2))); }
   .lv-card { padding: var(--space-3); padding-left: var(--space-4); }
   .lv-cards { max-height: none; }
 }

@@ -11,12 +11,9 @@
  */
 
 .eg {
-  --board-col: calc(var(--space-16) * 9);   /* 576 px: the board's column */
-  --panel-col: calc(var(--space-16) * 6);   /* 384 px */
-
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-10) var(--space-16);
+  padding: var(--space-8) var(--gutter) var(--space-16);
 }
 
 .skip {
@@ -34,16 +31,22 @@
    Phone: title, course, board, lesson, your games. */
 
 .eg {
+  /* The board is as tall as the window (board.css, .board-fit) less the title above it and
+     the turn line under it, and leaves the panel at least --panel-min. */
+  --board-chrome: calc(var(--space-16) * 2 + var(--space-8));
+  --board-col: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)));
   display: grid;
-  grid-template-columns: minmax(0, var(--board-col)) minmax(0, var(--panel-col));
+  grid-template-columns: var(--board-col) minmax(var(--panel-min), var(--panel-max));
   grid-template-areas:
     "intro  intro"
     "course course"
     "board  panel"
     "own    own";
-  justify-content: start;
-  column-gap: var(--space-12);
+  justify-content: center;
+  column-gap: var(--stage-gap);
 }
+
+
 
 .eg-stage { display: contents; }
 .eg-intro { grid-area: intro; margin-bottom: var(--space-6); }
@@ -179,7 +182,7 @@
 
 /* ------------------------------------------------------------------ the board */
 
-.eg-board { width: 100%; }
+.eg-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 
 .eg-turn {
   display: flex;
@@ -395,15 +398,25 @@
 @media (max-width: 960px) {
   .eg-stages { grid-template-columns: repeat(5, minmax(calc(var(--space-16) * 2), 1fr)); overflow-x: auto; padding-bottom: var(--space-1); scroll-snap-type: x proximity; }
   .eg-stages li { scroll-snap-align: start; }
+  /* The strip fades out at its right edge, so it is clear that it scrolls; the padding lets
+     the last stage scroll clear of the fade. */
+  .eg-stages {
+    padding-right: var(--space-10);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--space-10)), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--space-10)), transparent);
+  }
 }
 
 @media (max-width: 880px) {
   .eg {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "intro" "course" "board" "panel" "own";
-    max-width: calc(var(--board-col) + var(--space-20));
     padding: var(--space-6) var(--space-5) var(--space-12);
   }
+
+  /* The board runs edge to edge on a phone. */
+  .eg-board-col { margin-left: calc(var(--space-2) - var(--space-5)); margin-right: calc(var(--space-2) - var(--space-5)); }
+  .eg-turn { padding: 0 calc(var(--space-5) - var(--space-2)); }
 
   .eg-course { margin-bottom: var(--space-6); }
   .eg-board-col { margin-bottom: var(--space-5); }
@@ -421,4 +434,42 @@
   .eg-item { flex-direction: column; align-items: stretch; }
   .eg-item .btn { width: 100%; }
   .eg-empty { padding: var(--space-5); }
+}
+
+/* ------------------------------------------------------------------ wide screens */
+
+/* From 1000 px the course becomes a column on the left, so the board starts right under
+   the title. Up to 1279 px the lesson goes under the board; from 1280 px beside it. */
+@media (min-width: 1000px) {
+  .eg-course { margin-bottom: 0; align-self: start; }
+  .eg-stages { grid-template-columns: minmax(0, 1fr); }
+  .eg-lessons { margin-top: var(--space-6); }
+  .eg-chips { flex-direction: column; align-items: stretch; }
+  .eg-lesson-btn { justify-content: space-between; height: auto; min-height: var(--control-height); padding-top: var(--space-2); padding-bottom: var(--space-2); text-align: left; }
+}
+
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .eg {
+    --course-col: clamp(calc(var(--space-16) * 3 + var(--space-8)), 22vw, calc(var(--space-16) * 4));
+    --board-col: min(var(--board-fit), var(--board-max), calc(100% - var(--course-col) - var(--stage-gap)));
+    grid-template-columns: var(--course-col) var(--board-col);
+    grid-template-areas:
+      "intro  intro"
+      "course board"
+      "course panel"
+      "own    own";
+  }
+  .eg-panel { margin-top: var(--space-6); }
+}
+
+@media (min-width: 1280px) {
+  .eg {
+    --course-col: clamp(calc(var(--space-16) * 4), 16vw, calc(var(--space-16) * 6));
+    --board-col: min(var(--board-fit), var(--board-max), calc(100% - var(--course-col) - var(--stage-gap) * 2 - var(--panel-min)));
+    grid-template-columns: var(--course-col) var(--board-col) minmax(var(--panel-min), var(--panel-max));
+    grid-template-areas:
+      "intro  intro  intro"
+      "course board  panel"
+      "own    own    own";
+  }
 }

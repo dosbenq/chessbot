@@ -13,20 +13,21 @@
 [hidden] { display: none !important; }
 
 .shell {
-  /* The board's side: as large as the window allows, at most 8 x 64 = 512 px
-     (a multiple of 8, so squares land on whole pixels). */
-  --pic: min(calc(var(--space-16) * 8), calc(100dvh - var(--space-16) * 3), 42vw);
-  --copy-max: calc(var(--space-16) * 9);
+  /* The board's side: as large as the window allows (#331), less the header, the page's
+     margins and the caption under the board, and never more than 46% of the width.
+     .cb-board rounds it down to whole squares. */
+  --pic: max(var(--board-min), min(var(--board-max), calc(100dvh - var(--header-h) - var(--space-16) * 3), 46vw));
+  --copy-max: clamp(calc(var(--space-16) * 9), 34vw, calc(var(--space-16) * 11));
 
   max-width: var(--content-max);
   margin: 0 auto;
   min-height: calc(100dvh - var(--space-16) * 2);
   display: grid;
   grid-template-columns: minmax(0, var(--copy-max)) var(--pic);
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  column-gap: var(--space-16);
-  padding: var(--space-8) var(--space-10) var(--space-12);
+  column-gap: clamp(var(--space-12), 6vw, calc(var(--space-16) * 2 + var(--space-8)));
+  padding: var(--space-8) var(--gutter) var(--space-12);
 }
 
 .icon-btn {
@@ -53,6 +54,8 @@
   margin: 0 auto;
   padding: var(--space-5) var(--space-10) var(--space-8);
 }
+
+.page-wide .foot { padding-left: var(--gutter); padding-right: var(--gutter); }
 
 /* ------------------------------------------------------------------ views */
 /* The three views share one grid cell, so a cross-fade needs no positioning. */
@@ -465,7 +468,7 @@
   min-width: 0;
 }
 
-.picture-board { width: 100%; }
+.picture-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 
 .picture-caption {
   display: grid;
@@ -529,7 +532,7 @@
 
 @media (max-width: 880px) {
   .shell {
-    --pic: min(calc(var(--space-16) * 9), 100%);
+    --pic: 100%;
     grid-template-columns: minmax(0, 1fr);
     justify-content: stretch;
     justify-items: center;
@@ -540,6 +543,11 @@
   }
 
   .copy { width: 100%; max-width: var(--copy-max); }
+  /* The board runs nearly edge to edge; its caption keeps the page's margin. */
+  .picture-board {
+    margin: 0 calc(var(--space-2) - var(--space-5));
+    width: round(down, calc(100% + (var(--space-5) - var(--space-2)) * 2), 8px);
+  }
   .foot { padding-left: var(--space-5); padding-right: var(--space-5); }
 }
 
@@ -777,9 +785,12 @@
 .live-host { min-width: 0; }
 
 body[data-live="on"] .shell {
+  /* The live view's board leaves room for its count and progress and the page's margins. */
+  --lv-chrome: calc(var(--space-16) * 3 + var(--space-10));
   grid-template-columns: minmax(0, calc(var(--space-16) * 5)) minmax(0, 1fr);
+  justify-content: stretch;
   align-items: start;
-  column-gap: var(--space-12);
+  column-gap: var(--stage-gap);
 }
 
 body[data-live="on"] .picture { display: none; }
@@ -795,11 +806,12 @@ body[data-live="on"] .live-host { padding-top: var(--space-2); }
     row-gap: var(--space-8);
   }
   body[data-live="on"] .copy { max-width: none; }
+  body[data-live="on"] .live-host { --lv-bleed: var(--space-5); }
 }
 
 .actions a.btn { text-decoration: none; }
 
 /* In the narrower column the live view gives its side panel a little less, so the board is larger. */
 @media (min-width: 1001px) {
-  body[data-live="on"] .live-host .lv-body { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 4 + var(--space-4))); gap: var(--space-6); }
+  body[data-live="on"] .live-host .lv-body { --lv-side: calc(var(--space-16) * 4 + var(--space-4)); }
 }

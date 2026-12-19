@@ -18,7 +18,10 @@
 .mg {
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-10) var(--space-10) var(--space-12);
+  padding: var(--space-10) var(--gutter) var(--space-12);
+  /* What sits around each cause's board: the card's padding and the Before / Your move /
+     Refutation switch under it. */
+  --board-chrome: calc(var(--space-6) * 2 + var(--space-3) + var(--target-min));
 }
 
 .mg-kicker { color: var(--ink-muted); }
@@ -42,17 +45,47 @@
 .mg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-6); }
 
 .mg-theme {
-  --pic: min(calc(var(--space-16) * 6), 100%);
+  /* Each cause fits one screen: its board is as tall as the window allows (board.css,
+     .board-fit, on .mg) and leaves the words at least --panel-min. */
+  --pic: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)));
   display: grid;
-  grid-template-columns: minmax(0, var(--pic)) minmax(0, 1fr);
-  gap: var(--space-8);
+  grid-template-columns: var(--pic) minmax(0, 1fr);
+  gap: var(--stage-gap);
   padding: var(--space-6);
   scroll-margin-top: var(--space-6);
 }
 .mg-theme:target { border-color: var(--accent); }
 
+/* The first cause's board fits the first screen (#331): middlegame.js measures where it
+   starts and sets --first-fit, the height left under it. */
+@media (min-width: 861px) {
+  .mg-theme:first-child { --pic: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)), var(--first-fit, 100vw)); }
+}
+
+/* On a laptop the heading sits beside its lead, so the first cause starts higher up. */
+@media (min-width: 1100px) {
+  .mg-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, calc(var(--space-16) * 10));
+    grid-template-areas: "kicker kicker" "title lead" "title note";
+    column-gap: var(--space-16);
+    justify-content: space-between;
+    align-items: end;
+  }
+  .mg-kicker { grid-area: kicker; }
+  .mg-title { grid-area: title; align-self: start; }
+  .mg-lead { grid-area: lead; margin-top: var(--space-2); }
+  .mg-note { grid-area: note; }
+}
+
+@media (min-width: 861px) and (max-height: 1100px) {
+  .mg { padding-top: var(--space-6); }
+  .mg-title { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
+  .mg-h2 { margin-top: var(--space-8); margin-bottom: var(--space-4); }
+}
+
 .mg-board-col { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
-.mg-board { width: 100%; }
+.mg-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .mg-seg { justify-self: start; max-width: 100%; }
 
 .mg-text { min-width: 0; display: grid; gap: var(--space-3); align-content: start; }
@@ -96,7 +129,7 @@
 .mg-row-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mg-row-tags a.tag { text-decoration: none; }
 
-.mg-foot { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-10) var(--space-10); color: var(--ink-subtle); }
+.mg-foot { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--gutter) var(--space-10); color: var(--ink-subtle); }
 
 /* ------------------------------------------------------------------- phone */
 
@@ -104,7 +137,19 @@
   .mg { padding: var(--space-6) var(--space-4) var(--space-10); }
   .mg-foot { padding: 0 var(--space-4) var(--space-8); }
   .mg-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
-  .mg-theme { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); gap: var(--space-5); }
+  .mg-theme { grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-2) var(--space-5); gap: var(--space-5); }
+  /* The cards, and so their boards, reach nearly to the screen's edges. */
+  .mg-list { margin: 0 calc(var(--space-2) - var(--space-4)); }
+  .mg-board-col .mg-seg, .mg-text { margin: 0 var(--space-2); }
   .mg-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .mg-row-go { justify-self: start; }
+}
+
+/* ------------------------------------------------------------- wide screens */
+
+/* Beside a large board the words speak up a size, so the card reads as one piece. */
+@media (min-width: 1440px) and (min-height: 860px) {
+  .mg-h3 { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .mg-cost, .mg-what, .mg-habit, .mg-reason { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .mg-text { gap: var(--space-4); }
 }

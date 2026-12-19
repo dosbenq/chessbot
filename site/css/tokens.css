@@ -112,9 +112,19 @@
   --control-height-sm: 32px; /* dense desktop toolbars only, never on touch */
   --control-height: 40px;
   --control-height-lg: 48px;
-  --content-max: 1200px;
+  --content-max: 1200px;    /* reading pages; board pages widen it to --page-max with .page-wide */
   --prose-max: 68ch;
-  --board-max: 720px;
+  --board-max: 1280px;      /* the largest a board ever gets; the window usually stops it first */
+
+  /* Board-page layout (#331). How these combine is in board.css under "Board pages". */
+  --header-h: var(--space-16);                                   /* the site header's row */
+  --page-max: 2400px;                                            /* board pages use the width up to this */
+  --gutter: clamp(var(--space-4), 2.5vw, var(--space-16));       /* the page's side margin: 16 px on phones, 64 px on a 2560 px screen */
+  --stage-gap: clamp(var(--space-6), 2.2vw, var(--space-12));    /* between the board and its side panel */
+  --stage-pad-y: clamp(var(--space-4), 2.2dvh, var(--space-8));  /* above and below the board */
+  --board-min: 288px;                                            /* below this the board stops shrinking with the height */
+  --panel-min: 340px;                                            /* the side panel never gets narrower than this beside a board */
+  --panel-max: clamp(400px, 40vw, 960px);                        /* ...and grows with the screen up to this */
 
   /* Layers. Board layers are inside the board's own stacking context. */
   --z-board-squares: 0;
@@ -406,5 +416,37 @@
     --dur-panel-exit: 0ms;
     --dur-page: 100ms;
     --dur-fade: 100ms;
+  }
+}
+
+/* Large screens (#331). On a board page (.page-wide) the interface text grows with the board,
+   so the words beside it keep their proportion and the side panel does not look empty.
+   From 1700 x 960 (a 1920 x 1080 screen, boards around 900 px) every size from sm to 5xl steps
+   up one notch; from 2200 x 1200 (2560 x 1440, boards over 1000 px) two notches, captions
+   included. Line heights stay on the 4 px grid. */
+@media (min-width: 1700px) and (min-height: 960px) {
+  .page-wide {
+    --text-sm: 15px;   --leading-sm: 24px;
+    --text-md: 17px;   --leading-md: 28px;
+    --text-lg: 20px;   --leading-lg: 28px;
+    --text-xl: 24px;   --leading-xl: 32px;
+    --text-2xl: 32px;  --leading-2xl: 40px;
+    --text-3xl: 40px;  --leading-3xl: 48px;
+    --text-4xl: 52px;  --leading-4xl: 56px;
+    --text-5xl: 72px;  --leading-5xl: 72px;
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1200px) {
+  .page-wide {
+    --text-xs: 14px;   --leading-xs: 20px;
+    --text-sm: 17px;   --leading-sm: 28px;
+    --text-md: 20px;   --leading-md: 32px;
+    --text-lg: 24px;   --leading-lg: 36px;
+    --text-xl: 28px;   --leading-xl: 36px;
+    --text-2xl: 36px;  --leading-2xl: 44px;
+    --text-3xl: 44px;  --leading-3xl: 52px;
+    --text-4xl: 60px;  --leading-4xl: 64px;
+    --text-5xl: 84px;  --leading-5xl: 84px;
   }
 }
