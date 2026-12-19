@@ -26,7 +26,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 
-const HINT = 'Or paste a link to your profile.';
+const HINT = ''; // the field's placeholder already says a profile link works
 
 // ------------------------------------------------------------------ helpers
 
@@ -838,7 +838,7 @@ function restore() {
 const app = { input, form, setSite, check, start, cancel, ui, showView, setState, depth, calibrate };
 
 setSite(ui.site);
-if (mock) $('#foot-note').textContent = 'Not affiliated with chess.com or Lichess. Players, games, gaps and time estimates on this page are sample data (the mock adapter is on).';
+if (mock) $('#foot-note').textContent = 'Not affiliated with chess.com or Lichess. Sample data: the mock adapter is on.';
 const jump = params.get('state');
 if (jump) {
   devState(jump, app);

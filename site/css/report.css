@@ -72,8 +72,8 @@
 .band-end--next { text-align: right; }
 
 .band-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-3xl);
   line-height: var(--leading-3xl);
   font-weight: var(--weight-semibold);
@@ -172,8 +172,8 @@
 .gap:last-child { border-bottom: var(--border-width) solid var(--divider); }
 
 .gap-rank {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   line-height: var(--leading-2xl);
   padding-top: calc(var(--leading-xs) + var(--space-2));
@@ -193,45 +193,27 @@
   text-wrap: balance;
 }
 
-/* How often it happened: the one sentence the gap stands on. */
-.gap-often {
-  margin-top: var(--space-3);
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
-  color: var(--ink);
-  text-wrap: pretty;
-}
-
-.gap-often b { font-weight: var(--weight-semibold); }
-
-.gap-cost {
-  margin-top: var(--space-1);
-  color: var(--ink-muted);
-}
-
-/* ------------------------------------------------------- meaning and meta */
-
-.gap-means {
+/* How often it happened and what it cost: two figures, each with a short label. */
+.gap-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
   margin-top: var(--space-4);
-  color: var(--ink-muted);
-  text-wrap: pretty;
 }
 
-.early {
-  display: grid;
-  gap: var(--space-1);
+.gap-stat {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.gap:first-child .gap-stats { margin-top: var(--space-2); }
+
+/* Why it matters, and how firm the figure is: a label and the "?" (css/app.css). */
+.gap-why {
   margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--warning-soft);
+  color: var(--ink-subtle);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
-  color: var(--ink-muted);
-}
-
-.early b {
-  font-weight: var(--weight-semibold);
-  color: var(--warning);
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -259,22 +241,14 @@
 .practise:hover svg, .pos-find:hover svg { transform: translateX(var(--space-1)); }
 @media (prefers-reduced-motion: reduce) { .practise svg, .pos-find svg { transition: none; } .practise:hover svg, .pos-find:hover svg { transform: none; } }
 
-/* "Find the move": under each position, to the replay of that very moment. */
+/* "Find the move": under each position, a secondary button to the replay of that very moment. */
 .pos-find {
-  display: inline-flex;
-  align-items: center;
   align-self: flex-start;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-  margin-top: var(--space-1);
-  color: var(--accent-ink);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-  border-radius: var(--radius-xs);
+  justify-self: start;
+  width: max-content;
+  margin-top: var(--space-2);
 }
-.pos-find svg { width: var(--space-4); height: var(--space-4); flex: none; }
-.pos-find:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
+.pos-find svg { width: var(--space-4); height: var(--space-4); flex: none; transition: transform var(--dur-hover) var(--ease-standard); }
 
 /* "Analyse your games": shown only with the sample report. */
 .r-start { margin-top: var(--space-4); }
@@ -337,8 +311,8 @@
 }
 
 .pos-move .san {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   font-weight: var(--weight-medium);
 }
@@ -362,16 +336,11 @@
 }
 
 .pos-why .t-overline { display: block; margin-bottom: var(--space-1); }
-.pos-why .san { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; color: var(--ink); font-size: 0.9375em; }
+.pos-why .san { font-family: var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); font-size: 0.9375em; }
 
 /* ------------------------------------------------------------ also checked */
 
 .also { margin-top: var(--space-20); max-width: var(--text-col); }
-
-.also-lead {
-  margin-top: var(--space-2);
-  color: var(--ink-muted);
-}
 
 .also-list {
   margin-top: var(--space-6);
@@ -403,13 +372,13 @@
 .method-body {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-4);
-  color: var(--ink-muted);
 }
+
+.method-body > * + * { margin-top: 0; }
 
 .method-body p { text-wrap: pretty; }
 
-.method-actions { margin-top: var(--space-8); }
+.method-actions { margin-top: var(--space-6); }
 .method-actions .btn { text-decoration: none; }
 
 /* ------------------------------------------------------- narrower windows */
@@ -435,7 +404,6 @@
   .gap { padding: var(--space-10) 0; }
   .gap-rank { display: none; }
   .gap-name { font-size: var(--text-xl); line-height: var(--leading-xl); }
-  .gap-often { font-size: var(--text-md); line-height: var(--leading-md); }
   .gap-actions { flex-direction: column; align-items: stretch; gap: var(--space-2); }
   .gap-actions .btn { height: var(--target-comfort); justify-content: center; }
   .also, .method { margin-top: var(--space-16); }
@@ -588,7 +556,6 @@
 
 .types { margin-top: var(--space-20); }
 .types[hidden] { display: none; }
-.types-lead { margin-top: var(--space-2); max-width: var(--text-col); color: var(--ink-muted); text-wrap: pretty; }
 
 .type-grid {
   list-style: none;

@@ -1,6 +1,6 @@
 // The copy budget of #340: how many words each page shows above the fold on a 1440 x 900
 // laptop. A word counts when its text node is visible and the top of its box is inside the
-// first screen. Stored results come from the plan fixture (made-up games); nothing is
+// first screen. Board coordinates, separators and skip links parked off-screen are not copy and are left out. Stored results come from the plan fixture (made-up games); nothing is
 // fetched from a chess site.
 //
 //   NODE_PATH="$(npm root -g)" node site/js/app/test/words.mjs [--shots] [filter ...]
@@ -36,7 +36,8 @@ export function countWords() {
   const shown = (el) => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
+    const onPage = r.bottom + scrollY > 0 && r.right > 0 && r.left < innerWidth; // not a skip link parked off-screen
+    return onPage && r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
   };
   let above = 0;
   let total = 0;
@@ -45,8 +46,8 @@ export function countWords() {
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const p = n.parentElement;
     if (!p || ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(p.tagName)) continue;
-    if (p.closest('[hidden], dialog:not([open]), .visually-hidden, .sr-only') || !shown(p)) continue;
-    const words = n.textContent.trim().split(/\s+/).filter(Boolean).length;
+    if (p.closest('[hidden], dialog:not([open]), .visually-hidden, .sr-only, .cb-board') || !shown(p)) continue;
+    const words = n.textContent.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length; // a lone "·" is not a word
     if (!words) continue;
     total += words;
     if (p.getBoundingClientRect().top + scrollY < innerHeight) { above += words; lines.push(n.textContent.trim()); }

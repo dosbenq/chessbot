@@ -140,7 +140,7 @@ function positionItem(p, index, total, hrefFor) {
   }
   cap.appendChild(why);
   if (hrefFor) {
-    const find = el('a', 'pos-find');
+    const find = el('a', 'btn pos-find');
     find.href = hrefFor(p);
     find.append('Find the move', ARROW());
     find.setAttribute('aria-label', `Find the move: ${record.color === 'white' ? 'White' : 'Black'} to move, ${played}`);

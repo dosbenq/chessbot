@@ -104,7 +104,7 @@ test('the first gap measured on fewer than 30 games is marked as an early signal
   const stored = fixture();
   stored.report.gaps.hung_piece = { measured: 25, games: 15 };
   const { ctx, page } = await open('', {}, stored);
-  const early = await page.$$eval('.gap', (els) => els.map((e) => !!e.querySelector('.early')));
+  const early = await page.$$eval('.gap', (els) => els.map((e) => !!e.querySelector('.gap-why .tag--warning')));
   assert.deepEqual(early, [true, false, false]);
   await ctx.close();
 });
@@ -149,7 +149,7 @@ test('keyboard: Tab reaches Practise, then the toggle; Enter opens and closes th
   assert.equal(await page.locator(`#${id}`).isVisible(), true);
   // The boards are pictures, not tab stops: the next Tab goes to the first extra position's link.
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.className), 'pos-find');
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('pos-find')), true);
   await toggle.focus();
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
@@ -252,7 +252,8 @@ test('real results: the player\'s own report, band from the rating, links per ga
   assert.equal(await page.getAttribute('#band', 'aria-label'), '1700 now, aiming at 1900.');
   assert.equal(await page.locator('#sample-note').isVisible(), false);
   assert.equal(await page.locator('#start-link').isVisible(), false);
-  assert.match(await page.locator('.gap[data-type="hung_piece"] .gap-often').textContent(), /^Showed up in 27 of your 64 games, about 42 in every 100\.$/);
+  assert.match(await page.locator('.gap[data-type="hung_piece"] .gap-stats').getAttribute('aria-label'), /^Showed up in 27 of your 64 games, about 42 in every 100\./);
+  assert.equal(await page.locator('.gap[data-type="hung_piece"] .stat-num').first().textContent(), '42%');
   const first = await page.locator('.pos-find').first();
   const href = await first.getAttribute('href');
   assert.match(href, /^replay\.html\?gap=[a-z_]+&game=\d+&ply=\d+$/);

@@ -40,7 +40,6 @@
   font-size: var(--text-3xl);
   line-height: var(--leading-3xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
 }
 
 .op-note { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
@@ -317,9 +316,9 @@ kbd {
   padding: var(--space-2) 0;
   text-align: center;
   white-space: nowrap;
-  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--dur-hover) var(--ease-standard);

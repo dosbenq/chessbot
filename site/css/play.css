@@ -238,8 +238,8 @@
 .score { display: grid; gap: 0; }
 .score-label { font-size: var(--text-xs); line-height: var(--space-4); color: var(--ink-subtle); }
 .score-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
   font-weight: var(--weight-semibold);
@@ -270,8 +270,8 @@
   overflow-y: auto;
   margin: 0 calc(-1 * var(--space-2));
   padding: 0 var(--space-2);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   line-height: var(--space-8);
 }

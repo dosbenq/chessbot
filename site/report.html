@@ -32,6 +32,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/nav.css">
@@ -92,23 +93,32 @@
 
   <!-- Every flagged move, grouped by what happened on the board, each type with its own way to practise. -->
   <section class="types" id="types" aria-labelledby="types-title" hidden>
-    <h2 class="r-h2" id="types-title">Your mistakes by type</h2>
-    <p class="types-lead" id="types-lead"></p>
+    <div class="has-help">
+      <h2 class="r-h2" id="types-title">Your mistakes by type</h2>
+      <details class="help"><summary aria-label="How the types are sorted" title="How the types are sorted">?</summary>
+        <p class="help-body" id="types-lead"></p></details>
+    </div>
     <ol class="type-grid" id="type-grid" role="list"></ol>
   </section>
 
   <!-- The other gap types, briefly. -->
   <section class="also" aria-labelledby="also-title">
-    <h2 class="r-h2" id="also-title">Also checked</h2>
-    <p class="also-lead" id="also-lead"></p>
+    <div class="has-help">
+      <h2 class="r-h2" id="also-title">Also checked</h2>
+      <details class="help"><summary aria-label="What else was checked" title="What else was checked">?</summary>
+        <p class="help-body" id="also-lead"></p></details>
+    </div>
     <ul class="also-list" id="also-list" role="list"></ul>
   </section>
 
   <section class="method" aria-labelledby="method-title">
-    <h2 class="r-h2" id="method-title">How this was measured</h2>
-    <div class="method-body" id="method-body"></div>
+    <div class="has-help method-head">
+      <h2 class="r-h2" id="method-title">How this was measured</h2>
+      <details class="help"><summary aria-label="How this was measured" title="How this was measured">?</summary>
+        <div class="help-body method-body" id="method-body"></div></details>
+    </div>
     <div class="method-actions">
-      <a class="btn" href="plan.html" id="plan-link">Fix your gaps: see your plan</a>
+      <a class="btn btn--primary" href="plan.html" id="plan-link">See your plan<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
     </div>
   </section>
 </main>

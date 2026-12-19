@@ -72,7 +72,6 @@
   font-size: var(--text-3xl);
   line-height: var(--leading-3xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
 }
 
 .rp-sample { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
@@ -637,9 +636,9 @@ kbd {
   padding: var(--space-2) 0;
   text-align: center;
   white-space: nowrap;
-  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   transition: opacity var(--dur-hover) var(--ease-standard);
 }
@@ -669,9 +668,9 @@ kbd {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
 }
 .rp-ex-moves li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .rp-ex-n { color: var(--ink-subtle); margin-left: var(--space-1); }
@@ -702,8 +701,8 @@ kbd {
   height: var(--space-8);
   display: flex;
   align-items: center;
-  font: var(--weight-semibold) var(--text-sm) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font: var(--weight-semibold) var(--text-sm) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 .rp-eline-ev::before {
@@ -718,7 +717,7 @@ kbd {
   background: var(--bar-white);
 }
 .rp-eline-ev.is-black::before { background: var(--bar-black); }
-.rp-eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-family: var(--font-mono); font-size: var(--text-sm); }
+.rp-eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-family: var(--font-sans); font-size: var(--text-sm); }
 .rp-eline-mv {
   position: relative;
   height: var(--space-8);

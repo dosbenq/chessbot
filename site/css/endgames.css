@@ -169,8 +169,8 @@
 .eg-lesson-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); }
 
 .eg-tick {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
   color: var(--ink-subtle);
@@ -375,8 +375,8 @@
 .eg-item .btn { flex: none; }
 
 .san {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   font-size: 0.9375em;
 }

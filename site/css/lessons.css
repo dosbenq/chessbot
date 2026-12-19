@@ -137,7 +137,7 @@
   border-top: var(--border-width) solid var(--divider);
 }
 
-.ls-meta { flex: 1 1 auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+.ls-meta { flex: 1 1 auto; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 
 .ls-link {
   display: inline-flex;

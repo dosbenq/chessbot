@@ -29,7 +29,6 @@
   font-size: var(--text-5xl);
   line-height: var(--leading-5xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
   text-wrap: balance;
   margin-top: var(--space-2);
 }
