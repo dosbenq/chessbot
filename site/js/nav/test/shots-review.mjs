@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from '../../app/test/server.mjs';
 import { SAMPLE_GAMES } from '../../replay/sample.js';
-import { cacheKey, MULTIPV, NODES } from '../../review/analyse.js';
+import { cacheKey, writeCache } from '../../review/analyse.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'nav-shots');
@@ -17,14 +17,19 @@ const DEVICES = {
 await mkdir(OUT, { recursive: true });
 const server = await serve();
 const browser = await chromium.launch();
-// A stand-in kept evaluation (flat 0.20 pawns, no best move) so the list shows an accuracy; layout only.
+// A stand-in kept review (flat 0.20 pawns at depth 18, every move "good") so the list shows an accuracy; layout only.
+// Written by the review's own writeCache, so it carries the current cache version and limits (v3, depth 18-22, #347).
 const first = SAMPLE_GAMES[0];
-const kept = { v: 2, nodes: NODES, multipv: MULTIPV, engine: 'stand-in', moves: first.moves.join(' '),
-  positions: Array.from({ length: first.moves.length + 1 }, () => ({ score: 20, mate: null, bestmove: null, pv: [], lines: [] })) };
+const flat = { score: 20, mate: null, bestmove: null, depth: 18, pv: [], lines: [] };
+const grade = { class: 'good', loss: 0.03, depth: 18, quick: false, how: 'lines', best: null, bestLine: [], bestEval: { score: 20, mate: null }, line: [], eval: { score: 20, mate: null } };
+const store = new Map();
+writeCache(first.id, first.moves, Array.from({ length: first.moves.length + 1 }, () => flat), first.moves.map(() => grade), 'stand-in',
+  { setItem: (k, v) => store.set(k, v) });
+const kept = store.get(cacheKey(first.id));
 for (const theme of ['light', 'dark']) {
   for (const [device, opts] of Object.entries(DEVICES)) {
     const ctx = await browser.newContext({ ...opts, colorScheme: theme });
-    await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [cacheKey(first.id), JSON.stringify(kept)]);
+    await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [cacheKey(first.id), kept]);
     const page = await ctx.newPage();
     const shot = async (name) => { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); await page.screenshot({ path: join(OUT, `review-entry-${name}-${theme}-${device}.png`) }); };
     await page.goto(`${server.url}index.html?theme=${theme}`);

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifySide, explainSide, retryVerdict, SIDE_CLASSES } from '../sideline.js';
 import { SideEvals, fenKey, terminalOf, bestFirst, DeepestLines } from '../sideengine.js';
-import { NODES, MULTIPV } from '../analyse.js';
+import { MULTIPV } from '../analyse.js';
+import { GRADE_DEPTH } from '../../engine/grade.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const ev = (score, bestmove = null, pv = [], lines = []) => ({ score, mate: null, bestmove, pv, lines });
@@ -48,18 +49,32 @@ test('a retry: the best move or an equal second line is found at once, the game 
   assert.equal(retryVerdict({ uci: 'e2e4', gameUci: 'g2g4', before }), 'found');
   assert.equal(retryVerdict({ uci: 'd2d4', gameUci: 'g2g4', before }), 'found');
   assert.equal(retryVerdict({ uci: 'g2g4', gameUci: 'g2g4', before }), 'wrong');
-  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before }), null, 'another move waits for its evaluation');
-  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before, after: ev(-15) }), 'found');
-  assert.equal(retryVerdict({ uci: 'f2f3', gameUci: 'g2g4', before, after: ev(120) }), 'wrong');
+  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before }), null, 'another move waits for its grade');
+  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before, grade: { class: 'excellent' } }), 'found');
+  assert.equal(retryVerdict({ uci: 'f2f3', gameUci: 'g2g4', before, grade: { class: 'inaccuracy' } }), 'wrong');
+  assert.equal(retryVerdict({ uci: 'g2g4', gameUci: 'g2g4', before, grade: { class: 'best' } }), 'wrong', 'the game move again is never right');
 });
 
-test('side-line searches run one at a time at the review limit, the board position first, never twice', async () => {
+test('with a grade, a side-line move carries the grade: its class, best move, depth and lines (#347)', () => {
+  const before = ev(30, 'e2e4', ['e2e4']);
+  const grade = { class: 'best', loss: 0, depth: 20, quick: false, best: 'd2d4', bestLine: ['d2d4', 'd7d5'], line: ['d2d4', 'd7d5'] };
+  // the evaluations around the move would call it a blunder: the grade (one search, like with like) decides
+  const mark = classifySide({ fen: START, uci: 'd2d4', before, after: ev(400), grade });
+  assert.equal(mark.class, 'best');
+  assert.equal(mark.depth, 20);
+  assert.equal(mark.bestSan, null);
+  const tie = classifySide({ fen: START, uci: 'g1f3', before, after: ev(400), grade: { ...grade, class: 'excellent', loss: 0.01, line: ['g1f3', 'g8f6'] } });
+  assert.deepEqual([tie.class, tie.bestSan, tie.replyLine], ['excellent', 'd4', ['g8f6']]);
+});
+
+test('side-line searches run one at a time at the grading depth (never nodes), the board position first, never twice', async () => {
   const calls = [];
   let release;
   const gate = new Promise((r) => { release = r; });
-  const engine = { analyse: async ({ fen, nodes, multipv }) => { calls.push({ fen, nodes, multipv }); await gate; return { score: 10, mate: null, bestmove: 'e2e4', pv: ['e2e4'], lines: [] }; } };
+  const engine = { analyse: async ({ fen, nodes, depth, multipv }) => { calls.push({ fen, nodes, depth, multipv }); await gate; return { score: 10, mate: null, bestmove: 'e2e4', pv: ['e2e4'], lines: [] }; } };
   const seen = [];
-  const evals = new SideEvals({ engine: async () => engine, onEval: (fen) => seen.push(fen) });
+  const results = [];
+  const evals = new SideEvals({ engine: async () => engine, onEval: (fen) => seen.push(fen), onResult: (fen, r) => results.push([fen, r.lines]) });
   const A = START;
   const B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
   const C = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
@@ -70,8 +85,9 @@ test('side-line searches run one at a time at the review limit, the board positi
   release();
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(calls.map((c) => c.fen), [A, C, B]);
-  assert.ok(calls.every((c) => c.nodes === NODES && c.multipv === MULTIPV));
+  assert.ok(calls.every((c) => c.depth === GRADE_DEPTH && c.nodes === undefined && c.multipv === MULTIPV));
   assert.equal(seen.length, 3);
+  assert.deepEqual(results.map(([fen, lines]) => [fen, Array.isArray(lines)]), [[A, true], [C, true], [B, true]], 'the whole answer goes to onResult (the grader)');
   evals.want(B.replace(' 0 1', ' 5 9'));
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(calls.length, 3, 'the move counters do not make a new position');

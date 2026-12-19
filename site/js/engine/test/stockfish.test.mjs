@@ -71,6 +71,7 @@ test('analyse sends one clean search and reads the answer', async () => {
   assert.deepEqual(r, {
     bestmove: 'e2e4', engineBestmove: 'e2e4', score: 31, mate: null, depth: 2, nodes: 80, pv: ['e2e4', 'e7e5'], engine: 'Stockfish 19 (lite)',
     lines: [{ multipv: 1, score: 31, mate: null, depth: 2, nodes: 80, pv: ['e2e4', 'e7e5'] }],
+    tops: [{ depth: 1, move: 'e2e4', score: 10, mate: null }, { depth: 2, move: 'e2e4', score: 31, mate: null }],
   });
   assert.deepEqual(w.log.slice(0, 3), ['uci', 'setoption name Threads value 1', 'setoption name Hash value 16']);
   const after = w.log.slice(w.log.indexOf('ucinewgame'));
@@ -318,4 +319,68 @@ test('real Stockfish: the side to move is the point of view, and moves can follo
     const direct = await e.analyse({ fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', depth: 5 });
     assert.equal(viaMoves.bestmove, direct.bestmove);
   } finally { e.terminate(); }
+});
+
+// ---------------------------------------------------------------- grading requests (#347)
+
+test('searchmoves goes on the go command, after the limit, and is checked', () => {
+  assert.equal(goCommand({ depth: 18, searchmoves: ['e2e4', 'g1f3'] }), 'go depth 18 searchmoves e2e4 g1f3');
+  assert.equal(goCommand({ depth: 18, searchmoves: ['e7e8q'] }), 'go depth 18 searchmoves e7e8q');
+  assert.throws(() => goCommand({ depth: 18, searchmoves: [] }), RangeError);
+  assert.throws(() => goCommand({ depth: 18, searchmoves: ['e2e4; quit'] }), RangeError);
+  assert.throws(() => goCommand({ searchmoves: ['e2e4'] }), /never limited by time/);
+});
+
+test('until ends the search at a finished iteration, and the answer is that iteration', async () => {
+  const asked = [];
+  const w = fakeWorker((command, reply) => {
+    if (command.startsWith('go ')) {
+      reply('info depth 1 multipv 1 score cp 10 nodes 10 pv e2e4');
+      reply('info depth 1 multipv 2 score cp 5 nodes 10 pv d2d4');
+      reply('info depth 2 multipv 1 score cp 20 nodes 30 pv d2d4 d7d5');
+      reply('info depth 2 multipv 2 score cp 12 nodes 40 pv e2e4 e7e5'); // the last line of depth 2: depth 2 is finished
+      reply('info depth 3 multipv 1 score cp 25 nodes 90 pv g1f3'); // sent before the stop arrives: not used
+    }
+    if (command === 'stop') reply('bestmove g1f3');
+  });
+  const r = await engineOver(w).analyse({ fen: 'f', depth: 22, multipv: 2, until: (v) => { asked.push([v.depth, v.lines.map((l) => l.pv[0]), v.tops.map((t) => t.move)]); return v.depth >= 2; } });
+  assert.deepEqual(asked, [[1, ['e2e4', 'd2d4'], ['e2e4']], [2, ['d2d4', 'e2e4'], ['e2e4', 'd2d4']]]);
+  assert.ok(w.log.includes('stop'));
+  assert.deepEqual(r.lines.map((l) => [l.depth, l.pv[0], l.score]), [[2, 'd2d4', 20], [2, 'e2e4', 12]]);
+  assert.equal(r.bestmove, 'd2d4');
+  assert.equal(r.depth, 2);
+  assert.deepEqual(r.tops.map((t) => t.move), ['e2e4', 'd2d4']);
+});
+
+test('an unfinished iteration is never handed to until (a line still at the depth before)', async () => {
+  const asked = [];
+  const w = fakeWorker((command, reply) => {
+    if (command.startsWith('go ')) {
+      reply('info depth 4 multipv 1 score cp 10 nodes 10 pv e2e4');
+      reply('info depth 4 multipv 2 score cp 5 nodes 10 pv d2d4');
+      reply('info depth 5 multipv 1 score cp 11 nodes 20 pv e2e4'); // depth 5, line 1 done: depth 4 is finished
+      reply('info depth 4 multipv 2 score cp 5 nodes 20 pv d2d4'); // line 2 not searched at depth 5 yet
+      reply('info depth 5 multipv 2 score cp 3 upperbound nodes 25 pv d2d4');
+      reply('info depth 5 multipv 2 score cp 2 nodes 30 pv c2c4');
+      reply('bestmove e2e4');
+    }
+  });
+  const r = await engineOver(w).analyse({ fen: 'f', depth: 5, multipv: 2, until: (v) => { asked.push(v.depth); return false; } });
+  assert.deepEqual(asked, [4, 5]);
+  assert.deepEqual(r.lines.map((l) => [l.depth, l.pv[0]]), [[5, 'e2e4'], [5, 'c2c4']]);
+});
+
+test('with the real engine, a search ended by until at depth d gives what a search to depth d gives', { skip: SKIP }, async () => {
+  const e = new StockfishEngine({ createWorker: nodeWorker });
+  try {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const plain = await e.analyse({ fen, depth: 10, multipv: 2 });
+    const cut = await e.analyse({ fen, depth: 16, multipv: 2, until: (v) => v.depth >= 10 });
+    assert.deepEqual(cut.lines, plain.lines);
+    assert.equal(cut.depth, 10);
+    const pair = await e.analyse({ fen, depth: 10, multipv: 2, searchmoves: ['a2a3', 'f1b5'] });
+    assert.deepEqual(pair.lines.map((l) => l.pv[0]).sort(), ['a2a3', 'f1b5']);
+  } finally {
+    e.terminate();
+  }
 });

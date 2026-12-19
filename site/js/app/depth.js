@@ -11,6 +11,13 @@
  */
 export const NODES_PER_POSITION = 12000;
 
+/**
+ * The first pass over many games is a quick look, node-limited on purpose so dozens of games stay cheap. Its
+ * findings are marked quick and are never shown as a move's grade: the game review grades a game again, at depth 18
+ * and more (engine/grade.js, #347), when it is opened. A page that shows a first-pass number can say so with `label`.
+ */
+export const FIRST_PASS = Object.freeze({ nodes: NODES_PER_POSITION, quick: true, label: 'quick look' });
+
 /** Presets. ``limit`` is how many games are read at most; the card shows the range. */
 export const PRESETS = {
   quick: { id: 'quick', label: 'Quick', min: 10, limit: 20, nodes: NODES_PER_POSITION },

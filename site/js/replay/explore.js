@@ -2,8 +2,9 @@
 // and every position the player reaches is searched for the evaluation bar and the top engine lines.
 //
 // The pure parts (lines from a search result, numbering, seeding a line of moves) are plain functions;
-// ExploreSearch is the thin piece that runs the searches. Limits are node counts, never time, so the same
-// position gives the same lines.
+// ExploreSearch is the thin piece that runs the searches. Limits are depth (or node counts), never time, so the
+// same position gives the same lines. Since #347 the lines are grading searches (../engine/grade.js): depth 18,
+// deepening to 22, so a move the lines suggest is graded by the very search that suggested it.
 //
 //   const search = new ExploreSearch({ analyse: (req) => engine.search(req), onStart, onUpdate, onUnavailable });
 //   search.explore(fen);   // stops the search of the position before; calls onUpdate({fen, score, lines, depth, final})
@@ -12,13 +13,17 @@
 import { spellLine } from './session.js';
 import { whiteScore, terminalScore } from '../puzzles/evalbar.js';
 import { evalText } from '../analysis/depth.js';
+import { GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 
 /** Lines shown under the board. */
 export const EXPLORE_LINES = 3;
 /** Plies of an engine line kept for display and for playing on the board. */
 export const EXPLORE_PLIES = 8;
-/** Searched in turn: a quick look first, then deeper while the position stays. */
-export const EXPLORE_STEPS = Object.freeze([100000, 1000000]);
+/**
+ * Searched in turn while the position stays. A step is a node count or a limit {depth, report}: one search to
+ * `depth` whose finished iterations from `report` on are shown as they come (the grading depth first, then deeper).
+ */
+export const EXPLORE_STEPS = Object.freeze([Object.freeze({ depth: MAX_DEPTH, report: GRADE_DEPTH })]);
 
 /**
  * The lines of a finished search, from White's point of view.
@@ -65,14 +70,16 @@ export function playEngineLine(line, engineLine, upTo) {
 export class ExploreSearch {
   /**
    * @param {object} o
-   * @param {(req: {fen: string, nodes: number, multipv: number, signal: AbortSignal}) => Promise<object>} o.analyse
-   * @param {number[]} [o.steps]
+   * @param {(req: {fen: string, nodes?: number, depth?: number, multipv: number, until?: Function, signal: AbortSignal}) => Promise<object>} o.analyse
+   * @param {(number|{depth: number, report?: number})[]} [o.steps]
+   * @param {number} [o.multipv]  lines searched and shown
    * @param {(fen: string) => void} [o.onStart]  a search begins for this position
-   * @param {(u: {fen, score, lines, depth, final, over}) => void} [o.onUpdate]  numbers are known
+   * @param {(u: {fen, score, lines, depth, final, over, result}) => void} [o.onUpdate]  numbers are known; `result` is the
+   *                                    engine's own answer ({depth, lines}), for a grader to grade by
    * @param {(error: Error) => void} [o.onUnavailable]
    */
-  constructor({ analyse, steps = EXPLORE_STEPS, onStart, onUpdate, onUnavailable }) {
-    Object.assign(this, { analyse, steps, onStart, onUpdate, onUnavailable });
+  constructor({ analyse, steps = EXPLORE_STEPS, multipv = EXPLORE_LINES, onStart, onUpdate, onUnavailable }) {
+    Object.assign(this, { analyse, steps, multipv, onStart, onUpdate, onUnavailable });
     this.run = 0;
     this.ctrl = null;
   }
@@ -94,19 +101,28 @@ export class ExploreSearch {
       this.onUpdate?.({ fen, score: over, lines: [], depth: 0, final: true, over: true });
       return;
     }
+    const tell = (r, final) => {
+      const lines = linesFromResult(r, fen);
+      if (!lines.length) return false;
+      this.onUpdate?.({ fen, score: lines[0].score, lines, depth: r.lines?.[0]?.depth ?? r.depth, final, over: false, result: { depth: r.lines?.[0]?.depth ?? r.depth, lines: r.lines } });
+      return true;
+    };
     for (let i = 0; i < this.steps.length; i += 1) {
       if (run !== this.run) return;
+      const step = typeof this.steps[i] === 'number' ? { nodes: this.steps[i] } : this.steps[i];
+      const { report, ...limit } = step;
+      const last = i === this.steps.length - 1;
+      // the iterations before the last are shown as they finish (never asked to stop the search)
+      const until = report ? (v) => { if (run === this.run && v.depth >= report && v.depth < limit.depth) tell(v, false); return false; } : undefined;
       let r;
       try {
-        r = await this.analyse({ fen, nodes: this.steps[i], multipv: EXPLORE_LINES, signal: ctrl.signal });
+        r = await this.analyse({ fen, ...limit, multipv: this.multipv, signal: ctrl.signal, ...(until ? { until } : {}) });
       } catch (error) {
         if (error?.name !== 'AbortError' && run === this.run) this.onUnavailable?.(error);
         return;
       }
       if (run !== this.run) return;
-      const lines = linesFromResult(r, fen);
-      if (!lines.length) return;
-      this.onUpdate?.({ fen, score: lines[0].score, lines, depth: r.depth, final: i === this.steps.length - 1, over: false });
+      if (!tell(r, last)) return;
     }
   }
 }

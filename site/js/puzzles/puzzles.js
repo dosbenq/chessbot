@@ -1037,7 +1037,9 @@ S.tb = newThemeBand();
 
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
 window.puzzles = { S }; // for the browser checks and the console
-coachEngine = createCoachEngine((req) => getEngine().then((e) => e.analyse(req)));
+// The coach grades by depth (../engine/grade.js, #347) and keeps its own answers: it talks to Stockfish itself, past the
+// bar's node-count cache, which knows nothing of depth limits.
+coachEngine = createCoachEngine((req) => getEngine().then((e) => e.engine.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
 S.bar = new EvalBar($('#bar'));
