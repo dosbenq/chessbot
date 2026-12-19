@@ -2,6 +2,8 @@
 // a move's class are in classify.js, the engine run and its cache in analyse.js, the sentences in explain.js.
 // Side lines (#333): any move played on the board starts a variation (tree.js), marked by the same engine
 // limit as the game (sideengine.js, sideline.js), with the engine's lines deepening on the position shown.
+// Every mark, the game's and the side lines', is the shared grading rule's (../engine/grade.js, #347): depth 18
+// or more, the move against the best one inside one search, so the move the engine shows is never marked down.
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
@@ -13,7 +15,8 @@ import { whiteScore, barView } from '../puzzles/evalbar.js';
 import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
-import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
+import { walk, reviewGame, readCache, MULTIPV } from './analyse.js';
+import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
 import { badge } from './symbols.js';
@@ -94,8 +97,10 @@ const state = {
   bestShown: false,
   playedShown: false,
   playing: false,
-  review: null, // classifyGame() once the evaluations are in
-  positions: null,
+  review: null, // classifyGame() of the moves graded so far (all of them once `done`)
+  positions: new Array(N + 1).fill(null), // the grading search of each position, as it comes in
+  grades: new Array(N).fill(null), // the grade of each game move, as it comes in
+  done: false, // every move is graded
   progress: { done: 0, total: N + 1 },
   problem: '',
   engineName: '',
@@ -121,7 +126,7 @@ $('#match').addEventListener('click', toggleNote);
 
 function drawMatch() {
   const side = (c) => {
-    const acc = state.review?.accuracy[c];
+    const acc = state.done ? state.review?.accuracy[c] : null;
     const known = acc !== null && acc !== undefined;
     const rating = names[c].rating ? ` (${names[c].rating})` : '';
     return `<span class="rv-pl rv-pl--${c}" title="${esc(names[c].name)}${rating}"><span class="rv-disc rv-disc--${c}" aria-hidden="true"></span><span class="rv-pl-name">${esc(names[c].name)}</span><span class="rv-pacc rv-pacc--${c}${known ? '' : ' is-wait'}" aria-label="${known ? `accuracy ${acc.toFixed(1)}` : 'accuracy not known yet'}">${known ? acc.toFixed(1) : ''}</span></span>`;
@@ -176,34 +181,67 @@ const evalOf = (id) => {
 };
 
 let redrawQueued = false;
+function redrawSoon() {
+  if (redrawQueued) return;
+  redrawQueued = true;
+  requestAnimationFrame(() => {
+    redrawQueued = false;
+    settleRetry();
+    refreshMoves();
+    drawBoard({ animate: false, keep: true });
+  });
+}
+
+// One engine for the side lines: their positions (SideEvals) and their grades (the grader) take turns on it.
+let sideEngineStart = null;
+const sideEngine = () => {
+  if (!sideEngineStart) {
+    sideEngineStart = startStockfish();
+    sideEngineStart.catch(() => { sideEngineStart = null; });
+  }
+  return sideEngineStart;
+};
+/** Grades side-line moves by the shared rule, from the deepest search it knows of the position before the move. */
+const grader = createGrader(async (req) => (await sideEngine()).analyse(req), { multipv: MULTIPV });
 const sideEvals = new SideEvals({
-  engine: () => startStockfish(),
-  onEval: () => {
-    if (redrawQueued) return;
-    redrawQueued = true;
-    requestAnimationFrame(() => {
-      redrawQueued = false;
-      settleRetry();
-      refreshMoves();
-      drawBoard({ animate: false, keep: true });
-    });
+  // a side-line position is searched like a game position: the grading search, which the grader then knows too
+  engine: async () => {
+    const e = await sideEngine();
+    return {
+      analyse: async ({ fen, multipv }) => { const r = await e.analyse({ fen, depth: GRADE_DEPTH, multipv }); grader.offer(fen, r); return r; },
+      terminate: () => e.terminate(),
+    };
   },
+  onEval: redrawSoon,
   onFail: () => refreshMoves(),
 });
 
-/** The mark of a side-line move ({class, loss, best, bestSan}), or null until both its positions are searched. */
+const sideGrades = new Map(); // "<position>|<move>" -> the grade, or null while it is worked out
+const gradeKey = (n) => `${fenKey(node(n.parent).fen)}|${n.uci}`;
+let gradeFailed = false;
+
+/** The grade of a side-line move (the shared rule's), or null until it is known. */
+const sideGrade = (id) => { const n = node(id); return n.main ? null : sideGrades.get(gradeKey(n)) ?? null; };
+
+/** The mark of a side-line move ({class, loss, best, bestSan, depth}), or null until it is graded. */
 function sideMark(id) {
   const n = node(id);
   if (n.main) return null;
-  return classifySide({ fen: node(n.parent).fen, uci: n.uci, before: evalOf(n.parent), after: evalOf(id) });
+  const g = sideGrade(id);
+  return g ? classifySide({ fen: node(n.parent).fen, uci: n.uci, grade: g }) : null;
 }
 
-/** Search what a side-line move needs to be marked: its position, and its parent's when that is not the game's. */
+/** Search what a side-line move needs: its grade, its position, and its parent's when that is not the game's. */
 function wantMarks(id, first = false) {
   const n = node(id);
   if (n.main) return;
-  if (!node(n.parent).main || !state.positions) sideEvals.want(node(n.parent).fen, { first });
+  const parent = node(n.parent);
+  if (!parent.main || !state.positions[parent.ply]) sideEvals.want(parent.fen, { first });
   sideEvals.want(n.fen, { first });
+  const key = gradeKey(n);
+  if (sideGrades.has(key)) return;
+  sideGrades.set(key, null);
+  grader.grade(parent.fen, n.uci).then((g) => { sideGrades.set(key, g); redrawSoon(); }, () => { sideGrades.delete(key); gradeFailed = true; refreshMoves(); });
 }
 
 // The engine lines of the side-line position on the board, deeper while it stays there. One result is kept per
@@ -211,13 +249,17 @@ function wantMarks(id, first = false) {
 let liveEngine = null;
 const deep = new DeepestLines();
 let exploring = null; // the position being deepened
+// The lines shown are grading searches (depth 18, then deeper), the same searches the grader marks a move by.
 const live = new ExploreSearch({
   analyse: async (req) => {
     if (!liveEngine) liveEngine = startStockfish();
     return (await liveEngine).analyse(req);
   },
+  steps: [{ depth: MAX_DEPTH, report: GRADE_DEPTH }],
+  multipv: MULTIPV,
   onStart: () => drawLines(),
   onUpdate: (u) => {
+    if (u.result) grader.offer(u.fen, u.result);
     const before = deep.get(u.fen);
     if (deep.offer(u) === before || fenKey(u.fen) !== fenKey(cur().fen)) return;
     drawEval();
@@ -241,11 +283,9 @@ function shownLines() {
   const n = cur();
   const d = deep.get(n.fen);
   if (d) return d.lines;
-  if (n.main) {
-    const p = state.positions?.[n.ply];
-    return p ? bestFirst(linesFromResult(p, n.fen), n.fen) : null;
-  }
-  return null;
+  // the grading search of the position: the game's, or the side line's
+  const p = n.main ? state.positions[n.ply] : sideEvals.get(n.fen);
+  return p && !p.terminal ? bestFirst(linesFromResult(p, n.fen), n.fen) : null;
 }
 
 // ---------------------------------------------------------------- what is on the board
@@ -336,7 +376,7 @@ function drawStrips() {
 
 const graphEl = $('#graph');
 function drawGraph() {
-  if (!state.review) { $('#graph-art').innerHTML = ''; $('#graph-dots').innerHTML = ''; graphEl.hidden = true; return; }
+  if (!state.done) { $('#graph-art').innerHTML = ''; $('#graph-dots').innerHTML = ''; graphEl.hidden = true; return; }
   graphEl.hidden = false;
   $('#graph-art').innerHTML = graphSvg(state.review.whiteWin);
   $('#graph-dots').innerHTML = state.review.moves.filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%"></span>`).join('');
@@ -347,7 +387,7 @@ function drawNow() {
   const k = state.cursor;
   $('#graph-now').style.left = `${(k / N) * 100}%`;
   const pt = $('#graph-pt');
-  const w = state.review?.whiteWin[k];
+  const w = state.done ? state.review?.whiteWin[k] : undefined;
   pt.hidden = w === undefined;
   if (w !== undefined) { pt.style.left = `${(k / N) * 100}%`; pt.style.top = `${100 - w}%`; }
   graphEl.classList.toggle('is-side', !onMain());
@@ -359,7 +399,7 @@ function drawNow() {
 /** The move under the pointer, as a small label over the graph: "23. Qxf7 · +1.2 · Blunder". */
 function graphTip(k) {
   const tip = $('#graph-tip');
-  if (k === null || !state.review) { tip.hidden = true; return; }
+  if (k === null || !state.done) { tip.hidden = true; return; }
   const p = state.positions?.[k];
   const score = p ? barView(whiteOf(p, steps[k].fen), 'white').text : '';
   const m = classOf(k);
@@ -374,7 +414,7 @@ function graphTip(k) {
 let scrubbing = false;
 const plyOf = (e) => { const r = graphEl.getBoundingClientRect(); return plyAt(e.clientX - r.left, r.width, N); };
 graphEl.addEventListener('pointerdown', (e) => {
-  if (!state.review || e.button > 0) return;
+  if (!state.done || e.button > 0) return;
   scrubbing = true;
   graphEl.setPointerCapture(e.pointerId);
   pause();
@@ -383,7 +423,7 @@ graphEl.addEventListener('pointerdown', (e) => {
   graphTip(state.cursor);
 });
 graphEl.addEventListener('pointermove', (e) => {
-  if (!state.review) return;
+  if (!state.done) return;
   const k = plyOf(e);
   if (scrubbing && k !== state.cursor) go(k, { animate: false });
   if (scrubbing || e.pointerType === 'mouse') graphTip(k);
@@ -576,10 +616,10 @@ function startRetry(ply) {
 /** Give a verdict to every try that waits for one, as the evaluations come in. */
 function settleRetry() {
   const r = state.retry;
-  if (!r || !state.positions) return;
+  if (!r) return;
   for (const [id, verdict] of r.tries) {
     if (verdict || !node(id)) continue;
-    r.tries.set(id, retryVerdict({ uci: node(id).uci, gameUci: moves[r.ply - 1], before: state.positions[r.ply - 1], after: evalOf(id) }));
+    r.tries.set(id, retryVerdict({ uci: node(id).uci, gameUci: moves[r.ply - 1], before: state.positions[r.ply - 1], grade: sideGrade(id) }));
   }
 }
 
@@ -587,10 +627,10 @@ function settleRetry() {
 
 function summaryHtml() {
   if (state.problem) return `<div class="rv-wait"><h2 class="rv-h2">The analysis engine is not here</h2><p class="rv-text">${esc(state.problem)}</p></div>`;
-  if (!state.review) {
+  if (!state.done) {
     const { done, total } = state.progress;
     return `<div class="rv-wait" role="status"><h2 class="rv-h2">Reviewing the game</h2>
-      <p class="rv-text">Stockfish is looking at every position, ${done} of ${total}. The board works meanwhile.</p>
+      <p class="rv-text">Every move at depth ${GRADE_DEPTH} or more: ${done} of ${total} positions. Marks fill in as they come.</p>
       <div class="rv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="transform:scaleX(${(done / total).toFixed(3)})"></span></div></div>`;
   }
   const r = state.review;
@@ -656,7 +696,7 @@ function mainCommentaryHtml() {
   }
   const m = classOf(k);
   const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
-  if (!m) return `<div class="cm-head"><span class="cm-title"><b>${esc(moveLabel(k))}</b><span>Not classified yet.</span></span></div>`;
+  if (!m) return `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${esc(moveLabel(k))}</b><span>${state.problem ? 'Not marked: the engine is not here.' : `Checking at depth ${GRADE_DEPTH}…`}</span></span></div>`;
   const ex = explain(k);
   const lines = [];
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
@@ -716,7 +756,7 @@ function sideCommentaryHtml() {
   else if (tried && verdict === 'wrong') head = `<div class="cm-head is-wrong"><span class="cm-mark is-wrong">${CROSS}</span><span class="cm-title"><b>${label}</b><span>${n.main ? 'This is the move that was played.' : `Not better${mark ? `: <span class="is-tone is-${mark.class}">${TONE[mark.class]}</span>` : ''}.`}</span></span></div>`;
   else if (mark) head = `<div class="cm-head is-${mark.class}">${badge(mark.class)}<span class="cm-title"><b>${label}</b><span>is <span class="is-tone">${TONE[mark.class]}</span></span></span></div>`;
   else {
-    const why = sideEvals.failed ? 'The engine is not here, so this move is not marked.' : 'Checking the move…';
+    const why = sideEvals.failed || gradeFailed ? 'The engine is not here, so this move is not marked.' : `Checking at depth ${GRADE_DEPTH}…`;
     head = `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${label}</b><span>${why}</span></span></div>`;
   }
   const lines = [];
@@ -757,8 +797,8 @@ function drawLines() {
   el.hidden = state.retry && state.at === state.retry.from; // no help while the move is being looked for
   const d = deep.get(n.fen);
   if (d && !d.over) head.textContent = `Depth ${d.depth}${d.final || exploring !== fenKey(n.fen) ? '' : ', deepening'}`;
-  else if (n.main) head.textContent = state.positions ? `${NODES.toLocaleString('en-GB')} nodes` : '';
-  else if (failed || d) head.textContent = '';
+  else if (lines?.length) head.textContent = `Depth ${(n.main ? state.positions[n.ply] : sideEvals.get(n.fen))?.depth ?? GRADE_DEPTH}`;
+  else if (failed || d || (n.main && state.problem)) head.textContent = '';
   else head.textContent = 'Searching';
   if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
   if (!lines) {
@@ -795,7 +835,8 @@ function mainCell(id) {
   if (!id) return '<span class="ml-empty"></span>';
   const ply = node(id).ply;
   const m = classOf(ply);
-  return `<button type="button" class="ml-m" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}"><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
+  const tip = m ? `${className(m.class)}${m.depth ? ` · depth ${m.depth}` : ''}` : '';
+  return `<button type="button" class="ml-m" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
 }
 
 function sideHtml(line) {
@@ -804,7 +845,8 @@ function sideHtml(line) {
     const mark = sideMark(it.id);
     const verdict = state.retry?.tries.get(it.id);
     const sign = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark && listBadge(mark.class) ? badge(mark.class, { label: false }) : '';
-    return `<button type="button" class="ml-v" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line">${esc(it.text)}${sign}</button>`;
+    const tip = mark ? `${CLASS_BY_ID[mark.class].label} · ${depthLabel(mark)}` : '';
+    return `<button type="button" class="ml-v" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line"${tip ? ` data-tip="${esc(tip)}"` : ''}>${esc(it.text)}${sign}</button>`;
   });
   const del = `<button type="button" class="ml-x" data-del="${line.start}" aria-label="Delete the side line from ${esc(nodeLabel(line.start))}" title="Delete this line"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>`;
   // the closing parenthesis is kept with the last move (and a sub-line's x), so a wrap never leaves it alone
@@ -931,16 +973,43 @@ function refreshMoves() {
 
 // ---------------------------------------------------------------- the engine
 
-function finish(positions, engineName) {
-  state.positions = positions;
-  state.engineName = engineName;
-  state.review = classifyGame({ moves, positions });
+/** Classify the moves graded so far: the game from its start up to the first move still being searched. */
+function reclassify() {
+  let m = 0;
+  while (m < N && state.positions[m + 1] && (state.grades[m] || state.positions[m]?.terminal)) m += 1;
+  state.review = state.done
+    ? classifyGame({ moves, positions: state.positions, grades: state.grades })
+    : (m ? classifyGame({ moves: moves.slice(0, m), positions: state.positions.slice(0, m + 1), grades: state.grades.slice(0, m) }) : null);
   explainCache.clear();
+}
+
+let positionsQueued = false;
+/** A position (and the grade of the move from it) came in: mark it in the list, at most once a frame. */
+function onPosition(k, position, grade) {
+  state.positions[k] = position;
+  if (k < N) state.grades[k] = grade;
+  sideEvals.seed(steps[k].fen, position);
+  grader.offer(steps[k].fen, position);
+  if (positionsQueued) return;
+  positionsQueued = true;
+  requestAnimationFrame(() => {
+    positionsQueued = false;
+    if (state.done) return;
+    reclassify();
+    drawSummary();
+    refreshMoves();
+    drawBoard({ animate: false, keep: true });
+  });
+}
+
+function finish(engineName) {
+  state.done = true;
+  state.engineName = engineName;
+  reclassify();
   drawMatch();
-  for (let k = 0; k <= N; k += 1) sideEvals.seed(steps[k].fen, positions[k]);
   for (const n of tree.nodes.values()) if (!n.main) wantMarks(n.id);
   $('#engine-info').hidden = false;
-  $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Side lines are marked at the same limit. Kept in this browser.`;
+  $('#engine-note').textContent = `Reviewed with ${engineName}: depth ${GRADE_DEPTH} a position, up to ${MAX_DEPTH} where a move is close to the line between two marks, best ${MULTIPV} lines, never time, so the same game gives the same review. Each move is compared with the best one inside one search; side lines are marked the same way. Kept in this browser.`;
   drawStrips();
   drawGraph();
   drawSummary();
@@ -952,23 +1021,26 @@ async function start() {
   drawMatch();
   drawStrips();
   drawSummary();
-  const cached = readCache(game.id, moves);
-  if (cached) { finish(cached.positions, cached.engine); return; }
   let engines = [];
+  const run = () => reviewGame({
+    gameId: game.id, moves, engines, onPosition,
+    onProgress: (done, total) => { state.progress = { done, total }; },
+  });
   try {
     const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+    // a review kept from an earlier visit needs no engine
+    const kept = readCache(game.id, moves);
+    if (kept?.done) { const r = await run(); finish(r.engine); return; }
     engines = await Promise.all(Array.from({ length: n }, () => startStockfish()));
   } catch (error) {
     state.problem = error?.message || 'Stockfish could not start.';
     drawSummary();
+    drawMoves();
     return;
   }
   try {
-    const r = await reviewGame({
-      gameId: game.id, moves, engines,
-      onProgress: (done, total) => { state.progress = { done, total }; if (!state.review) drawSummary(); },
-    });
-    finish(r.positions, r.engine || engines[0].engine);
+    const r = await run();
+    finish(r.engine || engines[0].engine);
   } catch (error) {
     state.problem = `The review stopped: ${error?.message || error}`;
     drawSummary();

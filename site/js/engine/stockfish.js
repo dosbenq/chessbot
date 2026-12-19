@@ -17,7 +17,13 @@
 // and `bestmove` is always lines[0].pv[0]. `engineBestmove` is Stockfish's own bestmove line, which a
 // node limit can take from an iteration that was not finished. `nodes` is the whole search's count as of
 // the last report, so it can be a little under a node limit. The top-level fields are those of lines[0]. A position with fewer legal moves than `multipv`
-// returns fewer lines; a finished position returns bestmove null, no lines, score 0.
+// returns fewer lines; a finished position returns bestmove null, no lines, score 0. `tops` is the first line's
+// move and score at every finished depth, shallow first (the grading rule, grade.js, reads it).
+//
+// Two more request fields serve grading (#347): `searchmoves` searches only the moves given (the score of a
+// move played, at the same depth as the best move's), and `until` is asked as each iteration finishes and
+// may end the search there. Its answer is that iteration, the same as a search to that depth: adaptive
+// depth stays a depth limit, decided by the engine's own numbers, never by a clock.
 //
 // Limits are depth or node counts, never time (AGENTS.md fair-play rules). A request must give
 // at least one of them; with both, the search stops at whichever is reached first. Nothing here
@@ -88,11 +94,11 @@ export function parseBestmove(line) {
  * same move in two lines, lines out of score order). When no depth is complete, the depth with the
  * most leading lines is used (the deepest of those).
  */
-function collectLines(infos, multipv) {
+function collectLines(infos, multipv, maxDepth = Infinity) {
   const wanted = Math.min(multipv, infos.reduce((m, x) => Math.max(m, x.multipv), 0));
   const byDepth = new Map(); // depth -> Map(multipv -> exact info), the later report wins
   for (const x of infos) {
-    if (x.bound !== null || x.multipv > multipv) continue;
+    if (x.bound !== null || x.multipv > multipv || x.depth > maxDepth) continue;
     if (!byDepth.has(x.depth)) byDepth.set(x.depth, new Map());
     byDepth.get(x.depth).set(x.multipv, x);
   }
@@ -119,8 +125,21 @@ function collectLines(infos, multipv) {
   return lines;
 }
 
+/**
+ * The engine's first choice at every finished depth up to `maxDepth`: [{depth, move, score, mate}], shallow first.
+ * The grading rule (grade.js) reads it to see whether a move was the top line at a shallower depth.
+ */
+export function topsOf(infos, maxDepth = Infinity) {
+  const byDepth = new Map();
+  for (const x of infos) {
+    if (x.bound !== null || x.multipv !== 1 || !x.pv.length || x.depth > maxDepth) continue;
+    byDepth.set(x.depth, { depth: x.depth, move: x.pv[0], score: x.mate === null ? x.score : null, mate: x.mate });
+  }
+  return [...byDepth.values()].sort((a, b) => a.depth - b.depth);
+}
+
 /** Check a request and return the `go` command for it. Throws RangeError for anything but depth or nodes. */
-export function goCommand({ nodes, depth }) {
+export function goCommand({ nodes, depth, searchmoves }) {
   const parts = [];
   if (nodes !== undefined && nodes !== null) {
     if (!Number.isInteger(nodes) || nodes < 1) throw new RangeError('nodes must be a whole number of at least 1');
@@ -131,6 +150,12 @@ export function goCommand({ nodes, depth }) {
     parts.push(`depth ${depth}`);
   }
   if (!parts.length) throw new RangeError('give a nodes or depth limit: searches are never limited by time');
+  if (searchmoves !== undefined && searchmoves !== null) {
+    if (!Array.isArray(searchmoves) || !searchmoves.length || !searchmoves.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m))) {
+      throw new RangeError('searchmoves must be a list of UCI moves');
+    }
+    parts.push(`searchmoves ${searchmoves.join(' ')}`);
+  }
   return `go ${parts.join(' ')}`;
 }
 
@@ -178,21 +203,27 @@ export class StockfishEngine {
    * @param {number} [request.depth]    depth limit (give nodes, depth or both)
    * @param {number} [request.multipv]  how many lines, default 1
    * @param {string[]} [request.moves]  UCI moves played from `fen` before the search
+   * @param {string[]} [request.searchmoves]  search only these first moves (UCI), at the same limits
+   * @param {(view: {depth, lines, tops}) => boolean} [request.until]  asked as each iteration finishes (its depth,
+   *                                    its lines, the top move at every depth so far); true ends the search there,
+   *                                    and the answer is that iteration's, exactly what a search to that depth gives
    * @param {AbortSignal} [request.signal]  aborting ends the search (the engine is stopped) and rejects with an AbortError
    */
-  analyse({ fen, nodes, depth, multipv = 1, moves = [], signal } = {}) {
+  analyse({ fen, nodes, depth, multipv = 1, moves = [], searchmoves, until, signal } = {}) {
     let go;
     try {
       if (typeof fen !== 'string' || !fen.trim()) throw new TypeError('fen is required');
       if (!Number.isInteger(multipv) || multipv < 1 || multipv > MAX_MULTIPV) throw new RangeError(`multipv must be a whole number from 1 to ${MAX_MULTIPV}`);
-      go = goCommand({ nodes, depth });
+      if (until !== undefined && typeof until !== 'function') throw new TypeError('until must be a function');
+      go = goCommand({ nodes, depth, searchmoves });
     } catch (error) {
       return Promise.reject(error);
     }
     if (this.dead) return Promise.reject(this.dead);
     if (signal?.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
-      const job = { fen: fen.trim(), moves, multipv, go, resolve, reject, signal, infos: [], started: false };
+      const job = { fen: fen.trim(), moves, multipv, go, until, resolve, reject, signal, infos: [], started: false, open: 0, asked: 0, cut: null,
+        want: Math.min(multipv, searchmoves?.length || multipv) };
       if (signal) {
         job.onAbort = () => this._abort(job);
         signal.addEventListener('abort', job.onAbort, { once: true });
@@ -243,7 +274,18 @@ export class StockfishEngine {
     if (!job) return;
     if (line.startsWith('info')) {
       const info = parseInfo(line);
-      if (info) job.infos.push(info);
+      if (!info) return;
+      if (job.cut) return; // the search is being stopped: the rest is the next iteration's
+      // A report of a deeper iteration means the one before it is finished...
+      if (job.until && info.depth > job.open) {
+        const closed = job.open;
+        job.open = info.depth;
+        if (closed > job.asked) this._closed(job, closed);
+      }
+      job.infos.push(info);
+      // ...and so does the last line of an iteration: Stockfish prints line k at depth d, exact, only once
+      // every line of that iteration is searched (an unsearched line is reported at the depth before).
+      if (job.until && !job.cut && info.bound === null && info.multipv === job.want && info.depth > job.asked) this._closed(job, info.depth);
       return;
     }
     const best = parseBestmove(line);
@@ -269,9 +311,21 @@ export class StockfishEngine {
     this._send(job.go);
   }
 
+  /** Iteration `depth` has finished: end the search there when the caller's `until` says it is enough. */
+  _closed(job, depth) {
+    job.asked = depth;
+    const lines = collectLines(job.infos, job.multipv, depth);
+    if (!lines.length || lines[0].depth !== depth) return;
+    let enough = false;
+    try { enough = !!job.until({ depth, lines, tops: topsOf(job.infos, depth) }); } catch { enough = false; }
+    if (!enough) return;
+    job.cut = { depth, lines }; // later reports belong to the next iteration, which is not used
+    this._send('stop');
+  }
+
   _finish(job, bestmove) {
     if (job.aborted) { this._settle(job, abortError()); return; }
-    const lines = collectLines(job.infos, job.multipv);
+    const lines = job.cut ? job.cut.lines : collectLines(job.infos, job.multipv);
     const top = lines[0];
     const last = job.infos.length ? job.infos[job.infos.length - 1] : null;
     this._settle(job, null, bestmove === null && !top
@@ -282,9 +336,10 @@ export class StockfishEngine {
         score: top ? top.score : 0,
         mate: top ? top.mate : null,
         depth: top ? top.depth : 0,
-        nodes: last?.nodes ?? 0,
+        nodes: job.cut ? (top?.nodes ?? 0) : (last?.nodes ?? 0),
         pv: top ? top.pv : [],
         lines,
+        tops: topsOf(job.infos, top ? top.depth : 0),
         engine: this.name,
       });
   }

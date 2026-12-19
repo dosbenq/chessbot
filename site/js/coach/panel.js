@@ -418,8 +418,9 @@ export function createCoach(root, opts) {
     cmt.hidden = false;
     let c = null;
     try {
-      const [before, afterView] = await Promise.all([ce.view(fen), ce.view(after)]);
-      c = moveComment({ fen, uci, before, after: afterView });
+      // the grade is the shared rule's (../engine/grade.js): the move against the best one inside one search
+      const [before, afterView, graded] = await Promise.all([ce.view(fen), ce.view(after), ce.grade ? ce.grade(fen, uci).catch(() => null) : null]);
+      c = moveComment({ fen, uci, before, after: afterView, graded });
     } catch { c = null; }
     if (seq !== state.cseq) return null;
     if (!c) { clearComment(); return null; }

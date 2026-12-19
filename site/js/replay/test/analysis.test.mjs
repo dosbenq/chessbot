@@ -18,11 +18,11 @@ function fakeEngine(cp, { noisy = false } = {}) {
   const childCp = new Map(Object.entries(cp).map(([u, v]) => [after(START, u), v]));
   const log = [];
   let n = 0;
-  const analyse = async ({ fen, multipv = 1 }) => {
+  const analyse = async ({ fen, multipv = 1, searchmoves }) => {
     log.push(fen);
     const wobble = noisy ? (n += 1) * 7 : 0; // history-dependent answers: a cache must hide this
     if (fen === START) {
-      const ranked = Object.entries(cp).sort((a, b) => b[1] - a[1]);
+      const ranked = Object.entries(cp).filter(([u]) => !searchmoves || searchmoves.includes(u)).sort((a, b) => b[1] - a[1]);
       const lines = ranked.slice(0, multipv).map(([u, v], i) => ({ multipv: i + 1, score: v + 50, mate: null, pv: [u, 'e7e5'] }));
       return { bestmove: ranked[0][0], score: lines[0].score, mate: null, pv: lines[0].pv, lines };
     }
@@ -56,18 +56,21 @@ test('a rejected move reports a cost the footer agrees with', async () => {
   assert.equal(costPoints(0.0500001), 5.1);
 });
 
-test('the best move is the highest valued candidate, with its own line', async () => {
-  // the root prefers e2e4 (deeper search), but the search after d2d4 values it higher
+test('the best move is the grading search\'s first line, with its own line, and is always accepted (#347)', async () => {
+  // the search after d2d4 would value it higher than e2e4 (a different search, a different depth): that no longer
+  // makes the engine's own first choice a worse move
   const { analyse } = fakeEngine({ e2e4: 30, d2d4: 30, g1f3: 0 });
   const wrap = async (req) => {
     const r = await analyse(req);
-    if (req.fen === START) return { ...r, bestmove: 'e2e4', lines: [{ ...r.lines[0], pv: ['e2e4', 'e7e5'] }, { ...r.lines[1], pv: ['d2d4', 'd7d5'] }, ...r.lines.slice(2)] };
+    if (req.fen === START && !req.searchmoves) return { ...r, bestmove: 'e2e4', lines: [{ ...r.lines[0], pv: ['e2e4', 'e7e5'] }, { ...r.lines[1], pv: ['d2d4', 'd7d5'] }, ...r.lines.slice(2)] };
     return r.bestmove === 'e7e5' && req.fen === after(START, 'd2d4') ? { ...r, score: r.score - 20 } : r;
   };
   const p = await createAnalysis(wrap).prepare(moment('e2e4'));
-  assert.equal(p.best, 'd2d4');
-  assert.deepEqual(p.line, ['d2d4', 'd7d5']);
+  assert.equal(p.best, 'e2e4');
+  assert.deepEqual(p.line, ['e2e4', 'e7e5']);
   assert.equal((await createAnalysis(wrap).judge(START, p.best, p.best)).accepted, true);
+  const d4 = await createAnalysis(wrap).judge(START, 'e2e4', 'd2d4');
+  assert.deepEqual([d4.accepted, d4.loss], [true, 0], 'a tie inside the one search is a tie');
 });
 
 test('the same position and the same answer give the same verdict every time, whatever was searched between', async () => {
@@ -144,17 +147,21 @@ test('real Stockfish: the same answer gets the same verdict, in any order, and t
   } finally { engine.terminate(); }
 });
 
-test('a deep search skips candidates far below the best, searches the rest less, and reports its progress', async () => {
-  const eng = fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250, h2h4: -400 });
+test('a deep search shows only candidates near the best, from one search, and reports its progress', async () => {
+  const eng = fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250, c2c3: -300, h2h4: -400 });
   const seen = [];
-  const sizes = [];
-  const a = createAnalysis(async (req) => { sizes.push(req.nodes); return eng.analyse(req); }, { nodes: 500000, multipv: 4, afterNodes: 100000, prune: true });
+  const reqs = [];
+  const a = createAnalysis(async (req) => { reqs.push(req); return eng.analyse(req); }, { nodes: { depth: 18 }, multipv: 4, prune: true });
   const ranked = await a.rank(START, 'high', (p) => seen.push(p));
-  assert.deepEqual(ranked.map((c) => c.uci), ['e2e4', 'd2d4'], 'a2a3 and h4 cannot be the best move: no search is spent on them');
-  assert.deepEqual(sizes, [500000, 100000, 100000]);
-  assert.deepEqual(seen[seen.length - 1], { done: 3, total: 3 });
-  assert.ok(seen.every((p) => p.done <= p.total));
-  // without pruning every candidate is searched, as the quick screening does
+  assert.deepEqual(ranked.map((c) => c.uci), ['e2e4', 'd2d4'], 'a2a3 and h4 cannot be the best move');
+  assert.equal(reqs.length, 1, 'the candidates are valued inside the one search');
+  assert.equal(reqs[0].nodes, undefined);
+  assert.ok(reqs[0].depth >= 18);
+  assert.deepEqual(seen[seen.length - 1], { done: 1, total: 1 });
+  // a move outside the lines: the best move and it, in one more search at the same depth
+  const g = await a.grade(START, 'h2h4');
+  assert.equal(reqs.at(-1).searchmoves.join(' '), 'e2e4 h2h4');
+  assert.equal(g.class, 'blunder');
   const all = createAnalysis(fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250 }).analyse, { multipv: 4 });
   assert.equal((await all.rank(START)).length, 3);
 });

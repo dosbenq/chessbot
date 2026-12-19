@@ -48,9 +48,22 @@ test('a retry: the best move or an equal second line is found at once, the game 
   assert.equal(retryVerdict({ uci: 'e2e4', gameUci: 'g2g4', before }), 'found');
   assert.equal(retryVerdict({ uci: 'd2d4', gameUci: 'g2g4', before }), 'found');
   assert.equal(retryVerdict({ uci: 'g2g4', gameUci: 'g2g4', before }), 'wrong');
-  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before }), null, 'another move waits for its evaluation');
-  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before, after: ev(-15) }), 'found');
-  assert.equal(retryVerdict({ uci: 'f2f3', gameUci: 'g2g4', before, after: ev(120) }), 'wrong');
+  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before }), null, 'another move waits for its grade');
+  assert.equal(retryVerdict({ uci: 'c2c4', gameUci: 'g2g4', before, grade: { class: 'excellent' } }), 'found');
+  assert.equal(retryVerdict({ uci: 'f2f3', gameUci: 'g2g4', before, grade: { class: 'inaccuracy' } }), 'wrong');
+  assert.equal(retryVerdict({ uci: 'g2g4', gameUci: 'g2g4', before, grade: { class: 'best' } }), 'wrong', 'the game move again is never right');
+});
+
+test('with a grade, a side-line move carries the grade: its class, best move, depth and lines (#347)', () => {
+  const before = ev(30, 'e2e4', ['e2e4']);
+  const grade = { class: 'best', loss: 0, depth: 20, quick: false, best: 'd2d4', bestLine: ['d2d4', 'd7d5'], line: ['d2d4', 'd7d5'] };
+  // the evaluations around the move would call it a blunder: the grade (one search, like with like) decides
+  const mark = classifySide({ fen: START, uci: 'd2d4', before, after: ev(400), grade });
+  assert.equal(mark.class, 'best');
+  assert.equal(mark.depth, 20);
+  assert.equal(mark.bestSan, null);
+  const tie = classifySide({ fen: START, uci: 'g1f3', before, after: ev(400), grade: { ...grade, class: 'excellent', loss: 0.01, line: ['g1f3', 'g8f6'] } });
+  assert.deepEqual([tie.class, tie.bestSan, tie.replyLine], ['excellent', 'd4', ['g8f6']]);
 });
 
 test('side-line searches run one at a time at the review limit, the board position first, never twice', async () => {

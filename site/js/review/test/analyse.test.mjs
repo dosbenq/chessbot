@@ -1,40 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reviewGame, readCache, cacheKey, walk, NODES, MULTIPV } from '../analyse.js';
+import { reviewGame, readCache, cacheKey, walk, MULTIPV, GRADE_DEPTH, MAX_DEPTH, dropOld } from '../analyse.js';
 
-const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
-const fake = () => {
-  const e = { calls: [], engine: 'Fake 1', analyse: async ({ fen, nodes, multipv }) => { e.calls.push({ fen, nodes, multipv }); return { score: fen.length, mate: null, bestmove: 'e2e4', pv: ['e2e4'], lines: [{ score: fen.length, mate: null, pv: ['e2e4'] }] }; } };
+const memory = () => {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; }, m };
+};
+// An engine whose best line is always the move played next in the game, so every position needs one search.
+const MOVES = ['e2e4', 'e7e5', 'g1f3'];
+const fake = (best = (fen) => MOVES[walk(MOVES).findIndex((p) => p.fen === fen)] ?? 'a2a3') => {
+  const e = {
+    calls: [], engine: 'Fake 1',
+    analyse: async (req) => {
+      e.calls.push(req);
+      const top = best(req.fen);
+      const lines = [{ score: req.fen.length, mate: null, depth: GRADE_DEPTH, pv: [top] }, { score: req.fen.length - 40, mate: null, depth: GRADE_DEPTH, pv: ['h2h3'] }].slice(0, req.multipv);
+      req.until?.({ depth: GRADE_DEPTH, lines, tops: [] });
+      return { score: lines[0].score, mate: null, bestmove: top, depth: GRADE_DEPTH, pv: lines[0].pv, lines };
+    },
+  };
   return e;
 };
-const MOVES = ['e2e4', 'e7e5', 'g1f3'];
 
-test('every position is searched once, at a node limit, with two lines', async () => {
+test('every position is searched once, by depth (never nodes), with two lines, and each move is graded', async () => {
   const e = fake();
-  const r = await reviewGame({ gameId: 'g1', moves: MOVES, engines: [e, fake()], storage: memory() });
+  const seen = [];
+  const r = await reviewGame({ gameId: 'g1', moves: MOVES, engines: [e, fake()], storage: memory(), onPosition: (k, p, g) => seen.push(k) });
   assert.equal(r.positions.length, MOVES.length + 1);
+  assert.equal(r.grades.length, MOVES.length);
+  assert.ok(r.grades.every((g) => g.class === 'best' && g.depth === GRADE_DEPTH));
   assert.equal(r.cached, false);
-  assert.ok(e.calls.every((c) => c.nodes === NODES && c.multipv === MULTIPV));
+  assert.ok(e.calls.every((c) => c.depth === MAX_DEPTH && c.nodes === undefined && c.multipv === MULTIPV && typeof c.until === 'function'));
+  assert.deepEqual(seen.sort(), [0, 1, 2, 3], 'every position is reported as it is done');
 });
 
-test('the answers are kept under the engine, limit and game and reused', async () => {
+test('a move outside the best lines is graded against the best one inside one more search of that position', async () => {
+  const e = fake(() => 'd2d4'); // the engine never likes the game's moves
+  const pair = (req) => req.searchmoves;
+  const wrapped = { engine: 'Fake', analyse: async (req) => {
+    if (pair(req)) return { lines: [{ score: 30, mate: null, depth: GRADE_DEPTH, pv: [req.searchmoves[0]] }, { score: -60, mate: null, depth: GRADE_DEPTH, pv: [req.searchmoves[1]] }] };
+    return e.analyse(req);
+  } };
+  const r = await reviewGame({ gameId: 'g2', moves: MOVES, engines: wrapped, storage: memory() });
+  assert.equal(r.grades[0].how, 'pair');
+  assert.equal(r.grades[0].best, 'd2d4');
+  assert.ok(['inaccuracy', 'mistake'].includes(r.grades[0].class));
+});
+
+test('the answers are kept under the engine, depth and game and reused; old shallow reviews are dropped', async () => {
   const store = memory();
-  const a = fake();
-  const first = await reviewGame({ gameId: 'g7', moves: MOVES, engines: a, storage: store });
+  store.setItem('gapfinder.review.v2.stockfish-19.0.2-lite.40000n.2l.g7', '{}');
+  const first = await reviewGame({ gameId: 'g7', moves: MOVES, engines: fake(), storage: store });
   assert.ok(store.m.has(cacheKey('g7')));
-  assert.match(cacheKey('g7'), /^gapfinder\.review\.v2\.stockfish-19\.0\.2-lite\.40000n\.2l\.g7$/);
-  assert.equal(readCache('g7', MOVES, { getItem: () => store.m.get(cacheKey('g7')).replace('"nodes":40000', '"nodes":1000') }), null); // another limit
+  assert.match(cacheKey('g7'), /^gapfinder\.review\.v3\.stockfish-19\.0\.2-lite\.d18-22\.2l\.g7$/);
+  assert.equal(store.m.has('gapfinder.review.v2.stockfish-19.0.2-lite.40000n.2l.g7'), false);
+  assert.equal(readCache('g7', MOVES, { getItem: () => store.m.get(cacheKey('g7')).replace('"depth":18', '"depth":12') }), null); // another limit
   const b = fake();
   const second = await reviewGame({ gameId: 'g7', moves: MOVES, engines: b, storage: store });
   assert.equal(b.calls.length, 0);
   assert.equal(second.cached, true);
   assert.deepEqual(second.positions, first.positions);
+  assert.deepEqual(second.grades, first.grades);
   assert.equal(readCache('g7', ['e2e4'], store), null); // another game under the same id is not reused
+});
+
+test('a review left halfway goes on from where it stopped', async () => {
+  const six = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6'];
+  const best = (fen) => six[walk(six).findIndex((p) => p.fen === fen)] ?? 'a2a3';
+  const store = memory();
+  const stop = new AbortController();
+  const e = fake(best);
+  const slow = { engine: 'Fake', analyse: async (req) => { if (e.calls.length >= 5) stop.abort(); return e.analyse(req); } };
+  await assert.rejects(reviewGame({ gameId: 'h', moves: six, engines: slow, storage: store, signal: stop.signal }));
+  assert.equal(readCache('h', six, store).done, false, 'the first four positions are kept');
+  const b = fake(best);
+  const r = await reviewGame({ gameId: 'h', moves: six, engines: b, storage: store });
+  assert.ok(r.positions.every(Boolean));
+  assert.equal(b.calls.length, 3, 'only the positions not kept are searched');
 });
 
 test('a mated position is not searched', async () => {
   const mated = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
-  const e = fake();
+  const e = fake((fen) => mated[walk(mated).findIndex((p) => p.fen === fen)] ?? 'a2a3');
   const r = await reviewGame({ gameId: 'm', moves: mated, engines: e, storage: memory() });
   assert.equal(e.calls.length, mated.length);
   assert.equal(r.positions[mated.length].mate, 0);

@@ -176,10 +176,13 @@ export function lineSacrifice(board, move, reply, recapture, fallback) {
  *   moves       UCI moves from the start position
  *   positions   the engine's evaluation of each position, moves.length + 1 of them:
  *               {score, mate, bestmove, pv, lines: [{score, mate, pv}]} from the side to move
+ *   grades      optional: the grade of each move by the shared rule (../engine/grade.js, compactGrade), like with
+ *               like inside the search of the position before it. A move's class and loss come from it when given;
+ *               without it they come from the two evaluations around the move (a quick look, never a review's grade)
  *   namer       the opening table (default: the site's)
  * Returns {moves, whiteWin, accuracy: {white, black}, counts: {white, black}, opening, turning}.
  */
-export function classifyGame({ moves, positions, namer = defaultNamer, startFen = null }) {
+export function classifyGame({ moves, positions, grades = null, namer = defaultNamer, startFen = null }) {
   if (positions.length !== moves.length + 1) throw new RangeError(`need ${moves.length + 1} evaluations, got ${positions.length}`);
   let board = startFen ? Position.fromFen(startFen) : Position.fromFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   const boards = [board];
@@ -203,7 +206,8 @@ export function classifyGame({ moves, positions, namer = defaultNamer, startFen 
     const before = positions[i];
     const after = positions[i + 1];
     const color = whiteToMove[i] ? 'white' : 'black';
-    const { class: byLoss, loss } = classifyMove({ played: uci, bestmove: before.bestmove, before, after });
+    const graded = grades?.[i] ?? null;
+    const { class: byLoss, loss } = graded ? { class: graded.class, loss: graded.loss } : classifyMove({ played: uci, bestmove: before.bestmove, before, after });
     const keeps = 1 - expectedPoints(after); // the mover's expected points after the move
     // "Not completely winning even if you had not found the move": the best line is the move itself, so
     // read the second line (when there is none, the best one).
@@ -211,7 +215,8 @@ export function classifyGame({ moves, positions, namer = defaultNamer, startFen 
     const prevMove = i ? moveFromUci(moves[i - 1]) : null;
     const prevCapture = prevMove ? boards[i - 1].isCapture(prevMove) : false;
     const gap = secondBestGap(before.lines);
-    const bestIsPlayed = uci === before.bestmove;
+    const best = graded ? graded.best : before.bestmove;
+    const bestIsPlayed = graded ? graded.class === 'best' : uci === before.bestmove;
 
     // A recapture, or the capture of what the last move left hanging, is not a move a player could miss.
     const obvious = () => {
@@ -245,8 +250,8 @@ export function classifyGame({ moves, positions, namer = defaultNamer, startFen 
     out.push({
       ply: i + 1, index: i, color, uci, san: sans[i], class: id, byLoss, loss,
       fenBefore: fens[i], fenAfter: fens[i + 1],
-      best: before.bestmove, bestSan: before.bestmove ? sanOf(boards[i], before.bestmove) : null,
-      bestIsPlayed, gap, sacrifice: sac, sacrificeWhat: sacWhat,
+      best, bestSan: best ? sanOf(boards[i], best) : null,
+      bestIsPlayed, depth: graded ? graded.depth : null, quick: graded ? !!graded.quick : true, gap, sacrifice: sac, sacrificeWhat: sacWhat,
       opening: inBook ? namer.lookup(sans.slice(0, i + 1)) : null,
       winBefore: wins[i], winAfter: wins[i + 1], // white's win percent
     });
