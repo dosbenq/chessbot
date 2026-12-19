@@ -14,9 +14,11 @@ const TONE = { 'The good': 'good', 'The bad': 'bad' };
 
 /** The sentences of a paragraph of a step (its items when it has them), with its label in front when it has one. */
 function parts(para) {
-  const texts = para.items?.length ? para.items : sentences(para.text);
+  const texts = (para.items?.length ? para.items : sentences(para.text)).map((t) => (typeof t === 'string' ? { text: t } : t));
   if (!para.label || TONE[para.label]) return texts;
-  return texts.map((t, i) => (i === 0 ? `${para.label}: ${t.replace(/^./, (c) => c.toLowerCase())}` : t));
+  // "Black wants: black wants to ..." says the side twice: a sentence that already names it keeps its own words.
+  const who = para.label.split(' ')[0];
+  return texts.map((t, i) => (i === 0 && !t.text.startsWith(`${who} `) ? { ...t, text: `${para.label}: ${t.text.replace(/^./, (c) => c.toLowerCase())}` } : t));
 }
 
 /** A step of explain.js as a script. The step's own marks go with its first sentence; the others point at what they name. */
@@ -30,13 +32,14 @@ export function scriptOf(step) {
     if (para.mono) continue; // the line itself is what "Show me" plays
     const tone = para.tone ?? TONE[para.label] ?? 'neutral';
     const into = para.label && (TONE[para.label] || /wants$/.test(para.label)) ? deeper : lines;
-    for (const text of parts(para)) into.push(say(text, tone));
+    // An item may carry its own marks (a threat arrow is not a legal move of the position, so the text alone cannot draw it).
+    for (const t of parts(para)) into.push(t.marks ? { text: t.text, tone, marks: t.marks } : say(t.text, tone));
   }
   // "White to move." says what the board already shows: it goes when something follows it.
   if (lines.length > 1 && /^(White|Black) to move\.$/.test(lines[0].text)) lines.shift();
   // What each side wants is for "Why?"; when the lead says nothing, the first of it is said first.
   if (!lines.length && deeper.length) lines.push(deeper.shift());
-  if (lines.length && step.marks?.length) lines[0] = { ...lines[0], marks: step.marks };
+  if (lines.length && step.marks?.length) lines[0] = { ...lines[0], marks: [...lines[0].marks.filter((m) => m.threat), ...step.marks].slice(0, 4) };
   // Every sentence about a move keeps that move drawn, in the colour of what the sentence says about it.
   if (step.uci) {
     const own = { from: step.uci.slice(0, 2), to: step.uci.slice(2, 4) };

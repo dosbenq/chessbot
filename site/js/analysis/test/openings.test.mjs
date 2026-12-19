@@ -169,7 +169,7 @@ test('scripts: a step becomes sentences, marks drawn only for legal moves, deepe
   assert.deepEqual(reply.show.slice(0, 2), ['f1b5', 'a7a6']);
   const board = Position.fromFen(fen);
   for (const s of scripts) for (const sentence of [...s.lines, ...s.deeper]) for (const m of sentence.marks) {
-    if (!m.from) continue;
+    if (!m.from || m.threat) continue; // a threat arrow (ideas.js) is the other side's move, checked in ideas.test.mjs
     let b = board;
     let ok = false;
     for (const uci of [null, ...(s.show ?? [])]) {
@@ -221,4 +221,20 @@ test('"nothing against it" is good news: green, never a red mark or a worried Pi
   assert.ok(nothing.marks.some((m) => m.from === 'g7' && m.to === 'g6' && m.color === 'green'));
   const quiet = g6.deeper.find((s) => /^No board fact stands out/.test(s.text));
   if (quiet) assert.equal(quiet.tone, 'neutral');
+});
+
+test('reasons: one move number per move pair, and no sentence said twice in other words (#345 review)', () => {
+  // White's move and Black's reply read "4.Nxe5 Qg5", not "4.Nxe5 4...Qg5".
+  const w = 'r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+  const rw = branchReasons({ fen: w, played: cand(w, 'f3e5', 50, ['d8g5', 'e5f7']), best: cand(w, 'f3d4', -20, ['e5d4']) });
+  assert.ok(rw.some((r) => r.text === 'After 4.Nxe5 Qg5, your knight on e5 is attacked once and not defended.'), rw.map((r) => r.text).join(' | '));
+  assert.ok(rw.every((r) => !/\d\.\.\.\S+ \d+\.\.\./.test(r.text) && !/\d\.\S+ \d+\.\.\./.test(r.text)));
+  // Black's move then White's reply: "3...Nge7 4.Ng5".
+  const b = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const rb = branchReasons({ fen: b, played: cand(b, 'g8e7', 50, ['f3g5', 'd7d5']), best: cand(b, 'g8f6', -20, ['d2d3', 'f8c5']) });
+  assert.ok(rb.some((r) => r.text === 'After 3...Nge7 4.Ng5, your pawn on f7 is attacked twice and defended once.'), rb.map((r) => r.text).join(' | '));
+  // "brings a knight into play" and "develops the knight to f6" are the same fact: said once.
+  const rd = branchReasons({ fen: b, played: cand(b, 'd7d5', 50, ['c4d5', 'g8f6']), best: cand(b, 'g8f6', -20, ['d2d3', 'f8c5']) });
+  assert.ok(rd.some((r) => /^3\.\.\.Nf6 brings a knight into play/.test(r.text)));
+  assert.ok(!rd.some((r) => /develops the knight/.test(r.text)), rd.map((r) => r.text).join(' | '));
 });

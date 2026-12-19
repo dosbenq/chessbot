@@ -178,7 +178,8 @@ export function branchReasons({ fen, played, best }) {
   const loose = outnumbered(a.board, mover);
   const looseBest = outnumbered(b.board, mover);
   if (loose && !(looseBest && VALUE[looseBest.type] >= VALUE[loose.type])) {
-    const when = a.reply ? `After ${P} ${a.reply.label}` : `After ${P}`;
+    // "After 3.f4 d5": the reply follows the numbered move without a number of its own.
+    const when = `After ${numbered(board, a.reply ? [played.uci, a.reply.uci] : [played.uci])}`;
     out.push({
       text: `${when}, your ${NAME[loose.type]} on ${loose.sq} is ${odds(loose.by.length, loose.def.length)}.`,
       marks: [{ square: loose.sq, color: 'red' }, ...loose.by.slice(0, 3).map((s) => ({ from: s, to: loose.sq, color: 'red' }))],
@@ -186,14 +187,14 @@ export function branchReasons({ fen, played, best }) {
     });
   }
   if (castles(board, best.uci) && !castles(board, played.uci)) {
-    out.push({ text: `${B} castles: the king leaves the centre and a rook comes in.`, marks: [arrow(best.uci, 'green')], tone: 'good', deep: false });
+    out.push({ kind: 'castles', text: `${B} castles: the king leaves the centre and a rook comes in.`, marks: [arrow(best.uci, 'green')], tone: 'good', deep: false });
   }
   if (develops(board, best.uci) && !develops(board, played.uci) && !castles(board, played.uci)) {
     const t = board.pieceTypeAt(parseSquare(best.uci.slice(0, 2)));
-    out.push({ text: `${B} brings a ${NAME[t]} into play; ${played.san} does not develop a piece.`, marks: [arrow(best.uci, 'green')], tone: 'good', deep: false });
+    out.push({ kind: 'develops', text: `${B} brings a ${NAME[t]} into play; ${played.san} does not develop a piece.`, marks: [arrow(best.uci, 'green')], tone: 'good', deep: false });
   }
   if (centrePawn(board, best.uci) && !centrePawn(board, played.uci)) {
-    out.push({ text: `${B} puts a pawn in the centre, on ${best.uci.slice(2, 4)}.`, marks: [arrow(best.uci, 'green'), { square: best.uci.slice(2, 4), color: 'green' }], tone: 'good', deep: false });
+    out.push({ kind: 'centre', text: `${B} puts a pawn in the centre, on ${best.uci.slice(2, 4)}.`, marks: [arrow(best.uci, 'green'), { square: best.uci.slice(2, 4), color: 'green' }], tone: 'good', deep: false });
   }
 
   // The gap finder's checked facts (facts.js) about each move against the engine's lines. Its sentences
@@ -201,6 +202,10 @@ export function branchReasons({ fen, played, best }) {
   const lead = (label, text) => (/^It /.test(text) ? text.replace(/^It /, `${label} `) : `${label}: ${text.replace(/^./, (c) => c.toLowerCase())}`);
   const fb = factsOfMove(board, best, best);
   const fp = factsOfMove(board, played, best);
+  // A fact already said in the words above ("brings a knight into play" and "develops the knight to f3") is not said twice.
+  const said = new Set(out.map((r) => r.kind).filter(Boolean));
+  const sameAs = (text) => (said.has('develops') && /^It develops /.test(text)) || (said.has('castles') && /^It castles/.test(text)) || (said.has('centre') && /^It takes the centre/.test(text));
+  fb.good = fb.good.filter((t) => !sameAs(t));
   for (const text of fp.bad.slice(0, 2)) out.push({ text: lead(P, text), marks: [arrow(played.uci, 'blue'), ...marksFor(fen, text, { line: played.pv, tone: 'bad' })].slice(0, 4), tone: 'bad', deep: false });
   for (const text of fb.good.slice(0, 2)) out.push({ text: lead(B, text), marks: [arrow(best.uci, 'green'), ...marksFor(fen, text, { line: best.pv, tone: 'good' })].slice(0, 4), tone: 'good', deep: false });
 
