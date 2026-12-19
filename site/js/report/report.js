@@ -21,6 +21,8 @@ import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
 import { rankByImpact, bandFor, nowLabel, gamesSpan } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
+import { groupMistakes, actionsFor, openingRepairId, TYPES, pointsOf } from './mistakes.js';
+import { miniBoard } from '../review/miniboard.js';
 import { mountNav } from '../nav/nav.js';
 
 const $ = (s) => document.querySelector(s);
@@ -208,9 +210,54 @@ function method(report, player) {
   for (const t of ps) box.appendChild(el('p', '', t));
 }
 
+/** One card of "Your mistakes by type": a thumbnail of the typical position, the numbers, the pattern, the actions. */
+function typeCard(row, repair) {
+  const t = TYPES[row.type];
+  const rec = row.typical.record;
+  const li = el('li', 'type');
+  li.dataset.type = row.type;
+  const thumb = el('div', 'type-thumb');
+  thumb.setAttribute('role', 'img');
+  thumb.setAttribute('aria-label', `A typical position: ${rec.color === 'white' ? 'White' : 'Black'} to move; the red arrow is the move played, ${rec.san}.`);
+  thumb.innerHTML = miniBoard(rec.fen, { orientation: rec.color, arrow: { from: rec.move.slice(0, 2), to: rec.move.slice(2, 4) } });
+  const body = el('div', 'type-body');
+  const h = el('h3', 'type-name', t.name);
+  h.id = `type-${row.type}`;
+  const meta = el('p', 'type-meta');
+  meta.append(el('b', 't-num', String(row.count)), ` ${row.count === 1 ? 'position' : 'positions'} · `, el('span', 't-num', `${row.points} points`));
+  const actions = el('div', 'type-actions');
+  for (const a of actionsFor(row, { repair })) {
+    const link = el('a', `btn btn--ghost type-link`, a.label);
+    link.href = a.href;
+    link.setAttribute('aria-label', `${a.label}: ${t.name.toLowerCase()}`);
+    actions.appendChild(link);
+  }
+  body.append(h, meta, el('p', 'type-explain', t.explain), actions);
+  li.setAttribute('aria-labelledby', h.id);
+  li.append(thumb, body);
+  return li;
+}
+
+async function renderTypes(report, games) {
+  const section = $('#types');
+  const rows = groupMistakes(report.positions);
+  if (!rows.length) return;
+  $('#types-lead').textContent = `The ${report.positions.length} flagged ${report.positions.length === 1 ? 'move' : 'moves'} kept for this report (up to 12 of each kind of gap, the costliest first), sorted by what happened on the board. `
+    + 'Points are the percent of your chance to score each one cost, added up; the biggest type comes first. A type is named only when the board shows it.';
+  let repair = null;
+  if (rows.some((r) => TYPES[r.type].repair) && games.length) {
+    try {
+      const names = await import('../openings/names.js'); // the opening table is only loaded when it is needed
+      repair = openingRepairId(rows.find((r) => r.type === 'opening').positions, games, names.defaultNamer, names);
+    } catch { repair = null; }
+  }
+  $('#type-grid').replaceChildren(...rows.map((r) => typeCard(r, repair)));
+  section.hidden = false;
+}
+
 // ------------------------------------------------------------------ page
 
-function render(report, real) {
+function render(report, real, stored = []) {
   const { games } = report;
   // The band always follows the rating, whatever an older import stored.
   const player = { ...report.player, ...bandFor(report.player.rating) };
@@ -246,6 +293,8 @@ function render(report, real) {
   list.append(...items);
   for (const li of items) li._drawExample?.();
   $('#gaps').hidden = !top.length;
+
+  renderTypes(report, stored);
 
   const alsoList = $('#also-list');
   if (rest.length) {
@@ -290,4 +339,4 @@ labelTheme();
 
 const results = loadResults();
 if (results.real) root.dataset.results = 'real';
-render(results.report, results.real);
+render(results.report, results.real, results.games);
