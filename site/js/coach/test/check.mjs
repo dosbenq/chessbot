@@ -5,10 +5,11 @@
 // on a puzzle counts as shown; a free move after a puzzle and a move in play get a word with a Why?; the
 // coach's take-back works after a mistake; the word can be turned off; the board is larger than before and
 // nothing overflows at 390 px; Guide me is on the first screen (on a phone, its floating copy when the
-// card is lower down); the puzzle board stays in view while the side column scrolls. Then screenshots light and dark at 390, 1280 and 1920 px into
+// card is lower down); the puzzle board stays in view while the side column scrolls; Pip (#341) says one
+// sentence at a time, answers a click on a piece and folds to its face. Then screenshots light and dark at 390, 1280 and 1920 px into
 // site/guide-shots/ (review only).
 //
-//   NODE_PATH="$(npm root -g)" node site/js/coach/test/check.mjs [--no-shots]
+//   NODE_PATH="$(npm root -g)" node site/js/coach/test/check.mjs [--no-shots] [--only=<part of a check's name>]
 
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -29,7 +30,9 @@ const LONG = { timeout: 240000 };
 const server = await serve();
 const browser = await chromium.launch();
 let failures = 0;
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? null; // run the checks whose name has this in it
 const check = async (name, fn) => {
+  if (only && !name.includes(only)) return;
   try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures += 1; console.log(`FAIL ${name}\n     ${e.message.split('\n')[0]}`); }
 };
 
@@ -185,6 +188,39 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+// ---------------------------------------------------------------- Pip on the practice card (#341)
+await check('Pip: one sentence at a time with its marks, Why? deeper, ask about a piece, fold to the face', async () => {
+  const page = await open('play.html?level=1', 'desktop', 'light');
+  await page.waitForFunction(() => window.play && window.play.game.state === 'player', null, LONG);
+  assert.equal(await page.locator('#coach .gc-face svg.pip').count(), 1, 'Pip replaces the old avatar');
+  await guideTo(page, 1);
+  const items = await page.locator('.gc-step:not(.is-past) .gc-item').count();
+  assert.equal(items, 1, 'one sentence to begin with');
+  if (await page.locator('.gc-next').count()) {
+    await page.click('.gc-next');
+    assert.equal(await page.locator('.gc-step:not(.is-past) .gc-item').count(), 2, 'Next says the next one');
+  }
+  // Why? (shown on the last sentence) goes one level deeper, like G.
+  while (await page.locator('.gc-next').count()) await page.click('.gc-next');
+  await page.click('.gc-deeper');
+  await page.waitForFunction(() => document.querySelectorAll('.gc-step').length === 2 && !document.querySelector('.gc-wait'), null, LONG);
+  // Ask about a piece: the click asks, it does not pick the piece up.
+  await page.click('.gc-askp');
+  const box = await page.$eval('.cb-board', (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, s: r.width / 8 }; });
+  await page.mouse.click(box.x + box.s * 7.5, box.y + box.s * 7.5); // h1
+  await page.waitForSelector('.gc-piece .gc-item');
+  assert.match(await page.textContent('.gc-piece .gc-step-t'), /^Your (knight|rook|king|bishop|queen|pawn) on h1$/);
+  assert.match(await page.textContent('.gc-piece .gc-item'), /on h1 attacks/);
+  assert.equal(await page.evaluate(() => window.play.game.uci.length), 0, 'no move was made');
+  // Folded to the face, and open again.
+  await page.click('.gc-face');
+  assert.equal(await page.isVisible('.gc-ladder'), false);
+  await page.click('.gc-face');
+  assert.equal(await page.isVisible('.gc-ladder'), true);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+});
 
 await browser.close();
 server.close();

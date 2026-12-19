@@ -1,18 +1,23 @@
-// The analysis board page (#212, story CB-23): wires the board, the move list, the engine in its
-// worker and the panels. The pure parts are in helpers.js and analysis.js (both tested in Node).
+// The analysis board page (#212, story CB-23; tabs and Pip, #341): wires the board, the move list, the engine
+// in its worker, the coach and the three tabs (Analyse, My openings, Prep). The pure parts are in helpers.js,
+// analysis.js, explain.js, scripts.js, myopenings.js and prep.js (all tested in Node).
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
-import { Position } from '../gaps/board.js';
+import { Position, moveFromUci } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { runAnalysis, CachedEngine, numberedLine } from './analysis.js';
 import {
   START_FEN, readInput, buildGame, withMove, moveRows, scoreWords, barShare, scoreFor, dropWords, severalWords,
 } from './helpers.js';
-import { STEPS, parseSteps, evalText, evalSpoken, nodesText, progressText } from './depth.js';
+import { STEPS, parseSteps, evalText, evalSpoken, nodesText, progressText, barText } from './depth.js';
 import { createCoachPanel } from './coach-panel.js';
 import { createCoachFlow } from './coach-flow.js';
-import { families, playSans } from './book.js';
+import { scriptFrom } from './scripts.js';
+import { mountMyOpenings, playerGames } from './openings-ui.js';
+import { mountPrep } from './prep-ui.js';
+import { pieceFacts, listenForPiece } from '../coach/pieceinfo.js';
+import { squareSpot } from '../coach/pointing.js';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search);
@@ -30,7 +35,10 @@ const state = {
   steps: parseSteps(q.get('steps')) ?? STEPS, // the node limits searched in turn; only the address can shorten them
   abort: null,             // stops the search in progress when the position changes
   lastBar: null,           // the last score on the bar, kept (dimmed) while the next one is searched
+  tab: 'analyse',          // analyse | openings | prep
+  preview: null,           // "Show me": {timer} while the board plays an idea that is not the game's
 };
+const TABS = ['analyse', 'openings', 'prep'];
 
 const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both' });
 const marks = createMarks(board, { clearOnPress: false });
@@ -58,7 +66,7 @@ async function startEngine() {
   const notice = $('#engine-notice');
   const absent = (why) => {
     state.engineState = 'absent';
-    if (!coach.hidden) flow.positionChanged();
+    if (flowOn()) flow.positionChanged();
     notice.hidden = false;
     notice.replaceChildren(text(why + ' To get the engine, fetch it once from the repository root and reload: '),
       el('code', {}, FETCH_COMMAND), text('. The board, the move list and the position box work without it.'));
@@ -96,7 +104,7 @@ function analyse() {
   state.result = { best: null, threat: null, why: null };
   renderEngine();
   renderWhy();
-  if (!coach.hidden) flow.positionChanged();
+  if (flowOn()) flow.positionChanged();
   syncMarks();
   if (state.engineState !== 'ready') return;
   const ply = state.ply;
@@ -119,7 +127,7 @@ function analyse() {
       }
       renderEngine();
       if (update.type === 'why') renderWhy();
-      if (update.type === 'best' && !coach.hidden) flow.bestUpdated();
+      if (update.type === 'best' && flowOn()) flow.bestUpdated();
       syncMarks();
     },
   }).then(() => {
@@ -134,6 +142,7 @@ function analyse() {
 // ------------------------------------------------------------------ the board
 
 function showPosition({ animate = true } = {}) {
+  endPreview();
   const { game, ply } = state;
   const last = ply > 0 ? game.moves[ply - 1] : null;
   board.setPosition(game.fens[ply], { animate, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : null });
@@ -158,18 +167,96 @@ function playMove(uci) {
 
 $('#board').addEventListener('board:move', (e) => {
   const m = e.detail.move;
-  playMove(m.from + m.to + (m.promotion || ''));
+  const uci = m.from + m.to + (m.promotion || '');
+  const before = state.game.fens[state.ply];
+  playMove(uci);
   render();
   analyse();
+  if (state.tab === 'prep') {
+    if (!prep.drillMove(uci, before)) prep.positionChanged({ fen: before, uci });
+  }
 });
 
 /** A move chosen on the page (a line, the coach's "Play it"): the board slides to it. */
 function playOnBoard(uci) {
+  const before = state.game.fens[state.ply];
   playMove(uci);
   showPosition({ animate: true });
   render();
   analyse();
+  if (state.tab === 'prep' && !prep.drilling) prep.positionChanged({ fen: before, uci });
 }
+
+/** Put a line on the board at `ply` (My openings, Prep), `color` at the bottom. */
+function loadLine(ucis, ply, color = board.orientation) {
+  state.game = buildGame(START_FEN, ucis);
+  state.ply = Math.min(ply, state.game.moves.length);
+  board.setOrientation(color);
+  showPosition({ animate: false });
+  render();
+  analyse();
+}
+
+// ------------------------------------------------------------------ "Show me"
+
+/** Play an idea on the board, one move after another, without changing the game; anything else ends it. */
+function preview(script) {
+  endPreview();
+  const fen = state.game.fens[state.ply];
+  if (!script.show?.length || !sameSpot(script.fen, fen)) return;
+  let position = Position.fromFen(fen);
+  const steps = [];
+  for (const uci of script.show) {
+    let m;
+    try { m = moveFromUci(uci); } catch { break; }
+    if (!position.isLegal(m)) break;
+    const san = position.san(m);
+    steps.push({ uci, label: position.turn ? `${position.fullmoveNumber}.${san}` : (steps.length ? san : `${position.fullmoveNumber}...${san}`) });
+    position = position.pushed(m);
+    steps[steps.length - 1].fen = position.fen();
+  }
+  if (!steps.length) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
+  const p = { timer: 0, steps, at: 0, movable: board.movableColor };
+  state.preview = p;
+  board.setMovableColor('none');
+  marks.set([]);
+  $('#showing').hidden = false;
+  $('#showing-play').hidden = !(script.uci || script.show);
+  const next = () => {
+    if (state.preview !== p) return;
+    const s = steps[p.at];
+    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
+    p.at += 1;
+    $('#showing-text').textContent = steps.slice(0, p.at).map((x) => x.label).join(' ');
+    if (p.at < steps.length) p.timer = setTimeout(next, reduce ? 900 : 700);
+  };
+  p.timer = setTimeout(next, 120);
+}
+
+function endPreview() {
+  const p = state.preview;
+  if (!p) return;
+  clearTimeout(p.timer);
+  state.preview = null;
+  $('#showing').hidden = true;
+  board.setMovableColor(p.movable);
+}
+
+$('#showing-back').addEventListener('click', () => { showPosition({ animate: false }); syncMarks(); });
+$('#showing-play').addEventListener('click', () => {
+  const p = state.preview;
+  if (!p) return;
+  const ucis = p.steps.map((s) => s.uci);
+  endPreview();
+  let { game, ply } = state;
+  for (const uci of ucis) ({ game, ply } = withMove(game, ply, uci));
+  state.game = game;
+  state.ply = state.ply + 1; // the idea's first move is played; the rest stays ahead on the move list
+  showPosition({ animate: false });
+  render();
+  analyse();
+});
 
 // ------------------------------------------------------------------ arrows
 
@@ -181,8 +268,17 @@ function bestPick() {
   return severalWords(verdict.moves).arrow ? verdict.moves[0] : null; // several mates: draw the first
 }
 
+/** Two FENs of the same position (placement, side to move, castling, en passant). */
+const sameSpot = (a, b) => !!a && !!b && a.split(' ').slice(0, 4).join(' ') === b.split(' ').slice(0, 4).join(' ');
+const coachDraws = () => !coach.hidden && (state.tab !== 'analyse' || !!coach.step || coach.asking);
+
 function syncMarks() {
-  if (!coach.hidden) { marks.set(coach.step?.marks ?? []); return; } // the coach draws what it is talking about
+  if (state.preview) return;
+  if (coachDraws()) { // the coach draws what the sentence on show is about, on the position it is about
+    const m = coach.marks;
+    marks.set(sameSpot(m.fen, state.game.fens[state.ply]) ? m.list : []);
+    return;
+  }
   const list = [];
   const { threat } = state.result;
   const pick = bestPick();
@@ -203,11 +299,24 @@ function render() {
   $('#nav-end').disabled = $('#nav-next').disabled = state.ply >= state.game.moves.length;
   const turn = Position.fromFen(state.game.fens[state.ply]);
   $('#turn').textContent = `${sideName(turn.turn)} to move`;
+  mine?.refresh();
 }
 
 function renderBoardChrome() {
   const bar = $('#evalbar');
   bar.classList.toggle('is-flipped', board.orientation === 'black');
+}
+
+/**
+ * The number on the bar: at the end of the leading side's fill, in the colour that reads on that fill (dark on
+ * White's, light on Black's), whichever way the board faces. Short enough for the narrowest bar.
+ */
+function placeLabel(label, score, share) {
+  const whiteAhead = share >= 50;
+  const flipped = board.orientation === 'black';
+  const atBottom = flipped ? !whiteAhead : whiteAhead;
+  label.className = `evalbar-label ${atBottom ? 'at-bottom' : 'at-top'} ${whiteAhead ? 'on-white' : 'on-black'}`;
+  label.textContent = score === null ? '' : barText(score);
 }
 
 function renderEngine() {
@@ -219,18 +328,16 @@ function renderEngine() {
   const words = $('#score-words');
   const bestEl = $('#best');
   const bestLabel = $('#best-label');
-  const lineEl = $('#line');
-  const lineRow = $('#line-row');
   const depthEl = $('#score-depth');
   const threatEl = $('#threat');
   const threatRow = $('#threat-row');
   const waiting = state.engineState === 'ready' ? 'Thinking' : state.engineState === 'loading' ? 'Starting the engine' : 'Needs the engine';
   bestEl.className = threatEl.className = '';
   bestLabel.textContent = 'Best move';
-  lineRow.hidden = threatRow.hidden = true;
+  threatRow.hidden = true;
   $('#tog-best').hidden = !bestPick();
   $('#tog-threat').hidden = !state.result.threat?.available;
-  $('#toggles').hidden = !coach.hidden || ($('#tog-best').hidden && $('#tog-threat').hidden); // the coach draws the arrows while it is on
+  $('#toggles').hidden = coachDraws() || ($('#tog-best').hidden && $('#tog-threat').hidden); // the coach draws the arrows while it is on
   renderLines(best);
 
   if (!best) {
@@ -239,9 +346,7 @@ function renderEngine() {
     const kept = state.lastBar && state.engineState === 'ready' ? state.lastBar : null;
     if (kept) {
       white.style.height = `${barShare(kept)}%`;
-      label.textContent = evalText(kept);
-      label.dataset.long = label.textContent.length > 4 ? '1' : '';
-      label.className = `evalbar-label ${(barShare(kept) >= 50) !== (board.orientation === 'black') ? 'at-bottom' : 'at-top'}`;
+      placeLabel(label, kept, barShare(kept));
     } else label.textContent = '';
     bar.setAttribute('aria-label', `Evaluation bar: ${waiting.toLowerCase()}`);
     score.textContent = '\u00a0';
@@ -249,7 +354,6 @@ function renderEngine() {
     depthEl.textContent = '';
     bestEl.textContent = state.engineState === 'ready' ? 'Thinking' : waiting;
     bestEl.className = 'is-quiet';
-    lineEl.textContent = '';
     return;
   }
   bar.classList.remove('is-idle');
@@ -259,12 +363,8 @@ function renderEngine() {
   score.textContent = text_;
   const wordsText = best.checkmate ? `Checkmate. ${best.turn ? 'Black' : 'White'} wins.` : best.over ? 'The game is drawn.' : scoreWords(best.score);
   words.textContent = wordsText;
-  label.textContent = text_;
-  label.dataset.long = text_.length > 4 ? '1' : ''; // "+10.5" needs a smaller face to fit the bar
-  const whiteAhead = share >= 50;
-  const flipped = board.orientation === 'black';
-  const atBottom = flipped ? !whiteAhead : whiteAhead; // the label sits at the end of the leading side's fill
-  label.className = `evalbar-label ${atBottom ? 'at-bottom' : 'at-top'}`;
+  placeLabel(label, best.checkmate ? null : best.score, share);
+  if (best.checkmate) label.textContent = text_;
   depthEl.textContent = best.over ? '' : `depth ${best.depth}`;
   depthEl.title = best.over ? '' : `${nodesText(best.limit)} searched`;
   bar.setAttribute('aria-label', `Evaluation bar: ${best.over ? wordsText : `${evalSpoken(best.score)}, depth ${best.depth}`}`);
@@ -274,7 +374,6 @@ function renderEngine() {
     bestLabel.textContent = best.over ? 'Result' : 'Best move';
     bestEl.textContent = best.over ? wordsText : 'No move';
     bestEl.className = 'is-quiet';
-    lineEl.textContent = '';
   } else if (verdict.kind === 'several') {
     // Several moves are about as good: name them, point at none.
     const words_ = severalWords(verdict.moves);
@@ -285,8 +384,6 @@ function renderEngine() {
   } else {
     bestLabel.textContent = verdict.kind === 'only' ? 'Only move' : 'Best move';
     bestEl.replaceChildren(el('span', { class: 'san' }, best.bestSan));
-    lineEl.textContent = best.text;
-    lineRow.hidden = !best.text;
   }
 
   // The threat is shown only when there is one; a quiet position says nothing about it.
@@ -321,10 +418,8 @@ function renderWhy() {
   const head = $('#why-head');
   head.textContent = '';
   const w = state.result.why;
-  if (state.ply === 0) {
-    box.replaceChildren(el('p', { class: 'empty' }, 'Step to a move, or play one on the board, to see how it compares with the engine\u2019s choice.'));
-    return;
-  }
+  $('#why-card').hidden = state.ply === 0; // nothing to compare before the first move
+  if (state.ply === 0) { box.replaceChildren(); return; }
   if (state.engineState !== 'ready') {
     box.replaceChildren(el('p', { class: 'empty' }, state.engineState === 'loading' ? 'Waiting for the engine.' : 'The comparison needs the engine.'));
     return;
@@ -369,16 +464,27 @@ function renderMoves() {
   const kids = [];
   for (const r of rows) kids.push(el('span', { class: 'n' }, `${r.number}.`), cell(r.white), cell(r.black));
   box.replaceChildren(...kids);
-  box.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  keepInBox(box, box.querySelector('[aria-current]'));
+}
+
+/**
+ * Scroll `box` (and nothing else) so `item` is inside it. scrollIntoView would also scroll the window when the
+ * box is below the fold, which made the page jump while moving (#341).
+ */
+function keepInBox(box, item) {
+  if (!item || box.scrollHeight <= box.clientHeight) return;
+  const b = box.getBoundingClientRect();
+  const r = item.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
 }
 
 // ------------------------------------------------------------------ the coach
 
 const COACH_KEY = 'analysis.coach.hidden';
-const FAMILIES = families();
 let coachEngineStart = null;
 
-/** A second Stockfish for the coach's own searches (the replies of an opening), so the page's deepening is not held up. */
+/** A second Stockfish for the coach's own searches (replies, the openings walk, prep), so the page's deepening is not held up. */
 function coachEngine() {
   if (!coachEngineStart) {
     coachEngineStart = startStockfish().then((engine) => new CachedEngine(engine));
@@ -387,17 +493,36 @@ function coachEngine() {
   return coachEngineStart;
 }
 
+let stopAsking = null;
 const coach = createCoachPanel($('#coach'), {
   onSelect: () => syncMarks(),
-  onPlay: (uci) => { flow.remember(uci); playOnBoard(uci); },
-  onMode: (mode) => { if (mode === coach.mode) return; coach.setMode(mode); flow.modeChanged(); },
+  onShow: (script) => preview(script),
+  pointAt: (square) => squareSpot($('#board'), square, null) ?? $('#board'),
+  onAsk: (on) => {
+    stopAsking?.();
+    stopAsking = null;
+    if (on) {
+      if (state.tab === 'analyse') flow.cancel();
+      stopAsking = listenForPiece((square) => {
+        stopAsking?.();
+        stopAsking = null;
+        const fen = state.game.fens[state.ply];
+        const facts = pieceFacts(fen, square);
+        if (!facts) return;
+        coach.answer(scriptFrom({ key: `piece-${square}`, kind: 'piece', title: facts.title, chip: square, fen, mood: 'thinking', items: facts.sentences }));
+      }, () => { stopAsking?.(); stopAsking = null; coach.setAsking(false); resumeCoach(); });
+    } else resumeCoach();
+    syncMarks();
+  },
   onHide: (hidden) => {
     try { localStorage.setItem(COACH_KEY, hidden ? '1' : '0'); } catch { /* the choice is only not kept */ }
-    if (hidden) flow.cancel(); else flow.modeChanged();
+    if (hidden) flow.cancel(); else resumeCoach();
     renderEngine();
     syncMarks();
   },
 });
+/** The engine-driven walk runs on the Analyse tab (explain) and the Prep tab (opening replies), not while drilling. */
+const flowOn = () => !coach.hidden && !coach.asking && (state.tab === 'analyse' || (state.tab === 'prep' && !prep.drilling));
 const flow = createCoachFlow({
   panel: coach, coachEngine,
   ctx: () => ({
@@ -407,30 +532,48 @@ const flow = createCoachFlow({
   }),
 });
 
-// Choosing an opening plays its moves on the board; the coach then names it and goes through the replies.
-const pickFamily = $('#pick-family');
-const pickLine = $('#pick-line');
-FAMILIES.forEach((f, i) => pickFamily.append(el('option', { value: String(i) }, f.family)));
-pickFamily.addEventListener('change', () => {
-  const family = FAMILIES[Number(pickFamily.value)];
-  pickLine.replaceChildren(el('option', { value: '' }, family ? 'Main line or a variation' : 'Variation'));
-  pickLine.disabled = !family;
-  if (!family) return;
-  family.lines.slice().sort((a, b) => a.moves.length - b.moves.length || (a.name < b.name ? -1 : 1))
-    .forEach((line, i) => pickLine.append(el('option', { value: String(family.lines.indexOf(line)) }, `${line.variation || family.family} (${line.eco}, ${Math.ceil(line.moves.length / 2)} moves)`)));
+/** Give the coach back its words for the tab on show (after a piece question, unfolding, a tab change). */
+function resumeCoach() {
+  if (coach.hidden || coach.asking) return;
+  if (state.tab === 'openings') { flow.cancel(); mine.activated(); return; }
+  if (state.tab === 'prep' && prep.drilling) return;
+  coach.setMode(state.tab === 'prep' ? 'opening' : 'explain');
+  flow.modeChanged();
+  if (state.tab === 'prep' && prep.verdict) coach.setLead(prep.verdict);
+}
+
+const games = playerGames();
+const mine = mountMyOpenings({
+  coach, coachEngine,
+  load: (ucis, ply, color) => loadLine(ucis, ply, color),
+  shown: () => ({ moves: state.game.moves, ply: state.ply }),
+  isActive: () => state.tab === 'openings' && !coach.hidden && !coach.asking,
 });
-pickLine.addEventListener('change', () => {
-  const line = FAMILIES[Number(pickFamily.value)]?.lines[Number(pickLine.value)];
-  const ucis = line && playSans(line.moves);
-  if (!ucis) return;
-  $('#paste').value = '';
-  state.game = buildGame(START_FEN, ucis);
-  state.ply = ucis.length;
-  board.setOrientation('white');
-  showPosition({ animate: false });
-  render();
-  analyse();
+const prep = mountPrep({
+  coach, coachEngine, games: games.games,
+  load: (ucis, ply, color) => { loadLine(ucis, ply, color); if (state.tab === 'prep') prep.positionChanged(); },
+  shown: () => ({ moves: state.game.moves, ply: state.ply, fens: state.game.fens, start: state.game.start }),
+  play: (uci) => playOnBoard(uci),
+  orientation: () => board.orientation,
+  setMovable: (color) => board.setMovableColor(color),
+  isActive: () => state.tab === 'prep' && !coach.hidden && !coach.asking,
 });
+
+function setTab(tab) {
+  if (!TABS.includes(tab) || tab === state.tab) return;
+  if (state.tab === 'prep') prep.stopDrill();
+  if (state.tab === 'openings') mine.cancel();
+  state.tab = tab;
+  coach.setLead(null);
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+  for (const p of document.querySelectorAll('.tab[data-panel]')) p.hidden = p.dataset.panel !== tab;
+  if (coach.asking) { stopAsking?.(); stopAsking = null; coach.setAsking(false); }
+  resumeCoach();
+  if (tab === 'prep') prep.positionChanged();
+  renderEngine();
+  syncMarks();
+}
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
 
 // ------------------------------------------------------------------ input
 
@@ -460,6 +603,7 @@ for (const [id, key] of [['#tog-best', 'best'], ['#tog-threat', 'threat']]) {
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest('input, textarea, select, #board')) return;
+  if (state.preview && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(state.ply - 1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); go(state.ply + 1); }
   else if (e.key === 'Home') { e.preventDefault(); go(0); }
@@ -489,8 +633,9 @@ $('#start').addEventListener('click', () => { $('#paste').value = ''; load(START
 $('#sample').addEventListener('click', () => { $('#paste').value = SAMPLE; load(SAMPLE); go(6, { force: true }); });
 $('#copy').addEventListener('click', async () => {
   const b = $('#copy');
-  try { await navigator.clipboard.writeText(state.game.fens[state.ply]); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy'; }
-  setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+  try { await navigator.clipboard.writeText(state.game.fens[state.ply]); b.dataset.tip = 'Copied'; } catch { b.dataset.tip = 'Select and copy'; }
+  b.classList.add('is-tipping');
+  setTimeout(() => { b.dataset.tip = 'Copy the FEN'; b.classList.remove('is-tipping'); }, 1600);
 });
 
 // ------------------------------------------------------------------ start
@@ -500,8 +645,8 @@ if (q.get('fen')) { $('#paste').value = q.get('fen'); load(q.get('fen')); } else
   let hidden = q.get('coach') === 'off';
   if (!q.get('coach')) { try { hidden = localStorage.getItem(COACH_KEY) === '1'; } catch { /* not kept */ } }
   coach.setHidden(hidden);
-  if (q.get('coach') === 'opening') coach.setMode('opening');
 }
 render();
-if (!coach.hidden) flow.modeChanged();
+if (TABS.includes(q.get('tab')) && q.get('tab') !== 'analyse') setTab(q.get('tab'));
+else resumeCoach();
 startEngine();

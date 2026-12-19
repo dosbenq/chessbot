@@ -16,6 +16,7 @@ import { makeEvaluation } from '../gaps/analyse.js';
 import { describeFacts, moveValue, scoreWords, CLEAR_GAP } from './helpers.js';
 import { whiteView, evalText } from './depth.js';
 import { overview } from './plans.js';
+import { moveIdeas, positionThreats } from './ideas.js';
 
 export const MATE_VALUE = 10000;
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
@@ -160,7 +161,9 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
   else if (mode === 'explain') lead.push(`${label} is the engine's ${ORDINAL[rank] ?? `number ${rank + 1}`} choice.`);
   else if (move === best) lead.push(`${label} is the engine\u2019s choice here; opening theory has no named line for it.`);
   else lead.push(`${label} is not a named line; the engine looked at it as well.`);
-  lead.push(`After it the engine rates the position ${evalText(move.score)}: ${wordsOf(move.score)}.`);
+  // What the move is for, when the board proves it (ideas.js): it stops a mate, threatens one, or threatens a piece.
+  const ideas = moveIdeas(board, moveFromUci(move.uci));
+  const rating = `After it the engine rates the position ${evalText(move.score)}: ${wordsOf(move.score)}.`;
   const marks = [arrow(move.uci, move === best ? 'green' : 'blue')];
   if (facts.danger && move.pv.length > 1) {
     const afterBoard = board.pushed(moveFromUci(move.uci));
@@ -168,13 +171,23 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
     if (afterBoard.isLegal(reply)) marks.push(arrow(move.pv[1], 'red'));
   }
   const paras = [{ text: lead.join(' ') }];
-  paras.push({ label: 'The good', text: good.length ? good.join(' ') : 'No board fact stands out; its value is in the engine\u2019s score.' });
-  paras.push({ label: 'The bad', text: bad.length ? bad.join(' ') : 'Nothing the checked facts or the engine count against it.' });
+  // One real sentence about the move up front: its idea, or else its first checked board fact (which then
+  // is not repeated under "The good").
+  const upFront = ideas.length ? [] : facts.good.slice(0, 1);
+  const goodLeft = good.filter((t) => !upFront.includes(t));
+  if (ideas.length) paras.push({ text: ideas.map((i) => i.text).join(' '), items: ideas.map((i) => ({ text: i.text, marks: i.marks })), tone: 'good' });
+  else if (upFront.length) paras.push({ text: upFront[0], items: upFront, tone: 'good' });
+  paras.push({ text: rating });
+  // An empty paragraph says the opposite of its label: its tone follows the sentence, not the label
+  // ("nothing against it" is good news, so Pip is pleased and the move is drawn green, never red).
+  if (goodLeft.length) paras.push({ label: 'The good', text: goodLeft.join(' ') });
+  else if (!upFront.length && !ideas.length) paras.push({ label: 'The good', text: 'No board fact stands out; its value is in the engine\u2019s score.', tone: 'neutral' });
+  paras.push(bad.length ? { label: 'The bad', text: bad.join(' ') } : { label: 'The bad', text: 'Nothing the checked facts or the engine count against it.', tone: 'good' });
   const line = lineText(board, move.pv);
   if (line) paras.push({ label: 'Line', text: line, mono: true });
   return {
     key: move.uci, kind: mode === 'explain' ? 'reply' : 'book', title: label, uci: move.uci, san: move.san,
-    paras, marks, mood: marks.length > 1 ? 'warn' : 'talk', score: move.score, good, bad,
+    paras, marks, mood: marks.length > 1 ? 'warn' : 'talk', score: move.score, good, bad, pv: move.pv, fen: board.fen(),
   };
 }
 
@@ -186,8 +199,12 @@ export function overviewStep({ fen, best, depth }) {
   const o = overview(fen);
   const paras = [];
   const first = [`${sideName(board.turn)} to move.`];
+  // A mate on the board comes before everything else, and Pip says it first (ideas.js checks it move by move).
+  const threats = positionThreats(board);
+  if (threats.length) paras.push({ text: threats.map((t) => t.text).join(' '), items: threats.map((t) => ({ text: t.text, marks: t.marks })), tone: threats.some((t) => t.danger) ? 'bad' : 'good' });
   if (best) first.push(`The engine rates the position ${evalText(best.score)}${depth ? ` at depth ${depth}` : ''}: ${wordsOf(best.score)}.`);
   first.push(...o.lead);
+  if (threats.length) first.shift(); // "Black to move." goes: the threat comes first
   paras.push({ text: first.join(' ') });
   const [a, b] = board.turn === WHITE ? ['white', 'black'] : ['black', 'white'];
   for (const s of [a, b]) {
@@ -195,14 +212,14 @@ export function overviewStep({ fen, best, depth }) {
   }
   if (best?.pv?.length) paras.push({ label: 'The engine\u2019s plan', text: lineText(board, best.pv), mono: true });
   const marks = o.rings.map((r) => ({ square: r.square, color: r.color }));
-  return { key: 'overview', kind: 'overview', title: 'The position', paras, marks, mood: marks.some((m) => m.color === 'red') ? 'warn' : 'talk', score: best?.score ?? null };
+  return { key: 'overview', kind: 'overview', title: 'The position', paras, marks, mood: threats.some((t) => t.danger) || marks.some((m) => m.color === 'red') ? 'warn' : 'talk', score: best?.score ?? null, pv: best?.pv ?? null, fen };
 }
 
 /** The step for a position the game is over in. */
 export function overStep(fen) {
   const board = Position.fromFen(fen);
   const text = board.isCheckmate() ? `Checkmate. ${sideName(!board.turn)} has won.` : 'The game is drawn.';
-  return { key: 'overview', kind: 'overview', title: 'The position', paras: [{ text }], marks: [], mood: 'talk', score: null };
+  return { key: 'overview', kind: 'overview', title: 'The position', paras: [{ text }], marks: [], mood: 'talk', score: null, fen };
 }
 
 /**
@@ -244,7 +261,7 @@ export function openingStep({ fen, opening, replies, best, plans = true }) {
   }
   // Arrows for the three most used replies and the best one; the chips reach the rest (five arrows would hide the pieces).
   const marks = replies.filter((r, i) => i < 3 || r.uci === best).map((r) => arrow(r.uci, r.uci === best ? 'green' : 'blue'));
-  return { key: 'overview', kind: 'overview', title: opening ? opening.name : 'The position', paras, marks, mood: 'talk', score: null };
+  return { key: 'overview', kind: 'overview', title: opening ? opening.name : 'The position', paras, marks, mood: 'talk', score: null, fen };
 }
 
 /** Is the mark list legal for the position? Every arrow is a legal move here, or the move that follows in `lines`. Used by the tests. */

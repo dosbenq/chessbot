@@ -79,6 +79,15 @@ function alsoAfterBest(board, bestMove, afterFen, replyLine, fact) {
   return b.isLegal(m) && b.isCapture(m) && exchangeGain(b, m) >= 1;
 }
 
+/** A loses_material fact kept only when the reply wins material by exchange; else "later in the engine's line". */
+export function gateLoss(afterBoard, replyLine, fact) {
+  let reply = null;
+  try { reply = replyLine[0] ? moveFromUci(replyLine[0]) : null; } catch { reply = null; }
+  const gain = reply && afterBoard.isLegal(reply) && afterBoard.isCapture(reply) && reply.to === parseSquare(fact.square)
+    ? exchangeGain(afterBoard, reply) : 0;
+  return gain > 0 ? fact : { kind: 'loses_late', loss: fact.loss };
+}
+
 const LABEL = { inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' };
 
 /** The short reason of a weak move from its facts (they begin with "It"): "it lets ...Qxb2 win the pawn on b2". */
@@ -132,7 +141,12 @@ export function moveComment({ fen, uci, before, after = null }) {
     // A capture that the engine's own move allows as well is not this move's fault.
     .filter((f) => !(f.kind === 'loses_material' && alsoAfterBest(board, bestSan ? bestMove : null, afterFen, replyLine, f)))
     // A pin is named only when the engine's answer goes on to take the pinned piece or the one behind it.
-    .filter((f) => f.kind !== 'pin' || lineTakes(afterFen, replyLine, [f.pinned, f.behind], !mover));
+    .filter((f) => f.kind !== 'pin' || lineTakes(afterFen, replyLine, [f.pinned, f.behind], !mover))
+    // "It lets X win the piece" only when the engine's very next move is a capture that wins material by
+    // exchange on the board (as analysis/explain.js factsOfMove does). Nxd4 exd4 is a trade, and Nxe5 fxe5
+    // gives a knight for a pawn: material that changes hands further down the engine's line is worded as
+    // what happens "later in the engine's line", never as the reply winning the piece.
+    .map((f) => (f.kind === 'loses_material' ? gateLoss(afterBoard, replyLine, f) : f));
   const why = [];
   // Floors for a decided game, where the expected score hardly moves.
   const bestCp = cpFor(best.score, mover);
@@ -145,7 +159,7 @@ export function moveComment({ fen, uci, before, after = null }) {
     const swing = bestCp - afterCp;
     for (const g of floors(['inaccuracy', 'mistake', 'blunder'])) if (swing >= SWING_FLOORS[g]) grade = atLeast(grade, g);
   }
-  const lost = playedPub.find((f) => f.kind === 'loses_material');
+  const lost = playedPub.find((f) => f.kind === 'loses_material' || f.kind === 'loses_late');
   if (lost) for (const g of floors(['mistake', 'blunder'])) if (lost.loss >= LOSS_FLOORS[g]) grade = atLeast(grade, g);
   const bestMate = mateFor(best.score, mover);
   const afterMate = mateFor(afterScore, mover);

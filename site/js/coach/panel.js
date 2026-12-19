@@ -1,7 +1,10 @@
-// The coach card of the practice pages (#332): the lessons page's coach (../lessons/coach.js, used as it is),
-// a "Guide me" button (key G) that goes one level deeper on each press (what to think about, a plan, the
-// move), and a short word after each move with a "Why?" that can be turned off. It holds no chess knowledge:
-// the words come from guide.js and comment.js, the numbers from the page's engine through engine.js.
+// The coach card of the practice pages (#332, with Pip since #341): Pip (character.js), a "Guide me" button
+// (key G) that goes one level deeper on each press (what to think about, a plan, the move), and a short word
+// after each move with a "Why?" that can be turned off. What a level says comes one sentence at a time
+// ("Next"), each drawn on the board as it is said; "Why?" goes one level deeper and "Show me" plays the move
+// at level 3. The player can ask about a piece by clicking it (pieceinfo.js), and fold the card to Pip's face.
+// It holds no chess knowledge: the words come from guide.js, comment.js and pieceinfo.js, the numbers from
+// the page's engine through engine.js.
 //
 //   const coach = createCoach(el, {
 //     engine: () => coachEngine | null,              // engine.js; null while there is none
@@ -19,12 +22,16 @@
 //   coach.clearComment()
 //   coach.setEnabled(bool)        the button can be pressed (not while the engine moves, say)
 
-import { createAvatar, pieces, sentences } from '../lessons/coach.js';
+import { pieces, sentences } from '../lessons/coach.js';
+import { createCharacter } from './character.js';
+import { marksFor, focusSquare, squareSpot } from './pointing.js';
+import { pieceFacts, listenForPiece } from './pieceinfo.js';
 import { stepAt, LEVELS } from './guide.js';
 import { moveComment } from './comment.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 
 const COMMENTS_KEY = 'gf-coach-comments';
+const FOLD_KEY = 'gf-coach-folded';
 const LEVEL_NAMES = { think: 'Think', plan: 'Plan', move: 'Move' };
 const BUTTON = ['Guide me', 'Show a plan', 'Show the move', 'All shown'];
 const GRADE_LABEL = { best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
@@ -46,25 +53,48 @@ function say(text) {
   return frag;
 }
 
+const ICON = {
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  next: '<path d="m9 18 6-6-6-6"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+};
+/** A Lucide icon (ISC licence), inline. */
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'gc-i');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = ICON[name];
+  return svg;
+}
+const button = (cls, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; return b; };
+const readFolded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
+
 const readComments = () => { try { return localStorage.getItem(COMMENTS_KEY) !== 'off'; } catch { return true; } };
 const saveComments = (on) => { try { localStorage.setItem(COMMENTS_KEY, on ? 'on' : 'off'); } catch { /* private mode */ } };
 
 export function createCoach(root, opts) {
   const o = { engine: () => null, context: () => null, setMarks: () => {}, onPlay: null, onLevel: null, takeBack: null, canTakeBack: () => true, ...opts };
-  const state = { fen: null, level: 0, seq: 0, cseq: 0, enabled: true, comments: readComments(), steps: [], hadMarks: false, busy: false };
+  const state = { fen: null, level: 0, seq: 0, cseq: 0, enabled: true, comments: readComments(), steps: [], hadMarks: false, busy: false, at: 0, piece: null, asking: null, folded: readFolded() };
 
   root.classList.add('gc');
   root.setAttribute('aria-label', 'Coach');
-  const avatar = createAvatar();
-  const face = el('span', 'gc-face', avatar);
-  const name = el('p', 'gc-name', 'Coach');
-  const sub = el('p', 'gc-sub t-caption', 'Ask for guidance whenever you like.');
+  const pip = createCharacter();
+  const avatar = pip.el;
+  const face = button('gc-face', avatar);
+  face.setAttribute('aria-controls', `${root.id || 'coach'}-more`);
+  const name = el('p', 'gc-name', 'Pip');
+  const sub = el('p', 'gc-sub t-caption', 'Ask whenever you like.');
+  const askPiece = button('btn btn--ghost gc-askp', icon('help'));
+  askPiece.setAttribute('aria-label', 'Ask about a piece');
+  askPiece.setAttribute('aria-pressed', 'false');
+  askPiece.dataset.tip = 'Ask about a piece';
   const ask = el('button', 'btn btn--primary gc-ask');
   ask.type = 'button';
   ask.setAttribute('aria-keyshortcuts', 'G');
   const askText = el('span', null, BUTTON[0]);
   ask.append(askText, el('kbd', 'gc-kbd', 'G'));
-  const head = el('div', 'gc-head', face, el('div', 'gc-who', name, sub), ask);
+  const head = el('div', 'gc-head', face, el('div', 'gc-who', name, sub), askPiece, ask);
 
   const ladder = el('ol', 'gc-ladder');
   ladder.setAttribute('aria-label', 'Guidance levels');
@@ -94,7 +124,9 @@ export function createCoach(root, opts) {
   fab.type = 'button';
   fab.setAttribute('aria-hidden', 'true'); // the card's own button is the one in the reading order
   fab.tabIndex = -1;
-  root.replaceChildren(head, ladder, talk, cmt, toggleLabel, fab);
+  const more = el('div', 'gc-more', ladder, talk, cmt, toggleLabel);
+  more.id = `${root.id || 'coach'}-more`;
+  root.replaceChildren(head, more, fab);
   if (typeof IntersectionObserver === 'function') {
     new IntersectionObserver(([e]) => {
       root.classList.toggle('is-below', !e.isIntersecting && e.boundingClientRect.top > 0);
@@ -120,12 +152,52 @@ export function createCoach(root, opts) {
     o.setMarks(list);
   }
 
-  function renderStep(step) {
+  /** The board Pip points at: the page's first board. */
+  const boardEl = () => document.querySelector('.cb-board');
+
+  /** What a sentence draws: its own marks, or what it names on the board. */
+  const itemMarks = (it) => (it.marks?.length ? it.marks : marksFor(state.fen, it.text, { line: state.steps.at(-1)?.line ?? [] }));
+
+  /** The newest level's sentence on show changed: draw it, and Pip says it and points when there is something to see. */
+  function spoke() {
+    const step = state.steps.at(-1);
+    const it = step?.items[state.at];
+    if (!it) return;
+    const list = itemMarks(it);
+    marks(list);
+    pip.talk(it.text);
+    pip.point(list.length ? (squareSpot(boardEl(), focusSquare(list)) ?? boardEl()) : null);
+  }
+
+  function renderStep(step, current) {
     const block = el('section', `gc-step gc-step--${LEVELS[step.level - 1]}`);
     block.append(el('h3', 'gc-step-t', step.title));
     const list = el('ul', 'gc-items');
-    for (const it of step.items) list.append(el('li', 'gc-item', say(it.text)));
+    step.items.forEach((it, i) => {
+      if (current && i > state.at) return;
+      const li = el('li', `gc-item${current && i === state.at ? ' is-now' : ''}`, say(it.text));
+      if (current && i === state.at && state.fresh) li.classList.add('is-new');
+      list.append(li);
+    });
     block.append(list);
+    if (current) {
+      const actions = el('div', 'gc-actions');
+      const more = state.at < step.items.length - 1;
+      if (step.level < 3 && !more) {
+        const why = button('btn btn--sm gc-deeper', 'Why?');
+        why.setAttribute('aria-keyshortcuts', 'G');
+        why.disabled = !state.enabled || state.busy;
+        why.addEventListener('click', guide);
+        actions.append(why);
+      }
+      if (step.items.length > 1) actions.append(el('span', 'gc-count', `${state.at + 1}/${step.items.length}`));
+      if (more) {
+        const next = button('btn btn--sm btn--primary gc-next', el('span', null, 'Next'), icon('next'));
+        next.addEventListener('click', () => { state.at += 1; state.fresh = true; paintTalk(); spoke(); });
+        actions.append(next);
+      }
+      if (actions.childNodes.length) block.append(actions);
+    }
     if (step.level === 3 && step.numbered?.length > 1) {
       const line = el('div', 'gc-line');
       line.setAttribute('role', 'group');
@@ -142,8 +214,8 @@ export function createCoach(root, opts) {
       block.append(line);
     }
     if (step.level === 3 && step.line?.length && o.onPlay) {
-      const play = el('button', 'btn gc-play', 'Play the move');
-      play.type = 'button';
+      const play = button('btn gc-play', icon('play'), 'Show me');
+      play.setAttribute('aria-label', 'Show me: play the move');
       play.addEventListener('click', () => o.onPlay(step.line, 0));
       block.append(play);
     }
@@ -151,15 +223,79 @@ export function createCoach(root, opts) {
   }
 
   function paintTalk(loading = false) {
-    talk.hidden = !state.steps.length && !loading;
+    talk.hidden = !state.steps.length && !loading && !state.piece && !state.asking;
     const blocks = state.steps.map((s, i) => {
-      const b = renderStep(s);
-      if (i < state.steps.length - 1) b.classList.add('is-past');
+      const last = i === state.steps.length - 1;
+      const b = renderStep(s, last && !state.piece && !state.asking);
+      if (!last || state.piece || state.asking) b.classList.add('is-past');
       return b;
     });
     if (loading) blocks.push(el('p', 'gc-wait', el('span', 'gc-spin'), el('span', null, 'Looking at the position.')));
+    if (state.asking) blocks.push(el('p', 'gc-piece is-asking', say('Click a piece on the board, and I\u2019ll tell you what it does.')));
+    if (state.piece) blocks.push(renderPiece());
     talk.replaceChildren(...blocks);
+    state.fresh = false;
   }
+
+  // ---- "what about this knight?": a click on a piece, answered from board facts
+  function renderPiece() {
+    const p = state.piece;
+    const block = el('section', 'gc-piece');
+    block.append(el('h3', 'gc-step-t', p.title));
+    const list = el('ul', 'gc-items');
+    p.sentences.forEach((s, i) => { if (i <= p.at) list.append(el('li', `gc-item${i === p.at ? ' is-now' : ''}`, say(s.text))); });
+    block.append(list);
+    const actions = el('div', 'gc-actions');
+    actions.append(el('span', 'gc-count', `${p.at + 1}/${p.sentences.length}`));
+    if (p.at < p.sentences.length - 1) {
+      const next = button('btn btn--sm btn--primary gc-next', el('span', null, 'Next'), icon('next'));
+      next.addEventListener('click', () => { p.at += 1; paintTalk(); pieceSpoke(); });
+      actions.append(next);
+    }
+    const done = button('btn btn--sm btn--ghost gc-done', 'Done');
+    done.addEventListener('click', () => { state.piece = null; paintTalk(); marks(state.steps.length ? itemMarks(state.steps.at(-1).items[state.at]) : []); pip.point(null); });
+    actions.append(done);
+    block.append(actions);
+    return block;
+  }
+  function pieceSpoke() {
+    const s = state.piece.sentences[state.piece.at];
+    marks(s.marks);
+    pip.talk(s.text);
+    pip.point(squareSpot(boardEl(), focusSquare(s.marks)) ?? boardEl());
+  }
+  function setAsking(on) {
+    state.asking?.();
+    state.asking = null;
+    askPiece.setAttribute('aria-pressed', String(on));
+    if (on) {
+      state.piece = null;
+      pip.setMood('thinking');
+      state.asking = listenForPiece((square) => {
+        setAsking(false);
+        const ctx = o.context();
+        const facts = ctx && pieceFacts(ctx.fen, square);
+        if (!facts) return;
+        state.piece = { ...facts, at: 0 };
+        paintTalk();
+        pieceSpoke();
+      }, () => { setAsking(false); paintTalk(); });
+    }
+    paintTalk();
+  }
+  askPiece.addEventListener('click', () => setAsking(!state.asking));
+
+  function setFolded(on) {
+    state.folded = on;
+    root.classList.toggle('is-folded', on);
+    more.hidden = on;
+    face.setAttribute('aria-expanded', String(!on));
+    face.setAttribute('aria-label', on ? 'Open the coach' : 'Fold the coach');
+    face.dataset.tip = on ? 'Open the coach' : 'Fold the coach';
+    try { localStorage.setItem(FOLD_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+    if (on) setAsking(false);
+  }
+  face.addEventListener('click', () => setFolded(!state.folded));
 
   async function guide() {
     const ctx = o.context();
@@ -169,6 +305,7 @@ export function createCoach(root, opts) {
     const level = state.level + 1;
     const seq = ++state.seq;
     state.busy = true;
+    pip.setMood('thinking');
     paintLadder();
     paintTalk(true);
     let view = null;
@@ -189,12 +326,15 @@ export function createCoach(root, opts) {
     const step = stepAt(level, { fen: ctx.fen, view, threat, showEval: ctx.showEval !== false, solving: ctx.solving ?? !!ctx.line?.length });
     state.level = level;
     state.steps.push(step);
-    const mood = step.mood;
-    avatar.dataset.mood = mood;
-    sub.textContent = level === 3 ? 'Play the move, or step through the line.' : 'Press again to go one level deeper.';
+    state.at = 0;
+    state.fresh = true;
+    state.piece = null;
+    if (state.folded) setFolded(false);
+    pip.setMood(step.mood);
+    sub.textContent = level === 3 ? 'Show me plays the move.' : 'Why? goes one level deeper.';
     paintLadder();
     paintTalk();
-    marks(step.marks);
+    spoke();
     o.onLevel?.(level, step);
   }
 
@@ -206,8 +346,11 @@ export function createCoach(root, opts) {
     state.level = 0;
     state.steps = [];
     state.busy = false;
-    avatar.dataset.mood = 'talk';
-    sub.textContent = 'Ask for guidance whenever you like.';
+    state.at = 0;
+    state.piece = null;
+    pip.setMood('neutral');
+    pip.point(null);
+    sub.textContent = 'Ask whenever you like.';
     paintLadder();
     paintTalk();
     marks([]);
@@ -253,7 +396,7 @@ export function createCoach(root, opts) {
     cmt.dataset.grade = c.grade;
     cmt.replaceChildren(...kids);
     cmt.hidden = false;
-    if (!state.steps.length) avatar.dataset.mood = c.mood;
+    if (!state.steps.length) { pip.setMood(c.mood); pip.talk(c.text); }
   }
 
   /** The word after a move: `fen` before it, `uci` the move. */
@@ -305,6 +448,7 @@ export function createCoach(root, opts) {
     guide();
   });
   paintLadder();
+  setFolded(state.folded);
 
   return {
     guide,
