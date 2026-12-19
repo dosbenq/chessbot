@@ -11,6 +11,10 @@
       python -m http.server -d site 8000
       then open http://localhost:8000/review.html
 
+  Moving a piece on the board, from any position, starts a side line (#333): it is written under the move it
+  replaces, its moves are marked like the game's, and the engine's lines deepen on the position shown.
+  Side lines are kept per game in localStorage (gapfinder.review.lines.v1.<game>).
+
   Query parameters:
       game=<id>      which game (the number shown in the list, or sample-1..sample-4); no game shows the list
       ply=N          open the moves view at move N (paused)
@@ -60,13 +64,14 @@
 </script>
 
 <main id="main" class="rv">
-  <div class="rv-head">
-    <p class="t-overline rv-kicker" id="kicker">Game review</p>
-    <h1 class="rv-title">Game review</h1>
-    <p class="rv-note" id="source-note"></p>
+  <div class="rv-top">
+    <div class="rv-head">
+      <p class="t-overline rv-kicker" id="kicker">Game review</p>
+      <h1 class="rv-title">Game review</h1>
+      <p class="rv-note" id="source-note"></p>
+    </div>
+    <nav class="rv-gamenav" id="gamenav" aria-label="Games"></nav>
   </div>
-
-  <nav class="rv-gamenav" id="gamenav" aria-label="Games"></nav>
 
   <div class="rv-grid" id="grid">
     <section class="rv-stage" aria-label="Board">
@@ -102,22 +107,24 @@
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v13M6 3.5 3 6.5M6 3.5l3 3M14 16.5v-13M14 16.5l-3-3M14 16.5l3-3"/></svg>
         </button>
       </div>
+    </section>
 
+    <div class="rv-col">
       <div class="rv-graph" id="graph" role="slider" tabindex="0" aria-label="Evaluation graph: pick a move" aria-valuemin="0" aria-valuenow="0">
         <div class="rv-graph-art" id="graph-art"></div>
         <div class="rv-graph-dots" id="graph-dots"></div>
         <span class="rv-graph-now" id="graph-now"></span>
       </div>
-    </section>
 
-    <section class="rv-side" id="side" tabindex="-1" aria-label="Review">
-      <div class="rv-tabs seg" role="group" aria-label="View" id="tabs">
-        <button type="button" aria-pressed="true" data-view="summary">Summary</button>
-        <button type="button" aria-pressed="false" data-view="moves">Moves</button>
-      </div>
-      <div class="rv-view" id="view-summary"></div>
-      <div class="rv-view" id="view-moves" hidden></div>
-    </section>
+      <section class="rv-side" id="side" tabindex="-1" aria-label="Review">
+        <div class="rv-tabs seg" role="group" aria-label="View" id="tabs">
+          <button type="button" aria-pressed="true" data-view="summary">Summary</button>
+          <button type="button" aria-pressed="false" data-view="moves">Moves</button>
+        </div>
+        <div class="rv-view" id="view-summary"></div>
+        <div class="rv-view" id="view-moves" hidden></div>
+      </section>
+    </div>
   </div>
 
   <section class="rv-list" id="list" hidden></section>

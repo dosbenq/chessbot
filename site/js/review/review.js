@@ -1,20 +1,29 @@
 // The game review page (#291): the board, the evaluation graph, the summary and the move list. The rules for
 // a move's class are in classify.js, the engine run and its cache in analyse.js, the sentences in explain.js.
+// Side lines (#333): any move played on the board starts a variation (tree.js), marked by the same engine
+// limit as the game (sideengine.js, sideline.js), with the engine's lines deepening on the position shown.
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { PRODUCT_NAME } from '../app/config.js';
-import { niceDate } from '../replay/stored.js';
 import { sourceNote } from '../plan/stored.js';
 import { startStockfish } from '../engine/stockfish.js';
+import { winPercent } from '../engine/score.js';
+import { whiteScore, barView } from '../puzzles/evalbar.js';
+import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
 import { walk, reviewGame, readCache, NODES, MULTIPV } from './analyse.js';
-import { classifyGame, CLASSES, CLASS_BY_ID, evalText } from './classify.js';
+import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
 import { badge } from './symbols.js';
 import { miniBoard } from './miniboard.js';
 import { graphSvg, plyAt } from './graph.js';
+import {
+  createTree, addMove, addLine, nextOf, endOf, branchPoint, lineStart, removeLine, layoutList, saveLines, restoreLines,
+} from './tree.js';
+import { classifySide, explainSide, retryVerdict, RETRY } from './sideline.js';
+import { SideEvals, DeepestLines, bestFirst, fenKey } from './sideengine.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -28,19 +37,22 @@ const SHOW_BEST = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 const HAS_BETTER = new Set(['excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder']);
 /** Classes that get a dot on the graph. */
 const GRAPH_DOTS = new Set(['brilliant', 'great', 'mistake', 'miss', 'blunder']);
+/** Where the side lines of a game are kept between visits. */
+const LINES_KEY = (id) => `gapfinder.review.lines.v1.${id}`;
 
 for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
 document.title = `${document.title} · ${PRODUCT_NAME}`;
 
 // ---------------------------------------------------------------- which game
 
-const { read, own, games } = loadGames();
+const { read, games } = loadGames();
 const query = new URLSearchParams(location.search);
 const game = games.find((g) => g.id === query.get('game'));
 $('#source-note').textContent = sourceNote(read, {
   what: 'the games on this page',
   sampleNote: 'Sample games: the players, ratings and dates are made up.',
 });
+$('#source-note').title = $('#source-note').textContent; // cut to one line beside the board
 
 if (!game) {
   $('#grid').hidden = true;
@@ -59,8 +71,24 @@ const steps = walk(moves); // fen and san of every position, without the engine
 const names = { white: game.white, black: game.black };
 let orientation = game.player === 'black' ? 'black' : 'white';
 
+// The game and the side lines played from it. Kept per game in this browser.
+const tree = createTree(steps, moves);
+const node = (id) => tree.nodes.get(id);
+try {
+  const kept = JSON.parse(localStorage.getItem(LINES_KEY(game.id)));
+  if (kept && kept.moves === moves.join(' ')) restoreLines(tree, kept.lines);
+} catch { /* nothing kept, or storage blocked */ }
+function saveTree() {
+  try {
+    const lines = saveLines(tree);
+    if (lines.length) localStorage.setItem(LINES_KEY(game.id), JSON.stringify({ moves: moves.join(' '), lines }));
+    else localStorage.removeItem(LINES_KEY(game.id));
+  } catch { /* no room: the lines stay while the page is open */ }
+}
+
 const state = {
-  cursor: 0, // plies played on the board
+  at: 'm0', // the node on the board
+  cursor: 0, // the game's ply on the board, or the one the side line grows from
   view: 'summary',
   bestShown: false,
   playedShown: false,
@@ -70,8 +98,12 @@ const state = {
   progress: { done: 0, total: N + 1 },
   problem: '',
   engineName: '',
+  liveFailed: false,
+  retry: null, // {ply, from, tries: Map(id -> 'found' | 'wrong' | null)} while a game move is retried
 };
 let timer = 0;
+const cur = () => node(state.at);
+const onMain = () => cur().main;
 
 $('#kicker').innerHTML = `Game review · <span class="rv-names"><span class="t-mono">${esc(game.white.name)}</span> v <span class="t-mono">${esc(game.black.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}`;
 
@@ -95,35 +127,130 @@ function drawGameNav() {
 drawGameNav();
 const gotoGame = (g) => { if (g) location.assign(reviewHref(g.id, looks)); };
 
-const board = new Board($('#board'), { orientation, movableColor: 'none' });
+const board = new Board($('#board'), { orientation, movableColor: 'both', onMove: (m, { source }) => { if (source === 'user') onBoardMove(m); } });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
-const setBoardLabel = () => $('#board').setAttribute('aria-label', `Chess board, ${orientation} at the bottom`);
+const setBoardLabel = () => $('#board').setAttribute('aria-label', `Chess board, ${orientation} at the bottom. Move a piece to try your own line.`);
 setBoardLabel();
 
 const moveNo = (ply) => Math.ceil(ply / 2);
 const moveLabel = (ply) => `${moveNo(ply)}${ply % 2 ? '.' : '...'} ${steps[ply].san}`;
+const nodeLabel = (id) => { const n = node(id); return `${moveNo(n.ply)}${n.ply % 2 ? '.' : '...'} ${n.san}`; };
 const classOf = (ply) => state.review?.moves[ply - 1] || null;
 const className = (id) => CLASS_BY_ID[id].label;
 const pct = (w) => `${Math.round(w)}%`;
+const arrowOf = (uci, color) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
+
+// ---------------------------------------------------------------- side lines: the engine
+
+/** The evaluation of a node's position: the review's own for the game, the side-line search for the rest. */
+const evalOf = (id) => {
+  const n = node(id);
+  if (n.main) return state.positions?.[n.ply] ?? null;
+  return sideEvals.get(n.fen) ?? null;
+};
+
+let redrawQueued = false;
+const sideEvals = new SideEvals({
+  engine: () => startStockfish(),
+  onEval: () => {
+    if (redrawQueued) return;
+    redrawQueued = true;
+    requestAnimationFrame(() => {
+      redrawQueued = false;
+      settleRetry();
+      refreshMoves();
+      drawBoard({ animate: false, keep: true });
+    });
+  },
+  onFail: () => refreshMoves(),
+});
+
+/** The mark of a side-line move ({class, loss, best, bestSan}), or null until both its positions are searched. */
+function sideMark(id) {
+  const n = node(id);
+  if (n.main) return null;
+  return classifySide({ fen: node(n.parent).fen, uci: n.uci, before: evalOf(n.parent), after: evalOf(id) });
+}
+
+/** Search what a side-line move needs to be marked: its position, and its parent's when that is not the game's. */
+function wantMarks(id, first = false) {
+  const n = node(id);
+  if (n.main) return;
+  if (!node(n.parent).main || !state.positions) sideEvals.want(node(n.parent).fen, { first });
+  sideEvals.want(n.fen, { first });
+}
+
+// The engine lines of the side-line position on the board, deeper while it stays there. One result is kept per
+// position, the deepest, so coming back to a position shows the same numbers (game positions too, once deepened).
+let liveEngine = null;
+const deep = new DeepestLines();
+let exploring = null; // the position being deepened
+const live = new ExploreSearch({
+  analyse: async (req) => {
+    if (!liveEngine) liveEngine = startStockfish();
+    return (await liveEngine).analyse(req);
+  },
+  onStart: () => drawLines(),
+  onUpdate: (u) => {
+    const before = deep.get(u.fen);
+    if (deep.offer(u) === before || fenKey(u.fen) !== fenKey(cur().fen)) return;
+    drawEval();
+    drawArrows();
+    drawLines();
+  },
+  onUnavailable: () => { liveEngine = null; exploring = null; state.liveFailed = true; drawLines(); },
+});
+
+/** Deepen the side-line position `fen`, unless its deepest search is already done or under way. */
+function deepen(fen) {
+  const key = fenKey(fen);
+  if (deep.get(fen)?.final) { live.stop(); exploring = null; return; }
+  if (exploring === key) return;
+  exploring = key;
+  live.explore(fen).finally(() => { if (exploring === key) exploring = null; });
+}
+
+/** The lines shown for the position on the board: [{score, text, ucis, steps}], best first, or null while searching. */
+function shownLines() {
+  const n = cur();
+  const d = deep.get(n.fen);
+  if (d) return d.lines;
+  if (n.main) {
+    const p = state.positions?.[n.ply];
+    return p ? bestFirst(linesFromResult(p, n.fen), n.fen) : null;
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------- what is on the board
 
-/** The position index the board shows now: the one before the move while the better move or the played one is drawn. */
-const shown = () => (state.cursor && (state.bestShown || state.playedShown) ? state.cursor - 1 : state.cursor);
+/** The node the board shows now: the one before the move while the better move or the played one is drawn. */
+const shownId = () => (onMain() && state.cursor && (state.bestShown || state.playedShown) ? `m${state.cursor - 1}` : state.at);
 
-function drawBoard({ animate = true } = {}) {
-  const m = classOf(state.cursor);
-  const at = shown();
-  const before = at !== state.cursor;
-  const last = at ? [moves[at - 1].slice(0, 2), moves[at - 1].slice(2, 4)] : null;
-  board.setPosition(steps[at].fen, { animate: animate && !prefersReduced(), lastMove: last });
-  const arrows = [];
-  if (m && state.bestShown && m.best) arrows.push({ from: m.best.slice(0, 2), to: m.best.slice(2, 4), color: 'green' });
-  if (state.playedShown && state.cursor) arrows.push({ from: moves[state.cursor - 1].slice(0, 2), to: moves[state.cursor - 1].slice(2, 4), color: 'red' });
-  marks.set(arrows);
-  drawBadge(before ? null : m);
-  drawEval(at);
+function drawBoard({ animate = true, keep = false } = {}) {
+  const id = shownId();
+  const n = node(id);
+  const last = n.uci ? [n.uci.slice(0, 2), n.uci.slice(2, 4)] : null;
+  if (!keep || board.fen() !== n.fen) board.setPosition(n.fen, { animate: animate && !prefersReduced(), lastMove: last });
+  drawArrows();
+  if (onMain()) drawBadge(id === state.at ? classOf(state.cursor) : null);
+  else drawBadge(sideMark(state.at) && { uci: cur().uci, class: sideMark(state.at).class });
+  drawEval();
   drawNow();
+}
+
+function drawArrows() {
+  const arrows = [];
+  if (onMain()) {
+    const m = classOf(state.cursor);
+    if (m && state.bestShown && m.best) arrows.push(arrowOf(m.best, 'green'));
+    if (state.playedShown && state.cursor) arrows.push(arrowOf(moves[state.cursor - 1], 'red'));
+  } else if (!state.retry || state.retry.tries.get(state.at)) {
+    // on a side line the engine's best move is always drawn, as soon as it is known
+    const best = shownLines()?.[0]?.ucis?.[0] ?? evalOf(state.at)?.bestmove;
+    if (best) arrows.push(arrowOf(best, 'green'));
+  }
+  marks.set(arrows);
 }
 
 function drawBadge(m) {
@@ -136,15 +263,38 @@ function drawBadge(m) {
   el.innerHTML = `<span class="rv-badge" style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`;
 }
 
-function drawEval(at) {
-  const p = state.positions?.[at];
-  const white = steps[at].fen.split(' ')[1] === 'w';
-  const win = state.review ? state.review.whiteWin[at] : 50;
-  $('#bar').classList.toggle('is-flipped', orientation === 'black');
+/** White's score {cp, mate} or {winner} of an evaluation from the side to move in `fen`. */
+function whiteOf(p, fen) {
+  if (p.mate === 0) return { winner: fen.split(' ')[1] === 'w' ? 'black' : 'white' };
+  return whiteScore(p, fen);
+}
+
+/** The score shown for the position on the board, White's point of view, or null while it is not known. */
+function shownScore() {
+  const id = shownId();
+  const n = node(id);
+  const d = deep.get(n.fen);
+  if (d?.score) return d.score;
+  const p = evalOf(id);
+  return p ? whiteOf(p, n.fen) : null;
+}
+
+function drawEval() {
+  const s = shownScore();
+  const el = $('#bar');
+  el.classList.toggle('is-flipped', orientation === 'black');
+  el.classList.toggle('is-idle', !s);
+  if (!s) { $('#eval').textContent = ''; $('#bar-num').textContent = ''; el.setAttribute('aria-label', 'Evaluation bar'); return; }
+  const v = barView(s, orientation);
+  const win = s.winner ? (s.winner === 'white' ? 100 : 0) : winPercent({ score: s.cp, mate: s.mate });
   $('#bar-fill').style.transform = `scaleY(${(win / 100).toFixed(4)})`;
-  const text = p ? evalText(p, white) : '';
-  $('#eval').textContent = text;
-  $('#bar').setAttribute('aria-label', text ? `Evaluation ${text}, white's chances ${pct(win)}` : 'Evaluation bar');
+  const num = $('#bar-num');
+  // while a move is being looked for, the number would give the answer away
+  const asking = !!state.retry && state.at === state.retry.from;
+  num.textContent = asking ? '' : v.text;
+  num.className = `rv-bar-num t-mono at-${v.side} on-${v.ahead}`;
+  $('#eval').textContent = asking ? '' : v.text;
+  el.setAttribute('aria-label', asking ? 'Evaluation bar' : `Evaluation ${v.text}, ${v.spoken}, white's chances ${pct(win)}`);
 }
 
 function drawStrips() {
@@ -171,6 +321,7 @@ function drawGraph() {
 function drawNow() {
   const k = state.cursor;
   $('#graph-now').style.left = `${(k / N) * 100}%`;
+  graphEl.classList.toggle('is-side', !onMain());
   graphEl.setAttribute('aria-valuenow', String(k));
   graphEl.setAttribute('aria-valuemax', String(N));
   graphEl.setAttribute('aria-valuetext', k ? `${moveLabel(k)}${classOf(k) ? `, ${className(classOf(k).class).toLowerCase()}` : ''}` : 'Start position');
@@ -204,16 +355,41 @@ function revealBoard() {
   el.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' });
 }
 
-/** Show position `k`. `bestShown` also draws the better move (and shows the position it was played in). */
-function go(k, { animate = true, showBest = false, view = null } = {}) {
-  const next = Math.max(0, Math.min(N, k));
-  const step = Math.abs(next - state.cursor) === 1;
-  state.cursor = next;
-  state.bestShown = showBest && !!classOf(next)?.best;
+/** Show node `id` (a game position or a side-line move). */
+function goNode(id, { animate = true, showBest = false, view = null, fromBoard = false, leaveRetry = false } = {}) {
+  if (!node(id)) return;
+  const prev = state.at;
+  const n = node(id);
+  const near = n.parent === prev || node(prev)?.parent === id;
+  state.at = id;
+  state.cursor = node(branchPoint(tree, id)).ply;
+  state.bestShown = n.main && showBest && !!classOf(n.ply)?.best;
   state.playedShown = false;
+  // a retry lasts while the board is on its position or on a move tried from it, until a move is picked elsewhere
+  if (state.retry && (leaveRetry || (id !== state.retry.from && !state.retry.tries.has(id)))) state.retry = null;
   if (view) setView(view);
-  drawBoard({ animate: animate && step });
+  drawBoard({ animate: animate && near, keep: fromBoard });
+  if (n.main) { live.stop(); exploring = null; } else { wantMarks(id, true); deepen(n.fen); }
   drawMoves();
+}
+
+/** Show the game's position after `k` plies. */
+function go(k, opts = {}) {
+  goNode(`m${Math.max(0, Math.min(N, k))}`, { leaveRetry: true, ...opts });
+}
+
+/** A move made on the board: the game's own move follows the game; anything else is a side line. */
+function onBoardMove(m) {
+  pause();
+  const uci = m.from + m.to + (m.promotion || '');
+  const from = shownId(); // with the better move drawn, the board stands before the move
+  const id = addMove(tree, from, uci);
+  if (!id) { drawBoard({ animate: false }); return; }
+  if (state.retry && from === state.retry.from && !state.retry.tries.has(id)) state.retry.tries.set(id, node(id).main ? 'wrong' : null); // the game's move again is wrong
+  saveTree();
+  goNode(id, { view: 'moves', fromBoard: true });
+  settleRetry();
+  refreshMoves();
 }
 
 function pause() {
@@ -225,6 +401,7 @@ function pause() {
 function play() {
   if (state.playing) return;
   state.playing = true;
+  if (!onMain()) go(state.cursor, { animate: false });
   if (state.cursor >= N) go(0, { animate: false });
   setView('moves');
   syncPlay();
@@ -244,11 +421,15 @@ function syncPlay() {
   b.setAttribute('aria-label', state.playing ? 'Pause' : 'Play the game through');
 }
 
-const step = (d) => { pause(); go(state.cursor + d); };
-$('#t-start').addEventListener('click', () => { pause(); go(0, { animate: false }); });
-$('#t-back').addEventListener('click', () => step(-1));
-$('#t-fwd').addEventListener('click', () => step(1));
-$('#t-end').addEventListener('click', () => { pause(); go(N, { animate: false }); });
+const back = () => { pause(); const p = cur().parent; if (p) goNode(p); };
+const forward = () => { pause(); const n = nextOf(tree, state.at); if (n) goNode(n); };
+const toStart = () => { pause(); goNode('m0', { animate: false }); };
+const toEnd = () => { pause(); goNode(endOf(tree, state.at), { animate: false }); };
+const backToGame = () => { pause(); goNode(branchPoint(tree, state.at), { animate: false }); };
+$('#t-start').addEventListener('click', toStart);
+$('#t-back').addEventListener('click', back);
+$('#t-fwd').addEventListener('click', forward);
+$('#t-end').addEventListener('click', toEnd);
 $('#t-play').addEventListener('click', () => (state.playing ? pause() : play()));
 $('#t-flip').addEventListener('click', () => {
   orientation = orientation === 'white' ? 'black' : 'white';
@@ -259,13 +440,25 @@ $('#t-flip').addEventListener('click', () => {
   drawSummary();
 });
 
+// A mouse user's board takes focus on a click but has no keyboard cursor: the arrows still step through the moves.
 document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'board' && !board.cursor && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.key === 'ArrowLeft') back(); else forward();
+  }
+}, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return; // the board used it (keyboard play)
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
   if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); gotoGame(e.key === 'ArrowLeft' ? where.prev : where.next); return; }
-  const key = { '[': () => gotoGame(where.prev), ']': () => gotoGame(where.next), ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => { pause(); go(0, { animate: false }); }, End: () => { pause(); go(N, { animate: false }); },
+  const key = { '[': () => gotoGame(where.prev), ']': () => gotoGame(where.next), ArrowLeft: back, ArrowRight: forward, Home: toStart, End: toEnd,
+    Escape: () => { if (!onMain()) backToGame(); },
     ' ': () => (state.playing ? pause() : play()), b: () => toggle('best'), B: () => toggle('best') }[e.key];
   if (!key) return;
-  if (e.key === ' ' && e.target.closest?.('button, a, [role=slider]') && e.target.id !== 'board') return; // a focused button keeps its own space
+  if (e.key === ' ' && e.target.closest?.('button, a, [role=slider]')) return; // a focused button keeps its own space
+  if (e.key === 'Escape' && onMain()) return;
   e.preventDefault();
   key();
 });
@@ -286,12 +479,46 @@ $('#tabs').addEventListener('click', (e) => {
 
 /** Show or hide the better move (`best`) or the move played (`played`) on the board, in the position before it. */
 function toggle(which) {
+  if (!onMain()) return;
   const m = classOf(state.cursor);
   if (!m || !HAS_BETTER.has(m.class)) return;
   if (which === 'best') state.bestShown = !state.bestShown;
   else state.playedShown = !state.playedShown;
   drawBoard({ animate: true });
   drawCommentary();
+}
+
+/** Play the engine's line from node `from` as a side line and stand on its first move. */
+function showFollowUp(from, pv) {
+  pause();
+  const ids = addLine(tree, from, pv || []);
+  if (!ids.length) return;
+  saveTree();
+  for (const id of ids) wantMarks(id);
+  goNode(ids[0], { view: 'moves', animate: !state.bestShown });
+  refreshMoves();
+  revealBoard();
+}
+
+/** Try game move `ply` again: the board goes to the position before it, for a better move. */
+function startRetry(ply) {
+  pause();
+  goNode(`m${ply - 1}`, { view: 'moves', animate: false });
+  state.retry = { ply, from: `m${ply - 1}`, tries: new Map() };
+  drawBoard({ animate: false });
+  drawMoves();
+  revealBoard();
+  $('#board').focus({ preventScroll: true });
+}
+
+/** Give a verdict to every try that waits for one, as the evaluations come in. */
+function settleRetry() {
+  const r = state.retry;
+  if (!r || !state.positions) return;
+  for (const [id, verdict] of r.tries) {
+    if (verdict || !node(id)) continue;
+    r.tries.set(id, retryVerdict({ uci: node(id).uci, gameUci: moves[r.ply - 1], before: state.positions[r.ply - 1], after: evalOf(id) }));
+  }
 }
 
 // ---- the summary
@@ -367,11 +594,12 @@ $('#view-summary').addEventListener('click', (e) => {
 
 // ---- the moves
 
-function commentaryHtml() {
+/** The commentary for a game move. */
+function mainCommentaryHtml() {
   const k = state.cursor;
   if (!k) {
     const open = state.review?.opening;
-    return `<div class="cm-head"><span class="cm-title"><b>Start position</b><span>${open ? esc(open.name) : `${N} moves to step through`}</span></span></div>`;
+    return `<div class="cm-head"><span class="cm-title"><b>Start position</b><span>${open ? esc(open.name) : `${N} moves to step through`}. Move a piece to try a line of your own.</span></span></div>`;
   }
   const m = classOf(k);
   const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
@@ -393,22 +621,152 @@ function commentaryHtml() {
   }
   if (HAS_BETTER.has(m.class) && m.bestSan) lines.push(`<p>Best was <b class="t-mono">${esc(m.bestSan)}</b>.${ex.better ? ` ${esc(ex.better.replace(`${m.bestSan} `, '').replace(/^./, (c) => c.toUpperCase()))}` : ''}</p>`);
   const canShow = HAS_BETTER.has(m.class) && m.best;
+  const canRetry = RETRY.has(m.class);
   const stateText = state.bestShown || state.playedShown ? `Showing the position before ${moveLabel(k)}.` : '';
+  const buttons = [];
+  if (canRetry) buttons.push('<button type="button" class="btn btn--primary" data-act="retry">Retry</button>');
+  if (canShow) {
+    buttons.push(`<button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd class="t-mono">B</kbd></button>`);
+    buttons.push('<button type="button" class="btn btn--ghost" data-act="follow">Show the follow-up</button>');
+    buttons.push(`<button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Show the move played</button>`);
+  }
   return `<div class="cm-head is-${m.class}">${badge(m.class)}<span class="cm-title"><b class="t-mono">${esc(moveLabel(k))}</b><span>is <span class="is-tone">${tone}</span></span></span></div>
     <div class="cm-lines">${lines.join('')}</div>
-    ${canShow ? `<div class="cm-show"><button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd class="t-mono">B</kbd></button><button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Show the move played</button></div>${stateText ? `<p class="cm-state" role="status">${esc(stateText)}</p>` : ''}` : ''}`;
+    ${buttons.length ? `<div class="cm-show">${buttons.join('')}</div>` : ''}${stateText ? `<p class="cm-state" role="status">${esc(stateText)}</p>` : ''}`;
+}
+
+const TONE = { best: 'the best move', excellent: 'an excellent move', good: 'a good move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' };
+const TICK = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg>';
+const CROSS = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg>';
+
+/** The panel while a game move is being retried and nothing has been tried yet. */
+function retryAskHtml() {
+  const r = state.retry;
+  const m = classOf(r.ply);
+  const mover = r.ply % 2 ? 'White' : 'Black';
+  return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span class="t-mono">${esc(moveLabel(r.ply).replace('. ', '.'))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
+    <div class="cm-lines"><p>Move a piece on the board. Every try stays in the move list as a side line.</p></div>
+    <div class="cm-show"><button type="button" class="btn" data-act="retry-best">Show the best move</button><button type="button" class="btn btn--ghost" data-act="retry-stop">Stop</button></div>`;
+}
+
+/** The commentary for a side-line move: its mark, the reason, and the way back. */
+function sideCommentaryHtml() {
+  const id = state.at;
+  const n = cur();
+  const parent = node(n.parent);
+  const mark = sideMark(id);
+  const verdict = state.retry?.tries.get(id);
+  const tried = state.retry && state.retry.tries.has(id);
+  const label = esc(nodeLabel(id));
+  let head;
+  if (tried && verdict === 'found') head = `<div class="cm-head is-found"><span class="cm-mark is-found">${TICK}</span><span class="cm-title"><b class="t-mono">${label}</b><span>Found it${mark ? `: <span class="is-tone">${TONE[mark.class]}</span>` : ''}.</span></span></div>`;
+  else if (tried && verdict === 'wrong') head = `<div class="cm-head is-wrong"><span class="cm-mark is-wrong">${CROSS}</span><span class="cm-title"><b class="t-mono">${label}</b><span>${n.main ? 'This is the move that was played.' : `Not better${mark ? `: <span class="is-tone is-${mark.class}">${TONE[mark.class]}</span>` : ''}.`}</span></span></div>`;
+  else if (mark) head = `<div class="cm-head is-${mark.class}">${badge(mark.class)}<span class="cm-title"><b class="t-mono">${label}</b><span>is <span class="is-tone">${TONE[mark.class]}</span></span></span></div>`;
+  else {
+    const why = sideEvals.failed ? 'The engine is not here, so this move is not marked.' : 'Checking the move…';
+    head = `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b class="t-mono">${label}</b><span>${why}</span></span></div>`;
+  }
+  const lines = [];
+  if (mark) {
+    // a bad move: what it allows, then the better move; a good one: the better move, then what that does
+    const reason = explainSide({ fen: parent.fen, uci: n.uci, before: evalOf(n.parent), after: evalOf(id), mark });
+    const best = mark.bestSan && mark.class !== 'best' ? `<p>Best was <b class="t-mono">${esc(mark.bestSan)}</b>.</p>` : '';
+    const bad = ['inaccuracy', 'mistake', 'blunder'].includes(mark.class);
+    if (best && !bad) lines.push(best);
+    const lost = Math.round(mark.loss * 100);
+    const plain = mark.class === 'best' ? 'The engine\'s first choice in this position.' : lost ? `It gives up ${lost} ${lost === 1 ? 'point' : 'points'} of winning chances.` : '';
+    if (reason || plain) lines.push(`<p>${esc(reason || plain)}</p>`);
+    if (best && bad) lines.push(best);
+  }
+  const buttons = [];
+  if (tried && verdict === 'wrong') buttons.push('<button type="button" class="btn btn--primary" data-act="retry-again">Try again</button>');
+  if (mark?.bestSan && mark.class !== 'best') buttons.push('<button type="button" class="btn" data-act="follow">Show the follow-up</button>');
+  buttons.push(`<button type="button" class="btn btn--ghost" data-act="back-game">Back to game <kbd class="t-mono">Esc</kbd></button>`);
+  return `${head}${lines.length ? `<div class="cm-lines">${lines.join('')}</div>` : ''}<div class="cm-show">${buttons.join('')}</div>`;
+}
+
+function commentaryHtml() {
+  if (state.retry && state.at === state.retry.from) return retryAskHtml();
+  if (!onMain() || state.retry?.tries.has(state.at)) return sideCommentaryHtml();
+  return mainCommentaryHtml();
+}
+
+// ---- the engine lines
+
+function drawLines() {
+  const el = $('#el');
+  if (!el) return;
+  const n = cur();
+  const lines = shownLines();
+  const head = el.querySelector('.el-depth');
+  const list = el.querySelector('.el-list');
+  const failed = !n.main && state.liveFailed;
+  el.hidden = state.retry && state.at === state.retry.from; // no help while the move is being looked for
+  const d = deep.get(n.fen);
+  if (d && !d.over) head.textContent = `Depth ${d.depth}${d.final || exploring !== fenKey(n.fen) ? '' : ', deepening'}`;
+  else if (n.main) head.textContent = state.positions ? `${NODES.toLocaleString('en-GB')} nodes` : '';
+  else if (failed || d) head.textContent = '';
+  else head.textContent = 'Searching';
+  if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
+  if (!lines) {
+    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: n.main ? MULTIPV : 3 }, () => '<li class="el-row is-wait"><span class="el-ev t-mono">…</span><span class="el-moves"></span></li>').join('');
+    return;
+  }
+  if (!lines.length) { list.innerHTML = `<li class="el-row is-note">${evalOf(state.at)?.terminal === 'checkmate' ? 'Checkmate.' : 'The game is over here.'}</li>`; return; }
+  const a = document.activeElement;
+  const focused = a && list.contains(a) ? a.dataset.row : null;
+  list.innerHTML = lines.map((l, i) => {
+    const nums = numberLine(n.fen, l.steps);
+    const ahead = barView(l.score, orientation).ahead;
+    return `<li class="el-row"><span class="el-ev t-mono on-${ahead}">${esc(l.text)}</span><span class="el-moves">${nums.map((m, j) => `<button type="button" class="el-mv t-mono" data-row="${i}-${j}" aria-label="Play the line up to ${esc(m.label)}">${esc(m.label)}</button>`).join('')}</span></li>`;
+  }).join('');
+  if (focused) list.querySelector(`[data-row="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+/** Play engine line `i` up to its move `j` from the position on the board, as a side line. */
+function playLine(i, j) {
+  const l = shownLines()?.[i];
+  if (!l) return;
+  pause();
+  const ids = addLine(tree, state.at, l.ucis.slice(0, j + 1));
+  if (!ids.length) return;
+  saveTree();
+  for (const id of ids) wantMarks(id);
+  goNode(ids[ids.length - 1], { animate: ids.length === 1 });
+  refreshMoves();
+}
+
+// ---- the move list
+
+function mainCell(id) {
+  if (!id) return '<span class="ml-empty"></span>';
+  const ply = node(id).ply;
+  const m = classOf(ply);
+  return `<button type="button" class="ml-m t-mono" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}">${m ? badge(m.class, { label: false }) : '<span class="ml-none"></span>'}${esc(steps[ply].san)}</button>`;
+}
+
+function sideHtml(line) {
+  const items = line.items.map((it) => {
+    if (it.kind === 'line') return sideHtml(it.line);
+    const mark = sideMark(it.id);
+    const verdict = state.retry?.tries.get(it.id);
+    const icon = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark ? badge(mark.class, { label: false }) : '';
+    return `<button type="button" class="ml-v t-mono" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line">${icon}${esc(it.text)}</button>`;
+  });
+  const del = `<button type="button" class="ml-x" data-del="${line.start}" aria-label="Delete the side line from ${esc(nodeLabel(line.start))}" title="Delete this line"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>`;
+  // the closing parenthesis is kept with the last move (and a sub-line's x), so a wrap never leaves it alone
+  const sub = line.depth > 1;
+  const paren = `<span class="ml-paren${sub ? '' : ' is-top'}" aria-hidden="true">)</span>`;
+  const lastIsMove = line.items.at(-1)?.kind !== 'line';
+  const end = `${sub ? del : ''}${paren}`;
+  const tail = lastIsMove ? `<span class="ml-tail">${items.pop() ?? ''}${end}</span>` : end;
+  const html = `${items.join('')}${tail}`;
+  if (sub) return `<span class="ml-sub" data-line="${line.start}"><span class="ml-paren" aria-hidden="true">(</span>${html}</span>`;
+  return `<div class="ml-var" data-line="${line.start}" role="group" aria-label="Side line from ${esc(nodeLabel(line.start))}"><span class="ml-vmoves">${html}</span>${del}</div>`;
 }
 
 function listHtml() {
-  const cell = (ply) => {
-    if (ply > N) return '<span class="ml-empty"></span>';
-    const m = classOf(ply);
-    const cur = ply === state.cursor;
-    return `<button type="button" class="ml-m t-mono" data-ply="${ply}"${cur ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}">${m ? badge(m.class, { label: false }) : '<span class="ml-none"></span>'}${esc(steps[ply].san)}</button>`;
-  };
-  let out = '';
-  for (let n = 1; n * 2 - 1 <= N; n += 1) out += `<span class="ml-n t-mono">${n}.</span>${cell(n * 2 - 1)}${cell(n * 2)}`;
-  return out;
+  return layoutList(tree).map((r) => `<span class="ml-n t-mono">${r.n}.</span>${mainCell(r.white)}${mainCell(r.black)}${r.lines.map(sideHtml).join('')}`).join('');
 }
 
 function drawCommentary() {
@@ -419,37 +777,99 @@ let moveSkeleton = false;
 function drawMoves() {
   const host = $('#view-moves');
   if (!moveSkeleton) {
-    host.innerHTML = '<div class="cm" id="cm"></div><div class="ml" id="ml" role="group" aria-label="Moves"></div><p class="cm-keys">Arrow keys step through the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move, <kbd class="t-mono">[</kbd> and <kbd class="t-mono">]</kbd> switch games.</p>';
+    host.innerHTML = `<div class="el" id="el" aria-label="Engine lines"><div class="el-head"><span class="rv-h3">Engine</span><span class="el-depth t-mono"></span></div><ul class="el-list" role="list"></ul></div>
+      <div class="cm" id="cm" aria-live="polite"></div>
+      <div class="ml" id="ml" role="group" aria-label="Moves"></div>
+      <p class="cm-keys">Move a piece to try your own line. Arrow keys step through the line on the board, <kbd class="t-mono">Esc</kbd> goes back to the game, <kbd class="t-mono">Space</kbd> plays or pauses, <kbd class="t-mono">B</kbd> shows the better move, <kbd class="t-mono">[</kbd> and <kbd class="t-mono">]</kbd> switch games.</p>`;
     moveSkeleton = true;
     $('#ml').innerHTML = listHtml();
     $('#ml').addEventListener('click', (e) => {
-      const b = e.target.closest('.ml-m');
+      const del = e.target.closest('.ml-x');
+      if (del) { deleteLine(del.dataset.del); return; }
+      const b = e.target.closest('.ml-m, .ml-v');
       if (!b) return;
       pause();
-      const ply = Number(b.dataset.ply);
-      go(ply, { showBest: SHOW_BEST.has(classOf(ply)?.class), animate: Math.abs(ply - state.cursor) === 1 });
+      const id = b.dataset.id;
+      const n = node(id);
+      goNode(id, { showBest: n.main && SHOW_BEST.has(classOf(n.ply)?.class), leaveRetry: true });
       revealBoard();
     });
     host.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-show]');
-      if (b) toggle(b.dataset.show);
+      const show = e.target.closest('[data-show]');
+      if (show) { toggle(show.dataset.show); return; }
+      const mv = e.target.closest('.el-mv');
+      if (mv) { const [i, j] = mv.dataset.row.split('-').map(Number); playLine(i, j); return; }
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (!act) return;
+      if (act === 'retry') startRetry(state.cursor);
+      else if (act === 'follow') {
+        if (onMain()) showFollowUp(`m${state.cursor - 1}`, state.positions[state.cursor - 1].pv);
+        else showFollowUp(cur().parent, evalOf(cur().parent)?.pv);
+      } else if (act === 'back-game') backToGame();
+      else if (act === 'retry-again') { const from = state.retry?.from; if (from) { goNode(from, { animate: true }); } }
+      else if (act === 'retry-stop') { state.retry = null; drawBoard({ animate: false }); drawMoves(); }
+      else if (act === 'retry-best') {
+        const r = state.retry;
+        state.retry = null;
+        showFollowUp(r.from, state.positions[r.ply - 1].pv);
+      }
     });
+    for (const [evt, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
+      host.addEventListener(evt, (e) => {
+        const mv = e.target.closest?.('.el-mv');
+        if (!mv) return;
+        if (on) { const [i, j] = mv.dataset.row.split('-').map(Number); hoverLine(i, j); } else drawArrows();
+      });
+    }
   }
+  drawLines();
   drawCommentary();
   const list = $('#ml');
   for (const b of list.querySelectorAll('[aria-current]')) b.removeAttribute('aria-current');
-  const cur = list.querySelector(`[data-ply="${state.cursor}"]`);
-  if (cur) {
-    cur.setAttribute('aria-current', 'true');
-    // keep the current move in view inside the list, without moving the page
-    const top = cur.offsetTop;
-    if (top < list.scrollTop) list.scrollTop = top - 8;
-    else if (top + cur.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + cur.offsetHeight - list.clientHeight + 8;
+  const at = list.querySelector(`[data-id="${state.at}"]`);
+  if (at) {
+    at.setAttribute('aria-current', 'true');
+    keepInView(at, list);
   } else list.scrollTop = 0;
 }
 
+/** Scroll `box` (and the panel around it, where the panel scrolls) so `el` is in view, without moving the page. */
+function keepInView(el, box) {
+  for (const b of [box, box.closest('.rv-view')]) {
+    if (!b || b.scrollHeight <= b.clientHeight) continue;
+    const r = el.getBoundingClientRect();
+    const o = b.getBoundingClientRect();
+    if (r.top < o.top) b.scrollTop -= o.top - r.top + 8;
+    else if (r.bottom > o.bottom) b.scrollTop += r.bottom - o.bottom + 8;
+  }
+}
+
+/** Faint arrows for an engine line up to the hovered move. */
+function hoverLine(i, j) {
+  const l = shownLines()?.[i];
+  if (!l) return;
+  marks.set(l.steps.slice(0, j + 1).map((s) => ({ ...arrowOf(s.uci, 'blue') })));
+}
+
+function deleteLine(start) {
+  if (!node(start)) return;
+  const onIt = lineStart(tree, state.at) && (() => { for (let a = state.at; a; a = node(a).parent) if (a === start) return true; return false; })();
+  const parent = node(start).parent;
+  removeLine(tree, start);
+  if (state.retry) for (const id of [...state.retry.tries.keys()]) if (!node(id)) state.retry.tries.delete(id);
+  saveTree();
+  if (onIt) goNode(parent, { animate: false });
+  refreshMoves();
+  $('#ml').focus?.({ preventScroll: true });
+}
+
 function refreshMoves() {
-  if (moveSkeleton) $('#ml').innerHTML = listHtml();
+  if (moveSkeleton) {
+    const list = $('#ml');
+    const top = list.scrollTop;
+    list.innerHTML = listHtml();
+    list.scrollTop = top;
+  }
   drawMoves();
 }
 
@@ -460,7 +880,9 @@ function finish(positions, engineName) {
   state.engineName = engineName;
   state.review = classifyGame({ moves, positions });
   explainCache.clear();
-  $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Kept in this browser.`;
+  for (let k = 0; k <= N; k += 1) sideEvals.seed(steps[k].fen, positions[k]);
+  for (const n of tree.nodes.values()) if (!n.main) wantMarks(n.id);
+  $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Side lines are marked at the same limit. Kept in this browser.`;
   drawStrips();
   drawGraph();
   drawSummary();
@@ -505,4 +927,4 @@ setView('summary');
 const first = Number(query.get('ply'));
 if (Number.isInteger(first) && first > 0) go(first, { view: 'moves', animate: false });
 await start();
-if (Number.isInteger(first) && first > 0) go(first, { view: 'moves', animate: false, showBest: SHOW_BEST.has(classOf(first)?.class) && query.get('best') === '1' });
+if (Number.isInteger(first) && first > 0 && onMain() && state.cursor === Math.min(N, first)) go(first, { view: 'moves', animate: false, showBest: SHOW_BEST.has(classOf(first)?.class) && query.get('best') === '1' });
