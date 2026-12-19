@@ -802,7 +802,7 @@ function drawLines() {
   else head.textContent = 'Searching';
   if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
   if (!lines) {
-    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: n.main ? MULTIPV : 3 }, () => '<li class="el-row is-wait"><span class="el-ev">…</span><span class="el-moves"></span></li>').join('');
+    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: MULTIPV }, () => '<li class="el-row is-wait"><span class="el-ev">…</span><span class="el-moves"></span></li>').join('');
     return;
   }
   if (!lines.length) { list.innerHTML = `<li class="el-row is-note">${evalOf(state.at)?.terminal === 'checkmate' ? 'Checkmate.' : 'The game is over here.'}</li>`; return; }
@@ -835,7 +835,7 @@ function mainCell(id) {
   if (!id) return '<span class="ml-empty"></span>';
   const ply = node(id).ply;
   const m = classOf(ply);
-  const tip = m ? `${className(m.class)}${m.depth ? ` · depth ${m.depth}` : ''}` : '';
+  const tip = m ? `${className(m.class)}${m.depth && m.class !== 'book' ? ` · depth ${m.depth}` : ''}` : ''; // a book move is the opening table's
   return `<button type="button" class="ml-m" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
 }
 

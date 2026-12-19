@@ -36,6 +36,8 @@ export const NOISE = LOSS_CLASSES[0].max;
 export const MARGIN = 0.2;
 /** Two best moves this close (expected points) cannot be told apart at one depth: one more is asked. */
 export const CLOSE = 0.005;
+/** Two best moves too close to tell apart are looked at to this depth, no deeper: the class (best or excellent) hardly depends on it. */
+export const CLOSE_DEPTH = 20;
 /** "Was the engine's first choice a little shallower": at one of this many depths before the last. */
 export const RECENT = 4;
 
@@ -115,8 +117,9 @@ export function settled({ depth, lines, tops = [] }, uci = null, { minDepth = GR
   if (i < 0) return true; // not one of the best lines: the pair search decides how deep
   const loss = i === 0 ? 0 : lossBetween(top, lines[i]);
   if (nearBoundary(loss)) return false;
-  // the move is one of the two best, and they are too close to tell which is first
-  if (i <= 1 && lines.length > 1 && lossBetween(top, lines[1]) < CLOSE) return false;
+  // the move is one of the two best, and they are too close to tell which is first: one more step (best or
+  // excellent, both fine, so no further than CLOSE_DEPTH)
+  if (i <= 1 && lines.length > 1 && lossBetween(top, lines[1]) < CLOSE) return depth >= Math.min(CLOSE_DEPTH, maxDepth);
   return true;
 }
 

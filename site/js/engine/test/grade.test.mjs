@@ -72,6 +72,7 @@ test('adaptive depth: clear positions stop at 18; close verdicts, a recent first
   assert.equal(settled(at(18, [line('e2e4', 60), line('d2d4', -100)], [{ depth: 9, move: 'd2d4' }]), 'd2d4'), true, 'long ago does not count');
   // the two best moves are 1 cp apart: which one is first is noise
   assert.equal(settled(at(18, [line('e2e4', 30), line('d2d4', 29)]), 'e2e4'), false);
+  assert.equal(settled(at(20, [line('e2e4', 30), line('d2d4', 29)]), 'e2e4'), true, 'a near tie goes to 20, not 22');
   assert.equal(settledPair(at(18, [line('e2e4', 30), line('h2h4', -25)]), 'e2e4', 'h2h4'), false);
   assert.equal(settledPair(at(18, [line('e2e4', 30), line('h2h4', -300)]), 'e2e4', 'h2h4'), true);
 });
