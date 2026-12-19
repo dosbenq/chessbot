@@ -58,7 +58,7 @@
 /* ------------------------------------------------------------------- page */
 
 .rp {
-  max-width: var(--content-max);
+  max-width: calc(var(--space-16) * 30);
   margin: 0 auto;
   padding: var(--space-8) var(--space-10) var(--space-10);
 }
@@ -78,13 +78,19 @@
 .rp-sample { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
 
 .rp-grid {
-  --pic: min(calc(var(--space-16) * 8), calc(100dvh - var(--space-16) * 4));
+  /* The board takes the height the window gives it (#332), and the width beside the side column; the
+     side column grows a little with the window, so a wide screen is used. */
+  --side: clamp(calc(var(--space-16) * 6), 30vw, calc(var(--space-16) * 8));
   --bar-col: calc(var(--space-8) + var(--space-2)); /* the evaluation bar's own column beside the board (#325) */
+  --pic: min(calc(100dvh - var(--space-16) * 3.5), calc(100vw - var(--side) - var(--bar-col) - var(--space-10) * 3));
   display: grid;
-  grid-template-columns: minmax(0, calc(var(--pic) + var(--bar-col))) minmax(0, calc(var(--space-16) * 8));
+  grid-template-columns: minmax(0, calc(var(--pic) + var(--bar-col))) minmax(0, var(--side));
+  justify-content: center;
   gap: var(--space-10);
   align-items: start;
 }
+.rp .cb-board { max-width: none; }
+.rp-side { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
 
 .rp-stage { display: grid; gap: var(--space-4); min-width: 0; }
 .rp-board { width: 100%; }

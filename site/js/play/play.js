@@ -11,6 +11,9 @@ import {
 } from './logic.js';
 import { loadEngine, FETCH_COMMAND, BUILD_COMMAND } from './engine.js';
 import { LEVELS, resolveLevel, levelOptions, levelLabel, levelById } from './levels.js';
+import { createMarks } from '../board/arrows.js';
+import { createCoach } from '../coach/panel.js';
+import { createCoachEngine } from '../coach/engine.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -52,8 +55,36 @@ const board = new Board($('#board'), {
   fen: params.fen,
   orientation: mySide,
   movableColor: 'none',
-  onMove: (move) => { game.uci.push(toUci(move)); afterMove(); },
+  onMove: (move) => {
+    const uci = toUci(move);
+    const fenBefore = game.playerFen;
+    const mine = move.color === (mySide === 'white' ? 'w' : 'b');
+    game.uci.push(uci);
+    coach.reset();
+    if (mine && fenBefore) coach.comment({ fen: fenBefore, uci });
+    afterMove();
+  },
 });
+const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
+
+// ------------------------------------------------------------ the coach (#332)
+
+// The coach's searches are at full strength (no level options), whatever the opponent's level is.
+let coachEngine = null;
+const coach = createCoach($('#coach'), {
+  engine: () => coachEngine,
+  context: () => (game.state === 'player' && !game.over ? { fen: board.fen(), showEval: true } : null),
+  setMarks: (list) => marks.set(list),
+  onPlay: (steps) => {
+    // Only the first move of the line is yours to play; the engine answers it at the chosen level.
+    const s = steps[0];
+    if (!s || game.state !== 'player' || board.fen() !== game.playerFen) return;
+    board.move(s.from, s.to, s.uci[4]);
+  },
+  takeBack: () => takeBack({ coach: true }),
+  canTakeBack: () => canTakeBack({ coach: true }),
+});
+coach.setEnabled(false);
 $('#board').setAttribute('aria-label', `Chess board, you are ${SIDE_NAME[mySide]}`);
 
 // ------------------------------------------------------------ goal card
@@ -142,7 +173,13 @@ function paintStatus() {
   paintMoves();
 }
 
-function canTakeBack() {
+/** The take-back button allows one; the coach's "Take back and try again" after a mistake is always allowed. */
+function canTakeBack({ coach: fromCoach = false } = {}) {
+  if (fromCoach) {
+    if (game.state === 'loading' || game.state === 'unavailable' || game.state === 'fault') return false;
+    if (game.over && game.over.kind === 'resigned') return false;
+    return playerMoves(game.uci.length, startTurn, mySide) >= 1;
+  }
   if (game.tookBack || game.state === 'bot' || game.state === 'loading' || game.state === 'unavailable' || game.state === 'fault') return false;
   if (game.over && game.over.kind === 'resigned') return false;
   return playerMoves(game.uci.length, startTurn, mySide) >= 1;
@@ -194,7 +231,12 @@ function paintMoves() {
 // ------------------------------------------------------------ the game
 
 function setMovable() {
-  board.setMovableColor(game.state === 'player' ? mySide : 'none');
+  const mine = game.state === 'player' && !game.over;
+  board.setMovableColor(mine ? mySide : 'none');
+  game.playerFen = mine ? board.fen() : null;
+  coach.setEnabled(mine && !!coachEngine);
+  // The word after the next move needs this position's search: start it while the player thinks.
+  if (mine && coachEngine && coach.comments) coachEngine.view(game.playerFen).catch(() => {});
 }
 
 function afterMove() {
@@ -330,9 +372,10 @@ function engineFailed(e) {
 
 // ------------------------------------------------------------ actions
 
-function takeBack() {
-  if (!canTakeBack()) return;
+function takeBack({ coach: fromCoach = false } = {}) {
+  if (!canTakeBack({ coach: fromCoach })) return;
   noteSeq++; // forget a note still being worked out
+  game.token++; // and a bot move still being searched
   const myColor = mySide === 'white' ? 'w' : 'b';
   let m;
   do {
@@ -340,12 +383,14 @@ function takeBack() {
     if (!m) break;
     game.uci.pop();
   } while (m.color !== myColor);
-  game.tookBack = true;
+  if (!fromCoach) game.tookBack = true;
   game.over = null;
   game.state = 'player';
   hideNote();
   setMovable();
   paintStatus();
+  coach.reset();
+  coach.clearComment();
   $('#announcer').textContent = 'Took back your last move. It is your move.';
 }
 
@@ -387,6 +432,8 @@ function restart() {
   hideNote();
   closeConfirm();
   board.setPosition(params.fen, { animate: !reduceMotion() });
+  coach.reset();
+  coach.clearComment();
   game.state = 'player';
   setMovable();
   if (startOver()) return;
@@ -394,7 +441,7 @@ function restart() {
   $('#announcer').textContent = 'New game.';
 }
 
-$('#takeback').addEventListener('click', takeBack);
+$('#takeback').addEventListener('click', () => takeBack());
 $('#resign').addEventListener('click', openConfirm);
 $('#confirm-yes').addEventListener('click', resign);
 $('#confirm-no').addEventListener('click', closeConfirm);
@@ -458,8 +505,9 @@ paintStatus();
     paintStatus();
     return;
   }
+  coachEngine = createCoachEngine((req) => game.engine.analyse(req));
   // For the browser checks and the console.
-  window.play = { board, game, params };
+  window.play = { board, game, params, coach };
   game.state = 'player';
   setMovable();
   paintStatus();

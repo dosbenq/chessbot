@@ -54,10 +54,11 @@
 /* ------------------------------------------------------------------ layout */
 
 .play {
-  /* The board takes all the height the window gives it, up to --board-max. */
-  --panel: calc(var(--space-10) * 8 + var(--space-5));
-  --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-24)), calc(100% - var(--panel) - var(--space-12)));
-  max-width: var(--content-max);
+  /* The board takes all the height the window gives it, and the width beside the panel (#332): no fixed
+     cap, so a large screen gets a large board. The panel grows a little with the window. */
+  --panel: clamp(calc(var(--space-16) * 5.5), 28vw, calc(var(--space-16) * 7.5));
+  --board-size: min(calc(100dvh - var(--space-16) - var(--space-16)), calc(100vw - var(--panel) - var(--space-10) * 3));
+  max-width: none;
   margin: 0 auto;
   padding: var(--space-8) var(--space-10) var(--space-12);
   display: grid;
@@ -66,8 +67,11 @@
   column-gap: var(--space-10);
   align-items: start;
 }
+.play .cb-board { max-width: none; }
+.board-col { position: sticky; top: var(--space-4); }
 .panel { display: grid; gap: var(--space-4); min-width: 0; }
 .board-col { min-width: 0; }
+.coach { min-width: 0; }
 
 .board-wrap { display: grid; justify-items: center; }
 .play .card { padding: var(--space-5); display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
@@ -278,7 +282,7 @@
 .moves .empty { grid-column: 1 / -1; color: var(--ink-subtle); font-family: var(--font-sans); padding: 0; font-size: var(--text-sm); }
 
 .foot {
-  max-width: var(--content-max);
+  max-width: calc(var(--space-16) * 24);
   margin: 0 auto;
   padding: 0 var(--space-10) var(--space-8);
   color: var(--ink-subtle);
@@ -291,7 +295,7 @@
   .top-in { height: var(--space-12); padding: 0 var(--space-4); }
   .play {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "goal" "engine" "board" "game" "note" "moves";
+    grid-template-areas: "goal" "engine" "board" "game" "coach" "note" "moves";
     padding: var(--space-4) var(--space-4) var(--space-10);
     row-gap: var(--space-4);
   }
@@ -302,6 +306,8 @@
   .game { grid-area: game; }
   .note { grid-area: note; }
   .moves-card { grid-area: moves; }
+  .coach { grid-area: coach; }
+  .board-col { position: static; }
   .play .card { padding: var(--space-4); }
   .icon-btn { width: var(--target-min); height: var(--target-min); }
   .goal-side { font-size: var(--text-xl); line-height: var(--leading-xl); }
