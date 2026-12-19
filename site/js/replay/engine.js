@@ -22,6 +22,8 @@ export async function loadEngine() {
       deepNodes: DEEP_NODES,
       analysis: createAnalysis(send),
       deep: createAnalysis(send, { nodes: DEEP_NODES, multipv: DEEP_MULTIPV, afterNodes: DEEP_AFTER_NODES, prune: true }),
+      /** One raw search for the explorer (#325): {fen, nodes, multipv, signal}; goes before any prefetch. */
+      search: (req) => queue.run(req, 'high'),
       terminate: () => engine.terminate(),
     };
   } catch {

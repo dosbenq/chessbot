@@ -17,6 +17,9 @@ import { readResults, sourceNote } from '../plan/stored.js';
 import { gamesFromStored, replayGame } from './stored.js';
 import { loadMoreGames, createAnalyser } from '../app/background.js';
 import { loadResults } from '../app/results.js';
+import { EvalBar, barView } from '../puzzles/evalbar.js';
+import { FreeLine } from '../puzzles/free.js';
+import { ExploreSearch, numberLine, seedLine, playEngineLine } from './explore.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -51,7 +54,11 @@ const panel = $('#panel');
 const stored = readResults();
 const own = stored.state === 'real';
 const GAMES = own ? gamesFromStored(stored.results) : SAMPLE_GAMES;
-const choice = chooseFromQuery(GAMES, location.search, { own });
+// The report's mistake types (#326) when that module is on the site; without it ``?type=`` is ignored.
+let mistakes = null;
+try { mistakes = await import('../report/mistakes.js'); } catch { mistakes = null; }
+const classify = typeof mistakes?.classifyMistake === 'function' ? mistakes.classifyMistake : null;
+const choice = chooseFromQuery(GAMES, location.search, { own, classify });
 const gameLabel = (g) => (own ? `Game ${Number(g.id) + 1}` : g.id);
 const replayable = () => GAMES.filter((g) => g.moments.length);
 // Other games to open. No counts: how many positions a game will ask about is only known once it is checked.
@@ -158,6 +165,14 @@ if (!choice.game) {
 }
 
 const { game, gap } = choice;
+/** " · Missed forks · 3 positions" for ?type=, or the short note when none matched. */
+function typeLabel() {
+  if (choice.typeNote) return ` · ${esc(choice.typeNote)}`;
+  if (!choice.type) return '';
+  const n = listMoments(game, gap, choice.filter).length;
+  const name = mistakes?.TYPES?.[choice.type]?.name || choice.type.replace(/_/g, ' ');
+  return ` · ${esc(name)} · ${n} position${n === 1 ? '' : 's'}`;
+}
 const color = game.player === 'black' ? 'black' : 'white';
 
 const board = new Board($('#board'), {
@@ -170,7 +185,7 @@ $('#board').setAttribute('aria-label', `Chess board, ${color} at the bottom`);
 
 const opp = color === 'white' ? game.black : game.white;
 const me = color === 'white' ? game.white : game.black;
-$('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}`;
+$('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <span class="rp-names"><span class="t-mono">${esc(me.name)}</span> v <span class="t-mono">${esc(opp.name)}</span></span>${game.date ? ` · ${esc(game.date)}` : ''}${gap && GAPS[gap] ? ` · ${esc(GAPS[gap].short)}` : ''}${typeLabel()}`;
 
 // ---------------------------------------------------------------- which positions to ask about (#292)
 // Each flagged position is screened once with a quick search (analysis.js). It is asked only when it is
@@ -180,7 +195,7 @@ $('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <
 // changes. The engine's best move and line replace the recorded ones, so what is shown is what is judged.
 
 for (const b of document.querySelectorAll('#transport button')) b.disabled = true;
-const flagged = listMoments(game, gap);
+const flagged = listMoments(game, gap, choice.filter);
 const engine = await loadEngine();
 
 const fromRecord = () => flagged.filter((m) => m.record.drop >= CRITICAL_GAP - 1e-9);
@@ -400,6 +415,7 @@ function markPlanDone(m) {
 async function enterAsk() {
   setPlaying(false);
   mode = 'ask';
+  exitExplore();
   note = '';
   noteTone = '';
   judging = false;
@@ -524,6 +540,7 @@ async function describeTry(m, uci, verdict) {
 }
 
 async function onUserMove(m) {
+  if (ex.on && (mode === 'review' || mode === 'look')) return onFreeMove(m);
   if (mode !== 'ask' || judging) return;
   const uci = m.from + m.to + (m.promotion || '');
   const moment = session.current;
@@ -603,8 +620,8 @@ function renderViewer() {
         <button type="button" class="btn rp-vplay" data-v="play" ${len ? '' : 'disabled'}>${playing ? 'Pause' : k >= len && len ? 'Play it again' : followLabel(view.row)}</button>
       </div>
       <ol class="rp-line" aria-label="${esc(view.row.tag)}: the moves">
-        <li><button type="button" class="rp-chip${k === 0 ? ' is-on' : ''}" data-ply="0">Position</button></li>
-        ${nums.map((s, i) => `<li><button type="button" class="rp-chip t-mono${k === i + 1 ? ' is-on' : ''}" data-ply="${i + 1}">${esc(s.label)}</button></li>`).join('')}
+        <li><button type="button" class="rp-chip${k === 0 && !view.detached ? ' is-on' : ''}" data-ply="0">Position</button></li>
+        ${nums.map((s, i) => `<li><button type="button" class="rp-chip t-mono${k === i + 1 && !view.detached ? ' is-on' : ''}" data-ply="${i + 1}">${esc(s.label)}</button></li>`).join('')}
       </ol>
       <p class="rp-hintline t-caption">Keys: <kbd>←</kbd> <kbd>→</kbd> step through the moves.</p>`;
   });
@@ -615,7 +632,7 @@ function renderRows() {
   if (!el || !view) return;
   keepFocus(el, () => {
     el.innerHTML = view.rows.map((r) => {
-      const on = r === view.row;
+      const on = r === view.row && !view.detached;
       return `<li><button type="button" class="rp-row rp-row--${r.kind}${on ? ' is-on' : ''}" data-row="${esc(r.id)}" aria-pressed="${on}">
         <span class="rp-row-tag rp-row-tag--${r.kind}">${esc(r.tag)}</span><span class="rp-row-san t-mono">${esc(sanOf(view.fen0, r.uci))}</span><span class="rp-row-ev t-mono" data-ev="${esc(r.id)}">${esc(evText(r.ev) || (r.pending ? '…' : ''))}</span></button>
         ${on && r.why && !r.primary ? `<p class="rp-row-why">${esc(r.why)}</p>` : ''}</li>`;
@@ -632,6 +649,7 @@ function setView(k, { animate = true } = {}) {
   board.setPosition(at === 0 ? view.fen0 : st[at - 1].fen, { animate: animate && !prefersReduced(), lastMove: at ? [st[at - 1].from, st[at - 1].to] : null });
   renderViewer();
   syncBadge();
+  exFollow();
 }
 
 /** The tick belongs to the answer: it shows on the answer's own square while that line stands at its first move, and nowhere else. */
@@ -694,11 +712,17 @@ panel.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!view?.row || !['review', 'look', 'peek'].includes(mode)) return;
-  if (e.target.closest('input, textarea, select, .cb-board') || e.altKey || e.ctrlKey || e.metaKey) return;
-  const to = e.key === 'ArrowRight' ? view.k + 1 : e.key === 'ArrowLeft' ? view.k - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? view.steps.length : null;
+  if (!['review', 'look', 'peek'].includes(mode) || !(view?.row || ex.on)) return;
+  if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  // The board's own keyboard cursor uses the arrows; after a click on the board they are ours (in the explorer).
+  if (e.target.closest('.cb-board') && (mode === 'peek' || board.cursor)) return;
+  const exploring = ex.on && mode !== 'peek';
+  const at = exploring ? ex.line.index : view.k;
+  const len = exploring ? ex.line.length : view.steps.length;
+  const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? len : null;
   if (to === null) return;
   e.preventDefault();
+  if (exploring) return goExplore(to);
   stopView();
   setView(to);
 });
@@ -718,6 +742,190 @@ const gameRow = (moment) => {
   const reply = record.reply_line || [];
   return { id: 'game', kind: 'game', tag: 'In the game', uci: record.move, ucis: [record.move, ...reply], ev: null, pending: useEngine };
 };
+
+// ---------------------------------------------------------------- the explorer (#325)
+// After the verdict (a right answer, a good one, or the answer shown) the board is free: both sides can be
+// moved, legal moves only, and every position reached is searched for the evaluation bar and the top engine
+// lines. A line of the review, stepped through, and the player's own moves are one and the same line of moves
+// (ex.line), so the arrows, Back and Forward work the same on both.
+
+const bar = new EvalBar($('#bar'));
+bar.setOrientation(color);
+const exEl = $('#explore');
+const ex = { on: false, line: null, free: false, back: false }; // free: the player has left the review's own line
+let exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: null };
+const exSearch = useEngine ? new ExploreSearch({
+  analyse: (req) => engine.search(req),
+  onStart: () => { bar.busy(); exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: exInfo.score }; renderLines(); },
+  onUpdate: (u) => {
+    if (!ex.on) return;
+    exInfo = { lines: u.lines, depth: u.depth, over: u.over, failed: false, waiting: false, final: u.final, score: u.score };
+    bar.set(u.score);
+    renderLines();
+  },
+  onUnavailable: () => { exInfo = { ...exInfo, failed: true, waiting: false }; renderLines(); },
+}) : null;
+
+function enterExplore(v) {
+  ex.on = true;
+  ex.free = false;
+  ex.back = v.back;
+  ex.line = new FreeLine({ fen: v.moment.record.fen, lastMove: null });
+  exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: null };
+  exEl.hidden = false;
+  $('#transport').hidden = true;
+  bar.setVisible(useEngine);
+  board.setMovableColor('both');
+  renderExplore();
+}
+
+function exitExplore() {
+  if (!ex.on) return;
+  ex.on = false;
+  exSearch?.stop();
+  exEl.hidden = true;
+  $('#transport').hidden = false;
+  bar.setVisible(false); // no spoilers: it comes back with the next verdict
+  board.cancelInteraction();
+  marks.clear({ fade: false });
+}
+
+/** The board shows a new position of the explorer: say so to the bar, the lines and the controls. */
+function exPositionChanged() {
+  renderExplore();
+  exSearch?.explore(ex.line.fen);
+}
+
+/** The review's line is being stepped through: the explorer stands on the same moves. */
+function exFollow() {
+  if (!ex.on || !view) return;
+  ex.free = false;
+  view.detached = false;
+  seedLine(ex.line, view.steps, view.k);
+  exPositionChanged();
+}
+
+/** Leave the review's line: from here on the moves are the player's own. */
+function exDetach() {
+  stopView();
+  if (!ex.free) ex.line.moves.splice(ex.line.index); // the rest of the review's line is not the player's
+  ex.free = true;
+  if (view) { view.detached = true; renderRows(); renderViewer(); }
+  badges.hide();
+  marks.clear({ fade: false });
+}
+
+function onFreeMove(m) {
+  exDetach();
+  ex.line.push({ uci: m.from + m.to + (m.promotion || ''), san: m.san, fen: board.fen() });
+  exPositionChanged();
+}
+
+/** Show the position ``i`` moves into the explorer's line (0 is the position of the question). */
+function goExplore(i) {
+  if (!ex.free && view?.row) { stopView(); return setView(i); }
+  const f = ex.line;
+  const from = f.index;
+  f.goTo(i);
+  if (f.index === from) return;
+  exDetach();
+  board.cancelInteraction();
+  board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1 && !prefersReduced(), lastMove: f.lastMove });
+  exPositionChanged();
+}
+
+/** Play an engine line up to its ``j``-th move on the board. */
+function playEngineTo(lineIdx, j) {
+  const l = exInfo.lines[lineIdx];
+  if (!l || !ex.on) return;
+  exDetach();
+  hoverClear();
+  const from = ex.line.index;
+  playEngineLine(ex.line, l, j);
+  board.cancelInteraction();
+  board.setPosition(ex.line.fen, { animate: ex.line.index - from === 1 && !prefersReduced(), lastMove: ex.line.lastMove });
+  exPositionChanged();
+}
+
+/** A faint arrow for the moves of an engine line up to the hovered one. */
+function hoverLine(lineIdx, j) {
+  const l = exInfo.lines[lineIdx];
+  if (!l) return;
+  clearTimeout(hoverTimer);
+  boardWrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (replay.css)
+  marks.set(l.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
+}
+let hoverTimer = 0;
+const boardWrap = document.querySelector('.rp-board-wrap');
+function hoverClear() {
+  marks.set([]);
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => boardWrap.classList.remove('is-hover'), 300); // after the fade-out is hidden
+}
+
+function renderExplore() {
+  const f = ex.line;
+  $('#ex-back').disabled = !f.canBack;
+  $('#ex-fwd').disabled = !f.canForward;
+  $('#ex-restore').disabled = f.atPuzzle;
+  const last = session.index + 1 >= session.moments.length;
+  $('#ex-next').textContent = ex.back ? 'Back to the summary' : last ? 'See the summary' : 'Next position';
+  const list = $('#ex-moves');
+  list.hidden = !ex.free || f.length === 0;
+  list.replaceChildren(...f.items().map((it) => {
+    const li = document.createElement('li');
+    if (it.n) { const n = document.createElement('span'); n.className = 'rp-ex-n'; n.textContent = it.n; li.append(n); }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rp-ex-mv';
+    b.dataset.i = String(it.i);
+    b.textContent = it.san;
+    b.setAttribute('aria-current', String(it.i === f.index));
+    li.append(b);
+    return li;
+  }));
+  renderLines();
+}
+
+function renderLines() {
+  const el = $('#ex-lines');
+  const note = $('#ex-note');
+  const head = exEl.querySelector('.rp-ex-head');
+  if (!el) return;
+  const show = (t) => { note.textContent = t; note.hidden = !t; };
+  head.hidden = el.hidden = !useEngine || exInfo.over || exInfo.failed;
+  if (!useEngine) return show('Stockfish is not fetched here, so there is no evaluation or engine lines. The pieces can still be moved.');
+  if (exInfo.failed) return show('The engine could not be used just now. The pieces can still be moved.');
+  if (exInfo.over) return show(exInfo.score?.winner ? `Checkmate. ${exInfo.score.winner === 'white' ? 'White' : 'Black'} wins.` : 'The game is drawn here.');
+  show('');
+  $('#ex-depth').textContent = exInfo.waiting ? 'Searching' : `Depth ${exInfo.depth}${exInfo.final ? '' : ', deepening'}`;
+  keepFocus(el, () => {
+    const rows = exInfo.waiting && !exInfo.lines.length ? [null, null, null] : exInfo.lines;
+    el.innerHTML = rows.map((l, i) => {
+      if (!l) return `<li class="rp-eline is-wait"><span class="rp-eline-ev">…</span><span class="rp-eline-moves">${i === 0 ? 'Looking at the position' : ''}</span></li>`;
+      const nums = numberLine(ex.line.fen, l.steps);
+      return `<li class="rp-eline"><span class="rp-eline-ev is-${barView(l.score).ahead}">${esc(l.text)}</span><span class="rp-eline-moves">${nums.map((n, j) => `<button type="button" class="rp-eline-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(n.label)}">${esc(n.label)}</button>`).join('')}</span></li>`;
+    }).join('');
+  });
+}
+
+exEl.addEventListener('click', (e) => {
+  const mv = e.target.closest('.rp-eline-mv');
+  const own = e.target.closest('.rp-ex-mv');
+  if (mv) { const [i, j] = mv.dataset.row.split('-').map(Number); return playEngineTo(i, j); }
+  if (own) return goExplore(Number(own.dataset.i));
+});
+for (const [evt, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
+  exEl.addEventListener(evt, (e) => {
+    const mv = e.target.closest?.('.rp-eline-mv');
+    if (!mv) return;
+    if (on) { const [i, j] = mv.dataset.row.split('-').map(Number); hoverLine(i, j); } else hoverClear();
+  });
+}
+$('#ex-back').addEventListener('click', () => goExplore(ex.line.index - 1));
+$('#ex-fwd').addEventListener('click', () => goExplore(ex.line.index + 1));
+$('#ex-restore').addEventListener('click', () => goExplore(0));
+$('#ex-next').addEventListener('click', () => (ex.back || session.index + 1 >= session.moments.length ? enterDone() : onNext()));
 
 // ---------------------------------------------------------------- panel: a line during a question
 
@@ -813,7 +1021,7 @@ let viewing = null; // {moment, entry: the outcome of that moment, r, back: came
 
 function enterReview(r) {
   mode = 'review';
-  board.setMovableColor('none');
+  board.setMovableColor('none'); // free again once the review is on the screen (enterExplore)
   if (r.verdict !== 'missed') markPlanDone(session.current);
   openReview({ moment: session.current, entry: session.outcomes[session.index], r, back: false });
 }
@@ -928,6 +1136,7 @@ async function openReview(v) {
   view = { fen0: record.fen, ply0: record.ply, rows, row: null, steps: [], k: 0, timer: null, badge: fresh && answerBadge?.ply === moment.ply ? { rowId: primary.id, square: answerBadge.square } : null };
   panel.querySelector('[data-act=next]')?.addEventListener('click', onNext);
   panel.querySelector('[data-act=summary]')?.addEventListener('click', enterDone);
+  enterExplore(v);
   if (fresh) selectRow(primary.id, { k: 1, settle: true });
   else if (prefersReduced()) selectRow(primary.id, { k: 1 });
   else { selectRow(primary.id, { k: 0, settle: false }); setTimeout(() => { if (view?.row === primary && view.k === 0 && mode !== 'done') setView(1); }, 380); }
@@ -937,6 +1146,7 @@ async function openReview(v) {
 }
 
 function onNext() {
+  exitExplore();
   stopView();
   view = null;
   badges.hide({ fade: false });
@@ -955,6 +1165,7 @@ let minis = [];
 
 function enterDone() {
   mode = 'done';
+  exitExplore();
   setPlaying(false);
   stopView();
   view = null;

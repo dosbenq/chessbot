@@ -78,7 +78,14 @@
 
   <div class="rp-grid" id="grid">
     <section class="rp-stage" aria-label="Board">
-      <div class="rp-board" id="board"></div>
+      <div class="rp-board-wrap">
+        <!-- Comes in with the verdict (#325), so it cannot give the answer away; then it follows every position. -->
+        <div class="pz-bar" id="bar" data-on="false" aria-hidden="true" role="img" aria-label="Evaluation bar: waiting for the engine">
+          <div class="pz-bar-white"></div>
+          <span class="pz-bar-label" aria-hidden="true"></span>
+        </div>
+        <div class="rp-board" id="board"></div>
+      </div>
       <div class="rp-transport" id="transport">
         <button type="button" class="btn btn--ghost rp-icon" id="t-start" aria-label="Back to the start">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v12M15 4.5v11L8 10z"/></svg>
@@ -95,6 +102,21 @@
         </button>
         <button type="button" class="btn btn--ghost rp-skip" id="t-skip">Skip to the moment</button>
       </div>
+      <!-- After the verdict (#325): the board is free, with the engine's top lines under it. -->
+      <section class="rp-explore" id="explore" aria-label="Explore the position" hidden>
+        <div class="rp-ex-row">
+          <div class="rp-ex-nav" role="group" aria-label="Step through the moves">
+            <button type="button" class="btn rp-icon" id="ex-back" title="Back (Left arrow)" aria-label="Back one move"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg></button>
+            <button type="button" class="btn rp-icon" id="ex-fwd" title="Forward (Right arrow)" aria-label="Forward one move"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg></button>
+          </div>
+          <button type="button" class="btn" id="ex-restore">Back to the position</button>
+          <button type="button" class="btn rp-ex-next" id="ex-next">Next position</button>
+        </div>
+        <ol class="rp-ex-moves" id="ex-moves" aria-label="Moves you played" hidden></ol>
+        <div class="rp-ex-head"><h3 class="rp-h3">Engine lines</h3><span class="rp-ex-depth t-caption t-mono" id="ex-depth"></span></div>
+        <ul class="rp-elines" id="ex-lines" role="list" aria-live="off"></ul>
+        <p class="rp-ex-note t-caption" id="ex-note" hidden></p>
+      </section>
       <div class="rp-track" id="track" role="img" aria-label="Where the game stops"></div>
     </section>
 
