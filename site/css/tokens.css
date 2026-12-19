@@ -112,9 +112,19 @@
   --control-height-sm: 32px; /* dense desktop toolbars only, never on touch */
   --control-height: 40px;
   --control-height-lg: 48px;
-  --content-max: 1200px;
+  --content-max: 1200px;    /* reading pages; board pages widen it to --page-max with .page-wide */
   --prose-max: 68ch;
-  --board-max: 720px;
+  --board-max: 1280px;      /* the largest a board ever gets; the window usually stops it first */
+
+  /* Board-page layout (#331). How these combine is in board.css under "Board pages". */
+  --header-h: var(--space-16);                                   /* the site header's row */
+  --page-max: 2400px;                                            /* board pages use the width up to this */
+  --gutter: clamp(var(--space-4), 2.5vw, var(--space-16));       /* the page's side margin: 16 px on phones, 64 px on a 2560 px screen */
+  --stage-gap: clamp(var(--space-6), 2.2vw, var(--space-12));    /* between the board and its side panel */
+  --stage-pad-y: clamp(var(--space-4), 2.2dvh, var(--space-8));  /* above and below the board */
+  --board-min: 288px;                                            /* below this the board stops shrinking with the height */
+  --panel-min: 340px;                                            /* the side panel never gets narrower than this beside a board */
+  --panel-max: clamp(400px, 40vw, 960px);                        /* ...and grows with the screen up to this */
 
   /* Layers. Board layers are inside the board's own stacking context. */
   --z-board-squares: 0;

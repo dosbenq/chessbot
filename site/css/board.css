@@ -351,3 +351,55 @@
 :root[data-pieces="spatial"] .cb-piece-img.bB { background-image: url("../assets/pieces/spatial/bB.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bN { background-image: url("../assets/pieces/spatial/bN.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bP { background-image: url("../assets/pieces/spatial/bP.svg"); }
+
+/* ------------------------------------------------------------ board pages (#331) */
+/* Shared sizing for every page with a board on it. The rules are in docs/site/design.md
+   under "Board pages"; the tokens are in tokens.css.
+
+   .page-wide (on <body>): the page and its header use the width of the screen, up to
+   --page-max, with --gutter at the sides, instead of the 1200 px reading column.
+
+   .board-stage: the board beside its side panel. The board is as tall as the window allows
+   (--board-fit) and never so wide that the panel drops under --panel-min; the panel takes
+   what is left, up to --panel-max. On phones the two stack and the board runs edge to edge.
+   A page tells the stage what sits beside or around its board:
+     --board-chrome  the height of what is above and below the board in its column
+                     (player rows, the buttons under it), so board and buttons fit together;
+     --board-aside   the width of what sits beside the board in its column (an eval bar
+                     and its gap), so the board itself still gets --board-size.
+   The board column's width is --board-size + --board-aside; the board inside it is 100%. */
+
+.page-wide { --content-max: var(--page-max); }
+.page-wide .top-in { padding-left: var(--gutter); padding-right: var(--gutter); }
+
+.board-stage,
+.board-fit {
+  --board-chrome: 0px;
+  --board-aside: 0px;
+  --board-fit: max(var(--board-min), calc(100dvh - var(--header-h) - var(--stage-pad-y) * 2 - var(--board-chrome)));
+}
+
+.board-stage {
+  --board-size: min(var(--board-fit), var(--board-max), calc(100% - var(--board-aside) - var(--stage-gap) - var(--panel-min)));
+  max-width: var(--page-max);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: calc(var(--board-size) + var(--board-aside)) minmax(var(--panel-min), var(--panel-max));
+  justify-content: center;
+  align-items: start;
+  gap: var(--stage-gap);
+  padding: var(--stage-pad-y) var(--gutter);
+}
+
+.board-stage > * { min-width: 0; }
+
+@media (max-width: 900px) {
+  .board-stage {
+    --board-size: calc(100% - var(--board-aside));
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-2) var(--space-2) var(--space-16);
+  }
+  /* Only the board runs edge to edge: everything after it keeps a normal margin. */
+  .board-stage > :not(:first-child) { padding-left: var(--space-2); padding-right: var(--space-2); }
+}

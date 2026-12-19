@@ -43,15 +43,9 @@
 <style>
   /* Page layout for the demo only. Every value is a token. */
 
-  .stage {
-    max-width: var(--content-max); margin: 0 auto;
-    /* The board takes all the height the window gives it, up to --board-max,
-       and the board and the panel sit together in the middle. */
-    --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-20)), calc(100% - 320px - var(--space-10)));
-    display: grid; grid-template-columns: var(--board-size) 320px; gap: var(--space-10);
-    justify-content: center; align-items: start;
-    padding: var(--space-10) var(--space-6) var(--space-16);
-  }
+  /* The shared board-page layout (board.css, .board-stage) does the sizing; the demo's
+     panel is a narrow column of small cards, so it grows less than most. */
+  .stage { --panel-max: clamp(360px, 28vw, 560px); }
   .board-wrap { min-width: 0; display: grid; justify-items: center; }
 
   .panel { display: grid; gap: var(--space-4); }
@@ -96,14 +90,13 @@
   .mark-help { color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
 
   @media (max-width: 900px) {
-    .stage { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-4) var(--space-4) var(--space-16); }
     .panel .card { padding: var(--space-4); }
     .actions .btn { height: var(--control-height-lg); }
     .hide-phone { display: none; }
   }
 </style>
 </head>
-<body>
+<body class="page-wide">
 
 <header id="site-header" class="top">
   <div data-nav-actions>
@@ -115,7 +108,7 @@
   mountNav(document.getElementById('site-header'), { current: null });
 </script>
 
-<main class="stage">
+<main class="stage board-stage">
   <div class="board-wrap">
     <div id="board" aria-label="Chess board"></div>
   </div>

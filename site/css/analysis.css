@@ -12,13 +12,11 @@
 .brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
 
 .stage {
-  --panel: 380px;
-  --bar: 32px;
-  --board-size: min(var(--board-max), calc(100dvh - var(--space-16) - var(--space-24)), calc(100% - var(--panel) - var(--space-10) - var(--bar) - var(--space-3)));
-  max-width: var(--content-max); margin: 0 auto;
-  display: grid; grid-template-columns: calc(var(--board-size) + var(--bar) + var(--space-3)) var(--panel);
-  gap: var(--space-10); justify-content: center; align-items: start;
-  padding: var(--space-8) var(--space-6) var(--space-16);
+  /* The shared board-page layout (board.css, .board-stage): the board is as tall as the window,
+     with the evaluation bar beside it and the move buttons under it. */
+  --bar: clamp(28px, 2vw, 40px);
+  --board-aside: calc(var(--bar) + var(--space-3));
+  --board-chrome: calc(var(--control-height) + var(--space-4));
 }
 .board-col { display: grid; gap: var(--space-4); min-width: 0; position: sticky; top: var(--space-4); } /* the board stays in view while the coach and the lines are read */
 .board-row { display: grid; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
@@ -48,7 +46,7 @@
 .evalbar-label.at-top { top: 0; color: #f1eee6; }
 
 /* ---- controls under the board */
-.board-nav { display: flex; gap: var(--space-2); padding-left: calc(var(--bar) + var(--space-3)); }
+.board-nav { display: flex; gap: var(--space-2); padding-left: var(--board-aside); }
 .board-nav .btn { padding: 0 var(--space-3); flex: 1 1 0; max-width: var(--space-16); }
 .board-nav .btn#flip { max-width: none; flex: 2 1 0; }
 .board-nav svg, .actions svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -172,13 +170,14 @@
 
 @media (max-width: 900px) {
   .board-col { position: static; }
-  .stage { --panel: 100%; --board-size: 100%; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-16); }
   .top-in { padding: var(--space-2) var(--space-4); min-height: var(--space-12); }
   .panel .card { padding: var(--space-4); }
   .hide-phone { display: none; }
   .board-nav { padding-left: 0; }
   .board-nav .btn { max-width: none; height: var(--control-height-lg); }
-  .board-row { --bar: 30px; grid-template-columns: var(--bar) minmax(0, 1fr); gap: var(--space-2); }
+  .stage { --bar: var(--space-5); --board-aside: calc(var(--bar) + var(--space-1)); }
+  .board-row { gap: var(--space-1); }
+  .evalbar-label { font-size: 10px; letter-spacing: -0.06em; }
   .coach-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
   .coach-face { width: var(--space-12); height: var(--space-12); }
   .coach-bubble { padding: var(--space-3); min-height: 0; }
