@@ -43,6 +43,8 @@ export function gradeOf(drop) {
 export const SWING_FLOORS = Object.freeze({ inaccuracy: 150, mistake: 300, blunder: 500 });
 /** ... and a reason that loses LOSS_FLOORS[g] pawns of material or more is at least that grade. */
 export const LOSS_FLOORS = Object.freeze({ mistake: 3, blunder: 5 });
+/** Centipawns (the mover's side) above which the mover is still winning after the move: floors stop at "inaccuracy". */
+export const STILL_WINNING = 500;
 
 const RANK = { best: 0, good: 1, inaccuracy: 2, mistake: 3, blunder: 4 };
 const atLeast = (grade, floor) => (RANK[floor] > RANK[grade] ? floor : grade);
@@ -135,12 +137,16 @@ export function moveComment({ fen, uci, before, after = null }) {
   // Floors for a decided game, where the expected score hardly moves.
   const bestCp = cpFor(best.score, mover);
   const afterCp = cpFor(afterScore, mover);
+  // A side that is still winning clearly after the move (STILL_WINNING) gets no more than an inaccuracy
+  // from these floors: +20 to +13 is a weaker move, not a blunder.
+  const stillWinning = afterCp !== null ? afterCp >= STILL_WINNING : mateFor(afterScore, mover) !== null;
+  const floors = (gs) => gs.filter((g) => g === 'inaccuracy' || !stillWinning);
   if (bestCp !== null && afterCp !== null) {
     const swing = bestCp - afterCp;
-    for (const g of ['inaccuracy', 'mistake', 'blunder']) if (swing >= SWING_FLOORS[g]) grade = atLeast(grade, g);
+    for (const g of floors(['inaccuracy', 'mistake', 'blunder'])) if (swing >= SWING_FLOORS[g]) grade = atLeast(grade, g);
   }
   const lost = playedPub.find((f) => f.kind === 'loses_material');
-  if (lost) for (const g of ['mistake', 'blunder']) if (lost.loss >= LOSS_FLOORS[g]) grade = atLeast(grade, g);
+  if (lost) for (const g of floors(['mistake', 'blunder'])) if (lost.loss >= LOSS_FLOORS[g]) grade = atLeast(grade, g);
   const bestMate = mateFor(best.score, mover);
   const afterMate = mateFor(afterScore, mover);
   if (playedPub.some((f) => f.kind === 'allows_mate') && mateFor(best.score, !mover) === null) grade = atLeast(grade, 'blunder');

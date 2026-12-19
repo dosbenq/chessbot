@@ -109,3 +109,11 @@ test('no blame for a capture the engine\'s own move allows too, and a pin is nam
   assert.equal(qe8.grade, 'blunder');
   assert.ok(![qe8.text, ...qe8.why].some((w) => /pin/.test(w)), qe8.text);
 });
+
+test('a side still clearly winning after the move gets at most an inaccuracy from the floors', () => {
+  // Black is 20 pawns up; ...Qf6 leaves 13: weaker, still winning, not a blunder.
+  const r = at('7r/1P2bk2/1q4p1');
+  const c = moveComment({ fen: r.fen, uci: r.uci, before: r.view, after: r.after });
+  assert.equal(c.grade, 'inaccuracy');
+  assert.equal(c.takeBack, false);
+});
