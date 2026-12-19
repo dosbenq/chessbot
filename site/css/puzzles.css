@@ -11,10 +11,12 @@
  */
 
 .pz {
-  --board-col: calc(var(--space-16) * 9);   /* 576 px: the board's column */
-  --panel-col: calc(var(--space-16) * 6);   /* 384 px */
+  /* The board takes the height the window gives it and the width beside the panel (#332); the panel
+     grows a little with the window, so a wide screen is used. */
+  --panel-col: clamp(calc(var(--space-16) * 6), 28vw, calc(var(--space-16) * 7.5));
+  --board-col: min(calc(100dvh - var(--space-16) * 2), calc(100vw - var(--panel-col) - var(--space-12) * 3));
 
-  max-width: var(--content-max);
+  max-width: none;
   margin: 0 auto;
   /* The left padding holds the evaluation bar (32 px and a gap) beside the board. */
   padding: var(--space-8) var(--space-10) var(--space-16) var(--space-12);
@@ -40,10 +42,11 @@
   grid-template-areas:
     "board intro"
     "board panel"
+    "board coach"
     "board pick"
     "board .";
-  grid-template-rows: auto auto auto 1fr;
-  justify-content: start;
+  grid-template-rows: auto auto auto auto 1fr;
+  justify-content: center;
   column-gap: var(--space-12);
 }
 
@@ -52,6 +55,12 @@
 .pz-intro { grid-area: intro; margin-bottom: var(--space-5); }
 .pz-pick { grid-area: pick; margin-top: var(--space-8); }
 .pz-panel { grid-area: panel; }
+.pz-coach { grid-area: coach; margin-top: var(--space-4); }
+/* Desktop: the side column grows as the coach talks, so the board stays in view beside it (#332). */
+@media (min-width: 881px) {
+  .pz-board-col { position: sticky; top: var(--space-6); align-self: start; }
+}
+.pz .cb-board { max-width: none; }
 
 .pz-empty,
 .pz-sample,
@@ -487,7 +496,9 @@
 @media (max-width: 880px) {
   .pz {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "intro" "board" "turn" "note" "panel" "free" "pick";
+    --board-col: calc(var(--space-16) * 9);
+    /* The coach comes right under the board, so "Guide me" is in view with the position (#332). */
+    grid-template-areas: "intro" "board" "turn" "note" "coach" "panel" "free" "pick" "sample" "credit";
     grid-template-rows: none;
     max-width: calc(var(--board-col) + var(--space-20));
     padding: var(--space-6) var(--space-5) var(--space-12);
@@ -501,6 +512,9 @@
   .pz-turn { grid-area: turn; }
   .pz-engine-note { grid-area: note; }
   .pz-free { grid-area: free; }
+  /* Named, or they would fill the empty "note" row under the board while the engine note is hidden. */
+  .pz-sample { grid-area: sample; }
+  .pz-credit { grid-area: credit; }
   .pz-panel { margin-top: var(--space-5); }
   .pz-panel { padding: var(--space-4); gap: var(--space-4); }
   .pz-pick { margin: var(--space-8) 0 0; }

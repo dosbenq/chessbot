@@ -36,6 +36,7 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/coach.css">
 <link rel="stylesheet" href="css/replay.css">
 <link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/settings.css">
@@ -120,7 +121,11 @@
       <div class="rp-track" id="track" role="img" aria-label="Where the game stops"></div>
     </section>
 
-    <section class="rp-panel card" id="panel" tabindex="-1" aria-live="off"></section>
+    <div class="rp-side">
+      <section class="rp-panel card" id="panel" tabindex="-1" aria-live="off"></section>
+      <!-- The coach (#332): "Guide me" on the question and while exploring; a word after each free move. -->
+      <section class="rp-coach" id="coach"></section>
+    </div>
   </div>
 
   <section class="rp-moregames" id="more-games" aria-labelledby="more-h" hidden></section>

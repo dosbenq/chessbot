@@ -20,6 +20,8 @@ import { loadResults } from '../app/results.js';
 import { EvalBar, barView } from '../puzzles/evalbar.js';
 import { FreeLine } from '../puzzles/free.js';
 import { ExploreSearch, numberLine, seedLine, playEngineLine } from './explore.js';
+import { createCoach } from '../coach/panel.js';
+import { createCoachEngine } from '../coach/engine.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -416,6 +418,8 @@ async function enterAsk() {
   setPlaying(false);
   mode = 'ask';
   exitExplore();
+  coach.reset();
+  coach.clearComment();
   note = '';
   noteTone = '';
   judging = false;
@@ -783,6 +787,8 @@ function exitExplore() {
   if (!ex.on) return;
   ex.on = false;
   exSearch?.stop();
+  coach.reset();
+  coach.clearComment();
   exEl.hidden = true;
   $('#transport').hidden = false;
   bar.setVisible(false); // no spoilers: it comes back with the next verdict
@@ -792,6 +798,9 @@ function exitExplore() {
 
 /** The board shows a new position of the explorer: say so to the bar, the lines and the controls. */
 function exPositionChanged() {
+  // While the review steps through its own line the coach's words stay (the answer the coach showed, say);
+  // once the player moves on their own, guidance about another position goes.
+  if (ex.free) coach.reset(ex.line.fen);
   renderExplore();
   exSearch?.explore(ex.line.fen);
 }
@@ -817,8 +826,11 @@ function exDetach() {
 
 function onFreeMove(m) {
   exDetach();
-  ex.line.push({ uci: m.from + m.to + (m.promotion || ''), san: m.san, fen: board.fen() });
+  const before = ex.line.fen;
+  const uci = m.from + m.to + (m.promotion || '');
+  ex.line.push({ uci, san: m.san, fen: board.fen() });
   exPositionChanged();
+  coach.comment({ fen: before, uci });
 }
 
 /** Show the position ``i`` moves into the explorer's line (0 is the position of the question). */
@@ -829,6 +841,7 @@ function goExplore(i) {
   f.goTo(i);
   if (f.index === from) return;
   exDetach();
+  coach.clearComment();
   board.cancelInteraction();
   board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1 && !prefersReduced(), lastMove: f.lastMove });
   exPositionChanged();
@@ -927,10 +940,49 @@ $('#ex-fwd').addEventListener('click', () => goExplore(ex.line.index + 1));
 $('#ex-restore').addEventListener('click', () => goExplore(0));
 $('#ex-next').addEventListener('click', () => (ex.back || session.index + 1 >= session.moments.length ? enterDone() : onNext()));
 
+// ---------------------------------------------------------------- the coach (#332)
+// "Guide me" works on the question (the deep search's own best line is the answer, so the coach and the
+// verdict never disagree; the move itself counts as showing the answer) and on every position of the
+// explorer after it. A free move in the explorer gets a word from the coach.
+
+const coachEngine = useEngine ? createCoachEngine((req) => engine.search(req)) : null;
+const coach = createCoach($('#coach'), {
+  engine: () => coachEngine,
+  context: () => {
+    if (mode === 'ask' && !judging && session.current) {
+      const m = session.current;
+      const deep = deepOf.get(m.ply);
+      const line = deep?.line || m.record.best_line || (m.record.best ? [m.record.best] : null);
+      // The deep search's value of its best move (the mover's side), so the coach quotes the verdict's number.
+      const top = deep?.ranked?.[0];
+      const sign = m.record.color === 'white' ? 1 : -1;
+      const score = top ? (top.mate !== null && top.mate !== undefined ? { cp: null, mate: sign * top.mate } : { cp: sign * top.cp, mate: null }) : null;
+      return { fen: m.record.fen, showEval: false, line: line?.length ? line : null, score, solving: true };
+    }
+    if (ex.on) return { fen: ex.line.fen, showEval: true };
+    return null;
+  },
+  setMarks: (list) => marks.set(list),
+  onLevel: (level) => {
+    if (level === 3 && mode === 'ask') onGiveUp(); // the answer is shown: the review opens, the board is free
+  },
+  onPlay: (steps, k) => {
+    if (!ex.on) return;
+    exDetach();
+    hoverClear();
+    const from = ex.line.index;
+    playEngineLine(ex.line, { steps }, k);
+    board.cancelInteraction();
+    board.setPosition(ex.line.fen, { animate: ex.line.index - from === 1 && !prefersReduced(), lastMove: ex.line.lastMove });
+    exPositionChanged();
+  },
+});
+
 // ---------------------------------------------------------------- panel: a line during a question
 
 /** Play a line on the board without leaving the question: what was played, or why a try fails. */
 function enterPeek(kind) {
+  coach.reset();
   const m = session.current;
   const { record } = m;
   const row = kind === 'game' ? gameRow(m) : (() => {

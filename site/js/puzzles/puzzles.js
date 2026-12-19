@@ -36,6 +36,8 @@ import { evalText } from '../analysis/depth.js';
 import { EvalBar } from './evalbar.js';
 import { LiveEval } from './live.js';
 import { FreeLine } from './free.js';
+import { createCoach } from '../coach/panel.js';
+import { createCoachEngine } from '../coach/engine.js';
 
 const $ = (sel) => document.querySelector(sel);
 const root = document.documentElement;
@@ -213,6 +215,8 @@ function startPuzzle(i, { animateSetup }) {
   S.bar.setVisible(false); // no spoilers: the bar comes back with the first move
   S.free = null;
   S.whyMarks = null;
+  coach.reset();
+  coach.clearComment();
   $('#free').hidden = true;
   S.marks.clear({ fade: false });
   $('#why').hidden = true;
@@ -286,6 +290,7 @@ function url() {
 function onMove(m, { source }) {
   if (source === 'user' && S.free) { freeMoved(m); return; }
   if (source !== 'user' || S.busy || !S.run) return;
+  coach.reset();
   const uci = m.from + m.to + (m.promotion || '');
   const mate = S.board.chess.isCheckmate();
   const r = S.run.attempt(uci, { mate });
@@ -349,6 +354,7 @@ function afterRight(r, { revealed }) {
     }
     later(beat(240), () => {
       say('Good. Keep going.', `${colorName(c.turn() === 'w' ? 'b' : 'w')} played ${sans.join(', ')}. Your move.`, 'right');
+      coach.reset();
       S.busy = false;
       board.setMovableColor(S.puzzle.solver);
       evalHere();
@@ -484,9 +490,13 @@ function startFree() {
 }
 
 /** The player made a move after the puzzle. */
-function freeMoved(m) {
-  S.free.push({ uci: m.from + m.to + (m.promotion || ''), san: m.san, fen: S.board.fen() });
+function freeMoved(m, { engine = false } = {}) {
+  const before = S.free.fen;
+  const uci = m.from + m.to + (m.promotion || '');
+  S.free.push({ uci, san: m.san, fen: S.board.fen() });
   S.marks.clear();
+  coach.reset();
+  if (!engine) coach.comment({ fen: before, uci }); // a word on the player's own move, not on a line the coach played
   renderFree();
   evalHere();
 }
@@ -501,6 +511,8 @@ function freeGo(i) {
   S.board.cancelInteraction();
   S.board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1, lastMove: f.lastMove });
   S.marks.clear({ fade: false });
+  coach.reset();
+  coach.clearComment();
   if (f.atPuzzle) drawWhy();
   renderFree();
   evalHere();
@@ -542,6 +554,45 @@ document.addEventListener('keydown', (e) => {
 $('#free-back').addEventListener('click', () => freeGo(S.free.index - 1));
 $('#free-fwd').addEventListener('click', () => freeGo(S.free.index + 1));
 $('#btn-restore').addEventListener('click', () => freeGo(0));
+
+// ------------------------------------------------------------------ the coach (#332)
+
+let coachEngine = null;
+/** The moves still to find, with the replies between them: the puzzle's own line from the board's position. */
+const puzzleLine = () => (S.run && !S.run.done ? S.run.steps.slice(S.run.i).map((x) => x.uci) : null);
+const coach = createCoach($('#coach'), {
+  engine: () => (S.engineGone ? null : coachEngine),
+  context: () => {
+    if (!S.board || !S.puzzle) return null;
+    if (S.free) return { fen: S.board.fen(), showEval: true };
+    if (S.busy || !S.run || S.run.done) return null;
+    // While solving: the bar is not shown yet, so neither is the engine's number; the puzzle's line is the answer.
+    return { fen: S.board.fen(), showEval: false, line: puzzleLine() };
+  },
+  setMarks: (list) => S.marks.set(list),
+  onLevel: (level) => {
+    // The move itself, while solving, counts as shown: like "Show the move", it ends the streak.
+    if (level === 3 && S.run && !S.run.done && !S.free) {
+      S.run.revealed = true;
+      if (S.streak > 0) setStreak(0);
+    }
+  },
+  onPlay: (steps, k) => {
+    if (S.free) {
+      for (const st of steps.slice(0, k + 1)) {
+        const m = S.board.move(st.from, st.to, st.uci[4]);
+        if (!m) break;
+        freeMoved(m, { engine: true });
+      }
+      return;
+    }
+    // While solving: the first move is the answer, played as if by hand.
+    if (S.busy || !S.run || S.run.done) return;
+    const st = steps[0];
+    const m = S.board.move(st.from, st.to, st.uci[4]);
+    if (m) onMove(m, { source: 'user' });
+  },
+});
 
 // ------------------------------------------------------------------ views
 
@@ -976,6 +1027,8 @@ S.b = newBand({ rating: rated, nudge: savedInt('puzzle-nudge'), climb: savedInt(
 S.tb = newThemeBand();
 
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
+window.puzzles = { S }; // for the browser checks and the console
+coachEngine = createCoachEngine((req) => getEngine().then((e) => e.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
 S.bar = new EvalBar($('#bar'));

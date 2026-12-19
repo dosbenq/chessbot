@@ -1,0 +1,214 @@
+/*
+ * The coach card of the practice pages (#332): "Guide me" in three levels and a word after each move.
+ * Find the move, puzzles and play it out load it. Tokens only (docs/site/design.md).
+ * The avatar is the lessons page's drawing; its rules are repeated here, scoped to the card, because
+ * lessons.css is not loaded on these pages.
+ */
+
+.gc {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  min-width: 0;
+}
+
+.gc-head {
+  display: grid;
+  grid-template-columns: var(--space-12) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.gc-face { width: var(--space-12); height: var(--space-12); }
+.gc-who { min-width: 0; }
+.gc-name { font-weight: var(--weight-semibold); }
+.gc-sub { color: var(--ink-subtle); }
+
+.gc-ask { gap: var(--space-2); white-space: nowrap; }
+.gc-ask.is-busy { cursor: progress; }
+.gc-kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1;
+  padding: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  color: var(--on-accent);
+}
+.gc-ask:disabled .gc-kbd { display: none; }
+@media (hover: none) { .gc-kbd { display: none; } }
+
+/* The three levels, as a quiet ladder: done rungs are inked, the next one is accented. */
+.gc-ladder {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.gc-rung {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 2px solid var(--divider);
+  color: var(--ink-subtle);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  transition: border-color var(--dur-fade) var(--ease-standard), color var(--dur-fade) var(--ease-standard);
+}
+.gc-rung-n { font-size: var(--text-xs); }
+.gc-rung.is-done { border-top-color: var(--ink-muted); color: var(--ink); }
+.gc-rung.is-next { border-top-color: var(--accent); color: var(--accent-ink); }
+
+/* What the coach says, newest last; earlier levels step back. */
+.gc-talk {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  border: var(--border-width) solid var(--border);
+}
+.gc-step { display: grid; gap: var(--space-1); }
+.gc-step + .gc-step { padding-top: var(--space-3); border-top: var(--border-width) solid var(--divider); }
+.gc-step-t {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  font-weight: var(--weight-semibold);
+  color: var(--ink-subtle);
+}
+.gc-items { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+.gc-item {
+  position: relative;
+  padding-left: var(--space-4);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.gc-item::before {
+  content: "";
+  position: absolute;
+  left: var(--space-1);
+  top: calc(var(--leading-md) / 2 - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-subtle);
+}
+.gc-step.is-past .gc-item { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.gc-step.is-past .gc-item::before { top: calc(var(--leading-sm) / 2 - 2px); }
+.gc .san, .pz .gc .san { font-family: var(--font-sans); font-size: inherit; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); white-space: nowrap; }
+
+.gc-line { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.gc-mv {
+  position: relative;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--ink);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.gc-mv::after { content: ""; position: absolute; inset: calc((var(--target-min) - 100%) / -2) 0; min-height: var(--target-min); }
+.gc-mv:hover { background: var(--surface-hover); }
+.gc-mv:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 0; }
+.gc-mv.is-static { cursor: default; }
+.gc-play { justify-self: start; margin-top: var(--space-2); }
+
+.gc-wait { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
+.gc-spin {
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: 50%;
+  border: 2px solid var(--divider);
+  border-top-color: var(--accent);
+  animation: gc-spin 0.9s linear infinite;
+}
+@keyframes gc-spin { to { transform: rotate(360deg); } }
+
+/* The word after a move. */
+.gc-comment { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: var(--border-width) solid var(--divider); }
+.gc-cmt-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--space-2); }
+.gc-cmt-text { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink); text-wrap: pretty; }
+.gc-grade {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-semibold);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.gc-grade--best, .gc-grade--good { background: var(--success-soft); color: var(--success); }
+.gc-grade--inaccuracy { background: var(--warning-soft); color: var(--warning); }
+.gc-grade--mistake, .gc-grade--blunder { background: var(--danger-soft); color: var(--danger); }
+.gc-cmt-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.gc-why-btn { height: var(--control-height-sm); padding: 0 var(--space-3); color: var(--ink-muted); }
+.gc-take { height: var(--control-height-sm); }
+.gc-why { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); }
+
+.gc-switch { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); cursor: pointer; justify-self: start; min-height: var(--target-min); }
+.gc-switch input { width: var(--space-4); height: var(--space-4); accent-color: var(--accent); margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gc-spin { animation-duration: 3s; }
+  .gc-rung { transition: none; }
+}
+:root[data-motion="reduce"] .gc-rung { transition: none; }
+
+@media (max-width: 520px) {
+  /* One row on a phone: face, name, and the button beside them, so the card is short and the button
+     stays near the board. The line under the name goes; the button says the same. */
+  .gc-head { grid-template-columns: var(--space-10) minmax(0, 1fr) auto; }
+  .gc-face { width: var(--space-10); height: var(--space-10); }
+  .gc-sub { display: none; }
+  .gc-ask { height: var(--target-comfort); }
+  .gc-kbd { display: none; }
+}
+
+/* The floating copy of the button (panel.js): only on a phone, only while the card's button is below
+   the screen, and not once all three levels are shown. */
+.gc-fab { display: none; }
+@media (max-width: 520px) {
+  .gc.is-below .gc-fab:not(:disabled) {
+    display: inline-flex;
+    position: fixed;
+    right: var(--space-4);
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    z-index: var(--z-popover);
+    height: var(--target-comfort);
+    box-shadow: var(--shadow-2);
+  }
+}
+
+/* The avatar (lessons.css, repeated for these pages). */
+.gc .coach-avatar { display: block; width: 100%; height: 100%; }
+.gc .coach-avatar .av-disc { fill: var(--accent-soft); }
+.gc .coach-avatar .av-shoulders { fill: var(--ink-muted); }
+.gc .coach-avatar .av-scarf,
+.gc .coach-avatar .av-scarf-tail { fill: var(--accent); }
+.gc .coach-avatar .av-neck { fill: var(--surface-raised); stroke: var(--ink); stroke-width: 2; }
+.gc .coach-avatar .av-face { fill: var(--surface-raised); stroke: var(--ink); stroke-width: 2; }
+.gc .coach-avatar .av-hair { fill: var(--ink); }
+.gc .coach-avatar .av-glasses { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.gc .coach-avatar .av-eyes { fill: var(--ink); }
+.gc .coach-avatar .av-brows path,
+.gc .coach-avatar .av-mouth path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: none; }
+.gc .coach-avatar .m-cheer { fill: var(--surface-raised); }
+.gc .coach-avatar[data-mood="talk"] :is(.b-talk, .m-talk),
+.gc .coach-avatar[data-mood="ask"] :is(.b-ask, .m-ask),
+.gc .coach-avatar[data-mood="warn"] :is(.b-warn, .m-warn),
+.gc .coach-avatar[data-mood="cheer"] :is(.b-cheer, .m-cheer) { display: inline; }
