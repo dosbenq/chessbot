@@ -161,8 +161,7 @@
 
 .ls-meta { flex: 1 1 auto; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 
-.ls-card-games { color: var(--ink-muted); }
-.ls-card-games:hover { color: var(--ink); }
+.ls-card-games { gap: var(--space-2); }
 
 /* ------------------------------------------------------------------ the lesson */
 
@@ -398,6 +397,9 @@
 @media (max-width: 640px) {
   .ls-cards { grid-template-columns: minmax(0, 1fr); }
   .ls-card { padding: var(--space-5); }
+  /* The steps and minutes take their own line, so both buttons share the one under it. */
+  .ls-meta { flex-basis: 100%; }
+  .ls-card-foot .btn { flex: 1 1 0; }
 }
 
 @media (max-width: 520px) {

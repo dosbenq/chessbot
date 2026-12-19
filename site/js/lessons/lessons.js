@@ -17,6 +17,8 @@ import { createAvatar, moodFor, pieces, sentences } from './coach.js';
 const $ = (sel) => document.querySelector(sel);
 const SIDE = { white: 'White', black: 'Black' };
 const SVG = 'http://www.w3.org/2000/svg';
+// Lucide "history" (ISC licence): the games already played.
+const GAMES_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -127,7 +129,8 @@ function renderLibrary() {
     open.dataset.open = l.id;
     open.setAttribute('aria-label', `${done ? 'Do again' : 'Start'}: ${l.title}`);
     open.addEventListener('click', () => go(l.id));
-    const link = el('a', 'btn btn--ghost ls-card-games', 'Your games');
+    const link = el('a', 'btn ls-card-games', 'Your games');
+    link.insertAdjacentHTML('afterbegin', GAMES_ICON);
     link.href = `openings.html#${l.openingId}`;
     link.setAttribute('aria-label', `Your games in the ${l.title}`);
     link.title = `Your games in the ${l.title}`;
