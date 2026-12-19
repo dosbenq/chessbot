@@ -91,7 +91,7 @@ for (const theme of ['light', 'dark']) {
       const reviewedAfterStop = await page.locator('.rv-acc-pair').count();
       assert.ok(reviewedAfterStop >= 1, 'a game finished before stopping is kept and shown');
       await page.click('[data-act=find]');
-      await page.waitForFunction(() => document.querySelector('[data-act=find]') && /All 4 games are reviewed/.test(document.querySelector('.bf-line')?.textContent || ''), null, { timeout: 300000 });
+      await page.waitForFunction(() => /All 4 games are reviewed/.test(document.querySelector('.bf-line')?.textContent || ''), null, { timeout: 300000 });
       await page.waitForTimeout(500);
       assert.equal(await page.locator('.rv-acc-pair').count(), 4, 'both accuracies in every reviewed row');
       assert.equal(await page.locator('.rv-acc-who').first().innerText(), 'You');

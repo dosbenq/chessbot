@@ -670,8 +670,8 @@ function mainCommentaryHtml() {
   if (canRetry) buttons.push('<button type="button" class="btn btn--primary" data-act="retry">Retry</button>');
   if (canShow) {
     buttons.push(`<button type="button" class="btn" data-show="best" aria-pressed="${state.bestShown}">Show best <kbd>B</kbd></button>`);
-    buttons.push('<button type="button" class="btn btn--ghost" data-act="follow">Show the follow-up</button>');
-    buttons.push(`<button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Show the move played</button>`);
+    buttons.push('<button type="button" class="btn btn--ghost" data-act="follow">Follow-up</button>');
+    buttons.push(`<button type="button" class="btn btn--ghost" data-show="played" aria-pressed="${state.playedShown}">Move played</button>`);
   }
   return `<div class="cm-head is-${m.class}">${badge(m.class)}<span class="cm-title"><b>${esc(moveLabel(k))}</b><span>is <span class="is-tone">${tone}</span></span></span></div>
     <div class="cm-lines">${lines.join('')}</div>
@@ -689,7 +689,7 @@ function retryAskHtml() {
   const mover = r.ply % 2 ? 'White' : 'Black';
   return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span>${esc(moveLabel(r.ply).replace('. ', '.'))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
     <div class="cm-lines"><p>Move a piece on the board. Every try stays in the move list as a side line.</p></div>
-    <div class="cm-show"><button type="button" class="btn" data-act="retry-best">Show the best move</button><button type="button" class="btn btn--ghost" data-act="retry-stop">Stop</button></div>`;
+    <div class="cm-show"><button type="button" class="btn" data-act="retry-best">Show best</button><button type="button" class="btn btn--ghost" data-act="retry-stop">Stop</button></div>`;
 }
 
 /** The commentary for a side-line move: its mark, the reason, and the way back. */
@@ -723,7 +723,7 @@ function sideCommentaryHtml() {
   }
   const buttons = [];
   if (tried && verdict === 'wrong') buttons.push('<button type="button" class="btn btn--primary" data-act="retry-again">Try again</button>');
-  if (mark?.bestSan && mark.class !== 'best') buttons.push('<button type="button" class="btn" data-act="follow">Show the follow-up</button>');
+  if (mark?.bestSan && mark.class !== 'best') buttons.push('<button type="button" class="btn" data-act="follow">Follow-up</button>');
   buttons.push(`<button type="button" class="btn btn--ghost" data-act="back-game">Back to game <kbd>Esc</kbd></button>`);
   return `${head}${lines.length ? `<div class="cm-lines">${lines.join('')}</div>` : ''}<div class="cm-show">${buttons.join('')}</div>`;
 }
