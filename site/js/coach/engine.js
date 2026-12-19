@@ -1,9 +1,14 @@
 // The coach's searches (#332): the engine's view of a position, and of the same position with the other
-// side to move (the threat). Node counts only, never time, so the same position gives the same words.
+// side to move (the threat). Depth or node counts, never time, so the same position gives the same words.
 //
-//   const ce = createCoachEngine((req) => engine.analyse(req));   // req: {fen, nodes, multipv, signal}
+//   const ce = createCoachEngine((req) => engine.analyse(req));   // req: {fen, depth | nodes, multipv, ...}
 //   const view = await ce.view(fen);       // {fen, lines: [{ucis, score}], depth}, White's side, best first
 //   const threat = await ce.threat(fen);   // the same for the pass position, or null (in check, game over)
+//   const grade = await ce.grade(fen, uci); // the shared rule's grade of a move (../engine/grade.js, #347)
+//   ce.offer(fen, result);                 // a deeper search the page ran (its explorer lines): grades go by it
+//
+// The view is the grading search (depth 18, three lines), so the move the coach suggests is the move it then
+// calls best. An engine wrapper that only passes node limits (it rejects a depth request) gets GUIDE_NODES.
 //
 // Each answer is remembered by position, so asking again (the next level, a comment after the move) costs
 // nothing. Searches go one at a time through the page's own engine.
@@ -11,8 +16,11 @@
 import { Position, moveFromUci } from '../gaps/board.js';
 import { whiteScore } from '../puzzles/evalbar.js';
 import { passFen } from '../analysis/helpers.js';
+import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
 
-/** Positions searched for the coach's view of a position: about a second in the browser. */
+/** Depth of the coach's view of a position: the grading depth, so the coach suggests what it grades best. */
+export const GUIDE_DEPTH = GRADE_DEPTH;
+/** Nodes of the view for an engine that takes node limits only. */
 export const GUIDE_NODES = 400000;
 /** Lines asked for: enough to tell one good move from several. */
 export const GUIDE_MULTIPV = 3;
@@ -39,7 +47,22 @@ export function toView(result, fen) {
   return { fen, lines, depth: result?.depth ?? null };
 }
 
-export function createCoachEngine(analyse, { nodes = GUIDE_NODES, threatNodes = THREAT_NODES, limit = 200 } = {}) {
+/** A request a node-only engine wrapper refused (it dropped the depth): ask again with nodes. */
+const refusedDepth = (error) => error instanceof RangeError && /never limited by time/.test(error.message);
+
+export function createCoachEngine(analyse, { depth = GUIDE_DEPTH, maxDepth, nodes = GUIDE_NODES, threatNodes = THREAT_NODES, limit = 200 } = {}) {
+  let nodesOnly = false;
+  const run = async (req) => {
+    if (nodesOnly) return analyse({ ...req, depth: undefined, until: undefined, nodes });
+    try {
+      return await analyse(req);
+    } catch (error) {
+      if (!refusedDepth(error)) throw error;
+      nodesOnly = true;
+      return analyse({ ...req, depth: undefined, until: undefined, nodes });
+    }
+  };
+  const grader = createGrader(run, { multipv: GUIDE_MULTIPV, limit: { depth, maxDepth } });
   const views = new Map();
   const threats = new Map();
   const remember = (map, key, promise) => {
@@ -54,7 +77,15 @@ export function createCoachEngine(analyse, { nodes = GUIDE_NODES, threatNodes = 
       if (hit) return hit;
       const board = Position.fromFen(fen);
       if (board.isGameOver()) return Promise.resolve({ fen, lines: [], depth: 0 });
-      return remember(views, fen, Promise.resolve(analyse({ fen, nodes, multipv: GUIDE_MULTIPV })).then((r) => toView(r, fen)));
+      return remember(views, fen, grader.root(fen).then((r) => toView(r, fen)));
+    },
+    /** The grade of `uci` in `fen` by the shared rule, from the same search as the view (deeper when it needs to be). */
+    grade(fen, uci) {
+      return grader.grade(fen, uci);
+    },
+    /** A search the page already ran for `fen` (the explorer's lines): moves are graded by the deepest one. */
+    offer(fen, result) {
+      grader.offer(fen, result);
     },
     threat(fen) {
       const hit = threats.get(fen);

@@ -207,9 +207,9 @@ test('runAnalysis: a mate that is not the first choice is not a blunder', async 
   const why = updates.find((u) => u.type === 'why');
   assert.equal(best.score.winner, 'white');
   assert.equal(barShare(best.score), 100);
-  assert.equal(why.expectedBefore, 1);
-  assert.equal(why.expectedAfter, 1);
-  assert.equal(dropWords(why.expectedBefore - why.expectedAfter), null);
+  assert.equal(why.expectedBefore, why.expectedAfter, 'both mate in 1: nothing is lost');
+  assert.equal(why.grade.class, 'excellent', 'another mate in 1 is level with the engine\u2019s choice');
+  assert.equal(why.grade.loss, 0);
   assert.equal(scoreText(why.after), '1-0');
 });
 

@@ -1,7 +1,8 @@
 // The coach's word after each move (#332): one calm line (best, good, inaccuracy, mistake, blunder) and a
-// "Why?" with the reasons. Pure: the engine's views of the position before and after the move go in.
+// "Why?" with the reasons. Pure: the engine's views of the position before and after the move go in, and the
+// move's grade by the shared rule (../engine/grade.js, #347) when the page has it.
 //
-//   moveComment({ fen, uci, before, after })
+//   moveComment({ fen, uci, before, after, graded })
 //     -> { grade, san, text, why: [sentence], mood, takeBack, bestSan, bestUci }   or null
 //
 // The grade comes from the drop in expected score, with the gap finder's own thresholds (0.07 an
@@ -10,6 +11,11 @@
 // lost, for allowing mate, and for missing a mate (SWING_FLOORS, LOSS_FLOORS). The reasons are the gap
 // finder's facts about the move (../gaps/facts.js moveFacts, checked against the engine's reply line and
 // score), the engine's preferred move and its facts, and the numbers. Nothing else is said.
+//
+// With a grade, the best move and the move played are scored like with like, inside one search of the position
+// before the move (the grade's), not against a separate search of the position after it: the engine's first
+// choice is "best", and a move the shared rule calls best or excellent (a tie within the engine's noise) is never
+// worse than "good" here, whatever the floors below say.
 
 import { Position, WHITE, moveFromUci, parseSquare } from '../gaps/board.js';
 import { moveFacts, exchangeGain } from '../gaps/facts.js';
@@ -110,8 +116,9 @@ function shortReason(f) {
  * @param {string} o.uci     the move
  * @param {object} o.before  the engine's view of `fen` (engine.js): its best line first
  * @param {object} [o.after] the engine's view after the move (not needed when the game is over after it)
+ * @param {object} [o.graded] the move's grade by the shared rule (../engine/grade.js): its best move, scores and lines
  */
-export function moveComment({ fen, uci, before, after = null }) {
+export function moveComment({ fen, uci, before, after = null, graded = null }) {
   const board = Position.fromFen(fen);
   let move;
   try { move = moveFromUci(uci); } catch { return null; }
@@ -121,8 +128,9 @@ export function moveComment({ fen, uci, before, after = null }) {
   const afterBoard = board.pushed(move);
   const afterFen = afterBoard.fen();
   if (afterBoard.isCheckmate()) return { grade: 'best', san, text: `${san} is checkmate.`, why: [], mood: 'cheer', takeBack: false, bestSan: san, bestUci: uci };
-  const best = before?.lines?.[0];
-  const afterScore = terminalScore(afterFen) ?? after?.lines?.[0]?.score ?? null;
+  const white = (e) => (mover === WHITE ? { cp: e.score, mate: e.mate } : { cp: e.score === null ? null : -e.score, mate: e.mate === null ? null : -e.mate });
+  const best = graded ? { ucis: graded.bestLine, score: white(graded.bestEval) } : before?.lines?.[0];
+  const afterScore = graded ? (terminalScore(afterFen) ?? white(graded.eval)) : (terminalScore(afterFen) ?? after?.lines?.[0]?.score ?? null);
   if (!best?.score || !afterScore) return null;
   const bestUci = best.ucis[0];
   const bestMove = moveFromUci(bestUci);
@@ -131,11 +139,13 @@ export function moveComment({ fen, uci, before, after = null }) {
   const eAfter = expectedOf(afterScore, mover);
   const drop = Math.max(0, eBest - eAfter);
   const numbers = `${evalText(best.score)} with the best move, ${evalText(afterScore)} after ${san}`;
-  if (uci === bestUci) {
+  if (uci === bestUci || graded?.class === 'best') {
     return { grade: 'best', san, text: `${san} is the engine's choice here.`, why: [`The engine rates it ${evalText(best.score)}.`], mood: 'cheer', takeBack: false, bestSan, bestUci, drop: 0 };
   }
-  let grade = gradeOf(drop);
-  const replyLine = after?.lines?.[0]?.ucis ?? [];
+  // the shared rule's tie with the best move (within the engine's noise) is never worse than "good"
+  const tie = graded?.class === 'excellent';
+  let grade = tie ? 'good' : gradeOf(drop);
+  const replyLine = (graded ? graded.line.slice(1) : null) ?? after?.lines?.[0]?.ucis ?? [];
   const [played, better] = moveFacts(board, move, evaluationOf(best.score), evaluationOf(afterScore), best.ucis, replyLine);
   const playedPub = played.map((f) => f.public())
     // A capture that the engine's own move allows as well is not this move's fault.
@@ -154,7 +164,7 @@ export function moveComment({ fen, uci, before, after = null }) {
   // A side that is still winning clearly after the move (STILL_WINNING) gets no more than an inaccuracy
   // from these floors: +20 to +13 is a weaker move, not a blunder.
   const stillWinning = afterCp !== null ? afterCp >= STILL_WINNING : mateFor(afterScore, mover) !== null;
-  const floors = (gs) => gs.filter((g) => g === 'inaccuracy' || !stillWinning);
+  const floors = (gs) => (tie ? [] : gs.filter((g) => g === 'inaccuracy' || !stillWinning));
   if (bestCp !== null && afterCp !== null) {
     const swing = bestCp - afterCp;
     for (const g of floors(['inaccuracy', 'mistake', 'blunder'])) if (swing >= SWING_FLOORS[g]) grade = atLeast(grade, g);
@@ -163,10 +173,10 @@ export function moveComment({ fen, uci, before, after = null }) {
   if (lost) for (const g of floors(['mistake', 'blunder'])) if (lost.loss >= LOSS_FLOORS[g]) grade = atLeast(grade, g);
   const bestMate = mateFor(best.score, mover);
   const afterMate = mateFor(afterScore, mover);
-  if (playedPub.some((f) => f.kind === 'allows_mate') && mateFor(best.score, !mover) === null) grade = atLeast(grade, 'blunder');
+  if (!tie && playedPub.some((f) => f.kind === 'allows_mate') && mateFor(best.score, !mover) === null) grade = atLeast(grade, 'blunder');
   // A mate thrown away: not "close to the best", however won the position still is.
   const missedMate = bestMate !== null && afterMate === null;
-  if (missedMate) grade = atLeast(grade, 'mistake');
+  if (missedMate && !tie) grade = atLeast(grade, 'mistake');
   if (grade === 'good') {
     if (bestMate !== null) why.push(`It still mates: ${numbers}.`);
     else why.push(`It keeps close to the best: ${numbers}.`);

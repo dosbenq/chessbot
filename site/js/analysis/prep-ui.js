@@ -8,6 +8,7 @@ import { createCoachEngine } from '../coach/engine.js';
 import { moveComment } from '../coach/comment.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { evalText } from './depth.js';
+import { whiteScore } from '../puzzles/evalbar.js';
 import { families, playSans } from './book.js';
 import { START_FEN } from './helpers.js';
 import { scriptFrom } from './scripts.js';
@@ -136,10 +137,14 @@ export function mountPrep({ coach, coachEngine, games, load, shown, play, orient
     }
     try {
       if (moved) {
-        const [before, after] = await Promise.all([ce.view(moved.fen), ce.view(fen)]);
+        // the move is graded by the shared rule (../engine/grade.js, #347): inside one search of the position before
+        // it, so the engine's own reply suggestion is "best" when played, never an inaccuracy
+        const [before, after, graded] = await Promise.all([ce.view(moved.fen), ce.view(fen), ce.grade(moved.fen, moved.uci)]);
         if (mine !== S.token) return;
-        const c = moveComment({ fen: moved.fen, uci: moved.uci, before, after });
-        renderMove(c, before?.lines?.[0]?.score, after?.lines?.[0]?.score ?? null);
+        const c = moveComment({ fen: moved.fen, uci: moved.uci, before, after, graded });
+        const shownBefore = graded ? whiteScore(graded.bestEval, moved.fen) : before?.lines?.[0]?.score;
+        const shownAfter = graded ? whiteScore(graded.eval, moved.fen) : after?.lines?.[0]?.score ?? null;
+        renderMove(c, shownBefore, shownAfter);
         renderReplies(fen, after);
         if (c && isActive()) {
           S.verdict = scriptFrom({

@@ -116,6 +116,26 @@ await check('sample game: why? names the mate, keyboard steps', async () => {
   await page.context().close();
 });
 
+await check('the engine\u2019s first line, played from the Engine card, is its first choice in the why card (depth 18+, #347)', async () => {
+  // a middlegame position where the old comparison (two searches) could disagree with the lines shown
+  const fen = 'r2qk2r/ppp2ppp/2n2n2/1B1pp3/1b2P1b1/2NP1N2/PPPB1PPP/R2QK2R b KQkq - 3 7';
+  const page = await open('desktop', `?steps=100000,2000000&fen=${encodeURIComponent(fen)}`);
+  await settled(page);
+  const first = page.locator('#lines button').first();
+  const san = (await first.locator('.pv').textContent()).trim().split(/\s+/).find((t) => !/^\d+\./.test(t));
+  await first.click();
+  await page.waitForFunction(() => /first choice|was /.test(document.querySelector('#why')?.textContent ?? ''), null, { timeout: 90000 });
+  await settled(page);
+  const why = await page.textContent('#why');
+  assert.match(why, /was the engine\u2019s first choice/, why);
+  assert.ok(why.includes(san), `${san} named`);
+  const depth = Number((await page.textContent('#why-head')).match(/depth (\d+)/)?.[1]);
+  assert.ok(depth >= 18, `graded at depth ${depth}`);
+  if (shots) await page.locator('#why-card').screenshot({ path: join(OUT, 'why-first-choice-light-desktop.png') });
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
 await check('a pasted FEN loads, a bad one says why', async () => {
   const page = await open('desktop');
   await paste(page, 'nonsense');

@@ -10,6 +10,7 @@ import { SAMPLE_GAMES } from './sample.js';
 import { niceDate } from './stored.js';
 import { createSession, chooseFromQuery, listMoments, nearestMoment, spellLine, parseUci } from './session.js';
 import { GOOD_LOSS, CRITICAL_GAP } from './analysis.js';
+import { GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { playLine, fmtEval, bestWhy, wrongWhy, numberedLine } from './explain.js';
 import { createBadges, ICONS } from './badge.js';
 import { loadEngine } from './engine.js';
@@ -193,7 +194,7 @@ $('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <
 // ---------------------------------------------------------------- which positions to ask about (#292)
 // Each flagged position is screened once with a quick search (analysis.js). It is asked only when it is
 // critical: the best move stands out from the second best by CRITICAL_GAP, or the move played was a
-// Mistake or a Blunder. A position that is asked is then searched deeply (DEEP_NODES, #311): that search
+// Mistake or a Blunder. A position that is asked is then searched deeply (DEEP_LIMIT, #311, depth since #347): that search
 // gives the best move, the verdict, the evaluations and the lines, and is kept, so the verdict never
 // changes. The engine's best move and line replace the recorded ones, so what is shown is what is judged.
 
@@ -763,6 +764,8 @@ const exSearch = useEngine ? new ExploreSearch({
   analyse: (req) => engine.search(req),
   onStart: () => { bar.busy(); exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: exInfo.score }; renderLines(); },
   onUpdate: (u) => {
+    // the explorer's lines are grading searches: the coach grades a move played from them by the same search
+    if (u.result) coachEngine?.offer(u.fen, u.result);
     if (!ex.on) return;
     exInfo = { lines: u.lines, depth: u.depth, over: u.over, failed: false, waiting: false, final: u.final, score: u.score };
     bar.set(u.score);
@@ -1287,7 +1290,7 @@ function enterDone() {
 // ---------------------------------------------------------------- engine note
 
 $('#engine-note').textContent = useEngine
-  ? `Stockfish on: any move within ${Math.round(GOOD_LOSS * 100)} points of expected score of the best is accepted. Positions are screened at ${engine.nodes.toLocaleString('en')} nodes; the ones asked are searched at ${engine.deepNodes.toLocaleString('en')} nodes, and that search gives the verdict, the evaluations and the lines. Only positions with one clear best move, or where a mistake was made, are asked.`
+  ? `Stockfish on: any move within ${Math.round(GOOD_LOSS * 100)} points of expected score of the best is accepted. Positions are screened at ${engine.nodes.toLocaleString('en')} nodes; the ones asked are searched to depth ${GRADE_DEPTH} (deeper, up to ${MAX_DEPTH}, when a verdict is close), and that search gives the verdict, the evaluations and the lines. Every move is compared with the best one inside that one search. Only positions with one clear best move, or where a mistake was made, are asked.`
   : 'Stockfish is not fetched here, so only the recorded best move is accepted as an answer. Fetch it with sh scripts/fetch_stockfish.sh to accept other good moves.';
 
 // ---------------------------------------------------------------- start

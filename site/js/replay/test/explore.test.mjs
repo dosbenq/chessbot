@@ -67,7 +67,7 @@ test('seeding a line, then stepping, branching and playing an engine line', () =
   assert.deepEqual(line.moves.map((m) => m.san), ['e4', 'e5', 'Bc4']);
 });
 
-test('ExploreSearch: quick look then deeper, reports each, and a new position stops the old one', async () => {
+test('ExploreSearch: node steps, quick look then deeper, reports each, and a new position stops the old one', async () => {
   const seen = [];
   const calls = [];
   const analyse = async ({ fen, nodes, multipv, signal }) => {
@@ -76,7 +76,7 @@ test('ExploreSearch: quick look then deeper, reports each, and a new position st
     if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     return fen === START ? result([[['e2e4'], nodes / 10000], [['d2d4'], 1], [['g1f3'], 0]]) : result([[['e7e5'], 5]]);
   };
-  const s = new ExploreSearch({ analyse, onUpdate: (u) => seen.push(u) });
+  const s = new ExploreSearch({ analyse, steps: [100000, 1000000], onUpdate: (u) => seen.push(u) });
   await s.explore(START);
   assert.deepEqual(calls.map((c) => c.nodes), [100000, 1000000]);
   assert.ok(calls.every((c) => c.multipv === 3));
@@ -88,6 +88,22 @@ test('ExploreSearch: quick look then deeper, reports each, and a new position st
   const second = s.explore(AFTER_E4);
   await Promise.all([first, second]);
   assert.ok(seen.length > 0 && seen.every((u) => u.fen === AFTER_E4));
+});
+
+test('ExploreSearch: by default one grading search, shown from depth 18 as each iteration finishes, to 22 (#347)', async () => {
+  const seen = [];
+  const calls = [];
+  const analyse = async (req) => {
+    calls.push(req);
+    for (let d = 16; d < 22; d += 1) req.until({ depth: d, lines: [{ score: d, mate: null, depth: d, pv: ['e2e4'] }] });
+    return { ...result([[['e2e4'], 0.22]]), depth: 22 };
+  };
+  const s = new ExploreSearch({ analyse, multipv: 2, onUpdate: (u) => seen.push(u) });
+  await s.explore(START);
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].depth, calls[0].nodes, calls[0].multipv], [22, undefined, 2]);
+  assert.deepEqual(seen.map((u) => [u.depth, u.final]), [[18, false], [19, false], [20, false], [21, false], [22, true]]);
+  assert.ok(seen.every((u) => u.result?.lines?.length), 'each update carries the engine\'s own answer, for a grader');
 });
 
 test('ExploreSearch: a finished game is not searched, and a broken engine is reported once', async () => {

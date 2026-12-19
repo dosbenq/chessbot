@@ -60,7 +60,7 @@ for (const theme of ['light', 'dark']) {
     const size = await page.evaluate(() => { const b = document.querySelector('#board').getBoundingClientRect(); return { w: b.width, bottom: b.bottom, vw: innerWidth, vh: innerHeight }; });
     if (device === 'phone') assert.ok(size.w >= size.vw - 48, `the board takes the phone's width (${size.w} of ${size.vw})`);
     else assert.ok(size.w >= Math.min(size.vh - 240, 1024) - 8 && size.bottom <= size.vh, `the board fills the height (${JSON.stringify(size)})`);
-    if (!warm) warm = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('gapfinder.review.v2')));
+    if (!warm) warm = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('gapfinder.review.v3')));
 
     // 1. a move on the board starts a side line under the move it replaces (here 7.Bd2), marked and explained
     await play('h2h3');
