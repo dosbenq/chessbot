@@ -1027,6 +1027,7 @@ S.b = newBand({ rating: rated, nudge: savedInt('puzzle-nudge'), climb: savedInt(
 S.tb = newThemeBand();
 
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
+window.puzzles = { S }; // for the browser checks and the console
 coachEngine = createCoachEngine((req) => getEngine().then((e) => e.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);

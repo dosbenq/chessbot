@@ -409,7 +409,8 @@ export function moveStep({ fen, view = null }) {
   const why = bestWhy({ steps: playLine(fen, line.ucis.slice(0, LINE_PLIES)), ev: moverScore(line.score, board.turn), rank: 'best', fen });
   const arrow = { from: first.from, to: first.to, color: 'green' };
   const items = [{ text: why || `${first.san} is the engine's move here.`, marks: [arrow] }];
-  if (steps.length > 1 && line.score) items.push({ text: `The line: ${numberLine(fen, steps).map((s) => s.label).join(' ')}. The engine rates it ${evalText(line.score)}: ${standingWords(line.score)}.`, marks: [] });
+  // The line itself is shown under the words as moves to play (step.numbered); here only what it is worth.
+  if (steps.length > 1 && line.score) items.push({ text: `The engine rates the line ${evalText(line.score)}: ${standingWords(line.score)}.`, marks: [] });
   return { ...base, items, marks: [arrow], uci: first.uci, san: first.san, line: steps, numbered: numberLine(fen, steps) };
 }
 

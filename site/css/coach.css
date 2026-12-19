@@ -106,7 +106,7 @@
 }
 .gc-step.is-past .gc-item { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .gc-step.is-past .gc-item::before { top: calc(var(--leading-sm) / 2 - 2px); }
-.gc .san { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); white-space: nowrap; }
+.gc .san, .pz .gc .san { font-family: var(--font-sans); font-size: inherit; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); white-space: nowrap; }
 
 .gc-line { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
 .gc-mv {
@@ -173,6 +173,7 @@
   .gc-head { grid-template-columns: var(--space-10) minmax(0, 1fr); }
   .gc-face { width: var(--space-10); height: var(--space-10); }
   .gc-ask { grid-column: 1 / -1; width: 100%; height: var(--target-comfort); }
+  .gc-kbd { display: none; }
 }
 
 /* The avatar (lessons.css, repeated for these pages). */
