@@ -23,7 +23,7 @@ import {
   createTree, addMove, addLine, nextOf, endOf, branchPoint, lineStart, removeLine, layoutList, saveLines, restoreLines,
 } from './tree.js';
 import { classifySide, explainSide, retryVerdict, RETRY } from './sideline.js';
-import { SideEvals } from './sideengine.js';
+import { SideEvals, DeepestLines, bestFirst, fenKey } from './sideengine.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -98,7 +98,6 @@ const state = {
   progress: { done: 0, total: N + 1 },
   problem: '',
   engineName: '',
-  live: null, // the deepening search of a side-line position: {fen, score, lines, depth, final}
   liveFailed: false,
   retry: null, // {ply, from, tries: Map(id -> 'found' | 'wrong' | null)} while a game move is retried
 };
@@ -181,32 +180,46 @@ function wantMarks(id, first = false) {
   sideEvals.want(n.fen, { first });
 }
 
-// The engine lines of the side-line position on the board, deeper while it stays there.
+// The engine lines of the side-line position on the board, deeper while it stays there. One result is kept per
+// position, the deepest, so coming back to a position shows the same numbers (game positions too, once deepened).
 let liveEngine = null;
+const deep = new DeepestLines();
+let exploring = null; // the position being deepened
 const live = new ExploreSearch({
   analyse: async (req) => {
     if (!liveEngine) liveEngine = startStockfish();
     return (await liveEngine).analyse(req);
   },
-  onStart: () => { state.live = null; drawLines(); },
+  onStart: () => drawLines(),
   onUpdate: (u) => {
-    if (onMain() || u.fen !== cur().fen) return;
-    state.live = u;
+    const before = deep.get(u.fen);
+    if (deep.offer(u) === before || fenKey(u.fen) !== fenKey(cur().fen)) return;
     drawEval();
     drawArrows();
     drawLines();
   },
-  onUnavailable: () => { liveEngine = null; state.liveFailed = true; drawLines(); },
+  onUnavailable: () => { liveEngine = null; exploring = null; state.liveFailed = true; drawLines(); },
 });
+
+/** Deepen the side-line position `fen`, unless its deepest search is already done or under way. */
+function deepen(fen) {
+  const key = fenKey(fen);
+  if (deep.get(fen)?.final) { live.stop(); exploring = null; return; }
+  if (exploring === key) return;
+  exploring = key;
+  live.explore(fen).finally(() => { if (exploring === key) exploring = null; });
+}
 
 /** The lines shown for the position on the board: [{score, text, ucis, steps}], best first, or null while searching. */
 function shownLines() {
   const n = cur();
+  const d = deep.get(n.fen);
+  if (d) return d.lines;
   if (n.main) {
     const p = state.positions?.[n.ply];
-    return p ? linesFromResult(p, n.fen) : null;
+    return p ? bestFirst(linesFromResult(p, n.fen), n.fen) : null;
   }
-  return state.live?.fen === n.fen ? state.live.lines : null;
+  return null;
 }
 
 // ---------------------------------------------------------------- what is on the board
@@ -260,7 +273,8 @@ function whiteOf(p, fen) {
 function shownScore() {
   const id = shownId();
   const n = node(id);
-  if (!n.main && state.live?.fen === n.fen && state.live.score) return state.live.score;
+  const d = deep.get(n.fen);
+  if (d?.score) return d.score;
   const p = evalOf(id);
   return p ? whiteOf(p, n.fen) : null;
 }
@@ -275,10 +289,12 @@ function drawEval() {
   const win = s.winner ? (s.winner === 'white' ? 100 : 0) : winPercent({ score: s.cp, mate: s.mate });
   $('#bar-fill').style.transform = `scaleY(${(win / 100).toFixed(4)})`;
   const num = $('#bar-num');
-  num.textContent = v.text;
+  // while a move is being looked for, the number would give the answer away
+  const asking = !!state.retry && state.at === state.retry.from;
+  num.textContent = asking ? '' : v.text;
   num.className = `rv-bar-num t-mono at-${v.side} on-${v.ahead}`;
-  $('#eval').textContent = v.text;
-  el.setAttribute('aria-label', `Evaluation ${v.text}, ${v.spoken}, white's chances ${pct(win)}`);
+  $('#eval').textContent = asking ? '' : v.text;
+  el.setAttribute('aria-label', asking ? 'Evaluation bar' : `Evaluation ${v.text}, ${v.spoken}, white's chances ${pct(win)}`);
 }
 
 function drawStrips() {
@@ -353,8 +369,7 @@ function goNode(id, { animate = true, showBest = false, view = null, fromBoard =
   if (state.retry && (leaveRetry || (id !== state.retry.from && !state.retry.tries.has(id)))) state.retry = null;
   if (view) setView(view);
   drawBoard({ animate: animate && near, keep: fromBoard });
-  if (n.main) live.stop();
-  else { wantMarks(id, true); if (state.live?.fen !== n.fen) live.explore(n.fen); }
+  if (n.main) { live.stop(); exploring = null; } else { wantMarks(id, true); deepen(n.fen); }
   drawMoves();
 }
 
@@ -629,7 +644,7 @@ function retryAskHtml() {
   const r = state.retry;
   const m = classOf(r.ply);
   const mover = r.ply % 2 ? 'White' : 'Black';
-  return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span class="t-mono">${esc(moveLabel(r.ply))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
+  return `<div class="cm-head is-retry"><span class="cm-mark is-ask" aria-hidden="true">?</span><span class="cm-title"><b>Find a better move</b><span>for ${mover}, instead of <span class="t-mono">${esc(moveLabel(r.ply).replace('. ', '.'))}</span>${m ? `, ${className(m.class).toLowerCase()}` : ''}</span></span></div>
     <div class="cm-lines"><p>Move a piece on the board. Every try stays in the move list as a side line.</p></div>
     <div class="cm-show"><button type="button" class="btn" data-act="retry-best">Show the best move</button><button type="button" class="btn btn--ghost" data-act="retry-stop">Stop</button></div>`;
 }
@@ -687,9 +702,11 @@ function drawLines() {
   const list = el.querySelector('.el-list');
   const failed = !n.main && state.liveFailed;
   el.hidden = state.retry && state.at === state.retry.from; // no help while the move is being looked for
-  if (n.main) head.textContent = state.positions ? `${NODES.toLocaleString('en-GB')} nodes` : '';
-  else if (failed) head.textContent = '';
-  else head.textContent = state.live?.fen === n.fen ? `Depth ${state.live.depth}${state.live.final ? '' : ', deepening'}` : 'Searching';
+  const d = deep.get(n.fen);
+  if (d && !d.over) head.textContent = `Depth ${d.depth}${d.final || exploring !== fenKey(n.fen) ? '' : ', deepening'}`;
+  else if (n.main) head.textContent = state.positions ? `${NODES.toLocaleString('en-GB')} nodes` : '';
+  else if (failed || d) head.textContent = '';
+  else head.textContent = 'Searching';
   if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
   if (!lines) {
     list.innerHTML = state.problem && n.main ? '' : Array.from({ length: n.main ? MULTIPV : 3 }, () => '<li class="el-row is-wait"><span class="el-ev t-mono">…</span><span class="el-moves"></span></li>').join('');
@@ -735,10 +752,17 @@ function sideHtml(line) {
     const verdict = state.retry?.tries.get(it.id);
     const icon = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark ? badge(mark.class, { label: false }) : '';
     return `<button type="button" class="ml-v t-mono" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line">${icon}${esc(it.text)}</button>`;
-  }).join('');
+  });
   const del = `<button type="button" class="ml-x" data-del="${line.start}" aria-label="Delete the side line from ${esc(nodeLabel(line.start))}" title="Delete this line"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>`;
-  if (line.depth > 1) return `<span class="ml-sub" data-line="${line.start}">${items}${del}</span>`;
-  return `<div class="ml-var" data-line="${line.start}" role="group" aria-label="Side line from ${esc(nodeLabel(line.start))}"><span class="ml-vmoves">${items}</span>${del}</div>`;
+  // the closing parenthesis is kept with the last move (and a sub-line's x), so a wrap never leaves it alone
+  const sub = line.depth > 1;
+  const paren = `<span class="ml-paren${sub ? '' : ' is-top'}" aria-hidden="true">)</span>`;
+  const lastIsMove = line.items.at(-1)?.kind !== 'line';
+  const end = `${sub ? del : ''}${paren}`;
+  const tail = lastIsMove ? `<span class="ml-tail">${items.pop() ?? ''}${end}</span>` : end;
+  const html = `${items.join('')}${tail}`;
+  if (sub) return `<span class="ml-sub" data-line="${line.start}"><span class="ml-paren" aria-hidden="true">(</span>${html}</span>`;
+  return `<div class="ml-var" data-line="${line.start}" role="group" aria-label="Side line from ${esc(nodeLabel(line.start))}"><span class="ml-vmoves">${html}</span>${del}</div>`;
 }
 
 function listHtml() {

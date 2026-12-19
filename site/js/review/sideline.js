@@ -39,7 +39,10 @@ export function explainSide({ fen, uci, before, after, mark }) {
     fen, uci, best: before.bestmove, bestLine: before.pv, replyLine: after.pv, before, after,
   });
   const played = playedSentence(playedFacts);
-  const better = mark.bestSan ? betterSentence(betterFacts, mark.bestSan) : null;
+  // "Bd7 moves the bishop on g4 out of danger" says nothing when the move played also moved that piece away
+  const from = uci.slice(0, 2);
+  const otherFacts = betterFacts.filter((f) => !(f.kind === 'saves_piece' && f.data?.square === from));
+  const better = mark.bestSan ? betterSentence(otherFacts, mark.bestSan) : null;
   const reply = replySentence(fen, uci, after.pv);
   if (BAD.has(mark.class)) return played || better || reply || '';
   // a sound move: what it (or the better one) does on the board; the reply's threat would read as a fault

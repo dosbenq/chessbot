@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifySide, explainSide, retryVerdict, SIDE_CLASSES } from '../sideline.js';
-import { SideEvals, fenKey, terminalOf } from '../sideengine.js';
+import { SideEvals, fenKey, terminalOf, bestFirst, DeepestLines } from '../sideengine.js';
 import { NODES, MULTIPV } from '../analyse.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -29,6 +29,18 @@ test('the reason of a bad side-line move says what the board shows', () => {
   const reason = explainSide({ fen, uci: 'g8f6', before, after, mark });
   assert.match(reason, /mate|Qxf7/);
   assert.equal(explainSide({ fen, uci: 'g8f6', before, after, mark: null }), '');
+});
+
+test('the better move is not said to save a piece that the move played also moved away', () => {
+  // 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Nc3 Bb4 5.d3 d5 6.Bb5 Bg4 7.h3: Bd7 saves the bishop, so do Bh5 and Bxf3
+  const fen = 'r2qk2r/ppp2ppp/2n2n2/1B1pp3/1b2P1b1/2NP1N1P/PPP2PP1/R1BQK2R b KQkq - 0 7';
+  const before = { score: -20, mate: null, bestmove: 'g4d7', pv: ['g4d7', 'e4d5'], lines: [] };
+  const after = { score: 40, mate: null, bestmove: 'e4d5', pv: ['e4d5', 'f6d5'], lines: [] };
+  for (const uci of ['g4h5', 'g4f3']) {
+    const mark = classifySide({ fen, uci, before, after });
+    assert.equal(mark.bestSan, 'Bd7');
+    assert.doesNotMatch(explainSide({ fen, uci, before, after, mark }), /out of danger/, uci);
+  }
 });
 
 test('a retry: the best move or an equal second line is found at once, the game move is never right', () => {
@@ -89,4 +101,29 @@ test('an engine that will not start is reported once and stops the queue', async
   assert.ok(evals.failed);
   evals.want('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1');
   assert.equal(evals.queue.length, 0);
+});
+
+test('engine lines are shown best first for the side to move, mates first', () => {
+  const W = START;
+  const B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const l = (cp, mate = null) => ({ score: { cp, mate } });
+  const lines = [l(-530), l(-510), l(180), l(null, -3), l(null, 2)];
+  assert.deepEqual(bestFirst(lines, B).map((x) => x.score), [{ cp: null, mate: -3 }, { cp: -530, mate: null }, { cp: -510, mate: null }, { cp: 180, mate: null }, { cp: null, mate: 2 }]);
+  assert.deepEqual(bestFirst(lines, W).map((x) => x.score), [{ cp: null, mate: 2 }, { cp: 180, mate: null }, { cp: -510, mate: null }, { cp: -530, mate: null }, { cp: null, mate: -3 }]);
+  assert.deepEqual(bestFirst([l(null, 5), l(null, 1)], W).map((x) => x.score.mate), [1, 5], 'the quicker mate first');
+});
+
+test('one result per position: the deepest is kept, a search no deeper never replaces it', () => {
+  const B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const keep = new DeepestLines();
+  const u = (depth, final, scores) => ({ fen: B, depth, final, over: false, score: { cp: scores[0], mate: null }, lines: scores.map((cp) => ({ score: { cp, mate: null } })) });
+  keep.offer(u(12, false, [-500, -520]));
+  const deepest = keep.offer(u(18, true, [-510, -600, 230]));
+  assert.equal(deepest.depth, 18);
+  assert.deepEqual(deepest.lines.map((l) => l.score.cp), [-600, -510, 230], 'sorted best first for Black');
+  assert.deepEqual(deepest.score, { cp: -600, mate: null }, 'the bar reads the best line');
+  // coming back: a fresh quick search does not replace the deep one, nor does a second deep one
+  assert.equal(keep.offer(u(13, false, [-530, -510])), deepest);
+  assert.equal(keep.offer(u(19, true, [-100])), deepest);
+  assert.equal(keep.get(B.replace(' 0 1', ' 3 9')), deepest, 'the move counters do not make another position');
 });

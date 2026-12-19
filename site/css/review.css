@@ -371,8 +371,18 @@
 .cm-state { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 .cm-keys { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 .cm-keys kbd { padding: 0 var(--space-1); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-xs); }
-@media (hover: none) { .cm-keys, .cm-show kbd { display: none; } }
+/* keyboard hints mean nothing on a touch screen (narrow screens too: a phone that was tapped with a mouse emulator reports hover) */
+@media (hover: none), (max-width: 600px) { .cm-keys, .cm-show kbd { display: none; } }
 @media (min-width: 901px) and (max-height: 960px) { .rv-col .cm-keys { display: none; } } /* the move list needs the room */
+/* a short screen beside the board (1280 x 800): two engine lines, a tighter panel and rows, so the move list keeps some rows */
+@media (min-width: 901px) and (max-height: 900px) {
+  .rv-col .el-row:nth-child(n + 3) { display: none; }
+  .rv-col .rv-side { padding: var(--space-4); gap: var(--space-3); }
+  .rv-col .cm { gap: var(--space-2); }
+  .rv-col .cm-title b { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .rv-col .cm-lines p { font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .rv-col .ml-n, .rv-col .ml-m { height: calc(var(--target-min) - var(--space-2)); }
+}
 
 .ml {
   display: grid;
@@ -424,8 +434,9 @@
 .ml-vmoves, .ml-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); min-width: 0; }
 .ml-vmoves { flex: 1 1 auto; }
 .ml-sub { display: inline-flex; color: var(--ink-subtle); font-size: var(--text-sm); }
-.ml-sub::before { content: "("; }
-.ml-sub::after { content: ")"; }
+.ml-tail { display: inline-flex; align-items: center; flex-wrap: nowrap; }
+.ml-paren { color: var(--ink-subtle); }
+.ml-paren.is-top { display: none; } /* a side line under the game needs no brackets: its box says it */
 .ml-v {
   position: relative;
   display: inline-flex;
@@ -635,7 +646,7 @@
   .rv-col { gap: var(--space-3); }
   .ml-var { margin-left: 0; padding-left: var(--space-1); border-left: 0; background: transparent; }
   .ml-vmoves::before { content: "("; color: var(--ink-subtle); }
-  .ml-vmoves::after { content: ")"; color: var(--ink-subtle); }
+  .ml-paren.is-top { display: inline; }
   .tp { grid-template-columns: calc(var(--space-6) * 4) minmax(0, 1fr); }
   .rv-foot { padding: 0 var(--space-4) var(--space-6); }
   .rv-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }

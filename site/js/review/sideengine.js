@@ -78,3 +78,42 @@ export class SideEvals {
 
   terminate() { this.engine?.terminate?.(); this.engine = null; }
 }
+
+// ---------------------------------------------------------------- the lines shown under the board
+
+/** A number that orders scores {cp, mate} from White's point of view: higher is better for White, a quicker mate more so. */
+export function whiteOrder(s) {
+  if (!s) return 0;
+  if (s.mate !== null && s.mate !== undefined) return s.mate > 0 ? 1e6 - s.mate : -1e6 - s.mate;
+  return s.cp ?? 0;
+}
+
+/** `lines` ({score} from White's point of view) best first for the side to move in `fen`; equal ones keep their order. */
+export function bestFirst(lines, fen) {
+  const sign = fen.split(' ')[1] === 'b' ? -1 : 1;
+  return lines.map((l, i) => ({ l, i })).sort((a, b) => sign * (whiteOrder(b.l.score) - whiteOrder(a.l.score)) || a.i - b.i).map((x) => x.l);
+}
+
+const rank = (u) => (u.over ? 2 : u.final ? 1 : 0);
+
+/**
+ * One result per position for the bar and the engine lines (#335): the deepest search seen for it, its lines
+ * best first. A search that is only as deep as the kept one does not replace it, so coming back to a position
+ * shows the same numbers in the same order.
+ */
+export class DeepestLines {
+  constructor() { this.kept = new Map(); }
+
+  /** Offer an update {fen, score, lines, depth, final, over}; returns the one kept for its position. */
+  offer(u) {
+    const key = fenKey(u.fen);
+    const old = this.kept.get(key);
+    if (old && rank(u) <= rank(old)) return old;
+    const lines = bestFirst(u.lines || [], u.fen);
+    const kept = { ...u, lines, score: lines[0]?.score ?? u.score };
+    this.kept.set(key, kept);
+    return kept;
+  }
+
+  get(fen) { return this.kept.get(fenKey(fen)); }
+}
