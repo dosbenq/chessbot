@@ -147,6 +147,14 @@ h4, .t-h4 {
 
 .t-fen, .t-pgn { overflow-wrap: anywhere; }
 
+/* Page text that is really code keeps the mono face even where its page CSS still says the old
+   --font-mono (now Inter): the FEN/PGN paste box and the engine's depth labels. `textarea.paste`
+   outranks the page's own `.paste` rule; the depth labels outrank .t-mono by coming after it. */
+textarea.paste, .score-depth, .el-depth, .rp-ex-depth {
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
 a {
   color: var(--accent-ink);
   text-decoration-line: underline;

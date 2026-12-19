@@ -237,7 +237,7 @@ header.top {
   .has-menu.is-open .nav-sub { display: block; }
   .nav-sub-link { min-height: var(--target-min); align-content: center; }
   .nav-menu-btn[aria-current="page"] { background: var(--accent-soft); }
-  .nav-link { height: var(--target-comfort); padding: 0 var(--space-3); font-size: var(--text-md); color: var(--ink); }
+  .nav-link { display: flex; height: var(--target-comfort); padding: 0 var(--space-3); font-size: var(--text-md); color: var(--ink); }
   .nav-link[aria-current="page"] { background: var(--accent-soft); }
   .nav-link[aria-current="page"]::after { display: none; }
 }
