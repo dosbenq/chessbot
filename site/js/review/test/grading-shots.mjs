@@ -41,12 +41,26 @@ for (const theme of ['light', 'dark']) {
       await page.waitForSelector('#ml .ml-m[data-tip]', { state: 'attached', timeout: 120000 });
       const tFirst = Date.now() - t0;
       const pending = await page.locator('.rv-progress').count();
+      // the quick look: a mark on every game move within seconds, each saying it is a quick look until graded
+      await page.waitForFunction(() => [...document.querySelectorAll('#ml .ml-m')].every((b) => b.dataset.tip), null, { timeout: 120000 });
+      const tAll = Date.now() - t0;
+      const quickTips = await page.$$eval('#ml .ml-m.is-provisional', (bs) => bs.map((b) => b.dataset.tip));
+      assert.ok(quickTips.length > 0 && quickTips.every((t) => / · quick look, depth 12$/.test(t)), `quick-look tooltips: ${quickTips.join(', ')}`);
       await page.click('#tabs [data-view=moves]');
+      // where each move sits inside the list (the cards above it grow as the commentary comes in; that is not the list)
+      const boxes = () => page.$$eval('#ml .ml-m', (bs) => {
+        const o = document.querySelector('#ml').getBoundingClientRect();
+        return bs.map((b) => { const r = b.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map(Math.round).join(','); });
+      });
+      const before = await boxes();
       await page.keyboard.press('ArrowRight');
       await shot('1-filling-in');
       await page.waitForSelector('.sm-table', { state: 'attached', timeout: 600000 });
+      const tDone = Date.now() - t0;
+      assert.deepEqual(await boxes(), before, 'grades replace the quick look in place: no move of the list moves');
+      assert.equal(await page.locator('#ml .ml-m.is-provisional').count(), 0, 'no quick look is left once the review is done');
       await page.click('#tabs [data-view=summary]');
-      timings.push({ game: GAME, firstMarkMs: tFirst, doneMs: Date.now() - t0, progressShown: pending > 0 });
+      timings.push({ game: GAME, firstMarkMs: tFirst, allMarksMs: tAll, quickMarks: quickTips.length, doneMs: tDone, progressShown: pending > 0 });
     } else {
       const t = Date.now();
       await page.waitForSelector('.sm-table', { timeout: 600000 });

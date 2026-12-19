@@ -6,6 +6,10 @@
 // like with like: from that search's lines, or from one more search of just the best move and it. Depth,
 // never time, so a game reviews to the same result on any machine.
 //
+// A first review starts with a quick look: every position at QUICK_DEPTH (a few seconds for a whole game),
+// graded by the same rule inside its own search, reported as provisional and never kept. Then the grading
+// searches run, and each final grade replaces its quick one. Both passes are depth only.
+//
 // Positions are searched in game order, a few engines at once, and each one is reported as it is done,
 // so the page can show the review move by move. The answers are kept per game in localStorage under
 // `gapfinder.review.v3.<engine>.d<min>-<max>.<lines>l.<gameId>`, also halfway: a review that was left
@@ -21,6 +25,8 @@ export const MULTIPV = GRADE_MULTIPV;
 export { GRADE_DEPTH, MAX_DEPTH };
 /** Moves of each line that are kept (the board facts read a short line). */
 export const KEEP_PLIES = 8;
+/** Depth of the quick look that comes before the grading searches. Its grades are provisional and never kept. */
+export const QUICK_DEPTH = 12;
 /** The engine the page fetches (scripts/fetch_stockfish.sh pins this version). It is part of the cache key, so a
  *  review made by another engine version or at another limit is never shown as this one. */
 export const ENGINE_ID = 'stockfish-19.0.2-lite';
@@ -104,13 +110,16 @@ export function writeCache(gameId, moves, positions, grades, engine, storage = g
  *   engines           one or more engines with analyse({fen, depth, multipv, searchmoves, until, signal}); positions
  *                     are shared out in game order
  *   onProgress(done, total)
- *   onPosition(k, position, grade)  position k is searched and the move from it (when there is one) graded
+ *   onPosition(k, position, grade, {provisional})  position k is searched and the move from it (when there is one)
+ *                     graded; `provisional` for the quick look (QUICK_DEPTH), which a later call for the same k replaces
+ *   onQuickDone()     every position not kept has its quick look (not called when the quick look is off or not needed)
+ *   quick             run the quick look first (default true)
  *   signal            an AbortSignal
  * Resolves to {positions, grades, engine, cached, stored}. `positions[k]` is the search of the position after k plies
  * ({score, mate, bestmove, depth, pv, lines}, from the side to move) or its terminal evaluation; `grades[k]` is the grade
  * of move k + 1 (compactGrade of ../engine/grade.js), or null when nobody could move.
  */
-export async function reviewGame({ gameId, moves, engines, onProgress = () => {}, onPosition = () => {}, signal, storage = globalThis.localStorage }) {
+export async function reviewGame({ gameId, moves, engines, onProgress = () => {}, onPosition = () => {}, onQuickDone = () => {}, quick = true, signal, storage = globalThis.localStorage }) {
   const cached = readCache(gameId, moves, storage);
   const total = moves.length + 1;
   const where = walk(moves);
@@ -124,12 +133,34 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
 
   const list = Array.isArray(engines) ? engines : [engines];
   const engine = list[0]?.engine || cached?.engine || 'Stockfish';
+  const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+  // the quick look: every position not kept, at QUICK_DEPTH, graded by the same rule inside its own search
+  if (quick) {
+    let q = 0;
+    const look = async (e) => {
+      const g = createGrader((req) => e.analyse({ ...req, signal }), { multipv: MULTIPV, limit: { depth: QUICK_DEPTH, maxDepth: QUICK_DEPTH } });
+      while (q < total) {
+        if (signal?.aborted) throw aborted();
+        const k = q;
+        q += 1;
+        if (ready(k) || where[k].terminal) continue;
+        const uci = k < moves.length ? moves[k] : null;
+        const r = await g.root(where[k].fen, { uci });
+        const grade = uci ? compactGrade(await g.grade(where[k].fen, uci), KEEP_PLIES) : null;
+        onPosition(k, { ...compact(r), provisional: true }, grade && { ...grade, provisional: true }, { provisional: true });
+      }
+    };
+    await Promise.all(list.map(look));
+    onQuickDone();
+  }
+
   let next = 0;
   let sinceKept = 0;
   async function worker(e) {
     const grader = createGrader((req) => e.analyse({ ...req, signal }), { multipv: MULTIPV });
     while (next < total) {
-      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      if (signal?.aborted) throw aborted();
       const k = next;
       next += 1;
       if (ready(k)) continue;
@@ -142,7 +173,7 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
         if (uci) grades[k] = compactGrade(await grader.grade(fen, uci), KEEP_PLIES);
       }
       done += 1;
-      onPosition(k, positions[k], grades[k] ?? null);
+      onPosition(k, positions[k], grades[k] ?? null, { provisional: false });
       onProgress(done, total);
       sinceKept += 1;
       if (sinceKept >= 4) { sinceKept = 0; writeCache(gameId, moves, positions, grades, engine, storage); } // a review left halfway goes on from here

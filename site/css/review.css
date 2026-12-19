@@ -568,6 +568,10 @@
 .ml-m[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: var(--weight-semibold); }
 .ml-san { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-m .cls, .ml-v .cls { width: calc(var(--space-3) + 2px); height: calc(var(--space-3) + 2px); }
+/* A quick look (depth 12) before the grade: the same mark, faded, in the same place, so the grade replaces it
+   without moving anything. */
+.ml-m.is-provisional .cls, .rv-badge.is-provisional .cls { opacity: 0.5; filter: saturate(0.6); }
+.rv-badge.is-provisional { animation: none; }
 .ml-empty { height: var(--row); }
 
 /* ----------------------------------------------------------- side lines */

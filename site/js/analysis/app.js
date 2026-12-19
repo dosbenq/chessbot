@@ -7,7 +7,7 @@ import { createMarks } from '../board/arrows.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { runAnalysis, CachedEngine, numberedLine, MULTIPV } from './analysis.js';
-import { createGrader } from '../engine/grade.js';
+import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
 import {
   START_FEN, readInput, buildGame, withMove, moveRows, scoreWords, barShare, scoreFor, gradeWords, severalWords,
 } from './helpers.js';
@@ -437,6 +437,7 @@ function renderWhy() {
   const box = $('#why');
   const head = $('#why-head');
   head.textContent = '';
+  head.removeAttribute('title');
   const w = state.result.why;
   $('#why-card').hidden = state.ply === 0; // nothing to compare before the first move
   if (state.ply === 0) { box.replaceChildren(); return; }
@@ -450,7 +451,8 @@ function renderWhy() {
   const g = w.grade;
   if (!g) { box.replaceChildren(el('p', { class: 'empty' }, 'No comparison for this move.')); return; }
   head.textContent = `depth ${g.depth}`;
-  head.title = 'Both moves are scored in one search of the position before the move';
+  // what "depth" means, for a beginner: on hover, and read out with the header
+  head.title = `Depth ${g.depth}: the engine looked ${g.depth} moves ahead (each side's move counts as one). Both moves are scored in one search of the position before the move. A move is graded at depth ${GRADE_DEPTH} or more, deeper when it is close.`;
   const kids = [];
   if (w.firstChoice) {
     kids.push(el('p', { class: 'why-verdict' }, text('Playing '), el('b', {}, w.playedSan), text(' was the engine\u2019s first choice.')));

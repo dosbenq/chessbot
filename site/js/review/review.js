@@ -15,7 +15,7 @@ import { whiteScore, barView } from '../puzzles/evalbar.js';
 import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
-import { walk, reviewGame, readCache, MULTIPV } from './analyse.js';
+import { walk, reviewGame, readCache, MULTIPV, QUICK_DEPTH } from './analyse.js';
 import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
@@ -100,6 +100,10 @@ const state = {
   review: null, // classifyGame() of the moves graded so far (all of them once `done`)
   positions: new Array(N + 1).fill(null), // the grading search of each position, as it comes in
   grades: new Array(N).fill(null), // the grade of each game move, as it comes in
+  // The quick look (QUICK_DEPTH) a first review starts with: provisional marks for the move list and the board
+  // badge only, each replaced by its grade. The engine lines, arrows, graph, summary and commentary wait for grades.
+  quick: { positions: new Array(N + 1).fill(null), grades: new Array(N).fill(null), seen: 0, done: false },
+  marks: null, // classifyGame() of the quick look and the grades together, while the review runs
   done: false, // every move is graded
   progress: { done: 0, total: N + 1 },
   problem: '',
@@ -167,6 +171,9 @@ const moveNo = (ply) => Math.ceil(ply / 2);
 const moveLabel = (ply) => `${moveNo(ply)}${ply % 2 ? '.' : '...'} ${steps[ply].san}`;
 const nodeLabel = (id) => { const n = node(id); return `${moveNo(n.ply)}${n.ply % 2 ? '.' : '...'} ${n.san}`; };
 const classOf = (ply) => state.review?.moves[ply - 1] || null;
+/** The mark shown for a game move in the list and on the board: its grade, else its quick look ({provisional: true}), else null. */
+const markOf = (ply) => classOf(ply) || (state.marks?.moves[ply - 1] ? { ...state.marks.moves[ply - 1], provisional: true } : null);
+const QUICK_TIP = `quick look, depth ${QUICK_DEPTH}`;
 const className = (id) => CLASS_BY_ID[id].label;
 const pct = (w) => `${Math.round(w)}%`;
 const arrowOf = (uci, color) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
@@ -294,7 +301,7 @@ function drawBoard({ animate = true, keep = false } = {}) {
   const last = n.uci ? [n.uci.slice(0, 2), n.uci.slice(2, 4)] : null;
   if (!keep || board.fen() !== n.fen) board.setPosition(n.fen, { animate: animate && !prefersReduced(), lastMove: last });
   drawArrows();
-  if (onMain()) drawBadge(id === state.at ? classOf(state.cursor) : null);
+  if (onMain()) drawBadge(id === state.at ? markOf(state.cursor) : null);
   else drawBadge(sideMark(state.at) && { uci: cur().uci, class: sideMark(state.at).class });
   drawEval();
   drawNow();
@@ -321,7 +328,7 @@ function drawBadge(m) {
   const rank = Number(m.uci[3]) - 1;
   const col = orientation === 'white' ? file : 7 - file;
   const row = orientation === 'white' ? 7 - rank : rank;
-  el.innerHTML = `<span class="rv-badge" style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`;
+  el.innerHTML = `<span class="rv-badge${m.provisional ? ' is-provisional' : ''}"${m.provisional ? ` title="${QUICK_TIP}"` : ''} style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`;
 }
 
 /** White's score {cp, mate} or {winner} of an evaluation from the side to move in `fen`. */
@@ -624,8 +631,12 @@ function summaryHtml() {
   if (state.problem) return `<div class="rv-wait"><h2 class="rv-h2">The analysis engine is not here</h2><p class="rv-text">${esc(state.problem)}</p></div>`;
   if (!state.done) {
     const { done, total } = state.progress;
+    const looking = state.quick.seen && !state.quick.done;
+    const text = looking
+      ? `A quick look first (depth ${QUICK_DEPTH}): ${state.quick.seen} of ${total - done} positions.`
+      : `Every move at depth ${GRADE_DEPTH} or more: ${done} of ${total} positions. ${state.quick.done ? 'Faded marks are the quick look, replaced as each move is checked.' : 'Marks fill in as they come.'}`;
     return `<div class="rv-wait" role="status"><h2 class="rv-h2">Reviewing the game</h2>
-      <p class="rv-text">Every move at depth ${GRADE_DEPTH} or more: ${done} of ${total} positions. Marks fill in as they come.</p>
+      <p class="rv-text">${text}</p>
       <div class="rv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="transform:scaleX(${(done / total).toFixed(3)})"></span></div></div>`;
   }
   const r = state.review;
@@ -691,7 +702,11 @@ function mainCommentaryHtml() {
   }
   const m = classOf(k);
   const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
-  if (!m) return `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${esc(moveLabel(k))}</b><span>${state.problem ? 'Not marked: the engine is not here.' : `Checking at depth ${GRADE_DEPTH}…`}</span></span></div>`;
+  if (!m) {
+    const q = markOf(k);
+    const why = state.problem ? 'Not marked: the engine is not here.' : q ? `Quick look: ${className(q.class).toLowerCase()}. Checking at depth ${GRADE_DEPTH}…` : `Checking at depth ${GRADE_DEPTH}…`;
+    return `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${esc(moveLabel(k))}</b><span${q ? ` title="${QUICK_TIP}"` : ''}>${why}</span></span></div>`;
+  }
   const ex = explain(k);
   const lines = [];
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
@@ -829,9 +844,10 @@ function playLine(i, j) {
 function mainCell(id) {
   if (!id) return '<span class="ml-empty"></span>';
   const ply = node(id).ply;
-  const m = classOf(ply);
-  const tip = m ? `${className(m.class)}${m.depth && m.class !== 'book' ? ` · depth ${m.depth}` : ''}` : ''; // a book move is the opening table's
-  return `<button type="button" class="ml-m" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
+  const m = markOf(ply);
+  // a book move is the opening table's; a quick look says so, until its grade replaces it
+  const tip = m ? `${className(m.class)}${m.provisional ? ` · ${QUICK_TIP}` : m.depth && m.class !== 'book' ? ` · depth ${m.depth}` : ''}` : '';
+  return `<button type="button" class="ml-m${m?.provisional ? ' is-provisional' : ''}" data-id="${id}" data-ply="${ply}"${id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(moveLabel(ply))}${m ? `, ${className(m.class).toLowerCase()}${m.provisional ? ' (quick look)' : ''}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="ml-san">${esc(steps[ply].san)}</span>${m && listBadge(m.class) ? badge(m.class, { label: false }) : ''}</button>`;
 }
 
 function sideHtml(line) {
@@ -976,15 +992,30 @@ function reclassify() {
     ? classifyGame({ moves, positions: state.positions, grades: state.grades })
     : (m ? classifyGame({ moves: moves.slice(0, m), positions: state.positions.slice(0, m + 1), grades: state.grades.slice(0, m) }) : null);
   explainCache.clear();
+  // the quick look and the grades together, for the marks of the moves not graded yet
+  state.marks = null;
+  if (state.done || !state.quick.seen) return;
+  const pos = state.positions.map((p, k) => p ?? state.quick.positions[k]);
+  const grd = state.grades.map((g, k) => g ?? state.quick.grades[k]);
+  let q = 0;
+  while (q < N && pos[q + 1] && (grd[q] || pos[q]?.terminal)) q += 1;
+  if (q > m) state.marks = classifyGame({ moves: moves.slice(0, q), positions: pos.slice(0, q + 1), grades: grd.slice(0, q) });
 }
 
 let positionsQueued = false;
 /** A position (and the grade of the move from it) came in: mark it in the list, at most once a frame. */
-function onPosition(k, position, grade) {
-  state.positions[k] = position;
-  if (k < N) state.grades[k] = grade;
-  sideEvals.seed(steps[k].fen, position);
-  grader.offer(steps[k].fen, position);
+function onPosition(k, position, grade, { provisional = false } = {}) {
+  if (provisional) {
+    // a quick look: a mark only, never an engine line or a search the side lines are graded by
+    state.quick.positions[k] = position;
+    if (k < N) state.quick.grades[k] = grade;
+    state.quick.seen += 1;
+  } else {
+    state.positions[k] = position;
+    if (k < N) state.grades[k] = grade;
+    sideEvals.seed(steps[k].fen, position);
+    grader.offer(steps[k].fen, position);
+  }
   if (positionsQueued) return;
   positionsQueued = true;
   requestAnimationFrame(() => {
@@ -1019,6 +1050,7 @@ async function start() {
   let engines = [];
   const run = () => reviewGame({
     gameId: game.id, moves, engines, onPosition,
+    onQuickDone: () => { state.quick.done = true; drawSummary(); },
     onProgress: (done, total) => { state.progress = { done, total }; },
   });
   try {

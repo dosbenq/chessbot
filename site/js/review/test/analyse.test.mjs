@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reviewGame, readCache, cacheKey, walk, MULTIPV, GRADE_DEPTH, MAX_DEPTH, dropOld } from '../analyse.js';
+import { reviewGame, readCache, cacheKey, walk, MULTIPV, GRADE_DEPTH, MAX_DEPTH, QUICK_DEPTH, dropOld } from '../analyse.js';
 
 const memory = () => {
   const m = new Map();
@@ -13,10 +13,11 @@ const fake = (best = (fen) => MOVES[walk(MOVES).findIndex((p) => p.fen === fen)]
     calls: [], engine: 'Fake 1',
     analyse: async (req) => {
       e.calls.push(req);
-      const top = best(req.fen);
-      const lines = [{ score: req.fen.length, mate: null, depth: GRADE_DEPTH, pv: [top] }, { score: req.fen.length - 40, mate: null, depth: GRADE_DEPTH, pv: ['h2h3'] }].slice(0, req.multipv);
-      req.until?.({ depth: GRADE_DEPTH, lines, tops: [] });
-      return { score: lines[0].score, mate: null, bestmove: top, depth: GRADE_DEPTH, pv: lines[0].pv, lines };
+      const depth = Math.min(req.depth ?? GRADE_DEPTH, GRADE_DEPTH); // the quick look stops at its own depth
+      const top = best(req.fen, depth);
+      const lines = [{ score: req.fen.length, mate: null, depth, pv: [top] }, { score: req.fen.length - 40, mate: null, depth, pv: ['h2h3'] }].slice(0, req.multipv);
+      req.until?.({ depth, lines, tops: [] });
+      return { score: lines[0].score, mate: null, bestmove: top, depth, pv: lines[0].pv, lines };
     },
   };
   return e;
@@ -25,7 +26,7 @@ const fake = (best = (fen) => MOVES[walk(MOVES).findIndex((p) => p.fen === fen)]
 test('every position is searched once, by depth (never nodes), with two lines, and each move is graded', async () => {
   const e = fake();
   const seen = [];
-  const r = await reviewGame({ gameId: 'g1', moves: MOVES, engines: [e, fake()], storage: memory(), onPosition: (k, p, g) => seen.push(k) });
+  const r = await reviewGame({ gameId: 'g1', moves: MOVES, engines: [e, fake()], storage: memory(), quick: false, onPosition: (k, p, g) => seen.push(k) });
   assert.equal(r.positions.length, MOVES.length + 1);
   assert.equal(r.grades.length, MOVES.length);
   assert.ok(r.grades.every((g) => g.class === 'best' && g.depth === GRADE_DEPTH));
@@ -71,19 +72,22 @@ test('a review left halfway goes on from where it stopped', async () => {
   const stop = new AbortController();
   const e = fake(best);
   const slow = { engine: 'Fake', analyse: async (req) => { if (e.calls.length >= 5) stop.abort(); return e.analyse(req); } };
-  await assert.rejects(reviewGame({ gameId: 'h', moves: six, engines: slow, storage: store, signal: stop.signal }));
+  await assert.rejects(reviewGame({ gameId: 'h', moves: six, engines: slow, storage: store, signal: stop.signal, quick: false }));
   assert.equal(readCache('h', six, store).done, false, 'the first four positions are kept');
   const b = fake(best);
-  const r = await reviewGame({ gameId: 'h', moves: six, engines: b, storage: store });
+  const quickSeen = [];
+  const r = await reviewGame({ gameId: 'h', moves: six, engines: b, storage: store, onPosition: (k, p, g, o) => { if (o?.provisional) quickSeen.push(k); } });
   assert.ok(r.positions.every(Boolean));
-  assert.equal(b.calls.length, 3, 'only the positions not kept are searched');
+  assert.equal(b.calls.filter((c) => c.depth !== QUICK_DEPTH).length, 3, 'only the positions not kept are searched');
+  assert.deepEqual(quickSeen, [4, 5, 6], 'and only they get a quick look');
 });
 
 test('a mated position is not searched', async () => {
   const mated = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
   const e = fake((fen) => mated[walk(mated).findIndex((p) => p.fen === fen)] ?? 'a2a3');
   const r = await reviewGame({ gameId: 'm', moves: mated, engines: e, storage: memory() });
-  assert.equal(e.calls.length, mated.length);
+  assert.equal(e.calls.filter((c) => c.depth === QUICK_DEPTH).length, mated.length, 'not in the quick look either');
+  assert.equal(e.calls.filter((c) => c.depth !== QUICK_DEPTH).length, mated.length);
   assert.equal(r.positions[mated.length].mate, 0);
   assert.equal(walk(mated)[1].san, 'f3');
 });
@@ -95,4 +99,63 @@ test('a game that could not be kept is still returned, and says it was not store
   assert.equal(r.stored, false);
   const ok = await reviewGame({ gameId: 'q2', moves: MOVES, engines: fake(), storage: memory() });
   assert.equal(ok.stored, true);
+});
+
+// ---- the quick look first (#347 follow-up)
+
+test('a first review shows a quick look of every move first, then replaces each mark with its grade', async () => {
+  const e = fake();
+  const events = [];
+  const store = memory();
+  const r = await reviewGame({
+    gameId: 'two', moves: MOVES, engines: [e, fake()], storage: store,
+    onPosition: (k, p, g, o) => events.push({ k, p, g, provisional: !!o?.provisional }),
+    onQuickDone: () => events.push('quick done'),
+  });
+  const cut = events.indexOf('quick done');
+  assert.ok(cut > 0, 'the quick look ends before the grading searches report');
+  const quick = events.slice(0, cut);
+  const final = events.slice(cut + 1);
+  assert.deepEqual(quick.map((x) => x.k).sort(), [0, 1, 2, 3], 'every position has a quick look');
+  assert.ok(quick.every((x) => x.provisional && x.p.provisional && x.p.depth === QUICK_DEPTH));
+  assert.ok(quick.filter((x) => x.k < MOVES.length).every((x) => x.g.provisional && x.g.depth === QUICK_DEPTH && x.g.class === 'best'));
+  assert.deepEqual(final.map((x) => x.k).sort(), [0, 1, 2, 3], 'then every position gets its final grade');
+  assert.ok(final.every((x) => !x.provisional && !x.p.provisional && x.p.depth === GRADE_DEPTH));
+  assert.ok(r.grades.every((g) => !g.provisional && g.depth === GRADE_DEPTH));
+  // depth only, both passes
+  assert.ok(e.calls.every((c) => c.nodes === undefined && [QUICK_DEPTH, MAX_DEPTH].includes(c.depth)));
+  // nothing of the quick look is kept
+  assert.doesNotMatch(store.m.get(cacheKey('two')), /provisional/);
+  assert.equal(readCache('two', MOVES, store).done, true);
+});
+
+test('the quick look grades by the same rule inside its own search: its first choice is never marked down', async () => {
+  // At the quick depth the engine likes the game's move; deeper it prefers d2d4 and the game's move is worse.
+  const game = (fen) => MOVES[walk(MOVES).findIndex((p) => p.fen === fen)] ?? 'a2a3';
+  const e = fake((fen, depth) => (depth <= QUICK_DEPTH ? game(fen) : 'd2d4'));
+  const wrapped = { engine: 'Fake', analyse: async (req) => {
+    if (req.searchmoves) {
+      const lines = [{ score: 30, mate: null, depth: GRADE_DEPTH, pv: [req.searchmoves[0]] }, { score: -60, mate: null, depth: GRADE_DEPTH, pv: [req.searchmoves[1]] }];
+      req.until?.({ depth: GRADE_DEPTH, lines });
+      return { lines };
+    }
+    return e.analyse(req);
+  } };
+  const quick = new Map();
+  const r = await reviewGame({ gameId: 'rule', moves: MOVES, engines: wrapped, storage: memory(), onPosition: (k, p, g, o) => { if (o?.provisional && g) quick.set(k, g); } });
+  for (const [, g] of quick) assert.equal(g.class, 'best', 'the quick search\'s own first choice is best in the quick look');
+  assert.ok(r.grades.every((g) => g.class !== 'best' && g.how === 'pair'), 'the deeper search grades it again, against its own best move');
+});
+
+test('a review kept whole opens at once, with no quick look', async () => {
+  const store = memory();
+  await reviewGame({ gameId: 'k', moves: MOVES, engines: fake(), storage: store });
+  const b = fake();
+  let quickDone = false;
+  const marks = [];
+  const r = await reviewGame({ gameId: 'k', moves: MOVES, engines: b, storage: store, onQuickDone: () => { quickDone = true; }, onPosition: (k, p, g, o) => marks.push(!!o?.provisional) });
+  assert.equal(r.cached, true);
+  assert.equal(b.calls.length, 0);
+  assert.equal(quickDone, false);
+  assert.ok(marks.every((x) => x === false));
 });
