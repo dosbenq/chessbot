@@ -175,9 +175,8 @@
   .hide-phone { display: none; }
   .board-nav { padding-left: 0; }
   .board-nav .btn { max-width: none; height: var(--control-height-lg); }
-  .stage { --bar: var(--space-5); --board-aside: calc(var(--bar) + var(--space-1)); }
+  .stage { --bar: calc(var(--space-6) + var(--space-1)); --board-aside: calc(var(--bar) + var(--space-1)); }
   .board-row { gap: var(--space-1); }
-  .evalbar-label { font-size: 10px; letter-spacing: -0.06em; }
   .coach-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
   .coach-face { width: var(--space-12); height: var(--space-12); }
   .coach-bubble { padding: var(--space-3); min-height: 0; }

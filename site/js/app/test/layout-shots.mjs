@@ -14,6 +14,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serve, SITE } from './server.mjs';
 import { storedResults } from '../../plan/test/fixture.mjs';
+import { stubNetwork, FIXTURE_USER } from './real-helpers.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'layout-shots');
@@ -38,8 +39,20 @@ const PAGES = {
   report: { path: 'report.html?open=none', ready: '.gap .pos .cb-board' },
   plan: { path: 'plan.html', ready: '.pstep' },
   'plan-own': { path: 'plan.html', ready: '.pstep', results: true },
-  home: { path: 'index.html', ready: '.picture-board .cb-board' },
+  home: { path: 'index.html', ready: '.picture .cb-board' },
   live: { path: 'live.html?pause=1', ready: '.lv-bar' },
+  // The start page once the first games are checked: a run on a stubbed chess.com account.
+  'home-live': {
+    path: 'index.html?livepace=0.25', ready: '#username', stub: true,
+    async prepare(page) {
+      await page.waitForFunction(() => document.querySelector('#depth').dataset.status !== 'measuring', null, { timeout: 60000 });
+      await page.fill('#username', FIXTURE_USER);
+      await page.check('#depth input[value="quick"]', { force: true });
+      await page.press('#username', 'Enter');
+      await page.waitForFunction(() => document.body.dataset.live === 'on', null, { timeout: 120000 });
+      await page.waitForTimeout(2500);
+    },
+  },
 };
 
 const only = process.argv.slice(2);
@@ -54,6 +67,7 @@ for (const [name, pg] of Object.entries(PAGES)) {
       const file = `${name}-${size}-${theme}`;
       if (only.length && !only.some((o) => file.includes(o))) continue;
       const ctx = await browser.newContext({ ...opts, deviceScaleFactor: 1, colorScheme: theme });
+      if (pg.stub) await stubNetwork(ctx, {});
       if (pg.results) await ctx.addInitScript((s) => { try { localStorage.setItem('gapfinder.results.v1', s); } catch {} }, results);
       const page = await ctx.newPage();
       const problems = [];
@@ -63,6 +77,7 @@ for (const [name, pg] of Object.entries(PAGES)) {
       await page.goto(`${server.url}${pg.path}${sep}theme=${theme}&motion=reduce`);
       try {
         await page.waitForSelector(pg.ready, { timeout: 15000 });
+        if (pg.prepare) await pg.prepare(page);
         if (pg.open) { await page.click(pg.open); await page.waitForSelector('.cb-board', { timeout: 15000 }); }
       } catch (e) { problems.push(`not ready: ${e.message.split('\n')[0]}`); }
       await page.evaluate(() => document.fonts.ready);
