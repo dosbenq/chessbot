@@ -72,6 +72,7 @@
   line-height: var(--leading-md);
   text-wrap: pretty;
 }
+.eg-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
 
 /* ------------------------------------------------------------------ the course */
 

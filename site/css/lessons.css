@@ -44,6 +44,7 @@
   line-height: var(--leading-md);
   text-wrap: pretty;
 }
+.ls-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
 
 /* In a lesson the page title steps back: the lesson's own title is the heading the eye reads. */
 .ls[data-view="lesson"] .ls-intro {

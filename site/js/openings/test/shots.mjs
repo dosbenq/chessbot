@@ -140,7 +140,7 @@ for (const theme of ['light', 'dark']) {
     await page.goto(`${server.url}openings.html?theme=${theme}&sample=1`);
     await page.waitForSelector('.op-name-h');
     await settled();
-    assert.match(await page.locator('#source-note').innerText(), /Sample games/);
+    assert.match(await page.locator('#source-note').textContent(), /Sample games/);
     await shot('4-sample');
 
     if (problems.length) { failures += 1; console.error(`${theme} ${device}:`, problems.join('; ')); }

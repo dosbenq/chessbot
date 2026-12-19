@@ -223,7 +223,7 @@ for (const theme of ['light', 'dark']) {
       try {
         await sample.waitForSelector('#rp-panel .op-name-h');
         assert.match(await sample.locator('#rp-lead').innerText(), /sample games/);
-        assert.match(await sample.locator('#source-note').innerText(), /Sample games/);
+        assert.match(await sample.locator('#source-note').textContent(), /Sample games/);
         await sample.waitForTimeout(1500);
         await sample.screenshot({ path: join(OUT, `repair-6-sample-${theme}-${device}.png`), fullPage: true });
       } catch (e) { problems.push(`sample: ${e.message}`); }

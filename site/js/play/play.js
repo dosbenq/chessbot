@@ -111,10 +111,11 @@ function drawGoalCard() {
     ul.append(li);
   }
   const lines = [];
-  if (params.sample) lines.push('Sample position. Open this page from your plan to practise a position of your own.');
+  if (params.sample) lines.push('Sample position.');
   lines.push(...params.notes);
   const note = $('#goal-note');
   note.textContent = lines.join(' ');
+  note.title = params.sample ? 'Open this page from your plan to practise a position of your own.' : '';
   note.hidden = !lines.length;
   drawLevel();
 }
@@ -129,8 +130,8 @@ function drawLevel() {
     for (const l of LEVELS) select.add(new Option(levelLabel(l), l.id));
   }
   select.value = game.level.id;
-  $('#level-note').textContent =
-    `Up to ${botNodes().toLocaleString('en-US')} positions a move. Levels are approximate, not ratings.`;
+  $('#level-note').textContent = `Up to ${botNodes().toLocaleString('en-US')} positions a move · approximate`;
+  $('#level-note').title = 'Levels are approximate, not ratings.';
 }
 
 $('#level').addEventListener('change', (e) => {

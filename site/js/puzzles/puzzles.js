@@ -149,7 +149,8 @@ function say(head, sub = '', tone = '') {
 
 function renderStreak() {
   $('#streak-num').textContent = String(S.streak);
-  $('#streak-best').textContent = S.best > 0 ? `Best ${S.best}` : 'Solve one with no wrong move or hint';
+  $('#streak-best').textContent = S.best > 0 ? `Best ${S.best}` : '';
+  $('#streak').title = 'Puzzles solved in a row with no wrong move or hint';
   $('#streak').classList.toggle('is-live', S.streak > 0);
 }
 
@@ -694,11 +695,19 @@ async function selectGap({ gap = S.gap, source = S.source, index = 0 } = {}) {
   S.first = false;
 }
 
+/** The heading's one line, and what it leaves out behind the "?" (css/app.css). */
+function setLead(line, more) {
+  $('#pz-lead').textContent = line;
+  $('#pz-lead-more').textContent = more;
+  $('#pz-lead-help').hidden = !more;
+  if (!more) $('#pz-lead-help').open = false;
+}
+
 function renderHeading(l) {
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('your gap report', 'report.html'));
   const g = GAPS[S.gap];
   $('#pz-title').textContent = g.short;
-  $('#pz-lead').textContent = g.name + '. ' + (S.source === 'own'
+  setLead(`${g.name}.`, S.source === 'own'
     ? 'These are positions from your games where the engine found a better move.'
     : 'Puzzles with the same kind of idea, from your rating up to your next band.');
   const note = $('#sample-note');
@@ -802,7 +811,7 @@ async function openThemes({ push = true } = {}) {
   }
   show('themes');
   $('#pz-title').textContent = 'Practice by theme';
-  $('#pz-lead').textContent = 'Pick an idea and practise it on puzzles near your rating. They get harder as you solve them cleanly and easier after misses.';
+  setLead('Pick an idea to practise.', 'Puzzles near your rating. They get harder as you solve them cleanly and easier after misses.');
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('your gap report', 'report.html'));
   const note = $('#sample-note');
   note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
@@ -900,7 +909,7 @@ function noPuzzles(info, group) {
   const related = group ? null : THEMES.find((t) => t.group === info.group && t.id !== info.id
     && S.themeIndex.themes.some((e) => e.id === t.id && e.count > 0));
   $('#pz-title').textContent = info.name;
-  $('#pz-lead').textContent = '';
+  setLead('', '');
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
   const note = $('#sample-note');
   note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
@@ -947,7 +956,7 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
   S.done = readDone(store.get(`theme-done-${id}`));
   S.queue = buildQueue('lichess', orderTheme(doc.puzzles, S.tb, S.done), bandOf(S.tb).target, { keepOrder: true });
   $('#pz-title').textContent = info.name;
-  $('#pz-lead').textContent = `${info.blurb} ${S.themeIndex.sample ? 'Sample puzzles' : 'Puzzles'} near your level.`;
+  setLead(info.blurb, `${S.themeIndex.sample ? 'Sample puzzles' : 'Puzzles'} near your level.`);
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
   const note = $('#sample-note');
   note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';

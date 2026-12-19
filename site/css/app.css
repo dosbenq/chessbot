@@ -8,14 +8,15 @@
 /* ------------------------------------------------- moves and numbers: sans, tabular */
 
 /* Moves and figures read as text, in the UI face's tabular figures. Mono stays for FEN and PGN
-   text and engine depth and node readouts: mark those `.t-code`. The :where() keeps this rule at
-   the weight of base.css's `.t-mono`, so a page's own size for an element still applies. */
+   text and engine depth and node readouts: mark those `.t-code`. The :where() keeps these rules at
+   the weight of base.css's `.t-mono`, so a page's own size for an element still applies; the
+   base classes that set their own size (tags, captions) keep it too. */
 .t-mono:where(:not(.t-code)) {
   font-family: var(--font-sans);
-  font-size: inherit;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
 }
+
+.t-mono:where(:not(.t-code, .tag, .t-caption, .t-small, .t-overline)) { font-size: 1em; }
 
 .t-code {
   font-family: var(--font-mono);

@@ -93,6 +93,7 @@
   line-height: var(--leading-md);
   text-wrap: pretty;
 }
+.pz-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
 
 .pz-pick { display: grid; gap: var(--space-4); }
 .pz-pick-block { display: grid; gap: var(--space-2); justify-items: start; }

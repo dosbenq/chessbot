@@ -85,7 +85,8 @@
   <section class="pz-intro" aria-labelledby="pz-title">
     <p class="t-overline kicker" id="pz-kicker">Practice · <a class="pz-back" href="report.html">your gap report</a></p>
     <h1 id="pz-title" class="pz-title">Practice your gaps</h1>
-    <p class="t-lead pz-lead" id="pz-lead"></p>
+    <div class="pz-lead has-help"><p class="t-lead" id="pz-lead"></p>
+      <details class="help" id="pz-lead-help" hidden><summary aria-label="About these puzzles" title="About these puzzles">?</summary><p class="help-body" id="pz-lead-more"></p></details></div>
     <div class="seg pz-tabs" id="tabs" role="group" aria-label="Kind of practice">
       <button type="button" data-tab="gaps" aria-pressed="true">Your gaps</button>
       <button type="button" data-tab="themes" aria-pressed="false">Themes</button>
@@ -165,8 +166,8 @@
       <div class="pz-why" id="why" hidden></div>
 
       <div class="pz-actions" id="actions">
-        <button type="button" class="btn" id="btn-hint">Hint</button>
-        <button type="button" class="btn btn--ghost" id="btn-show">Show the move</button>
+        <button type="button" class="btn" id="btn-hint" title="A hint, without the move"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>Hint</button>
+        <button type="button" class="btn" id="btn-show" title="Show the move on the board"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>Show the move</button>
         <button type="button" class="btn btn--primary" id="btn-next" hidden>Next puzzle</button>
       </div>
 
