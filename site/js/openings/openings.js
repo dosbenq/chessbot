@@ -1,7 +1,8 @@
 // The openings page (#241, story CB-30): the repertoire from the player's stored games, one
 // opening at a time with a board walkthrough, the place it usually goes wrong and the engine's
 // best line from there (searched here, at a node limit). The counting is in repertoire.js, the
-// engine side in lines.js, "Practise this line" in practise.js; this file is the DOM.
+// engine side in lines.js, "Practise this line" in practise.js; this file is the DOM. The second view, opening
+// repair (#324), is repair-ui.js; this file only switches between the two and links them.
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
@@ -13,6 +14,7 @@ import { buildRepertoire, findOpening, gamesFromStored, usualLine, troubleSpot }
 import { sampleGames } from './sample.js';
 import { bestLine, explainMove, NODES } from './lines.js';
 import { createPractise } from './practise.js';
+import { mountRepair } from './repair-ui.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -38,7 +40,7 @@ const savedGaps = own ? read.results.report.positions : [];
 $('#source-note').textContent = own && !usingSample
   ? sourceNote(read, { what: 'the openings on this page' })
   : `${own ? 'None of your stored games could be read, so this shows sample games. ' : ''}${sourceNote(own ? { state: 'missing' } : read, {
-    sampleNote: 'Sample games: the players and results are made up; the first four are real output of the gap classifier, the rest are short made-up lines without analysis.',
+    sampleNote: 'Sample games: the players and results are made up; the first four are real output of the gap classifier, three Italian Game games carry invented analysis so the repair view has something to show, the rest are short made-up lines without analysis.',
   })}`.trim();
 
 // ---------------------------------------------------------------- the engine
@@ -52,6 +54,42 @@ const engineReady = loadEngine().then((e) => {
     ? 'The engine is not built here, so best lines come from the analysis saved with your games.'
     : 'The engine did not start, so best lines come from the analysis saved with your games.';
 });
+
+// ---------------------------------------------------------------- opening repair (#324)
+
+const getEngine = () => engineReady.then(() => engine);
+const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+const repairHref = (id) => {
+  const q = new URLSearchParams(location.search);
+  q.set('repair', id);
+  return `${location.pathname}?${q}`;
+};
+const repair = mountRepair({
+  rep, savedGaps, sample: usingSample, getEngine, reduced: prefersReduced, storage,
+  onAddress: (id) => {
+    const q = new URLSearchParams(location.search);
+    q.set('repair', id);
+    history.replaceState(null, '', `${location.pathname}?${q}`);
+  },
+});
+let view0 = 'repertoire';
+
+function showView(v, id = null, { focus = false } = {}) {
+  view0 = v;
+  for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  $('#repertoire-view').hidden = v !== 'repertoire';
+  if (v === 'repair') {
+    stopPractise({ keepBoard: true });
+    repair.open(id, { focus });
+    document.title = 'Repair your openings';
+  } else {
+    repair.hide();
+    const q = new URLSearchParams(location.search);
+    q.delete('repair');
+    history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`);
+    document.title = 'Your openings';
+  }
+}
 
 // ---------------------------------------------------------------- state
 
@@ -191,8 +229,10 @@ function actionsHtml() {
   if (practise) return practiseHtml();
   const canPractise = (eng.state === 'ready' || eng.state === 'saved') && spellLine(model.target.fen, eng.line).length > 0;
   const play = `play.html?fen=${encodeURIComponent(model.target.fen)}&side=${color}`;
+  const fix = repair.spotFor(sel.id);
   return `<div class="op-actions">
     <button type="button" class="btn btn--primary" data-act="practise" ${canPractise ? '' : 'disabled'}>Practise this line</button>
+    ${fix ? `<a class="btn" href="${repairHref(fix.id)}" data-act="repair" data-id="${esc(fix.id)}">Repair this opening</a>` : ''}
     <a class="btn" href="${play}">Play it out from here</a></div>`;
 }
 
@@ -449,7 +489,8 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'practise') startPractise();
+  if (act === 'repair') { e.preventDefault(); showView('repair', e.target.closest('[data-act]').dataset.id, { focus: true }); }
+  else if (act === 'practise') startPractise();
   else if (act === 'hint') onHint();
   else if (act === 'again') { practise.restart(); marks.clear({ fade: false }); board.setPosition(model.target.fen, { animate: false }); advance(); }
   else if (act === 'stop') { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
@@ -459,8 +500,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && practise) { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
 });
 
+$('#views').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (!b || b.dataset.view === view0) return;
+  showView(b.dataset.view, b.dataset.view === 'repair' && sel && repair.spotFor(sel.id) ? sel.id : null);
+});
+
 window.addEventListener('hashchange', () => {
   const o = fromHash();
+  if (view0 === 'repair' && o) showView('repertoire');
   if (o && (!sel || o.id !== sel.id)) select(o, { focus: true });
 });
 
@@ -473,3 +521,6 @@ else {
   $('#panel').innerHTML = '<p class="op-text">There are no games to read openings from yet. Analyse your games on the start page.</p>';
   board.setPosition(START, { animate: false });
 }
+
+// ?repair=<opening id> opens the repair view (a bare ?repair opens the opening that costs most).
+if (new URLSearchParams(location.search).has('repair')) showView('repair', new URLSearchParams(location.search).get('repair') || null);
