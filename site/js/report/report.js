@@ -257,6 +257,22 @@ async function renderTypes(report, games) {
 
 // ------------------------------------------------------------------ page
 
+// The first board fits the first screen (#331): the height left in the window under the top
+// of the first board's column, as --first-fit on `host`. The column's top does not depend on
+// the board's size, so this settles at once. CSS decides where it applies (not on phones).
+function fitFirstScreen(host, anchor) {
+  const MIN = 320; // below this a board is too small to read; it is better to scroll
+  const MARGIN = 24; // var(--space-6) under the board
+  const set = () => {
+    const top = anchor.getBoundingClientRect().top + window.scrollY;
+    host.style.setProperty('--first-fit', `${Math.max(MIN, Math.floor(window.innerHeight - top - MARGIN))}px`);
+  };
+  set();
+  window.addEventListener('resize', set);
+  document.fonts?.ready.then(set);
+}
+
+
 function render(report, real, stored = []) {
   const { games } = report;
   // The band always follows the rating, whatever an older import stored.
@@ -292,6 +308,8 @@ function render(report, real, stored = []) {
   const items = top.map((row, i) => gapItem(row, i + 1));
   list.append(...items);
   for (const li of items) li._drawExample?.();
+  const firstExample = items[0]?.querySelector('.example');
+  if (firstExample) fitFirstScreen(items[0], firstExample);
   $('#gaps').hidden = !top.length;
 
   renderTypes(report, stored);

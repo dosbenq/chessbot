@@ -119,10 +119,26 @@ function mountTheme(li, t) {
   show(0, false);
 }
 
+// The first board fits the first screen (#331): the height left in the window under the top
+// of the first board's column, as --first-fit on `host`. The column's top does not depend on
+// the board's size, so this settles at once. CSS decides where it applies (not on phones).
+function fitFirstScreen(host, anchor) {
+  const MIN = 320; // below this a board is too small to read; it is better to scroll
+  const MARGIN = 24; // var(--space-6) under the board
+  const set = () => {
+    const top = anchor.getBoundingClientRect().top + window.scrollY;
+    host.style.setProperty('--first-fit', `${Math.max(MIN, Math.floor(window.innerHeight - top - MARGIN))}px`);
+  };
+  set();
+  window.addEventListener('resize', set);
+  document.fonts?.ready.then(set);
+}
+
 const listEl = $('#theme-list');
 if (data.themes.length) {
   listEl.innerHTML = data.themes.map(themeHtml).join('');
   [...listEl.children].forEach((li, i) => mountTheme(li, data.themes[i]));
+  fitFirstScreen(listEl.firstElementChild, listEl.firstElementChild.querySelector('.mg-board-col'));
 } else {
   listEl.innerHTML = `<li class="mg-empty card"><p>None of the analysed moves shows an optimistic attack, a hanging piece, an unsound sacrifice or a weakened king. Other gaps are on the report page.</p></li>`;
 }

@@ -419,15 +419,34 @@
   }
 }
 
-/* Large screens (#331). On a board page (.page-wide) at 2200 x 1200 and up, where the board
-   grows past 1100 px, the interface text steps up one notch so the words beside the board keep
-   their proportion to it. Line heights stay on the 4 px grid; captions stay at 12 px. */
-@media (min-width: 2200px) and (min-height: 1200px) {
+/* Large screens (#331). On a board page (.page-wide) the interface text grows with the board,
+   so the words beside it keep their proportion and the side panel does not look empty.
+   From 1700 x 960 (a 1920 x 1080 screen, boards around 900 px) every size from sm to 5xl steps
+   up one notch; from 2200 x 1200 (2560 x 1440, boards over 1000 px) two notches, captions
+   included. Line heights stay on the 4 px grid. */
+@media (min-width: 1700px) and (min-height: 960px) {
   .page-wide {
-    --text-sm: 16px;   --leading-sm: 24px;
-    --text-md: 18px;   --leading-md: 28px;
-    --text-lg: 20px;   --leading-lg: 32px;
+    --text-sm: 15px;   --leading-sm: 24px;
+    --text-md: 17px;   --leading-md: 28px;
+    --text-lg: 20px;   --leading-lg: 28px;
     --text-xl: 24px;   --leading-xl: 32px;
     --text-2xl: 32px;  --leading-2xl: 40px;
+    --text-3xl: 40px;  --leading-3xl: 48px;
+    --text-4xl: 52px;  --leading-4xl: 56px;
+    --text-5xl: 72px;  --leading-5xl: 72px;
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1200px) {
+  .page-wide {
+    --text-xs: 14px;   --leading-xs: 20px;
+    --text-sm: 17px;   --leading-sm: 28px;
+    --text-md: 20px;   --leading-md: 32px;
+    --text-lg: 24px;   --leading-lg: 36px;
+    --text-xl: 28px;   --leading-xl: 36px;
+    --text-2xl: 36px;  --leading-2xl: 44px;
+    --text-3xl: 44px;  --leading-3xl: 52px;
+    --text-4xl: 60px;  --leading-4xl: 64px;
+    --text-5xl: 84px;  --leading-5xl: 84px;
   }
 }

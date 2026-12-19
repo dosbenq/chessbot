@@ -557,6 +557,27 @@
   .gap-name { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
 }
 
+/* The first gap's board fits the first screen (#331). report.js measures where the first
+   example starts and sets --first-fit on that gap: the height left under it. In a window
+   that is not very tall the intro also gets shorter, so the board left is still large. */
+@media (min-width: 1280px) {
+  .gap:first-child .gallery-list--one .pos { grid-template-columns: min(var(--rep-board), var(--first-fit, 100vw)) var(--rep-why); }
+}
+
+@media (min-width: 1024px) and (max-height: 1100px) {
+  .report { padding-top: var(--space-6); }
+  .r-title { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
+  .r-lead { margin-top: var(--space-3); }
+  .r-sample { margin-top: var(--space-4); }
+  .r-start { margin-top: var(--space-3); }
+  .gaps { margin-top: var(--space-8); }
+  .gap:first-child { padding-top: var(--space-8); }
+}
+
+@media (min-width: 1024px) and (max-height: 820px) {
+  .r-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+}
+
 /* Between a phone and a laptop the single example is a column, not a row,
    so the board is as wide as the text and no wider than is comfortable. */
 @media (min-width: 601px) and (max-width: 880px) {

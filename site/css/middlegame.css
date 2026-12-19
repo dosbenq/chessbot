@@ -56,6 +56,34 @@
 }
 .mg-theme:target { border-color: var(--accent); }
 
+/* The first cause's board fits the first screen (#331): middlegame.js measures where it
+   starts and sets --first-fit, the height left under it. */
+@media (min-width: 861px) {
+  .mg-theme:first-child { --pic: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)), var(--first-fit, 100vw)); }
+}
+
+/* On a laptop the heading sits beside its lead, so the first cause starts higher up. */
+@media (min-width: 1100px) {
+  .mg-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, calc(var(--space-16) * 10));
+    grid-template-areas: "kicker kicker" "title lead" "title note";
+    column-gap: var(--space-16);
+    justify-content: space-between;
+    align-items: end;
+  }
+  .mg-kicker { grid-area: kicker; }
+  .mg-title { grid-area: title; align-self: start; }
+  .mg-lead { grid-area: lead; margin-top: var(--space-2); }
+  .mg-note { grid-area: note; }
+}
+
+@media (min-width: 861px) and (max-height: 1100px) {
+  .mg { padding-top: var(--space-6); }
+  .mg-title { font-size: var(--text-4xl); line-height: var(--leading-4xl); }
+  .mg-h2 { margin-top: var(--space-8); margin-bottom: var(--space-4); }
+}
+
 .mg-board-col { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
 .mg-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .mg-seg { justify-self: start; max-width: 100%; }

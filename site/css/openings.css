@@ -223,12 +223,23 @@ kbd {
 
 /* ------------------------------------------------------------------ narrow */
 
+/* From 1000 to 1080 px the list stays on the left and the board sits over its panel on the
+   right, so the board is on the first screen of a small laptop or a tablet held sideways. */
 @media (max-width: 1080px) {
+  .op-grid { grid-template-columns: clamp(220px, 24vw, 260px) minmax(0, 1fr); }
+  .op-detail { grid-template-columns: minmax(0, 1fr); --pic: min(var(--board-fit), calc(100% - var(--board-aside))); }
+  .op-stage { position: static; }
+}
+
+@media (min-width: 1000px) and (max-width: 1080px) {
+  .op-stage { width: calc(var(--pic) + var(--board-aside)); max-width: 100%; }
+}
+
+@media (max-width: 999px) {
   .op-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
-  .op-detail { grid-template-columns: minmax(0, 1fr); --pic: 100%; }
+  .op-detail { --pic: 100%; }
   .op-head { grid-template-columns: minmax(0, 1fr); }
   .op-head > .op-views { grid-column: 1; grid-row: auto; justify-self: start; }
-  .op-stage { position: static; }
 }
 
 @media (max-width: 900px) {

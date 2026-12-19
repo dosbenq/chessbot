@@ -151,9 +151,18 @@ column with empty margins. The tokens are in `tokens.css`; the classes are in `b
   reach past its container's padding on a phone, put the negative margin on a wrapper.
 * **Phones.** A board is the width of the screen less 8 px each side; the words around it
   keep the page's margin.
-* **Very large screens.** At 2200 x 1200 and up, `.page-wide` steps the text sizes `sm` to
-  `2xl` up one notch (14 to 16 px for `sm`, 16 to 18 px for body text), so the words beside
-  a board over 1100 px keep their proportion. Captions stay at 12 px.
+* **Large screens.** On a board page the text grows with the board, so the words beside it
+  keep their proportion and its panel does not look empty. From 1700 x 960 (a 1920 x 1080
+  screen) the sizes `sm` to `5xl` step up one notch (body text 16 to 17 px); from 2200 x 1200
+  (2560 x 1440) two notches (body text 20 px, captions 14 px). Line heights stay on the 4 px grid.
+* **The first screen.** Where a page has a heading above its first board (the report, the
+  middlegame page), the first board still fits the first screen: the page's script measures
+  where that board's column starts and sets `--first-fit`, the height left under it (never
+  less than 320 px), and the page's CSS caps that one board with it. In windows up to 1100 px
+  tall the heading above it is also set a size smaller.
+* **Small laptops and tablets.** From 1000 px wide a page with a list beside its board
+  (openings, endgames) keeps the list as a left column and puts the panel under the board, so
+  the board is on the first screen.
 
 Check a board page at 1280 x 800, 1440 x 900, 1920 x 1080, 2560 x 1440 and 390 x 844, light
 and dark: `site/js/app/test/layout-shots.mjs` takes that matrix for the pages of #331 and

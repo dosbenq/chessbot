@@ -68,15 +68,15 @@
   overflow: hidden;
 }
 
-/* The one place the accent is a larger mark: a short bar on the card's edge. */
+/* The one place the accent is a larger mark: a bar down the card's whole left edge,
+   clipped by its rounded corners. */
 .next::before {
   content: "";
   position: absolute;
   left: 0;
-  top: var(--space-8);
+  top: 0;
+  bottom: 0;
   width: var(--space-1);
-  height: var(--space-8);
-  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
   background: var(--accent);
 }
 
@@ -547,7 +547,6 @@
   .plan > * { max-width: none; }
   .p-intro { grid-area: intro; }
   .next { grid-area: next; position: sticky; top: var(--space-6); margin-top: 0; padding: var(--space-6); }
-  .next::before { top: var(--space-6); }
   .p-main { grid-area: main; margin-top: var(--space-6); }
   .more { grid-area: more; }
   .p-keep { grid-area: keep; }
@@ -560,7 +559,6 @@
 
 @media (min-width: 1200px) and (min-height: 1000px) {
   .next { padding: var(--space-8); }
-  .next::before { top: var(--space-8); }
   .next-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
 }
 
@@ -584,7 +582,6 @@
     padding: var(--space-3) var(--space-3) var(--space-5);
   }
   .next-text { padding: 0 var(--space-2); }
-  .next::before { display: none; }
   .next-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .next-why { font-size: var(--text-md); line-height: var(--leading-md); margin-top: var(--space-3); }
   .next-actions .btn { width: 100%; height: var(--target-comfort); }
