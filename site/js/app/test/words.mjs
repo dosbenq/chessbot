@@ -47,6 +47,8 @@ export function countWords() {
     const p = n.parentElement;
     if (!p || ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(p.tagName)) continue;
     if (p.closest('[hidden], dialog:not([open]), .visually-hidden, .sr-only, .cb-board') || !shown(p)) continue;
+    const shut = p.closest('details:not([open])'); // a closed <details> shows its summary only
+    if (shut && !shut.querySelector(':scope > summary')?.contains(p)) continue;
     const words = n.textContent.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length; // a lone "·" is not a word
     if (!words) continue;
     total += words;
