@@ -136,7 +136,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 .op-detail:focus { outline: none; }
 
 .op-stage { display: grid; gap: var(--space-3); min-width: 0; position: sticky; top: var(--space-4); }
-.op-board { width: 100%; }
+.op-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .op-caption { min-height: var(--space-5); color: var(--ink-muted); }
 
 .op-panel { padding: var(--space-6); display: grid; gap: var(--space-5); min-width: 0; align-content: start; }

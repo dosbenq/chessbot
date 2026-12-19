@@ -15,7 +15,7 @@
 
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-10) var(--space-10) var(--space-12);
+  padding: var(--space-10) var(--gutter) var(--space-12);
 }
 
 .plan > * { max-width: var(--col); }
@@ -92,7 +92,7 @@
   align-items: center;
 }
 
-.next-board { width: 100%; }
+.next-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .next-board .cb-board { cursor: default; }
 
 .next-text { min-width: 0; }
@@ -522,6 +522,48 @@
 
 /* ------------------------------------------------------------------ screens */
 
+/* Wide screens (#331): two columns. The Today card stands on the left with its board on top,
+   as large as the window's height allows with the card's words under it, and stays in view
+   while the path on the right is read. */
+@media (min-width: 1200px) {
+  .plan {
+    /* The card is its board plus padding; the board leaves room under it for the card's
+       words (about 300 px), so the whole card fits the window. */
+    --today: clamp(calc(var(--space-16) * 6 + var(--space-4)), min(36vw, 100dvh - var(--space-16) * 6 - var(--space-12)), calc(var(--space-16) * 15));
+    display: grid;
+    grid-template-columns: var(--today) minmax(0, clamp(calc(var(--space-16) * 16), 50vw, calc(var(--space-16) * 20)));
+    grid-template-areas:
+      "next   intro"
+      "next   main"
+      "next   more"
+      "next   keep"
+      "next   sample"
+      "next   rest";
+    grid-template-rows: auto auto auto auto auto 1fr;
+    justify-content: center;
+    column-gap: var(--stage-gap);
+    align-items: start;
+  }
+  .plan > * { max-width: none; }
+  .p-intro { grid-area: intro; }
+  .next { grid-area: next; position: sticky; top: var(--space-6); margin-top: 0; padding: var(--space-6); }
+  .next::before { top: var(--space-6); }
+  .p-main { grid-area: main; margin-top: var(--space-6); }
+  .more { grid-area: more; }
+  .p-keep { grid-area: keep; }
+  .p-sample { grid-area: sample; }
+  .next-in.has-board { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .next-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
+  .next-why { font-size: var(--text-md); line-height: var(--leading-md); margin-top: var(--space-3); }
+  .next-actions { margin-top: var(--space-5); }
+}
+
+@media (min-width: 1200px) and (min-height: 1000px) {
+  .next { padding: var(--space-8); }
+  .next::before { top: var(--space-8); }
+  .next-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+}
+
 @media (max-width: 880px) {
   .plan { padding: var(--space-8) var(--space-5) var(--space-12); }
   .p-title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
@@ -529,19 +571,23 @@
 
 @media (max-width: 720px) {
   .next-in.has-board { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-  .next-board { max-width: 20rem; }
+  .next-board { max-width: none; }
 }
 
 @media (max-width: 600px) {
   .plan { padding-top: var(--space-6); }
   .p-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
 
-  .next { margin-top: var(--space-6); padding: var(--space-5) var(--space-4) var(--space-5) var(--space-5); }
-  .next::before { top: var(--space-5); height: var(--space-6); }
+  /* The card reaches nearly to the screen's edges so its board is as wide as the phone. */
+  .next {
+    margin: var(--space-6) calc(var(--space-2) - var(--gutter)) 0;
+    padding: var(--space-3) var(--space-3) var(--space-5);
+  }
+  .next-text { padding: 0 var(--space-2); }
+  .next::before { display: none; }
   .next-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .next-why { font-size: var(--text-md); line-height: var(--leading-md); margin-top: var(--space-3); }
   .next-actions .btn { width: 100%; height: var(--target-comfort); }
-  .next-board { max-width: 12rem; }
 
   .p-main { margin-top: var(--space-10); }
   .p-progress { width: 100%; }

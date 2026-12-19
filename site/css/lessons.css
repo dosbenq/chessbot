@@ -11,13 +11,12 @@
  */
 
 .ls {
-  --board-col: calc(var(--space-16) * 9);   /* 576 px: the board's column */
-  --panel-col: calc(var(--space-16) * 7);   /* 448 px */
-
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-10) var(--space-16);
+  padding: var(--space-8) var(--gutter) var(--space-16);
 }
+
+.ls[data-view="lesson"] { padding-top: var(--stage-pad-y); }
 
 .skip {
   position: absolute;
@@ -67,6 +66,7 @@
 
 .ls-cards {
   display: grid;
+  /* Six lessons: three by two on a laptop or wider, two by three on a tablet, one column on a phone. */
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-4);
   list-style: none;
@@ -154,15 +154,19 @@
 /* ------------------------------------------------------------------ the lesson */
 
 .ls-stage {
+  /* The board is as tall as the window (board.css, .board-fit) less the line, the step dots
+     and the buttons under it, and leaves the coach at least --panel-min. */
+  --board-chrome: calc(var(--space-3) + var(--leading-sm) + var(--space-4) + var(--target-min) + var(--control-height-lg));
+  --board-col: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)));
   display: grid;
-  grid-template-columns: minmax(0, var(--board-col)) minmax(0, var(--panel-col));
-  justify-content: start;
+  grid-template-columns: var(--board-col) minmax(var(--panel-min), var(--panel-max));
+  justify-content: center;
   align-items: start;
-  column-gap: var(--space-12);
+  column-gap: var(--stage-gap);
 }
 
 .ls-board-col { min-width: 0; }
-.ls-board { width: 100%; }
+.ls-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 
 .ls-line {
   display: flex;
@@ -352,6 +356,14 @@
 .ls-games .ls-link { min-height: var(--target-min); }
 .ls-saved { color: var(--ink-subtle); text-wrap: pretty; }
 
+/* ------------------------------------------------------------------ larger screens */
+
+/* With a large board beside it, the coach speaks up a size. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .ls-lesson-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
+  .ls-bubble { font-size: var(--text-lg); line-height: var(--leading-lg); }
+}
+
 /* ------------------------------------------------------------------ narrower screens */
 
 @media (max-width: 1100px) {
@@ -359,13 +371,14 @@
 }
 
 @media (max-width: 880px) {
-  .ls {
-    max-width: calc(var(--board-col) + var(--space-20));
-    padding: var(--space-6) var(--space-5) var(--space-12);
-  }
+  .ls { padding: var(--space-6) var(--space-5) var(--space-12); }
+  .ls[data-view="lesson"] { padding-top: var(--space-2); }
 
   .ls-stage { grid-template-columns: minmax(0, 1fr); }
   .ls-board-col { margin-bottom: var(--space-4); }
+  /* The board runs edge to edge on a phone; its line and buttons keep the page's margin. */
+  .ls-board-col { margin-left: calc(var(--space-2) - var(--space-5)); margin-right: calc(var(--space-2) - var(--space-5)); }
+  .ls-line, .ls-controls { padding: 0 calc(var(--space-5) - var(--space-2)); }
   .ls-coach { padding: var(--space-4); gap: var(--space-3); }
   .ls-keys { display: none; }
 }

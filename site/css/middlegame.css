@@ -52,7 +52,7 @@
 .mg-theme:target { border-color: var(--accent); }
 
 .mg-board-col { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
-.mg-board { width: 100%; }
+.mg-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 .mg-seg { justify-self: start; max-width: 100%; }
 
 .mg-text { min-width: 0; display: grid; gap: var(--space-3); align-content: start; }

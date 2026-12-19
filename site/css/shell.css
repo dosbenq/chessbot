@@ -54,6 +54,8 @@
   padding: var(--space-5) var(--space-10) var(--space-8);
 }
 
+.page-wide .foot { padding-left: var(--gutter); padding-right: var(--gutter); }
+
 /* ------------------------------------------------------------------ views */
 /* The three views share one grid cell, so a cross-fade needs no positioning. */
 
@@ -465,7 +467,7 @@
   min-width: 0;
 }
 
-.picture-board { width: 100%; }
+.picture-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 
 .picture-caption {
   display: grid;

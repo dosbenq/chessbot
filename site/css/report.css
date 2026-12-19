@@ -18,7 +18,11 @@
 
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-10) var(--space-10) var(--space-16);
+  padding: var(--space-10) var(--gutter) var(--space-16);
+
+  /* Each gap's example board is as tall as the window allows with room for the gap's
+     padding (board.css, .board-fit), so one gap reads on one screen. */
+  --board-chrome: calc(var(--space-12) * 2 + var(--space-8));
 }
 
 /* Keyboard users can jump past the intro. Hidden until it has focus. */
@@ -308,7 +312,7 @@
 
 .pos { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
 
-.pos-board { width: 100%; }
+.pos-board { min-width: 0; } /* its width comes from .cb-board (board.css), rounded down to whole squares */
 
 /* The boards are illustrations: nothing can be picked up on them. */
 .pos-board .cb-board { cursor: default; }
@@ -526,18 +530,25 @@
   .gallery-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* From 1280 px the reason fits beside the board and the board is still over 320 px. */
+/* From 1280 px the reason fits beside the board. The board is as large as the window's
+   height allows, as long as the words keep --rep-text and the reason --rep-why; the words
+   take whatever width is left. */
 @media (min-width: 1280px) {
-  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 4)); gap: var(--space-8); }
-  .gallery-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .gap-body { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+  .report {
+    --rep-text: calc(var(--space-16) * 6);
+    --rep-why: clamp(calc(var(--space-16) * 4), 18vw, calc(var(--space-16) * 6));
+    --rep-board: min(var(--board-fit), calc(100vw - var(--gutter) * 2 - var(--space-4) - var(--rail) - var(--rep-text) - var(--space-12) - var(--space-8) - var(--rep-why)));
+  }
+  .gallery-list--one .pos { grid-template-columns: var(--rep-board) var(--rep-why); gap: var(--space-8); }
+  .gallery-list { grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-16) * 4), 1fr)); }
+  .gap-body { grid-template-columns: minmax(var(--rep-text), 1fr) auto; }
 }
 
-/* Past 1440 px there is room for a bigger board and a larger name. */
+/* Past 1440 px there is room for a larger name. */
 @media (min-width: 1440px) {
   .gap-body { column-gap: var(--space-16); }
+  .report { --rep-board: min(var(--board-fit), calc(100vw - var(--gutter) * 2 - var(--space-4) - var(--rail) - var(--rep-text) - var(--space-16) - var(--space-8) - var(--rep-why))); }
   .gap-name { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
-  .gallery-list--one .pos { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 5)); }
 }
 
 /* Between a phone and a laptop the single example is a column, not a row,
@@ -595,6 +606,10 @@
 
 @media (min-width: 768px) {
   .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1680px) {
+  .type-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 480px) {
