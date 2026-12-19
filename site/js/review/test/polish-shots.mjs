@@ -60,7 +60,29 @@ for (const theme of ['light', 'dark']) {
     for (let i = 0; i < 14; i += 1) await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(300);
     const rows = await page.evaluate(() => [...document.querySelectorAll('#ml .ml-m')].map((b) => b.getBoundingClientRect().height));
-    assert.ok(Math.max(...rows) <= 28, `move rows at most 28 px (${Math.max(...rows)})`);
+    const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    const rowH = coarse ? 44 : 28; // a finger gets 44 px rows, a mouse the quieter 28
+    assert.ok(rows.every((h) => Math.abs(h - rowH) < 1), `move rows ${rowH} px (${Math.min(...rows)}-${Math.max(...rows)})`);
+    if (width === '1440') {
+      const gap = await page.evaluate(() => {
+        const [w, b] = [...document.querySelectorAll('#ml .ml-m')];
+        return b.getBoundingClientRect().left - w.getBoundingClientRect().right;
+      });
+      assert.ok(gap <= 8, `black's move sits right after white's on a wide screen (${gap} px)`);
+    } else {
+      // the names are whole (wrapped, not cut), and a tap on the card shows the players and the opening in full
+      const cut = await page.evaluate(() => [...document.querySelectorAll('.rv-pl-name')].some((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1));
+      assert.ok(!cut, 'player names are not cut on the phone');
+      await page.tap('#match');
+      assert.match(await page.locator('#match-full').innerText(), / v .*\(.*\)/);
+      await page.tap('#info');
+      assert.ok(await page.locator('#source-note').isHidden());
+      // the engine's provenance waits behind "About the engine" at the end of the page
+      assert.ok(await page.locator('#engine-note').isHidden(), 'engine note is folded away on the phone');
+      await page.tap('#engine-info');
+      assert.ok(await page.locator('#engine-note').isVisible());
+      await page.tap('#engine-info');
+    }
     const plain = await page.evaluate(() => [...document.querySelectorAll('#ml .ml-m')].filter((b) => /book|best|excellent|good/.test(b.getAttribute('aria-label')) && b.querySelector('.cls')).length);
     assert.equal(plain, 0, 'book, best, excellent and good moves carry no badge in the list');
     for (const id of ['t-start', 't-back', 't-play', 't-fwd', 't-end', 't-flip', 't-settings']) {

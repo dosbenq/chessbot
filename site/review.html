@@ -71,7 +71,10 @@
       <div class="rv-match" id="match"></div>
       <button type="button" class="rv-tool rv-info" id="info" data-icon="info" aria-label="About these games" data-tip="About these games" aria-expanded="false" aria-controls="source-note"></button>
     </div>
-    <p class="rv-note" id="source-note" hidden></p>
+    <div class="rv-note" id="source-note" hidden>
+      <p class="rv-note-match" id="match-full"></p>
+      <p id="source-text"></p>
+    </div>
   </div>
 
   <div class="rv-grid" id="grid">
@@ -126,6 +129,7 @@
 </main>
 
 <footer class="rv-foot">
+  <button type="button" class="rv-foot-more" id="engine-info" data-icon="info" aria-expanded="false" aria-controls="engine-note" hidden>About the engine</button>
   <p class="t-caption" id="engine-note"></p>
 </footer>
 

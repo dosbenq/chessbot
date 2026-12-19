@@ -50,7 +50,7 @@ document.title = `${document.title} · ${PRODUCT_NAME}`;
 const { read, games } = loadGames();
 const query = new URLSearchParams(location.search);
 const game = games.find((g) => g.id === query.get('game'));
-$('#source-note').textContent = sourceNote(read, {
+$('#source-text').textContent = sourceNote(read, {
   what: 'the games on this page',
   sampleNote: 'Sample games: the players, ratings and dates are made up.',
 });
@@ -109,12 +109,15 @@ const onMain = () => cur().main;
 // ---- the header card: both players with their accuracy, the result and the opening, on one line
 
 $('#card').hidden = false;
-$('#source-note').textContent = [game.date, $('#source-note').textContent].filter(Boolean).join(' · ');
-$('#info').addEventListener('click', () => {
+$('#source-text').textContent = [game.date, $('#source-text').textContent].filter(Boolean).join(' · ');
+function toggleNote() {
   const note = $('#source-note');
   note.hidden = !note.hidden;
   $('#info').setAttribute('aria-expanded', String(!note.hidden));
-});
+}
+$('#info').addEventListener('click', toggleNote);
+// a name or the opening cut short on a small screen: a tap on the card shows them in full in the note
+$('#match').addEventListener('click', toggleNote);
 
 function drawMatch() {
   const side = (c) => {
@@ -126,6 +129,8 @@ function drawMatch() {
   const res = resultMark(game.result);
   const open = state.review?.opening;
   $('#match').innerHTML = `${side('white')}<span class="rv-res"${res ? '' : ' aria-hidden="true"'}>${res || 'v'}</span>${side('black')}${open ? `<span class="rv-open" title="${esc(open.name)} (${esc(open.eco)})">${esc(open.name)}</span>` : ''}`;
+  const full = (c) => `${names[c].name}${names[c].rating ? ` (${names[c].rating})` : ''}`;
+  $('#match-full').textContent = `${full('white')} v ${full('black')}${res ? `, ${res}` : ''}${open ? `. ${open.name} (${open.eco})` : ''}`;
 }
 
 // ---- between games: previous, next and back to the list (plain links, so Back and Forward work)
@@ -470,6 +475,11 @@ function syncPlay() {
   b.dataset.tip = state.playing ? 'Pause · Space' : 'Play · Space';
 }
 for (const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon));
+// on a phone the engine's provenance waits behind a quiet "About the engine" at the end of the page
+$('#engine-info').addEventListener('click', () => {
+  const open = $('.rv-foot').classList.toggle('is-open');
+  $('#engine-info').setAttribute('aria-expanded', String(open));
+});
 syncPlay();
 $('#t-settings').addEventListener('click', openSettings);
 
@@ -929,6 +939,7 @@ function finish(positions, engineName) {
   drawMatch();
   for (let k = 0; k <= N; k += 1) sideEvals.seed(steps[k].fen, positions[k]);
   for (const n of tree.nodes.values()) if (!n.main) wantMarks(n.id);
+  $('#engine-info').hidden = false;
   $('#engine-note').textContent = `Reviewed with ${engineName}: ${NODES.toLocaleString('en-GB')} nodes a position, best ${MULTIPV} lines, never time, so the same game gives the same review. Side lines are marked at the same limit. Kept in this browser.`;
   drawStrips();
   drawGraph();
