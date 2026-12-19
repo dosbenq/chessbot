@@ -84,12 +84,17 @@
    under that line: give the line `.has-help`. */
 .has-help {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
 }
 
-.has-help > .help[open] { flex-basis: 100%; }
+/* The text keeps the "?" on its line, however narrow the screen: the text wraps, the "?" does not
+   drop under it. Only an open toggle takes a line of its own, for its body. */
+.has-help > :not(.help) { min-width: 0; }
+.has-help > .help { flex: none; }
+.has-help:has(> .help[open]) { flex-wrap: wrap; }
+.has-help > .help[open] { flex: 1 0 100%; }
 .has-help > .help[open] > summary { margin-bottom: 0; }
 
 /* ------------------------------------------------------------------ icon buttons */
@@ -108,18 +113,6 @@ a.btn { text-decoration: none; }
   width: var(--control-height);
   padding: 0;
 }
-
-/* An action that used to be a text link: a quiet button that still looks pressable. */
-.btn--quiet {
-  --btn-bg: transparent;
-  --btn-border: transparent;
-  height: var(--control-height);
-  padding: 0 var(--space-3);
-  margin-left: calc(-1 * var(--space-3));
-  color: var(--accent-ink);
-}
-
-.btn--quiet:hover { background: var(--accent-soft); }
 
 /* A stat tile: a big number over a short label. */
 .stat-num {

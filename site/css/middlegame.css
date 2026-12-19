@@ -60,19 +60,9 @@
   .mg-theme:first-child { --pic: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)), var(--first-fit, 100vw)); }
 }
 
-/* On a laptop the heading sits beside its lead, so the first cause starts higher up. */
+/* On a laptop the lead sits close under the heading, on the left like the other pages. */
 @media (min-width: 1100px) {
-  .mg-head {
-    display: grid;
-    grid-template-columns: auto minmax(0, calc(var(--space-16) * 10));
-    grid-template-areas: "kicker kicker" "title lead";
-    column-gap: var(--space-16);
-    justify-content: space-between;
-    align-items: end;
-  }
-  .mg-kicker { grid-area: kicker; }
-  .mg-title { grid-area: title; align-self: start; }
-  .mg-lead { grid-area: lead; margin-top: var(--space-2); }
+  .mg-lead { margin-top: var(--space-2); }
 }
 
 @media (min-width: 861px) and (max-height: 1100px) {
