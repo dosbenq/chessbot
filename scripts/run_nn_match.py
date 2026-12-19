@@ -103,6 +103,39 @@ def per_opening_scores(games, name: str) -> list[float]:
     return [sum(v) / len(v) for _, v in sorted(by_opening.items())]
 
 
+
+
+def _fmt_bound(value: float | None, spec: str, inf: str) -> str:
+    return inf if value is None else format(value, spec)
+
+
+def _fmt_interval(low: float | None, high: float | None, spec: str) -> str:
+    """``[lo, hi]``; an unmeasured end (``None``) is open: ``(-inf, hi]`` or ``[lo, +inf)``."""
+    left, right = ("(" if low is None else "["), (")" if high is None else "]")
+    return f"{left}{_fmt_bound(low, spec, '-inf')}, {_fmt_bound(high, spec, '+inf')}{right}"
+
+
+def _fmt_point(est: dict, spec: str) -> str:
+    """Point estimate of an Elo dict; an unmeasured one reads ``> low``, ``< high`` or ``undetermined``."""
+    if est["elo"] is not None:
+        return format(est["elo"], spec)
+    if est["high"] is None and est["low"] is not None:
+        return f"> {est['low']:{spec}}"
+    if est["low"] is None and est["high"] is not None:
+        return f"< {est['high']:{spec}}"
+    return "undetermined"
+
+
+def _fmt_est(est: dict, spec: str) -> str:
+    """``point [lo, hi]`` with open ends handled."""
+    return f"{_fmt_point(est, spec)} {_fmt_interval(est['low'], est['high'], spec)}"
+
+
+def _widest(a: float | None, b: float | None, pick) -> float | None:
+    """``min`` / ``max`` of two interval ends where ``None`` (open) is the widest."""
+    return None if a is None or b is None else pick(a, b)
+
+
 def paired_interval(scores: list[float]) -> dict:
     """t-interval on the mean of per-opening scores, converted to Elo."""
     n = len(scores)
@@ -130,8 +163,8 @@ def describe(match, a: str, b: str) -> dict:
     arena = match.elo().to_dict()
     scores = per_opening_scores(games, a)
     paired = paired_interval(scores)
-    widest_low = min(arena["low"], paired["low"])
-    widest_high = max(arena["high"], paired["high"])
+    widest_low = _widest(arena["low"], paired["low"], min)
+    widest_high = _widest(arena["high"], paired["high"], max)
     plies = [len(g.moves) for g in games]
     lost = [g for g in games if g.score_for(a) == 0.0]
     won = [g for g in games if g.score_for(a) == 1.0]
@@ -277,8 +310,8 @@ def render_row(i: dict) -> str:
     bad = sum(f["illegal_moves"] + f["exceptions"] for f in i["forfeits"].values())
     return (
         f"{i['a']} vs {i['b']}: +{i['a_wins']} ={i['draws']} -{i['a_losses']} of {i['games']}, "
-        f"score {i['score_a'] * 100:.1f}%, arena Elo {e['elo']:+.0f} [{e['low']:+.0f}, {e['high']:+.0f}], "
-        f"paired Elo {p['elo']:+.0f} [{p['low']:+.0f}, {p['high']:+.0f}], "
+        f"score {i['score_a'] * 100:.1f}%, arena Elo {_fmt_est(e, '+.0f')}, "
+        f"paired Elo {_fmt_est(p, '+.0f')}, "
         f"illegal/exceptions {bad}, {i['wall_seconds']} s"
     )
 
@@ -436,13 +469,13 @@ def verdict(parts: dict) -> str:
     if d20 is None:
         return "incomplete: the N = 20000 equal-time comparison was not run"
     low, high = d20["wider_interval"]["low"], d20["wider_interval"]["high"]
-    if high < 0:
+    if high is not None and high < 0:
         return "does not ship: weaker"
-    if low <= 0:
+    if low is None or low <= 0:
         return "does not ship: no measurable change"
     if d5 is None:
         return "incomplete: N = 20000 interval is above zero but the N = 5000 comparison was not run"
-    if d5["wider_interval"]["high"] < 0:
+    if d5["wider_interval"]["high"] is not None and d5["wider_interval"]["high"] < 0:
         return "does not ship: the N = 5000 result contradicts the N = 20000 win"
     return "ships"
 
@@ -541,8 +574,8 @@ def markdown(s: dict, notes: str = "") -> str:
         bad = sum(f["illegal_moves"] + f["exceptions"] for f in p["forfeits"].values())
         L.append(
             f"| {tag} | {p['a_wins']}/{p['draws']}/{p['a_losses']} | {p['score_a'] * 100:.1f}% | "
-            f"{e['elo']:+.0f} [{e['low']:+.0f}, {e['high']:+.0f}] | "
-            f"{q['elo']:+.0f} [{q['low']:+.0f}, {q['high']:+.0f}] | {bad} |"
+            f"{_fmt_est(e, '+.0f')} | "
+            f"{_fmt_est(q, '+.0f')} | {bad} |"
         )
     L += [
         "",
