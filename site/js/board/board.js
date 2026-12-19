@@ -49,7 +49,7 @@ const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 // The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
 // settings panel writes (css/board.css draws it). Applied here too from the saved choice,
 // so a page that has no header still shows the set the visitor picked.
-const SETS = ['studio', 'cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
+const SETS = ['cburnett', 'studio', 'chessnut', 'merida', 'fantasy', 'spatial'];
 // Sets drawn as pictures rather than vectors (#349): 512 px for one device pixel per CSS pixel,
 // 1024 px for more, the same choice css/board.css makes with image-set().
 const RASTER = new Set(['studio']);

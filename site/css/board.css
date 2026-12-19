@@ -263,8 +263,11 @@
 
 /* In the hand the piece is drawn a little larger, with its contact shadow, both scaled
    about the square's centre (the CSS scale property composes with the transform that
-   places the piece, so it never moves it). Nothing here animates: the lift is instant. */
-.cb-piece.is-dragging { will-change: transform; scale: var(--cb-lift-scale); }
+   places the piece, so it never moves it). Nothing here animates: the lift is instant.
+   No will-change here (#349): Chromium then draws the layer at its unlifted size and
+   stretches it, which blurred the outline of a piece under a finger (scaled 1.5x) at every
+   device pixel ratio. Without it the piece is drawn afresh at its lifted size. */
+.cb-piece.is-dragging { scale: var(--cb-lift-scale); }
 .cb-board.is-touch-drag .cb-piece.is-dragging { scale: var(--cb-lift-scale-touch); }
 
 .cb-ghost { opacity: var(--ghost-opacity); }
@@ -299,18 +302,18 @@
   background: radial-gradient(closest-side, var(--piece-shadow), transparent);
 }
 
-:root[data-pieces="cburnett"] .cb-piece-img.wK { background-image: url("../assets/pieces/cburnett/wK.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wQ { background-image: url("../assets/pieces/cburnett/wQ.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wR { background-image: url("../assets/pieces/cburnett/wR.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wB { background-image: url("../assets/pieces/cburnett/wB.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wN { background-image: url("../assets/pieces/cburnett/wN.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.wP { background-image: url("../assets/pieces/cburnett/wP.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bK { background-image: url("../assets/pieces/cburnett/bK.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bQ { background-image: url("../assets/pieces/cburnett/bQ.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bR { background-image: url("../assets/pieces/cburnett/bR.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bB { background-image: url("../assets/pieces/cburnett/bB.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bN { background-image: url("../assets/pieces/cburnett/bN.svg"); }
-:root[data-pieces="cburnett"] .cb-piece-img.bP { background-image: url("../assets/pieces/cburnett/bP.svg"); }
+.cb-piece-img.wK { background-image: url("../assets/pieces/cburnett/wK.svg"); }
+.cb-piece-img.wQ { background-image: url("../assets/pieces/cburnett/wQ.svg"); }
+.cb-piece-img.wR { background-image: url("../assets/pieces/cburnett/wR.svg"); }
+.cb-piece-img.wB { background-image: url("../assets/pieces/cburnett/wB.svg"); }
+.cb-piece-img.wN { background-image: url("../assets/pieces/cburnett/wN.svg"); }
+.cb-piece-img.wP { background-image: url("../assets/pieces/cburnett/wP.svg"); }
+.cb-piece-img.bK { background-image: url("../assets/pieces/cburnett/bK.svg"); }
+.cb-piece-img.bQ { background-image: url("../assets/pieces/cburnett/bQ.svg"); }
+.cb-piece-img.bR { background-image: url("../assets/pieces/cburnett/bR.svg"); }
+.cb-piece-img.bB { background-image: url("../assets/pieces/cburnett/bB.svg"); }
+.cb-piece-img.bN { background-image: url("../assets/pieces/cburnett/bN.svg"); }
+.cb-piece-img.bP { background-image: url("../assets/pieces/cburnett/bP.svg"); }
 
 /* -------------------------------------------------------- promotion picker */
 
@@ -365,8 +368,8 @@
 }
 
 /* Piece style (#231). The chosen set is one attribute on <html>: data-pieces="<set>".
-   Studio is the default (#349, below); js/settings/settings.js writes the attribute and the
-   board never needs to know. */
+   Cburnett is the default above; js/settings/settings.js writes the attribute and the board
+   never needs to know. */
 :root[data-pieces="chessnut"] .cb-piece-img.wK { background-image: url("../assets/pieces/chessnut/wK.svg"); }
 :root[data-pieces="chessnut"] .cb-piece-img.wQ { background-image: url("../assets/pieces/chessnut/wQ.svg"); }
 :root[data-pieces="chessnut"] .cb-piece-img.wR { background-image: url("../assets/pieces/chessnut/wR.svg"); }
@@ -416,24 +419,23 @@
 :root[data-pieces="spatial"] .cb-piece-img.bN { background-image: url("../assets/pieces/spatial/bN.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bP { background-image: url("../assets/pieces/spatial/bP.svg"); }
 
-/* Studio (#349), the default: our own rendered set. Each picture is the whole square with its margin drawn in,
+/* Studio (#349), an optional set: our own rendered set. Each picture is the whole square with its margin drawn in,
    so it fills the square; its foot sits --cb-piece-base down. Screens of more than one device
    pixel per CSS pixel get the 1024 px pictures, others the 512 px ones, so a piece is never
    drawn from fewer pixels than it covers. */
-:root:not([data-pieces]) .cb-board,
 :root[data-pieces="studio"] .cb-board { --cb-piece: 1; --cb-piece-base: 0.955; }
-.cb-piece-img.wK { background-image: image-set(url("../assets/pieces/studio/wK-512.webp") 1x, url("../assets/pieces/studio/wK-1024.webp") 2x); }
-.cb-piece-img.wQ { background-image: image-set(url("../assets/pieces/studio/wQ-512.webp") 1x, url("../assets/pieces/studio/wQ-1024.webp") 2x); }
-.cb-piece-img.wR { background-image: image-set(url("../assets/pieces/studio/wR-512.webp") 1x, url("../assets/pieces/studio/wR-1024.webp") 2x); }
-.cb-piece-img.wB { background-image: image-set(url("../assets/pieces/studio/wB-512.webp") 1x, url("../assets/pieces/studio/wB-1024.webp") 2x); }
-.cb-piece-img.wN { background-image: image-set(url("../assets/pieces/studio/wN-512.webp") 1x, url("../assets/pieces/studio/wN-1024.webp") 2x); }
-.cb-piece-img.wP { background-image: image-set(url("../assets/pieces/studio/wP-512.webp") 1x, url("../assets/pieces/studio/wP-1024.webp") 2x); }
-.cb-piece-img.bK { background-image: image-set(url("../assets/pieces/studio/bK-512.webp") 1x, url("../assets/pieces/studio/bK-1024.webp") 2x); }
-.cb-piece-img.bQ { background-image: image-set(url("../assets/pieces/studio/bQ-512.webp") 1x, url("../assets/pieces/studio/bQ-1024.webp") 2x); }
-.cb-piece-img.bR { background-image: image-set(url("../assets/pieces/studio/bR-512.webp") 1x, url("../assets/pieces/studio/bR-1024.webp") 2x); }
-.cb-piece-img.bB { background-image: image-set(url("../assets/pieces/studio/bB-512.webp") 1x, url("../assets/pieces/studio/bB-1024.webp") 2x); }
-.cb-piece-img.bN { background-image: image-set(url("../assets/pieces/studio/bN-512.webp") 1x, url("../assets/pieces/studio/bN-1024.webp") 2x); }
-.cb-piece-img.bP { background-image: image-set(url("../assets/pieces/studio/bP-512.webp") 1x, url("../assets/pieces/studio/bP-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wK { background-image: image-set(url("../assets/pieces/studio/wK-512.webp") 1x, url("../assets/pieces/studio/wK-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wQ { background-image: image-set(url("../assets/pieces/studio/wQ-512.webp") 1x, url("../assets/pieces/studio/wQ-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wR { background-image: image-set(url("../assets/pieces/studio/wR-512.webp") 1x, url("../assets/pieces/studio/wR-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wB { background-image: image-set(url("../assets/pieces/studio/wB-512.webp") 1x, url("../assets/pieces/studio/wB-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wN { background-image: image-set(url("../assets/pieces/studio/wN-512.webp") 1x, url("../assets/pieces/studio/wN-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.wP { background-image: image-set(url("../assets/pieces/studio/wP-512.webp") 1x, url("../assets/pieces/studio/wP-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bK { background-image: image-set(url("../assets/pieces/studio/bK-512.webp") 1x, url("../assets/pieces/studio/bK-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bQ { background-image: image-set(url("../assets/pieces/studio/bQ-512.webp") 1x, url("../assets/pieces/studio/bQ-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bR { background-image: image-set(url("../assets/pieces/studio/bR-512.webp") 1x, url("../assets/pieces/studio/bR-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bB { background-image: image-set(url("../assets/pieces/studio/bB-512.webp") 1x, url("../assets/pieces/studio/bB-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bN { background-image: image-set(url("../assets/pieces/studio/bN-512.webp") 1x, url("../assets/pieces/studio/bN-1024.webp") 2x); }
+:root[data-pieces="studio"] .cb-piece-img.bP { background-image: image-set(url("../assets/pieces/studio/bP-512.webp") 1x, url("../assets/pieces/studio/bP-1024.webp") 2x); }
 
 /* ------------------------------------------------------------ board pages (#331) */
 /* Shared sizing for every page with a board on it. The rules are in docs/site/design.md

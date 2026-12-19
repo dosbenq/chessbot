@@ -12,10 +12,10 @@
 // Escape and puts focus back on the button that opened it.
 
 export const PIECE_SETS = [
-  // Our own set and the default (#349), rendered in 3D and shipped as pictures; its .svg
+  { id: 'cburnett', name: 'Cburnett', licence: 'GPL 2+', credit: 'Colin M.L. Burnett' },
+  // Our own set (#349), optional; Cburnett stays the default, rendered in 3D and shipped as pictures; its .svg
   // files are flat drawings of the same shapes, for thumbnails.
   { id: 'studio', name: 'Studio', licence: 'MIT', credit: 'the chessbot contributors', raster: true },
-  { id: 'cburnett', name: 'Cburnett', licence: 'GPL 2+', credit: 'Colin M.L. Burnett' },
   { id: 'chessnut', name: 'Chessnut', licence: 'Apache 2.0', credit: 'Alexis Luengas' },
   { id: 'merida', name: 'Merida', licence: 'GPL 2+', credit: 'Armando Hernandez Marroquin' },
   { id: 'fantasy', name: 'Fantasy', licence: 'MIT', credit: 'Maurizio Monge' },

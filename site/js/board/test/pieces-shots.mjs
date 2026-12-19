@@ -5,7 +5,8 @@
 // * compare-<width>-<theme>.png: the same position with Cburnett (left) and Studio (right) on the
 //   green board, at 390 and 1440 px wide, light and dark, device pixel ratio 2.
 // * boards-1440-light.png: Studio on the green, stone and tide boards.
-// * settings-1440-light.png: the settings panel with Studio first and chosen.
+// * settings-1440-light.png: the settings panel, Cburnett first (the default), Studio optional.
+// * cburnett-crisp.png comes from scripts/pieces/crisp_bench.mjs and crisp_metrics.py instead.
 // * crops.png: the white knight on c3, magnified so every device pixel shows, at device pixel
 //   ratios 1, 2 and 3: Cburnett as drawn before #349 (picture 0.92 of the square, a fraction of a
 //   pixel wide), Cburnett now (margin rounded to a whole pixel) and Studio.
