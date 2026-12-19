@@ -601,9 +601,9 @@
   .pstep-prog .pips { display: none; }
   .pstep-body { padding: 0 var(--space-1) var(--space-4) var(--space-4); }
 
-  /* The row keeps tick and text on one line; the link drops under the text. */
-  .sess { grid-template-columns: var(--target-min) minmax(0, 1fr); padding-right: var(--space-2); }
-  .sess-open { grid-column: 2; justify-self: start; margin-top: var(--space-2); }
+  /* Tick, text and the arrow button stay on one line, as on a laptop. */
+  .sess { padding-right: var(--space-1); }
+  .sess-top { flex-wrap: nowrap; align-items: flex-start; }
 
   .rs-base { padding: var(--space-4); }
   .rs-list > div { flex-direction: column; gap: var(--space-1); }
