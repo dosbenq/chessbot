@@ -93,6 +93,7 @@
   line-height: var(--leading-md);
   text-wrap: pretty;
 }
+.pz-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
 
 .pz-pick { display: grid; gap: var(--space-4); }
 .pz-pick-block { display: grid; gap: var(--space-2); justify-items: start; }
@@ -233,9 +234,9 @@
   padding: var(--space-2) 0;
   text-align: center;
   white-space: nowrap;
-  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   transition: opacity var(--dur-hover) var(--ease-standard);
 }
@@ -287,10 +288,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
 }
 
 .pz-free-line[hidden] { display: none; }
@@ -401,8 +402,8 @@
 
 .san,
 .pz .san {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   font-size: 0.9375em;
 }
@@ -552,16 +553,7 @@
    This page's header row, in the same values as the other pages (play.css), so
    the mark is sized here and does not depend on another stylesheet. */
 
-.top { border-bottom: var(--border-width) solid var(--divider); }
-.top-in {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  height: var(--space-16);
-  padding: 0 var(--space-10);
-}
+/* The header row (.top, .top-in) comes from nav.css alone: no page rule sets its width. */
 .brand {
   display: inline-flex;
   align-items: center;
@@ -584,7 +576,6 @@
   :root:not([data-theme]) .i-moon { display: none; }
 }
 @media (max-width: 880px) {
-  .top-in { padding: 0 var(--space-4); }
   .icon-btn { width: var(--target-min); height: var(--target-min); }
 }
 

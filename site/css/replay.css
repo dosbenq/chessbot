@@ -9,30 +9,7 @@
 
 /* ----------------------------------------------------------------- header */
 
-.rp-top { border-bottom: var(--border-width) solid var(--divider); }
-
-.rp-top-in {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  height: var(--space-16);
-  padding: 0 var(--space-10);
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.rp-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-right: auto;
-  color: var(--ink);
-  text-decoration: none;
-  border-radius: var(--radius-sm);
-}
-
-.rp-brand svg { width: var(--space-6); height: var(--space-6); flex: none; }
-.rp-brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+/* The header row (.top, .top-in) comes from nav.css alone: no page rule sets its width. */
 
 .rp-icon { width: var(--control-height); padding: 0; color: var(--ink-muted); }
 .rp-icon:hover { color: var(--ink); }
@@ -72,7 +49,6 @@
   font-size: var(--text-3xl);
   line-height: var(--leading-3xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
 }
 
 .rp-sample { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
@@ -310,7 +286,7 @@ kbd {
 
 @media (max-width: 900px) {
   .rp-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); --pic: 100%; --bar-col: 0px; }
-  .rp-top-in, .rp, .rp-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
+  .rp, .rp-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
   .rp { padding-top: var(--space-5); }
   .rp-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
   .rp-panel { padding: var(--space-4); min-height: 0; }
@@ -637,9 +613,9 @@ kbd {
   padding: var(--space-2) 0;
   text-align: center;
   white-space: nowrap;
-  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   transition: opacity var(--dur-hover) var(--ease-standard);
 }
@@ -669,9 +645,9 @@ kbd {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
 }
 .rp-ex-moves li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .rp-ex-n { color: var(--ink-subtle); margin-left: var(--space-1); }
@@ -702,8 +678,8 @@ kbd {
   height: var(--space-8);
   display: flex;
   align-items: center;
-  font: var(--weight-semibold) var(--text-sm) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font: var(--weight-semibold) var(--text-sm) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 .rp-eline-ev::before {
@@ -718,7 +694,7 @@ kbd {
   background: var(--bar-white);
 }
 .rp-eline-ev.is-black::before { background: var(--bar-black); }
-.rp-eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-family: var(--font-mono); font-size: var(--text-sm); }
+.rp-eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-family: var(--font-sans); font-size: var(--text-sm); }
 .rp-eline-mv {
   position: relative;
   height: var(--space-8);

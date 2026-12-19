@@ -23,8 +23,17 @@ $('#source-note').textContent = sourceNote(stored, { what: 'these moves', sample
 
 const lostN = data.lost.length;
 $('#lead').textContent = lostN
-  ? `${plural(lostN, 'game', 'games')} lost${sample ? ' in the sample' : ''}. Each cause below is a habit that showed up in your moves, ranked by the lost games it ended, with your own worst examples to look at and practise.`
+  ? `${plural(lostN, 'game', 'games')} lost${sample ? ' in the sample' : ''}. Here is why.`
+  : 'No game lost. These still cost you points.';
+$('#lead-more').textContent = lostN
+  ? 'Each cause below is a habit that showed up in your moves, ranked by the lost games it ended, with your own worst examples to look at and practise.'
   : 'None of your analysed games was lost, so there is no decisive mistake to rank. The causes below still show where your moves cost the most.';
+
+/** A small "?" that opens what the card leaves out (css/app.css, `.help`). */
+const help = (label, html) => `<details class="help"><summary aria-label="${esc(label)}" title="${esc(label)}">?</summary><div class="help-body">${html}</div></details>`;
+
+// Lucide chevron-left and chevron-right (ISC licence).
+const chevron = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
 // ---------------------------------------------------------------- boards
 
@@ -48,7 +57,7 @@ function stages(example) {
 
 function exampleHtml(theme, ex) {
   return `<p class="mg-reason" data-reason>${esc(ex.tag.reason)}</p>
-  <p class="mg-meta t-caption"><span>${esc(ex.label)}</span> · <span>move ${ex.record.move_number}</span> · <span class="t-mono">${esc(ex.record.san)}</span> cost ${pts(ex.record)} points of expected score${ex.decisive ? ' · <b>the decisive mistake</b>' : ''}</p>
+  <p class="mg-meta t-caption" title="${esc(ex.label)}: ${esc(ex.record.san)} cost ${pts(ex.record)} points of expected score"><span>Move ${ex.record.move_number}</span> <span class="tag tag--danger t-num">\u2212${pts(ex.record)} points</span>${ex.decisive ? ' <span class="tag">Decisive</span>' : ''}</p>
   <div class="mg-actions">
     <a class="btn btn--primary" href="${esc(ex.replay)}" data-replay>Find the safe move</a>
     <a class="btn" href="${esc(ex.play)}" data-play>Play it out</a>
@@ -58,9 +67,8 @@ function exampleHtml(theme, ex) {
 function themeHtml(t, i) {
   const info = THEMES[t.id];
   const max = Math.max(1, lostN);
-  const cost = t.lostGames
-    ? `<b class="t-num">${t.lostGames}</b> of ${plural(lostN, 'lost game', 'lost games')} ended on this`
-    : `No lost game ended on this`;
+  const stat = (n, label) => `<div class="mg-stat"><dt class="stat-label">${label}</dt><dd class="stat-num">${n}</dd></div>`;
+  const cost = `${t.lostGames ? `${t.lostGames} of ${plural(lostN, 'lost game', 'lost games')} ended on this` : 'No lost game ended on this'}; seen in ${plural(t.moves, 'move', 'moves')} of ${plural(t.games, 'game', 'games')}.`;
   return `<li class="mg-theme card" id="theme-${t.id}" tabindex="-1" aria-labelledby="h-${t.id}">
     <div class="mg-board-col">
       <div class="mg-board" data-board aria-label="Chess board for the example"></div>
@@ -71,17 +79,16 @@ function themeHtml(t, i) {
       </div>
     </div>
     <div class="mg-text">
-      <p class="t-overline mg-rank"><span class="t-num">${i + 1}</span> · ${esc(info.short)}</p>
-      <h3 class="mg-h3" id="h-${t.id}">${esc(info.name)}</h3>
-      <p class="mg-cost">${cost}; seen in ${plural(t.moves, 'move', 'moves')} of ${plural(t.games, 'game', 'games')}.</p>
+      <p class="t-overline mg-rank">Cause <span class="t-num">${i + 1}</span></p>
+      <div class="has-help mg-h3row"><h3 class="mg-h3" id="h-${t.id}">${esc(info.name)}</h3>${help(`What ${info.name.toLowerCase()} means`, `<p><b>${esc(info.short)}.</b> ${esc(info.what)}</p>`)}</div>
+      <dl class="mg-stats" aria-label="${esc(cost)}">${stat(t.lostGames, lostN ? 'lost games ended here' : 'lost games')}${stat(t.games, 'games')}${stat(t.moves, 'moves')}</dl>
       <div class="mg-bar" aria-hidden="true"><span style="width:${Math.round((t.lostGames / max) * 100)}%"></span></div>
-      <p class="mg-what">${esc(info.what)}</p>
       <p class="mg-habit"><b>One habit:</b> ${esc(info.habit)}</p>
       <div class="mg-example" aria-live="polite">${exampleHtml(t, t.examples[0])}</div>
       ${t.examples.length > 1 ? `<div class="mg-pager" role="group" aria-label="Examples of ${esc(info.name.toLowerCase())}">
-        <button type="button" class="btn btn--ghost" data-prev aria-label="Previous example">&larr;</button>
-        <span class="t-caption" data-count>Example 1 of ${t.examples.length}</span>
-        <button type="button" class="btn btn--ghost" data-next aria-label="Next example">&rarr;</button>
+        <button type="button" class="btn btn--icon" data-prev aria-label="Previous example" title="Previous example">${chevron('m15 18-6-6 6-6')}</button>
+        <span class="t-caption t-num" data-count aria-label="Example 1 of ${t.examples.length}">1 / ${t.examples.length}</span>
+        <button type="button" class="btn btn--icon" data-next aria-label="Next example" title="Next example">${chevron('m9 18 6-6-6-6')}</button>
       </div>` : ''}
     </div>
   </li>`;
@@ -111,7 +118,10 @@ function mountTheme(li, t) {
     board.setOrientation(side());
     li.querySelector('.mg-example').innerHTML = exampleHtml(t, t.examples[idx]);
     const count = li.querySelector('[data-count]');
-    if (count) count.textContent = `Example ${idx + 1} of ${t.examples.length}`;
+    if (count) {
+      count.textContent = `${idx + 1} / ${t.examples.length}`;
+      count.setAttribute('aria-label', `Example ${idx + 1} of ${t.examples.length}`);
+    }
     show(0, false);
   };
   li.querySelector('[data-prev]')?.addEventListener('click', () => pick(idx - 1));
@@ -158,6 +168,6 @@ $('#game-list').innerHTML = data.lost.map((g) => {
     <span class="mg-row-game">${esc(g.label)}${g.opponent ? ` <span class="t-caption">v ${esc(g.opponent)}</span>` : ''}</span>
     <span class="mg-row-main"><span class="t-mono">${r.move_number}${r.color === 'white' ? '.' : '...'} ${esc(r.san)}</span> <span class="t-caption">cost ${pts(r)} points${d.clear ? '' : ', the largest drop'}</span></span>
     <span class="mg-row-tags">${tags}</span>
-    <a class="btn btn--ghost mg-row-go" href="${esc(href)}">Find the safe move</a>
+    <a class="btn mg-row-go" href="${esc(href)}">Find the safe move</a>
   </li>`;
 }).join('');

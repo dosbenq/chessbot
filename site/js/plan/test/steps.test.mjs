@@ -30,7 +30,7 @@ test('a gap step says what to do and counts what it contains', () => {
   const [first] = planSteps(path(), new Set());
   assert.equal(first.id, 'hung_piece');
   assert.equal(first.title, 'Stop leaving pieces undefended');
-  assert.equal(first.contents, '2 positions to solve, then 1 set of puzzles, then 1 position to play out');
+  assert.equal(first.contents, '2 positions · 1 puzzle set · 1 game to play');
   assert.deepEqual(first.items.map((i) => i.kind), ['replay', 'replay', 'puzzles', 'play']);
   assert.equal(first.total, 4);
   assert.equal(first.done, 0);
@@ -38,8 +38,8 @@ test('a gap step says what to do and counts what it contains', () => {
 });
 
 test('contents are counted from the sessions, never padded', () => {
-  assert.equal(gapContents([{ kind: 'puzzles' }]), '1 set of puzzles');
-  assert.equal(gapContents([{ kind: 'replay' }, { kind: 'puzzles' }]), '1 position to solve, then 1 set of puzzles');
+  assert.equal(gapContents([{ kind: 'puzzles' }]), '1 puzzle set');
+  assert.equal(gapContents([{ kind: 'replay' }, { kind: 'puzzles' }]), '1 position · 1 puzzle set');
 });
 
 test('progress comes from the done set: todo, doing, done', () => {
@@ -65,7 +65,8 @@ test('course steps carry the summary lessons, and why they come in this order', 
   assert.match(total[0], /^\d+ of your 3 lost games turned in the /);
   const o = course.find((s) => s.id === 'openings');
   assert.equal(o.items.length, 3);
-  assert.match(o.contents, /^3 lessons\. Headline for openings$/);
+  assert.equal(o.contents, '3 lessons');
+  assert.equal(o.headline, 'Headline for openings');
   assert.equal(o.items[0].open, 'Open the line');
 });
 

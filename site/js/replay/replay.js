@@ -66,6 +66,7 @@ const replayable = () => GAMES.filter((g) => g.moments.length);
 // Other games to open. No counts: how many positions a game will ask about is only known once it is checked.
 const otherGames = (except = null) => replayable().filter((g) => g.id !== except);
 const gameList = (except = null) => `<ul class="rp-games" role="list">${otherGames(except).map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span></a></li>`).join('')}</ul>`;
+$('#sample-short').textContent = own ? 'From your games' : 'Sample games';
 const noteEl = $('#sample-note');
 noteEl.textContent = sourceNote(stored, {
   what: 'the games on this page',
@@ -371,7 +372,7 @@ function renderReplay() {
     <p class="t-overline rp-over">${n} critical ${n === 1 ? 'moment' : 'moments'} in this game</p>
     <h2 class="rp-h2">${first ? 'Replay your game' : esc(moveLabel(cursor))}</h2>
     <p class="rp-text">${first
-      ? 'The game plays through and stops where the move matters. Then it is your turn to find it.'
+      ? 'It plays through and stops where the move matters. Then you find it.'
       : `Next stop: move ${Math.floor(stop() / 2) + 1}, ${color === 'white' ? 'White' : 'Black'} to move. ${stop() - cursor} ${stop() - cursor === 1 ? 'move' : 'moves'} to go.`}</p>
     ${first ? '<div class="rp-actions"><button type="button" class="btn btn--primary btn--lg" data-act="start">Start the replay</button></div>' : ''}
     <p class="rp-keys t-caption">Keys: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> step.</p>`;

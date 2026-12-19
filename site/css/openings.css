@@ -40,7 +40,6 @@
   font-size: var(--text-3xl);
   line-height: var(--leading-3xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
 }
 
 .op-note { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
@@ -152,8 +151,13 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 .op-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
 .op-figure { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); display: grid; gap: 2px; align-content: start; }
 .op-figure dt { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
-.op-figure dd { margin: 0; font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold); }
-.op-figure small { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); font-weight: var(--weight-regular); }
+.op-figure dd { margin: 0; font-size: var(--text-2xl); line-height: var(--leading-2xl); font-weight: var(--weight-semibold); }
+.op-figure .op-bar { margin-top: var(--space-1); }
+
+/* A section title with its "?" beside it (css/app.css). */
+.op-h3row { column-gap: var(--space-2); }
+.op-move { color: var(--ink); }
+.op-move .tag { margin-left: var(--space-2); vertical-align: middle; }
 
 .op-sec { display: grid; gap: var(--space-2); }
 .op-text { max-width: var(--prose-max); color: var(--ink-muted); }
@@ -250,7 +254,7 @@ kbd {
   .op { padding-top: var(--space-5); }
   .op-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
   .op-panel { padding: var(--space-4); }
-  .op-figure dd { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .op-figure dd { font-size: var(--text-xl); line-height: var(--leading-xl); }
   .op-actions .btn { flex: 1 1 auto; }
 }
 
@@ -317,9 +321,9 @@ kbd {
   padding: var(--space-2) 0;
   text-align: center;
   white-space: nowrap;
-  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-mono);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--dur-hover) var(--ease-standard);

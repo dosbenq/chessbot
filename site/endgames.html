@@ -33,6 +33,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/shell.css">
@@ -73,7 +74,9 @@
   <section class="eg-intro" aria-labelledby="eg-title">
     <p class="t-overline kicker">Practice · <a class="eg-back" href="plan.html">your plan</a></p>
     <h1 id="eg-title" class="eg-title">Endgames</h1>
-    <p class="t-lead eg-lead">Five stages, in the order that pays off. Read the idea, then play each position out against the engine.</p>
+    <div class="eg-lead has-help"><p class="t-lead">Five stages, ordered by payoff.</p>
+      <details class="help"><summary aria-label="How the course works" title="How the course works">?</summary>
+        <p class="help-body">The stages come in the order that pays off. Read the idea, then play each position out against the engine.</p></details></div>
   </section>
 
   <nav class="eg-course" id="course" aria-label="The course">
@@ -90,8 +93,11 @@
     <div class="eg-panel card" id="panel">
       <div class="eg-tags" id="tags"></div>
       <h2 class="eg-lesson-title" id="lesson-title" tabindex="-1"></h2>
-      <p class="eg-idea" id="idea"></p>
-      <div class="eg-text" id="text"></div>
+      <div class="eg-idea-row">
+        <p class="eg-idea" id="idea"></p>
+        <details class="help" id="text-box"><summary aria-label="More about this idea" title="More about this idea">?</summary>
+          <div class="help-body eg-text" id="text"></div></details>
+      </div>
 
       <div class="eg-pos" id="positions" role="group" aria-label="Positions in this lesson"></div>
 
@@ -107,9 +113,9 @@
       </div>
 
       <div class="eg-actions" id="actions">
-        <button type="button" class="btn" id="btn-hint">Hint</button>
-        <button type="button" class="btn btn--ghost" id="btn-back">Take back</button>
-        <button type="button" class="btn btn--ghost" id="btn-restart">Start again</button>
+        <button type="button" class="btn" id="btn-hint" title="Show the engine's move"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>Hint</button>
+        <button type="button" class="btn btn--ghost" id="btn-back" title="Take back your last move"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>Take back</button>
+        <button type="button" class="btn btn--ghost" id="btn-restart" title="Start this position again"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Start again</button>
         <button type="button" class="btn btn--primary" id="btn-next" hidden>Next</button>
       </div>
       <p class="eg-saved t-caption" id="saved-note" hidden></p>

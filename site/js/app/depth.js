@@ -45,7 +45,7 @@ export function noteFor(status, msPerGame) {
   if (status === 'measuring') return 'Measuring how fast this device is\u2026';
   if (status === 'failed') return 'We couldn\u2019t time this device, so there are no estimates. Every depth still works.';
   const perGame = msPerGame >= 10000 ? `${Math.round(msPerGame / 1000)} s` : `${(msPerGame / 1000).toFixed(1)} s`;
-  return `Times come from a short test on this device: about ${perGame} a game. Your first report is ready after ${FIRST_REPORT_GAMES} games.`;
+  return `About ${perGame} a game on this device.`;
 }
 
 /**

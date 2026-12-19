@@ -124,7 +124,7 @@ test('screen-reader names and live messages', { skip }, async () => {
   const page = await open('?speed=20');
   assert.equal(await page.getByRole('textbox', { name: 'Your chess.com username' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Find my gaps' }).count(), 1);
-  assert.equal(await page.getByRole('group', { name: 'Your games from' }).count(), 1);
+  assert.equal(await page.getByRole('group', { name: 'Where your games are' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: /Use (dark|light) theme/ }).count(), 1);
   assert.equal(await page.getByRole('application', { name: /Example position/ }).count(), 1);
   await page.fill('#username', 'sample_player');
@@ -289,12 +289,12 @@ test('no page links to the removed How it was built page', { skip }, async () =>
 
 test('depth picker: three presets, device-measured estimates, remembered, keyboard operable', { skip }, async () => {
   const page = await open('?speed=40');
-  const group = page.getByRole('group', { name: 'How many games should we read?' });
+  const group = page.getByRole('group', { name: 'Games to read' });
   assert.equal(await group.getByRole('radio').count(), 3);
   await page.waitForFunction(() => document.getElementById('depth').dataset.status === 'ready');
   const times = await page.locator('[data-time]').allTextContents();
   assert.deepEqual(times, ['~25 s', '~1 min', '~3 min']);
-  assert.match(await page.textContent('#depth-note'), /short test on this device/);
+  assert.match(await page.textContent('#depth-note'), /a game on this device/);
   assert.equal(await group.getByRole('radio', { name: /Standard/ }).isChecked(), true);
   await page.focus('input[value="standard"]');
   await page.keyboard.press('ArrowRight');

@@ -30,6 +30,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/openings.css">
@@ -69,7 +70,8 @@
   <div class="op-head">
     <p class="t-overline op-kicker">Practice · Openings</p>
     <h1 class="op-title">Your openings</h1>
-    <p class="op-note" id="source-note">Reading your games.</p>
+    <div class="op-note has-help"><span id="source-short">Reading your games.</span>
+      <details class="help"><summary aria-label="Where these games come from" title="Where these games come from">?</summary><p class="help-body" id="source-note"></p></details></div>
     <div class="seg op-views" role="group" aria-label="View" id="views">
       <button type="button" data-view="repertoire" aria-pressed="true">Your repertoire</button>
       <button type="button" data-view="repair" aria-pressed="false">Repair<span class="op-count t-mono" id="repair-count" hidden></span></button>
@@ -79,7 +81,7 @@
   <div class="op-grid" id="repertoire-view">
     <section class="op-side" aria-labelledby="rep-title">
       <div class="op-side-head">
-        <h2 class="op-h2" id="rep-title">Your repertoire</h2>
+        <h2 class="sr-only" id="rep-title">Your repertoire</h2>
         <div class="seg" role="group" aria-label="Colour" id="colours">
           <button type="button" data-color="white" aria-pressed="true">White</button>
           <button type="button" data-color="black" aria-pressed="false">Black</button>

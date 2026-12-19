@@ -46,7 +46,7 @@ const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('ga
 
 test('a chess.com run: real import, live view of the real games, results saved, done leads on', { skip }, async () => {
   const page = await open();
-  assert.match(await page.textContent('#depth-note'), /Times come from a short test on this device/);
+  assert.match(await page.textContent('#depth-note'), /a game on this device/);
   await page.fill('#username', FIXTURE_USER);
   await page.check('#depth input[value="quick"]', { force: true });
   await page.press('#username', 'Enter');

@@ -28,6 +28,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
 <link rel="stylesheet" href="css/shell.css">
@@ -68,7 +69,9 @@
   <section class="ls-intro" id="intro" aria-labelledby="ls-title">
     <p class="t-overline kicker">Learn · <a class="ls-back" href="openings.html">your openings</a></p>
     <h1 id="ls-title" class="ls-title">Lessons</h1>
-    <p class="t-lead ls-lead">Your coach walks you through an opening one step at a time: what each move does, what Black or White usually answers, and what is good and bad about it. Some steps are yours to play.</p>
+    <div class="ls-lead has-help"><p class="t-lead">Openings, one move at a time, with your coach.</p>
+      <details class="help"><summary aria-label="How a lesson works" title="How a lesson works">?</summary>
+        <p class="help-body">Your coach walks you through an opening one step at a time: what each move does, what Black or White usually answers, and what is good and bad about it. Some steps are yours to play.</p></details></div>
   </section>
 
   <section class="ls-library" id="library" aria-label="All lessons">
@@ -108,7 +111,7 @@
       <p class="sr-only" id="announce" role="status" aria-live="polite" aria-atomic="true"></p>
 
       <p class="ls-keys t-caption"><kbd>←</kbd> <kbd>→</kbd> to go back and forward<span id="keys-ask"></span></p>
-      <p class="ls-games"><a class="ls-link" id="link-games" href="openings.html">Your games in this opening</a></p>
+      <p class="ls-games"><a class="btn" id="link-games" href="openings.html" title="Your games in this opening">Your games in this opening<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a></p>
       <p class="ls-saved t-caption" id="saved-note" hidden></p>
     </div>
   </section>

@@ -44,6 +44,7 @@
   line-height: var(--leading-md);
   text-wrap: pretty;
 }
+.ls-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
 
 /* In a lesson the page title steps back: the lesson's own title is the heading the eye reads. */
 .ls[data-view="lesson"] .ls-intro {
@@ -76,11 +77,33 @@
 
 .ls-card {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: var(--space-3);
-  padding: var(--space-6);
+  grid-template-columns: calc(var(--space-16) * 2) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  column-gap: var(--space-5);
+  row-gap: var(--space-4);
+  padding: var(--space-5);
   min-width: 0;
 }
+
+.ls-card-head { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+
+/* The opening on a small board (js/review/miniboard.js markup). */
+.ls-thumb { grid-row: 1; width: calc(var(--space-16) * 2); }
+.ls-thumb .mb {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 var(--border-width) var(--border);
+}
+.ls-thumb .mb-sq { position: relative; display: block; }
+.ls-thumb .mb-sq.is-light { background: var(--board-light); }
+.ls-thumb .mb-sq.is-dark { background: var(--board-dark); }
+.ls-thumb .mb-sq.is-last::before { content: ""; position: absolute; inset: 0; background: var(--hl-last-move); }
+.ls-thumb .mb-sq img { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .ls-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--space-6); }
 
@@ -126,9 +149,8 @@
   font-weight: var(--weight-semibold);
 }
 
-.ls-card-text { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-sm); text-wrap: pretty; }
-
 .ls-card-foot {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -137,19 +159,9 @@
   border-top: var(--border-width) solid var(--divider);
 }
 
-.ls-meta { flex: 1 1 auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+.ls-meta { flex: 1 1 auto; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 
-.ls-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-min);
-  color: var(--accent-ink);
-  font-size: var(--text-sm);
-  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-  text-underline-offset: var(--space-1);
-}
-
-.ls-link:hover { text-decoration-color: currentColor; }
+.ls-card-games { gap: var(--space-2); }
 
 /* ------------------------------------------------------------------ the lesson */
 
@@ -209,7 +221,7 @@
 
 .ls-talk {
   display: grid;
-  grid-template-columns: var(--space-24) minmax(0, 1fr);
+  grid-template-columns: calc(var(--space-16) * 2) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
 }
@@ -353,7 +365,6 @@
 
 .ls-keys { color: var(--ink-subtle); text-wrap: pretty; }
 .ls-games { margin-top: calc(var(--space-2) * -1); }
-.ls-games .ls-link { min-height: var(--target-min); }
 .ls-saved { color: var(--ink-subtle); text-wrap: pretty; }
 
 /* ------------------------------------------------------------------ larger screens */
@@ -386,6 +397,9 @@
 @media (max-width: 640px) {
   .ls-cards { grid-template-columns: minmax(0, 1fr); }
   .ls-card { padding: var(--space-5); }
+  /* The steps and minutes take their own line, so both buttons share the one under it. */
+  .ls-meta { flex-basis: 100%; }
+  .ls-card-foot .btn { flex: 1 1 0; }
 }
 
 @media (max-width: 520px) {

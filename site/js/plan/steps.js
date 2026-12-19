@@ -20,10 +20,10 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function gapContents(sessions) {
   const n = (kind) => sessions.filter((s) => s.kind === kind).length;
   const parts = [];
-  if (n('replay')) parts.push(`${plural(n('replay'), 'position', 'positions')} to solve`);
-  if (n('puzzles')) parts.push(`${plural(n('puzzles'), 'set', 'sets')} of puzzles`);
-  if (n('play')) parts.push(`${plural(n('play'), 'position', 'positions')} to play out`);
-  return parts.join(', then ');
+  if (n('replay')) parts.push(plural(n('replay'), 'position', 'positions'));
+  if (n('puzzles')) parts.push(plural(n('puzzles'), 'puzzle set', 'puzzle sets'));
+  if (n('play')) parts.push(plural(n('play'), 'game to play', 'games to play'));
+  return parts.join(' · ');
 }
 
 /** The exercise's own title: what to do on the board, with the side to move and the move number for a position. */
@@ -89,10 +89,12 @@ function courseStep(stage, doneSet) {
   let contents;
   if (stage.state === 'soon') contents = 'Coming soon';
   else if (stage.id === 'progress') contents = 'Analyse your newest games, then compare them with this report';
-  else contents = `${plural(items.length, 'lesson', 'lessons')}${stage.headline ? `. ${stage.headline.replace(/\.$/, '')}` : ''}`;
+  else contents = plural(items.length, 'lesson', 'lessons');
+  // What the course found in the player's games: said under "Why this step", not in the summary.
+  const headline = stage.state === 'soon' || !stage.headline ? '' : stage.headline.replace(/\.$/, '');
   const o = stage.order;
   const because = o && o.games > 0 ? `${o.games} of your ${plural(o.of, 'lost game', 'lost games')} turned in the ${stage.title.toLowerCase()}` : '';
-  return { id: stage.id, kind: stage.id === 'progress' ? 'check' : 'course', title: COURSE_ACTIONS[stage.id], contents, because, focus: '', items, soon: stage.state === 'soon' };
+  return { id: stage.id, kind: stage.id === 'progress' ? 'check' : 'course', title: COURSE_ACTIONS[stage.id], contents, headline, because, focus: '', items, soon: stage.state === 'soon' };
 }
 
 /**

@@ -29,12 +29,10 @@
   font-size: var(--text-5xl);
   line-height: var(--leading-5xl);
   letter-spacing: var(--tracking-display);
-  font-stretch: 88%;
   text-wrap: balance;
   margin-top: var(--space-2);
 }
 .mg-lead { margin-top: var(--space-6); max-width: calc(var(--space-16) * 9); text-wrap: pretty; }
-.mg-note { margin-top: var(--space-4); max-width: var(--prose-max); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
 
 .mg-h2 { font-size: var(--text-2xl); line-height: var(--leading-2xl); margin-top: var(--space-12); margin-bottom: var(--space-6); }
 .mg-h3 { font-size: var(--text-xl); line-height: var(--leading-xl); margin-top: var(--space-1); }
@@ -62,20 +60,9 @@
   .mg-theme:first-child { --pic: min(var(--board-fit), var(--board-max), calc(100% - var(--stage-gap) - var(--panel-min)), var(--first-fit, 100vw)); }
 }
 
-/* On a laptop the heading sits beside its lead, so the first cause starts higher up. */
+/* On a laptop the lead sits close under the heading, on the left like the other pages. */
 @media (min-width: 1100px) {
-  .mg-head {
-    display: grid;
-    grid-template-columns: auto minmax(0, calc(var(--space-16) * 10));
-    grid-template-areas: "kicker kicker" "title lead" "title note";
-    column-gap: var(--space-16);
-    justify-content: space-between;
-    align-items: end;
-  }
-  .mg-kicker { grid-area: kicker; }
-  .mg-title { grid-area: title; align-self: start; }
-  .mg-lead { grid-area: lead; margin-top: var(--space-2); }
-  .mg-note { grid-area: note; }
+  .mg-lead { margin-top: var(--space-2); }
 }
 
 @media (min-width: 861px) and (max-height: 1100px) {
@@ -90,8 +77,10 @@
 
 .mg-text { min-width: 0; display: grid; gap: var(--space-3); align-content: start; }
 .mg-rank { color: var(--ink-muted); }
-.mg-cost { color: var(--ink); }
-.mg-what, .mg-habit { color: var(--ink-muted); max-width: var(--prose-max); text-wrap: pretty; }
+.mg-h3row { column-gap: var(--space-3); }
+.mg-stats { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.mg-stat { display: flex; flex-direction: column-reverse; }
+.mg-habit { color: var(--ink-muted); max-width: var(--prose-max); text-wrap: pretty; }
 .mg-habit b { color: var(--ink); font-weight: var(--weight-semibold); }
 
 .mg-bar { height: var(--space-1); border-radius: var(--radius-pill); background: var(--surface-sunken); overflow: hidden; max-width: calc(var(--space-16) * 5); }
@@ -105,11 +94,10 @@
   border-top: var(--border-width) solid var(--divider);
 }
 .mg-reason { max-width: var(--prose-max); text-wrap: pretty; }
-.mg-meta { color: var(--ink-muted); }
-.mg-meta b { color: var(--ink); font-weight: var(--weight-semibold); }
+.mg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--ink-muted); }
 .mg-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mg-pager { display: flex; align-items: center; gap: var(--space-2); }
-.mg-pager .t-caption { min-width: calc(var(--space-16) * 2); text-align: center; color: var(--ink-muted); }
+.mg-pager .t-caption { min-width: var(--space-12); text-align: center; color: var(--ink-muted); }
 
 .mg-empty { padding: var(--space-6); color: var(--ink-muted); }
 
@@ -150,6 +138,6 @@
 /* Beside a large board the words speak up a size, so the card reads as one piece. */
 @media (min-width: 1440px) and (min-height: 860px) {
   .mg-h3 { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
-  .mg-cost, .mg-what, .mg-habit, .mg-reason { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  .mg-habit, .mg-reason { font-size: var(--text-lg); line-height: var(--leading-lg); }
   .mg-text { gap: var(--space-4); }
 }

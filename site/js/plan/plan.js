@@ -110,7 +110,7 @@ function saveRoute() {
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** One exercise inside a step: a tick, what it is, what it asks, and a link that opens it. */
-function row(item, { fid = item.id } = {}) {
+function row(item, { fid = item.id, focus = '' } = {}) {
   const li = el('li', 'sess');
   li.dataset.id = item.id;
   li.classList.toggle('is-done', item.done);
@@ -130,17 +130,43 @@ function row(item, { fid = item.id } = {}) {
   const top = el('p', 'sess-top');
   const kind = el('span', `kind kind--${item.kind}`);
   kind.innerHTML = icon(item.kind);
-  top.append(kind, el('span', 'sess-title', item.title));
+  // The button says "Find the move", so the row names only the side and the move.
+  top.append(kind, el('span', 'sess-title', item.title.replace(/^Find the best move for /, '')));
   text.append(top);
-  if (item.detail) text.append(el('p', 'sess-detail', cap(item.detail)));
-  text.append(el('p', 'sess-meta', `About ${item.minutes} min`));
+  // "Move 15, white to move." only repeats the title; a goal after it ("keep the balance") is kept.
+  const detail = (item.detail || '').replace(/^Move \d+, (white|black) to move(\.$|:\s*)/i, '');
+  // The step's focus is already said once, on the "Today" card: a row does not repeat it.
+  if (detail && detail !== focus) text.append(el('p', 'sess-detail', cap(detail)));
 
-  const open = el('a', 'btn btn--ghost sess-open');
+  // An icon button: the row already says what the exercise is; the tooltip says what opens.
+  const open = el('a', 'btn btn--icon sess-open');
   open.href = item.href;
-  open.innerHTML = `<span>${item.open}</span>${ARROW}`;
+  open.innerHTML = ARROW;
   open.setAttribute('aria-label', `${item.open}: ${item.title}`);
+  open.title = item.open;
   li.append(label, text, open);
   return li;
+}
+
+/**
+ * What a step holds. A gap step shows it as the exercise icons with a count each (the same icons
+ * as its rows), with the words for screen readers; a course step says it in a few words.
+ */
+function contentsLine(st) {
+  const line = el('span', 'pstep-contents', cap(st.contents));
+  if (st.kind !== 'gap') return line;
+  line.replaceChildren(el('span', 'sr-only', cap(st.contents)));
+  const kinds = [...new Set(st.items.map((x) => x.kind))];
+  for (const k of kinds) {
+    const chip = el('span', 'pstep-chip');
+    chip.setAttribute('aria-hidden', 'true');
+    chip.title = st.contents;
+    const ic = el('span', `kind kind--${k}`);
+    ic.innerHTML = icon(k);
+    chip.append(ic, el('span', 't-num', String(st.items.filter((x) => x.kind === k).length)));
+    line.append(chip);
+  }
+  return line;
 }
 
 function stepItem(st, current) {
@@ -161,7 +187,7 @@ function stepItem(st, current) {
   const text = el('span', 'pstep-text');
   const title = el('span', 'pstep-title', st.title);
   text.append(title);
-  if (st.contents) text.append(el('span', 'pstep-contents', cap(st.contents) + (/[.!?]$/.test(st.contents) ? '' : '.')));
+  if (st.contents) text.append(contentsLine(st));
   sum.append(num, text);
   if (st.state !== 'soon') {
     const prog = el('span', 'pstep-prog');
@@ -169,20 +195,37 @@ function stepItem(st, current) {
     pips.setAttribute('aria-hidden', 'true');
     // Past eight exercises the dashes would crowd the summary: the count alone says it.
     if (st.items.length <= MAX_PIPS) pips.append(...st.items.map((x) => el('i', x.done ? 'on' : '')));
-    prog.append(pips, el('span', 'pstep-count t-num', `${st.done} of ${st.total}`));
+    // With the dashes showing, the count is for screen readers; past eight it is shown instead.
+    const count = el('span', `pstep-count t-num${st.items.length <= MAX_PIPS ? ' sr-only' : ''}`, `${st.done} of ${st.total}`);
+    prog.append(pips, count);
     sum.append(prog);
   }
   det.append(sum);
 
   const body = el('div', 'pstep-body');
-  if (st.because) body.append(el('p', 'pstep-because', cap(st.because) + '.'));
+  // Why this step is here: behind the "?", so the open step shows its exercises first.
+  const why = [];
+  if (st.headline) why.push(cap(st.headline) + '.');
+  if (st.because) why.push(cap(st.because) + '.');
   if (st.kind === 'gap') {
     const g = path.stages[0].gaps.find((x) => x.type === st.id);
-    body.append(el('p', 'pstep-because', `${UNITS[GAPS[g.type].unit].yours(g.games, g.measured)}.`));
+    why.push(`${UNITS[GAPS[g.type].unit].yours(g.games, g.measured)}.`);
+  }
+  if (why.length) {
+    const line = el('div', 'pstep-why has-help');
+    const d = el('details', 'help');
+    const q = el('summary', '', '?');
+    q.setAttribute('aria-label', `Why this step: ${st.title}`);
+    q.title = 'Why this step';
+    const box = el('div', 'help-body');
+    box.append(...why.map((t) => el('p', 'pstep-because', t)));
+    d.append(q, box);
+    line.append(el('span', 'pstep-why-label', 'Why'), d);
+    body.append(line);
   }
   const ol = el('ol', 'sess-list');
   ol.setAttribute('role', 'list');
-  ol.append(...st.items.map((x) => row(x)));
+  ol.append(...st.items.map((x) => row(x, { focus: st.focus })));
   body.append(ol);
   if (st.state !== 'soon') det.append(body);
   li.append(det);
@@ -209,7 +252,7 @@ function nextCard(next) {
     body.append(actions);
     return;
   }
-  const { step, item } = next;
+  const { item } = next;
   if (next.fen) {
     const frame = el('div', 'next-board');
     const b = el('div');
@@ -227,7 +270,7 @@ function nextCard(next) {
   h.id = 'next-title';
   text.append(h);
   text.append(el('p', 'next-why', next.why));
-  text.append(el('p', 'next-meta', `Step ${step.n} of ${steps.length}: ${step.title} · about ${item.minutes} min`));
+  text.append(el('p', 'next-meta t-num', `${item.minutes} min`)); // the step is the one open on the right
   const actions = el('div', 'next-actions');
   const go = el('a', 'btn btn--primary btn--lg');
   go.href = item.href;
@@ -248,14 +291,13 @@ function refresh() {
   const next = nextExercise(steps);
 
   $('#progress-done').textContent = String(doneN);
-  $('#progress-of').textContent = `of ${total} exercises done`;
+  $('#progress-of').textContent = `of ${total} done`;
   $('#progress-fill').style.transform = `scaleX(${total ? doneN / total : 0})`;
   $('#progress').dataset.complete = String(total > 0 && doneN === total);
 
   const { perWeek, minutes } = store.pace;
   $('#pace-now').textContent = `Now ${perWeek} sessions a week, ${minutes} minutes each.`;
   $('#pace-sum').textContent = `${plural(path.sessions.length, 'session', 'sessions')} over about ${plural(path.weeks.length, 'week', 'weeks')}.`;
-  $('#path-sub').textContent = 'Do these in order. Open a step to see what is in it.';
 
   $('#step-list').replaceChildren(...steps.map((s) => stepItem(s, !!next && next.step.id === s.id)));
   nextCard(next);

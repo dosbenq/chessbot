@@ -141,7 +141,6 @@
 
 .p-main { margin-top: var(--space-12); }
 .p-mainhead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
-.p-sub { margin-top: var(--space-2); color: var(--ink-muted); max-width: var(--prose-max); }
 
 .p-progress { display: flex; align-items: center; gap: var(--space-3); min-width: calc(var(--space-16) * 4); }
 
@@ -264,7 +263,8 @@
   border-radius: 50%;
   background: var(--surface-sunken);
   box-shadow: 0 0 0 var(--space-1) var(--surface);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   color: var(--ink-muted);
@@ -277,7 +277,12 @@
 .pstep-text { display: grid; flex: 1; min-width: 0; gap: var(--space-1); padding-top: var(--space-1); }
 .pstep-title { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); text-wrap: balance; }
 .pstep.is-current .pstep-title { font-size: var(--text-xl); line-height: var(--leading-xl); }
-.pstep-contents { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); text-wrap: pretty; }
+.pstep-contents { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); text-wrap: pretty; }
+
+/* A gap step's contents: each exercise's icon with how many there are. */
+.pstep-chip { display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.pstep-chip .kind { width: var(--space-5); height: var(--space-5); }
+.pstep-chip .kind svg { width: var(--space-3); height: var(--space-3); }
 .pstep--done .pstep-title, .pstep--soon .pstep-title { color: var(--ink-muted); }
 .pstep--soon .pstep-contents { color: var(--ink-subtle); }
 
@@ -344,15 +349,18 @@
 }
 
 .sess-meta {
-  margin-top: var(--space-1);
   color: var(--ink-subtle);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
 
-.sess-open { align-self: center; color: var(--ink-muted); }
+/* A secondary button: the one primary on this page is the "Today" card's. */
+.sess-open { align-self: center; text-decoration: none; }
 .sess-open svg { width: var(--space-4); height: var(--space-4); }
-.sess-open:hover { color: var(--ink); }
+
+/* An open step lists its exercises, so the one-line summary of them is only shown when closed. */
+.pstep-box[open] .pstep-contents { display: none; }
+.pstep-why { margin-bottom: var(--space-1); color: var(--ink-subtle); font-size: var(--text-sm); line-height: var(--leading-sm); }
 
 .sess.is-done .sess-title { color: var(--ink-muted); }
 .sess.is-done .sess-detail, .sess.is-done .sess-meta { color: var(--ink-subtle); }
@@ -430,7 +438,8 @@
   place-items: center;
   border-radius: 50%;
   background: var(--surface-sunken);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
   color: var(--ink-muted);
@@ -592,9 +601,9 @@
   .pstep-prog .pips { display: none; }
   .pstep-body { padding: 0 var(--space-1) var(--space-4) var(--space-4); }
 
-  /* The row keeps tick and text on one line; the link drops under the text. */
-  .sess { grid-template-columns: var(--target-min) minmax(0, 1fr); padding-right: var(--space-2); }
-  .sess-open { grid-column: 2; justify-self: start; margin: 0 0 0 calc(var(--space-3) * -1); }
+  /* Tick, text and the arrow button stay on one line, as on a laptop. */
+  .sess { padding-right: var(--space-1); }
+  .sess-top { flex-wrap: nowrap; align-items: flex-start; }
 
   .rs-base { padding: var(--space-4); }
   .rs-list > div { flex-direction: column; gap: var(--space-1); }

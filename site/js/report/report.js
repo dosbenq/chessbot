@@ -71,6 +71,18 @@ function bandBlock(player) {
 
 let galleryCount = 0;
 
+/** A small "?" that opens the explanation the page leaves out (css/app.css, `.help`). */
+function helpToggle(label, paragraphs) {
+  const d = el('details', 'help');
+  const sum = el('summary', '', '?');
+  sum.setAttribute('aria-label', label);
+  sum.title = label;
+  const body = el('div', 'help-body');
+  for (const t of paragraphs) body.appendChild(el('p', '', t));
+  d.append(sum, body);
+  return d;
+}
+
 function gapItem(row, rank) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
@@ -86,23 +98,32 @@ function gapItem(row, rank) {
   body.setAttribute('aria-labelledby', headId);
   const text = el('div', 'gap-text');
   text.appendChild(el('span', 't-overline gap-kicker', `Gap ${rank} · ${g.short}`));
-  const h = el('h3', 'gap-name', g.name);
+  // The page's headline already names the first gap: its own title is kept for screen readers only.
+  const h = el('h3', `gap-name${rank === 1 ? ' sr-only' : ''}`, g.name);
   h.id = headId;
   text.appendChild(h);
 
-  // How often, and how costly: the player's own numbers.
-  const often = el('p', 'gap-often');
-  often.append(`${unit.yours(row.games, row.measured)}, about `, el('b', 't-num', String(row.you)), ' in every 100.');
-  text.appendChild(often);
-  text.appendChild(el('p', 'gap-cost', `On average it cost you ${Math.round(row.cost * 100)}% of your chance to score.`));
-  text.appendChild(el('p', 'gap-means', g.means));
+  // How often, and how costly: the player's own numbers, as two figures.
+  const stats = el('dl', 'gap-stats');
+  const stat = (num, label) => {
+    const d = el('div', 'gap-stat');
+    d.append(el('dt', 'stat-label', label), el('dd', 'stat-num', num));
+    return d;
+  };
+  stats.append(stat(`${row.you}%`, unit.tile), stat(`${Math.round(row.cost * 100)}%`, 'expected score lost'));
+  stats.setAttribute('aria-label', `${unit.yours(row.games, row.measured)}, about ${row.you} in every 100. On average it cost you ${Math.round(row.cost * 100)}% of your chance to score.`);
+  text.appendChild(stats);
 
-  if (row.measured < EARLY_GAMES) {
-    const early = el('p', 'early');
-    early.append(el('b', '', 'Early signal'),
-      `Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`);
-    text.appendChild(early);
-  }
+  // Why it matters and, on few games, how firm the figure is: behind the "?".
+  const early = row.measured < EARLY_GAMES;
+  const why = el('div', 'gap-why has-help');
+  why.appendChild(early ? el('span', 'tag tag--warning', 'Early signal') : el('span', 'gap-why-label', 'Why it matters'));
+  why.appendChild(helpToggle(early ? 'About this figure' : 'Why it matters', [
+    `${unit.yours(row.games, row.measured)}.`,
+    g.means,
+    ...(early ? [`Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`] : []),
+  ]));
+  text.appendChild(why);
   body.appendChild(text);
 
   // The clearest example: the position where this gap cost the most, always in view.

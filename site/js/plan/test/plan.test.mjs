@@ -63,11 +63,11 @@ test('the plan lists ordered steps with contents and progress; missing courses a
   assert.deepEqual(await page.locator('.pstep-title').allInnerTexts(), [
     'Stop leaving pieces undefended', 'Spot the forks, pins and short mates', 'Convert the positions you are winning',
     'Learn the openings that cost you points', 'Work on what loses you middlegames', 'Practise the endgames', 'Check your progress']);
-  assert.match(await page.locator('#hung_piece .pstep-contents').innerText(), /^2 positions to solve, then 1 set of puzzles, then 1 position to play out\./);
+  assert.match(await page.locator('#hung_piece .pstep-contents .sr-only').textContent(), /^2 positions · 1 puzzle set · 1 game to play$/);
   assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '0 of 4');
   assert.equal(await page.locator('.pstep--soon').count(), 2);
-  assert.equal(await page.locator('#hung_piece details').evaluate((d) => d.open), true, 'the current step is open');
-  assert.equal(await page.locator('#missed_tactic details').evaluate((d) => d.open), false);
+  assert.equal(await page.locator('#hung_piece > details').evaluate((d) => d.open), true, 'the current step is open');
+  assert.equal(await page.locator('#missed_tactic > details').evaluate((d) => d.open), false);
   await ctx.close();
 });
 
@@ -243,7 +243,7 @@ test('plan.html#<gap> opens that step and scrolls to it', { skip }, async () => 
   await page.goto(URL_().replace('plan.html', 'plan.html#missed_tactic'));
   await page.waitForSelector('.pstep');
   await page.waitForFunction(() => document.querySelector('#missed_tactic.is-target'));
-  assert.equal(await page.locator('#missed_tactic details').evaluate((d) => d.open), true);
+  assert.equal(await page.locator('#missed_tactic > details').evaluate((d) => d.open), true);
   await ctx.close();
 });
 

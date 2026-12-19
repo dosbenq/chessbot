@@ -74,18 +74,20 @@ export const GAPS = {
 
 /**
  * How a figure is counted, by unit. ``theirs`` ends the band's half of the
- * sentence, ``yours`` says what the player's count was taken from, ``axis``
- * names the scale.
+ * sentence, ``yours`` says what the player's count was taken from, ``tile``
+ * labels the player's figure in a stat tile, ``axis`` names the scale.
  */
 export const UNITS = {
   games: {
     theirs: 'of 100 games',
     yours: (n, total) => `Showed up in ${n} of your ${total} games`,
+    tile: 'of your games',
     axis: 'games in 100',
   },
   wins: {
     theirs: 'of 100 games in which they were winning',
     yours: (n, total) => `Showed up in ${n} of the ${total} games in which you were winning`,
+    tile: 'of your winning games',
     axis: 'won positions in 100',
   },
 };

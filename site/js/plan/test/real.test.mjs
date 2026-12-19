@@ -30,7 +30,7 @@ async function open(text, path) {
 test('plan: built from the stored report, says whose games, links to stored games', { skip }, async () => {
   const { page, errors, ctx } = await open(storedText(), 'plan.html');
   await page.waitForSelector('.sess');
-  assert.match(await page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
+  assert.match(await page.locator('#sample-note').textContent(), /^From your games, hana_chess/);
   assert.equal(await page.locator('[data-out=user]').first().textContent(), 'hana_chess');
   assert.equal(await page.locator('.pstep--todo[id]').filter({ has: page.locator('.pstep-count') }).count() >= 3, true);
   const compares = await page.locator('.pstep-because', { hasText: 'Showed up' }).allTextContents();
@@ -49,7 +49,7 @@ test('plan: missing and corrupt results fall back to the sample with a note', { 
   for (const [text, want] of [[null, /^Sample plan.*Analyse your games on the start page/], ['{broken', /could not be read/]]) {
     const { page, errors, ctx } = await open(text, 'plan.html');
     await page.waitForSelector('.sess');
-    assert.match(await page.locator('#sample-note').innerText(), want);
+    assert.match(await page.locator('#sample-note').textContent(), want);
     assert.equal(await page.locator('[data-out=user]').first().textContent(), 'sample_player');
     assert.equal(await page.locator('#hung_piece .sess, #missed_tactic .sess, #threw_away_win .sess').count(), 12);
     assert.deepEqual(errors, []);
@@ -75,7 +75,7 @@ test('plan: #<gap> scrolls to that step and marks it, also when the hash changes
 test('replay: a stored game by index, stopped at its flagged moment', { skip }, async () => {
   const { page, errors, ctx } = await open(storedText(), 'replay.html?gap=hung_piece&game=2&ply=22');
   await page.waitForSelector('#panel h2');
-  assert.match(await page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
+  assert.match(await page.locator('#sample-note').textContent(), /^From your games, hana_chess/);
   assert.match(await page.locator('#kicker').textContent(), /Game 3 .* hana_chess v opp_okafor/);
   await page.waitForFunction(() => !/Checking the positions/.test(document.querySelector('#panel h2').textContent), null, { timeout: 60000 });
   assert.match(await page.locator('#panel h2').innerText(), /Find the move/);
@@ -96,7 +96,7 @@ test('replay: an unknown stored game is a polite message, not a sample game', { 
 test('replay: with nothing stored the sample games are used, with their note', { skip }, async () => {
   const { page, ctx } = await open(null, 'replay.html?game=sample-1');
   await page.waitForSelector('#panel h2');
-  assert.match(await page.locator('#sample-note').innerText(), /^Sample games.*Analyse your games on the start page/);
+  assert.match(await page.locator('#sample-note').textContent(), /^Sample games.*Analyse your games on the start page/);
   assert.match(await page.locator('#kicker').textContent(), /sample_player v opp_ivanov/);
   await ctx.close();
 });
@@ -104,7 +104,7 @@ test('replay: with nothing stored the sample games are used, with their note', {
 test('puzzles: "From your games" uses the stored positions; corrupt falls back to the sample', { skip }, async () => {
   const real = await open(storedText(), 'puzzles.html?gap=missed_tactic&source=own');
   await real.page.waitForSelector('.pz-count');
-  assert.match(await real.page.locator('#sample-note').innerText(), /^From your games, hana_chess/);
+  assert.match(await real.page.locator('#sample-note').textContent(), /^From your games, hana_chess/);
   assert.equal(await real.page.locator('.pz-count').innerText(), '1 of 2');
   assert.match(await real.page.locator('#tags').innerText(), /From your games/);
   assert.match(await real.page.locator('#tags').innerText(), /Game [1-4] · move \d+/);
@@ -115,7 +115,7 @@ test('puzzles: "From your games" uses the stored positions; corrupt falls back t
 
   const bad = await open('{broken', 'puzzles.html?gap=hung_piece&source=own');
   await bad.page.waitForSelector('.pz-count');
-  assert.match(await bad.page.locator('#sample-note').innerText(), /could not be read/);
+  assert.match(await bad.page.locator('#sample-note').textContent(), /could not be read/);
   assert.deepEqual(bad.errors, []);
   await bad.ctx.close();
 });

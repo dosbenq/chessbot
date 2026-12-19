@@ -36,6 +36,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/live.css">
@@ -76,14 +77,13 @@
 
     <!-- Home: the promise and the one field. -->
     <section class="view" id="view-home" aria-labelledby="home-title">
-      <p class="t-overline kicker">Free · no account · runs in your browser</p>
+      <p class="t-overline kicker">Free · no account · in your browser</p>
       <h1 id="home-title" class="headline">Find the gaps between you and the next rating band.</h1>
-      <p class="t-lead lead">We read your recent games, check every move on this device, and show you the two or three habits that cost you the most points.</p>
+      <p class="t-lead lead">The habits that cost you the most, from your own games.</p>
 
       <form class="entry" id="entry" novalidate>
         <div class="entry-site">
-          <span class="entry-label" id="site-label">Your games from</span>
-          <div class="seg" role="group" aria-labelledby="site-label" id="site-switch">
+          <div class="seg" role="group" aria-label="Where your games are" id="site-switch">
             <button type="button" data-site="chesscom" aria-pressed="true">chess.com</button>
             <button type="button" data-site="lichess" aria-pressed="false">Lichess</button>
             <button type="button" data-site="pgn" aria-pressed="false">PGN file</button>
@@ -123,7 +123,7 @@
           <button type="button" class="link-btn" id="use-other" hidden>Use a different account</button>
         </div>
         <fieldset class="depth" id="depth" data-status="measuring">
-          <legend class="entry-label">How many games should we read?</legend>
+          <legend class="entry-label">Games to read</legend>
           <div class="depth-options">
             <label class="depth-opt">
               <input class="depth-radio" type="radio" name="depth" value="quick">
@@ -153,7 +153,8 @@
           <p class="depth-note" id="depth-note" aria-live="polite"></p>
         </fieldset>
       </form>
-      <p class="t-small t-subtle" style="margin-top: var(--space-5)">Already analysed your games? <a href="review.html">Review a game</a> move by move.</p>
+      <p class="home-more"><a class="btn" href="review.html" title="Go through one of your analysed games move by move">
+        Review a game<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a></p>
     </section>
 
     <!-- Progress: looking up, downloading, analysing. -->
@@ -231,7 +232,7 @@
       <p class="t-lead lead" id="outcome-lead"></p>
       <ol class="result-list" id="result-list" role="list" hidden></ol>
       <p class="t-small t-subtle result-meta" id="result-meta" hidden></p>
-      <pre class="outcome-code t-mono" id="outcome-code" hidden></pre>
+      <pre class="outcome-code t-mono t-code" id="outcome-code" hidden></pre>
       <div class="actions" id="outcome-actions"></div>
     </section>
   </div>
@@ -242,14 +243,16 @@
     <div class="picture-board" id="hero-board"></div>
     <figcaption class="picture-caption" id="picture-caption" aria-live="off">
       <span class="t-overline" id="caption-kicker">A gap, in one position</span>
-      <span class="caption-text" id="caption-text">White took a pawn with <span class="t-mono">4.Nxe5</span>. Now <span class="t-mono">4…Qg5</span> hits the knight and <span class="t-mono">g2</span> at once.</span>
+      <span class="caption-text" id="caption-text">After <span class="t-mono">4.Nxe5</span>, <span class="t-mono">4…Qg5</span> hits the knight and <span class="t-mono">g2</span> at once.</span>
       <button type="button" class="btn btn--ghost caption-reset" id="caption-reset" hidden>Reset position</button>
     </figcaption>
   </figure>
 </main>
 
 <footer class="foot">
-  <p class="t-caption" id="foot-note">Not affiliated with chess.com or Lichess. Your games are read and checked in this browser and kept there; the only request leaves for the site you choose.</p>
+  <p class="t-caption has-help" id="foot"><span id="foot-note">Not affiliated with chess.com or Lichess.</span>
+    <details class="help"><summary aria-label="Where your games go" title="Where your games go">?</summary>
+      <p class="help-body">Your games are read and checked in this browser and kept there. The only request leaves for the site you choose.</p></details></p>
 </footer>
 
 <div class="sr-only" id="announcer" aria-live="polite"></div>

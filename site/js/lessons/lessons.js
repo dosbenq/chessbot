@@ -4,17 +4,21 @@
 // ./model.js. This file is the page: the board, the arrows, the coach's speech, the step dots, the
 // controls and the progress. Nothing here decides what is legal; the board and chess.js do.
 
+import { Chess } from '../../vendor/chess.js/chess.js';
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { durationMs } from '../board/motion.js';
 import { LESSONS, findLesson, nextLesson } from './catalog.js';
 import { compile, formatLine, withoutStep } from './model.js';
+import { miniBoard } from '../review/miniboard.js';
 import { Progress, browserStorage } from './progress.js';
 import { createAvatar, moodFor, pieces, sentences } from './coach.js';
 
 const $ = (sel) => document.querySelector(sel);
 const SIDE = { white: 'White', black: 'Black' };
 const SVG = 'http://www.w3.org/2000/svg';
+// Lucide "history" (ISC licence): the games already played.
+const GAMES_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -74,6 +78,18 @@ function icon(inner, cls) {
 
 const questionsIn = (lesson) => lesson.steps.filter((s) => s.ask).length;
 
+/** The opening a card shows: the position after its first three moves each, with the last one washed. */
+const THUMB_PLIES = 6;
+function openingPosition(lesson) {
+  const chess = new Chess(lesson.start);
+  let last = null;
+  for (const san of compile(lesson).sans.slice(0, THUMB_PLIES)) {
+    const m = chess.move(san);
+    last = [m.from, m.to];
+  }
+  return { fen: chess.fen(), last };
+}
+
 function renderLibrary() {
   const n = progress.count();
   $('#count').textContent = n === LESSONS.length ? `All ${LESSONS.length} lessons done.` : `${n} of ${LESSONS.length} lessons done.`;
@@ -96,19 +112,32 @@ function renderLibrary() {
       top.append(tick);
     }
     const title = el('h3', 'ls-card-title', l.title);
-    const text = el('p', 'ls-card-text', l.blurb);
+    title.id = `card-${l.id}`;
+    // The opening on a small board says what a paragraph used to; the words stay for screen readers.
+    const thumb = el('div', 'ls-thumb');
+    const at = openingPosition(l);
+    thumb.innerHTML = miniBoard(at.fen, { orientation: l.side, marks: at.last || [] });
+    thumb.title = l.blurb;
+    const text = el('p', 'sr-only', l.blurb);
+    text.id = `blurb-${l.id}`;
+    card.setAttribute('aria-describedby', text.id);
     const foot = el('div', 'ls-card-foot');
-    const meta = el('span', 'ls-meta', `${l.steps.length} steps · ${questionsIn(l)} questions · ${l.minutes} min`);
+    const meta = el('span', 'ls-meta', `${l.steps.length} steps · ${l.minutes} min`);
+    meta.title = `${questionsIn(l)} questions`;
     const open = el('button', `btn${done ? '' : ' btn--primary'}`, done ? 'Do it again' : 'Start');
     open.type = 'button';
     open.dataset.open = l.id;
     open.setAttribute('aria-label', `${done ? 'Do again' : 'Start'}: ${l.title}`);
     open.addEventListener('click', () => go(l.id));
-    const link = el('a', 'ls-link', 'Your games');
+    const link = el('a', 'btn ls-card-games', 'Your games');
+    link.insertAdjacentHTML('afterbegin', GAMES_ICON);
     link.href = `openings.html#${l.openingId}`;
     link.setAttribute('aria-label', `Your games in the ${l.title}`);
+    link.title = `Your games in the ${l.title}`;
     foot.append(meta, link, open);
-    card.append(top, title, text, foot);
+    const head = el('div', 'ls-card-head');
+    head.append(top, title);
+    card.append(thumb, head, text, foot);
     li.append(card);
     list.append(li);
   }
