@@ -30,7 +30,7 @@ ORTHO = 10.6            # height of the frame in model units (shared, so the pie
 FLOOR = 0.06            # the front of the foot sits this far (of the frame) above the bottom edge
 KNIGHT_TURN = -28.0     # degrees the knight turns its face towards the viewer
 SEGMENTS = 256          # around a solid of revolution
-GIRTH = 1.15            # every piece is drawn this much wider than tall, so it reads at icon size
+GIRTH = 1.28            # every piece is drawn this much wider than tall, so it reads at icon size
 
 WHITE = dict(color=(0.80, 0.74, 0.63), rough=0.36, coat=0.30, coat_rough=0.10, sss=0.12, exposure=-0.85)
 BLACK = dict(color=(0.026, 0.023, 0.021), rough=0.38, coat=0.75, coat_rough=0.08, sss=0.0, exposure=-0.25)

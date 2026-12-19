@@ -37,7 +37,7 @@
 //   The context menu is suppressed on the board.
 
 import { Chess } from '../../vendor/chess.js/chess.js';
-import { SQUARES, FILES, toScreen, fromScreen, placement, isLight, pieceName, distance, pixelNudge } from './geometry.js';
+import { SQUARES, FILES, toScreen, fromScreen, placement, isLight, pieceName, distance } from './geometry.js';
 import { at, slide, stopSlide, currentPos, fadeOutAndRemove, fadeIn, motionFor, number } from './motion.js';
 import { PromotionPicker } from './promotion.js';
 import { attachInput } from './input.js';
@@ -49,7 +49,7 @@ const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 // The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
 // settings panel writes (css/board.css draws it). Applied here too from the saved choice,
 // so a page that has no header still shows the set the visitor picked.
-const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial', 'studio'];
+const SETS = ['studio', 'cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
 // Sets drawn as pictures rather than vectors (#349): 512 px for one device pixel per CSS pixel,
 // 1024 px for more, the same choice css/board.css makes with image-set().
 const RASTER = new Set(['studio']);
@@ -102,7 +102,6 @@ export class Board {
     this._sync({ animate: false });
     this._render();
     this._detach = attachInput(this);
-    this._unsnap = keepOnPixels(el);
   }
 
   // ------------------------------------------------------------ building
@@ -270,7 +269,6 @@ export class Board {
 
   destroy() {
     if (this._detach) this._detach();
-    if (this._unsnap) this._unsnap();
     this.el.innerHTML = '';
     this.el.classList.remove('cb-board');
   }
@@ -626,47 +624,6 @@ export class Board {
 }
 
 // ------------------------------------------------------------ helpers
-
-/**
- * Keep the board's top-left corner on a whole device pixel (#349). The board's side is a whole
- * number of pixels, but centring it can put its corner on a fraction of one, and then every piece
- * picture is resampled and soft. The nudge is a translate of under one device pixel, worked out
- * again whenever the board or the page around it changes size or the pixel ratio changes.
- */
-function keepOnPixels(el) {
-  if (typeof ResizeObserver === 'undefined') return () => {};
-  let nudge = { x: 0, y: 0 };
-  let frame = 0;
-  let media = null;
-  const measure = () => {
-    frame = 0;
-    const dpr = window.devicePixelRatio || 1;
-    const r = el.getBoundingClientRect();
-    const x = r.left - nudge.x + window.scrollX;
-    const y = r.top - nudge.y + window.scrollY;
-    const next = { x: pixelNudge(x, dpr), y: pixelNudge(y, dpr) };
-    if (next.x !== nudge.x || next.y !== nudge.y) {
-      nudge = next;
-      el.style.translate = next.x || next.y ? `${next.x}px ${next.y}px` : '';
-    }
-    if (media) media.removeEventListener('change', schedule);
-    media = matchMedia(`(resolution: ${dpr}dppx)`);
-    media.addEventListener('change', schedule);
-  };
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
-  const ro = new ResizeObserver(schedule);
-  ro.observe(el);
-  ro.observe(document.documentElement);
-  window.addEventListener('resize', schedule);
-  measure();
-  return () => {
-    ro.disconnect();
-    window.removeEventListener('resize', schedule);
-    if (media) media.removeEventListener('change', schedule);
-    if (frame) cancelAnimationFrame(frame);
-    el.style.translate = '';
-  };
-}
 
 /** Which piece went where in a move: the mover and, when castling, the rook. */
 function moveHints(m) {

@@ -88,13 +88,3 @@ export function arrowGeometry(a, b, t) {
   return { body: pts, head, width: t.width, corner: C };
 }
 
-/**
- * The nudge (CSS px, under one device pixel) that puts an edge at CSS position ``pos`` on a
- * whole device pixel at ``dpr`` device pixels per CSS pixel. A board centred in its column can
- * land on a fraction of a pixel, and everything drawn in it is then resampled and soft (#349).
- */
-export function pixelNudge(pos, dpr) {
-  const d = pos * dpr;
-  const n = (Math.round(d) - d) / dpr;
-  return Math.abs(n) < 1e-6 ? 0 : +n.toFixed(4);
-}

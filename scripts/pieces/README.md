@@ -10,7 +10,7 @@ depends only on these files and the tool versions below.
 | `build.py` | Adds a faint contour under the white pieces, scales the renders to 512 and 1024 px (WebP) and writes a flat SVG drawing of each shape for the thumbnails. |
 
 ```bash
-# Renders at 2048 px: about 4 minutes a piece on 4 CPU cores, no GPU needed.
+# Renders at 2048 px: about 25 minutes for the twelve on 4 CPU cores, no GPU needed.
 uv run --no-project --python 3.13 --with bpy==5.3.1 --with scikit-image \
     python scripts/pieces/render.py /tmp/studio-renders --size 2048 --samples 48
 uv run --no-project --with pillow python scripts/pieces/build.py /tmp/studio-renders
