@@ -19,28 +19,28 @@
  */
 
 /* ------------------------------------------------------------------ fonts */
+/* Inter (variable: weight 100-900 and optical size 14-32, so headings get the tighter display
+   cut by themselves) and JetBrains Mono, both SIL OFL 1.1, self-hosted (#337). */
 
 @font-face {
-  font-family: "Instrument Sans";
+  font-family: "Inter";
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
-  font-stretch: 75% 100%;
-  src: url("../assets/fonts/instrument-sans/instrument-sans-latin-var.woff2") format("woff2");
+  font-weight: 100 900;
+  src: url("../assets/fonts/inter/inter-latin-var.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
     U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Instrument Sans";
+  font-family: "Inter";
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
-  font-stretch: 75% 100%;
-  src: url("../assets/fonts/instrument-sans/instrument-sans-latin-ext-var.woff2") format("woff2");
+  font-weight: 100 900;
+  src: url("../assets/fonts/inter/inter-latin-ext-var.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
     U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
@@ -55,30 +55,36 @@
 /* ------------------------------------------------- theme-independent tokens */
 
 :root {
-  /* Type */
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Type (#337). Inter for everything people read, moves and numbers included (with tabular
+     figures, --numeric); JetBrains Mono only for FEN, PGN and engine depth or node counts. */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: var(--font-sans);   /* moves in SAN, evaluations, ratings, clocks, counts */
+  --font-code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* FEN, PGN, depth, nodes */
+  /* Kept so page styles written before #337 keep working: it now means "moves and numbers", so it
+     is Inter. New code says --font-num or --font-code. */
+  --font-mono: var(--font-num);
+  --numeric: tabular-nums;        /* font-variant-numeric wherever digits line up */
 
+  /* The scale: 12 / 14 / 16 / 18 / 20 / 24 / 32 / 40, and 48 for one hero line. */
   --text-xs: 12px;   --leading-xs: 16px;
   --text-sm: 14px;   --leading-sm: 20px;
   --text-md: 16px;   --leading-md: 24px;
   --text-lg: 18px;   --leading-lg: 28px;
-  --text-xl: 22px;   --leading-xl: 28px;
-  --text-2xl: 28px;  --leading-2xl: 36px;
-  --text-3xl: 36px;  --leading-3xl: 40px;
-  --text-4xl: 48px;  --leading-4xl: 52px;
-  --text-5xl: 64px;  --leading-5xl: 64px;
+  --text-xl: 20px;   --leading-xl: 28px;
+  --text-2xl: 24px;  --leading-2xl: 32px;
+  --text-3xl: 32px;  --leading-3xl: 40px;
+  --text-4xl: 40px;  --leading-4xl: 48px;
+  --text-5xl: 48px;  --leading-5xl: 56px;  /* hero only */
 
-  --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-semibold: 600;
-  --weight-bold: 700;
+  --weight-regular: 400;   /* body */
+  --weight-medium: 500;    /* UI text and labels */
+  --weight-semibold: 600;  /* headings and buttons */
+  --weight-bold: 700;      /* display only */
 
   --tracking-normal: 0;
-  --tracking-tight: -0.015em;   /* 22 px and up */
-  --tracking-display: -0.03em;  /* 36 px and up */
-  --tracking-caps: 0.08em;      /* 12 px upper-case labels only */
-  --stretch-display: 88%;       /* display sizes only (36 px and up) */
+  --tracking-tight: -0.01em;    /* 22 px and up */
+  --tracking-display: -0.02em;  /* display: 32 px and up */
+  --tracking-caps: 0.04em;      /* small upper-case labels */
 
   /* Space: a 4 px grid. The number is the multiple of 4 px. */
   --space-0: 0;
@@ -105,6 +111,7 @@
 
   /* Sizes */
   --border-width: 1px;
+  --hairline: 1px;           /* fine lines on controls: half a CSS pixel (one device pixel) on 2x screens */
   --focus-width: 2px;
   --focus-offset: 2px;
   --target-min: 44px;        /* every pointer target, desktop and phone */
@@ -112,12 +119,15 @@
   --control-height-sm: 32px; /* dense desktop toolbars only, never on touch */
   --control-height: 40px;
   --control-height-lg: 48px;
+  --icon-btn: 40px;          /* a round icon button; 36 px in dense toolbars (.btn--sm) */
+  --icon-btn-sm: 36px;
+  --icon-size: 20px;         /* a Lucide icon inside a control */
   --content-max: 1200px;    /* reading pages; board pages widen it to --page-max with .page-wide */
   --prose-max: 68ch;
   --board-max: 1280px;      /* the largest a board ever gets; the window usually stops it first */
 
   /* Board-page layout (#331). How these combine is in board.css under "Board pages". */
-  --header-h: var(--space-16);                                   /* the site header's row */
+  --header-h: 56px;                                              /* the site header's row, its hairline included */
   --page-max: 2400px;                                            /* board pages use the width up to this */
   --gutter: clamp(var(--space-4), 2.5vw, var(--space-16));       /* the page's side margin: 16 px on phones, 64 px on a 2560 px screen */
   --stage-gap: clamp(var(--space-6), 2.2vw, var(--space-12));    /* between the board and its side panel */
@@ -428,12 +438,12 @@
   .page-wide {
     --text-sm: 15px;   --leading-sm: 24px;
     --text-md: 17px;   --leading-md: 28px;
-    --text-lg: 20px;   --leading-lg: 28px;
-    --text-xl: 24px;   --leading-xl: 32px;
-    --text-2xl: 32px;  --leading-2xl: 40px;
-    --text-3xl: 40px;  --leading-3xl: 48px;
-    --text-4xl: 52px;  --leading-4xl: 56px;
-    --text-5xl: 72px;  --leading-5xl: 72px;
+    --text-lg: 19px;   --leading-lg: 28px;
+    --text-xl: 22px;   --leading-xl: 28px;
+    --text-2xl: 28px;  --leading-2xl: 36px;
+    --text-3xl: 36px;  --leading-3xl: 44px;
+    --text-4xl: 44px;  --leading-4xl: 52px;
+    --text-5xl: 52px;  --leading-5xl: 60px;
   }
 }
 
@@ -442,11 +452,21 @@
     --text-xs: 14px;   --leading-xs: 20px;
     --text-sm: 17px;   --leading-sm: 28px;
     --text-md: 20px;   --leading-md: 32px;
-    --text-lg: 24px;   --leading-lg: 36px;
-    --text-xl: 28px;   --leading-xl: 36px;
-    --text-2xl: 36px;  --leading-2xl: 44px;
-    --text-3xl: 44px;  --leading-3xl: 52px;
-    --text-4xl: 60px;  --leading-4xl: 64px;
-    --text-5xl: 84px;  --leading-5xl: 84px;
+    --text-lg: 22px;   --leading-lg: 32px;
+    --text-xl: 24px;   --leading-xl: 32px;
+    --text-2xl: 32px;  --leading-2xl: 40px;
+    --text-3xl: 40px;  --leading-3xl: 48px;
+    --text-4xl: 48px;  --leading-4xl: 56px;
+    --text-5xl: 56px;  --leading-5xl: 64px;
   }
+}
+
+/* Hairlines: on a 2x screen a control's fine line is one device pixel, as crisp as print. */
+@media (min-resolution: 2dppx) {
+  :root { --hairline: 0.5px; }
+}
+
+/* Phones: the header is a 48 px row, so board pages fit one more rank of breathing room. */
+@media (max-width: 859.98px) {
+  :root { --header-h: 48px; }
 }

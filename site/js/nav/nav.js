@@ -12,6 +12,7 @@
 // they fold into a menu button that opens a panel under the header.
 
 import { openSettings, applySavedSettings } from '../settings/settings.js';
+import { svgElement } from './icons.js';
 
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
@@ -60,33 +61,23 @@ function menuIcon() {
   return svg;
 }
 
-function icon(viewBox, inner, className) {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', viewBox);
-  if (className) svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.5');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.innerHTML = inner;
-  return svg;
-}
+/** The theme button's two icons: the one for the theme you would switch to shows (nav.css). */
+const themeIcons = () => [svgElement('moon', { className: 'i-moon' }), svgElement('sun', { className: 'i-sun' })];
 
-const MOON = '<path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/>';
-const SUN = '<circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/>';
-// Two sliders: the usual picture of "settings" without a cog's spokes.
-const SLIDERS = '<path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/>';
-const CHEVRON = '<path d="M5 8l5 5 5-5"/>';
+/** The tooltip follows the aria-label, which the theme button changes as the theme flips. */
+function tipFromLabel(b) {
+  const sync = () => { const l = b.getAttribute('aria-label'); if (l) b.dataset.tip = l; };
+  new MutationObserver(sync).observe(b, { attributes: true, attributeFilter: ['aria-label'] });
+  sync();
+}
 
 /** A page that does not wire #theme-toggle itself gets a working one: it flips light and dark. */
 function themeButton() {
   const b = document.createElement('button');
   b.type = 'button';
   b.id = 'theme-toggle';
-  b.className = 'btn btn--ghost nav-icon';
-  b.append(icon('0 0 20 20', MOON, 'i-moon'), icon('0 0 20 20', SUN, 'i-sun'));
+  b.className = 'btn btn--icon btn--ghost nav-icon';
+  b.append(...themeIcons());
   const root = document.documentElement;
   const dark = () => (root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
   const label = () => b.setAttribute('aria-label', dark() ? 'Use light theme' : 'Use dark theme');
@@ -102,16 +93,27 @@ function themeButton() {
   document.addEventListener('gf:settings', label);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', label);
   label();
+  tipFromLabel(b);
   return b;
+}
+
+/** A page's own #theme-toggle (index, report) keeps its behaviour but takes the header's look and icons. */
+function adoptThemeButton(b) {
+  b.classList.remove('icon-btn');
+  b.classList.add('btn', 'btn--icon', 'btn--ghost', 'nav-icon');
+  b.replaceChildren(...themeIcons());
+  tipFromLabel(b);
 }
 
 function settingsButton() {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'btn btn--ghost nav-icon nav-settings';
+  b.className = 'btn btn--icon btn--ghost nav-icon nav-settings';
   b.setAttribute('aria-label', 'Settings');
+  b.dataset.tip = 'Settings';
+  b.dataset.tipAlign = 'end';
   b.setAttribute('aria-haspopup', 'dialog');
-  b.append(icon('0 0 20 20', SLIDERS));
+  b.append(svgElement('settings'));
   b.addEventListener('click', openSettings);
   return b;
 }
@@ -180,7 +182,7 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
       btn.setAttribute('aria-expanded', 'false');
       btn.setAttribute('aria-controls', `nav-sub-${s.id}`);
       if (s.id === current) btn.setAttribute('aria-current', 'page');
-      btn.append(s.label, icon('0 0 20 20', CHEVRON, 'nav-chevron'));
+      btn.append(s.label, svgElement('chevron-down', { size: 16, className: 'nav-chevron' }));
       const sub = document.createElement('ul');
       sub.className = 'nav-sub';
       sub.id = `nav-sub-${s.id}`;
@@ -220,7 +222,8 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   const right = document.createElement('div');
   right.className = 'nav-actions';
   right.append(...actions);
-  if (!ownTheme) right.append(themeButton());
+  if (ownTheme) adoptThemeButton(ownTheme);
+  else right.append(themeButton());
   right.append(settingsButton());
 
   // The toggle comes before the panel it opens, so Tab from the button lands on Start.

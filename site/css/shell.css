@@ -93,8 +93,7 @@
 .headline {
   font-size: var(--text-5xl);
   line-height: var(--leading-5xl);
-  font-weight: var(--weight-semibold);
-  font-stretch: var(--stretch-display);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-display);
   text-wrap: balance;
 }
@@ -275,7 +274,7 @@
   color: var(--ink-muted);
 }
 
-.pct { color: var(--ink); font-size: var(--text-sm); min-width: 4ch; }
+.pct { color: var(--ink); font-size: var(--text-sm); min-width: 4ch; font-variant-numeric: var(--numeric); }
 .meter-sep { color: var(--ink-subtle); }
 
 .steps {
@@ -347,7 +346,7 @@
 .finding:first-child { border-top: 0; }
 
 .finding-name { font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); }
-.finding-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-size: var(--text-sm); color: var(--ink-muted); }
+.finding-count { font-family: var(--font-num); font-variant-numeric: var(--numeric); font-size: var(--text-sm); color: var(--ink-muted); }
 
 .finding-track {
   grid-column: 1 / -1;
@@ -434,8 +433,8 @@
 }
 
 .result-rank {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--numeric);
   font-size: var(--text-sm);
   line-height: var(--leading-md);
   color: var(--ink-subtle);
@@ -449,8 +448,8 @@
 .result-count {
   grid-row: 1;
   grid-column: 3;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums slashed-zero;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--numeric);
   font-size: var(--text-sm);
   line-height: var(--leading-md);
   color: var(--ink-muted);
@@ -739,7 +738,7 @@
   height: auto;
   min-height: calc(var(--space-16) * 2);
   padding: var(--space-3) var(--space-4);
-  font-family: var(--font-mono);
+  font-family: var(--font-code);
   font-size: var(--text-xs);
   line-height: var(--leading-sm);
   resize: vertical;

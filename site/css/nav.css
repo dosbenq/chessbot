@@ -5,48 +5,54 @@
  * alone; shell.css may repeat the brand rules, with the same values.
  */
 
-.top {
+/* One header on every page (#337): the same height, the same side margin and the same container
+   (the page's widest, --page-max) whether or not the page is .page-wide, so the mark and the
+   sections never move between pages. The selectors carry `header`/`.top` so they win over the
+   older header rules some page stylesheets still have, whatever order the files load in. */
+header.top {
   position: relative;
   z-index: var(--z-popover);
-  min-height: var(--space-16);
-  /* One header look on every page: the divider is part of the header, not of the page. */
-  border-bottom: var(--border-width) solid var(--divider);
+  height: var(--header-h);
+  min-height: 0;
+  border-bottom: 0;
+  /* The divider is drawn inside the row, so the row is exactly --header-h and the active
+     section's rule can sit on it. */
+  box-shadow: inset 0 calc(var(--border-width) * -1) 0 var(--divider);
 }
 
-.top-in {
-  max-width: var(--content-max);
+.top > .top-in {
+  max-width: var(--page-max);
   margin: 0 auto;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  height: var(--space-16);
-  padding: 0 var(--space-10);
+  gap: var(--space-2);
+  height: var(--header-h);
+  min-height: 0;
+  padding: 0 var(--gutter);
 }
 
-/* On a board page (.page-wide, board.css) the header spans the same width as the page and
-   shares its side margin, so the brand lines up with the content under it. */
-.page-wide .top-in { padding-left: var(--gutter); padding-right: var(--gutter); }
-
-.brand {
+.top .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  flex: none;
+  margin-right: 0;
+  height: var(--control-height);
   color: var(--ink);
+  font-size: var(--text-md);
   text-decoration: none;
   border-radius: var(--radius-sm);
 }
 
-.brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
-/* Pages that style .brand themselves (analysis, play) pushed the actions with auto margins. */
-.brand { margin-right: 0; }
-.brand b { font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
+.top .brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
+.top .brand b { font-weight: var(--weight-bold); letter-spacing: var(--tracking-tight); }
 
 .nav-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
 
-/* The icon buttons at the right edge: theme and settings. */
-.nav-icon { width: var(--control-height); padding: 0; color: var(--ink-muted); }
-.nav-icon:hover { color: var(--ink); }
-.nav-icon svg { width: var(--space-5); height: var(--space-5); }
+/* The icon buttons at the right edge: theme and settings (round .btn--icon from base.css). */
+.top .nav-icon { color: var(--ink-muted); }
+.top .nav-icon:hover { color: var(--ink); }
+.top .nav-icon svg { width: var(--icon-size); height: var(--icon-size); }
 .i-sun { display: none; }
 :root[data-theme="dark"] .i-sun { display: block; }
 :root[data-theme="dark"] .i-moon { display: none; }
@@ -55,12 +61,12 @@
   :root:not([data-theme]) .i-moon { display: none; }
 }
 
-.nav { margin-left: var(--space-6); }
+.nav { margin-left: var(--space-8); }
 
 .nav-list {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -70,7 +76,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  height: var(--control-height);
+  height: var(--nav-link-h);
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
@@ -82,19 +88,21 @@
   transition: color var(--dur-hover) var(--ease-standard), background-color var(--dur-hover) var(--ease-standard);
 }
 
+.top { --nav-link-h: 36px; }
 .nav-link:hover { color: var(--ink); background: var(--surface-hover); }
 .nav-link:active { background: var(--surface-pressed); }
 
-/* The current section: ink text and a short accent rule under it, nothing louder. */
+/* The current section: ink text and an accent rule that sits on the header's bottom line, like a
+   selected tab. Clear at a glance, and the label itself does not change weight or width. */
 .nav-link[aria-current="page"] { color: var(--ink); }
 .nav-link[aria-current="page"]::after {
   content: "";
   position: absolute;
   left: var(--space-3);
   right: var(--space-3);
-  bottom: var(--space-1);
+  bottom: calc((var(--header-h) - var(--nav-link-h)) / -2);
   height: calc(var(--border-width) * 2);
-  border-radius: var(--radius-pill);
+  border-radius: var(--border-width) var(--border-width) 0 0;
   background: var(--accent);
 }
 
@@ -107,7 +115,7 @@
 
 .nav-sub {
   position: absolute;
-  top: calc(100% + var(--space-1));
+  top: calc(100% + (var(--header-h) - var(--nav-link-h)) / 2 + var(--space-1));
   left: 0;
   min-width: 248px;
   margin: 0;
@@ -153,7 +161,6 @@
 /* ------------------------------------------------------------ phone: a menu */
 
 @media (max-width: 859.98px) {
-  .top-in { height: var(--space-12); padding: 0 var(--space-5); gap: var(--space-2); }
   .nav-actions { margin-left: auto; order: 2; }
 
   .nav-toggle {
@@ -164,6 +171,7 @@
     color: var(--ink);
     font-weight: var(--weight-medium);
     order: 3;
+    margin-right: calc(var(--space-3) * -1); /* its label lines up with the page's edge */
   }
 
   .nav-toggle-icon { width: var(--space-5); height: var(--space-5); }
@@ -232,7 +240,6 @@
   .nav-link { height: var(--target-comfort); padding: 0 var(--space-3); font-size: var(--text-md); color: var(--ink); }
   .nav-link[aria-current="page"] { background: var(--accent-soft); }
   .nav-link[aria-current="page"]::after { display: none; }
-  .nav-icon { width: var(--target-min); height: var(--target-min); }
 }
 
 /* A phone-width menu stays closed on a wide window, whatever state it was left in. */
