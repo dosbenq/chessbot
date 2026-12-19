@@ -37,7 +37,7 @@
 //   The context menu is suppressed on the board.
 
 import { Chess } from '../../vendor/chess.js/chess.js';
-import { SQUARES, FILES, toScreen, fromScreen, placement, isLight, pieceName, distance } from './geometry.js';
+import { SQUARES, FILES, toScreen, fromScreen, placement, isLight, pieceName, distance, pixelNudge } from './geometry.js';
 import { at, slide, stopSlide, currentPos, fadeOutAndRemove, fadeIn, motionFor, number } from './motion.js';
 import { PromotionPicker } from './promotion.js';
 import { attachInput } from './input.js';
@@ -49,7 +49,10 @@ const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 // The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
 // settings panel writes (css/board.css draws it). Applied here too from the saved choice,
 // so a page that has no header still shows the set the visitor picked.
-const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
+const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial', 'studio'];
+// Sets drawn as pictures rather than vectors (#349): 512 px for one device pixel per CSS pixel,
+// 1024 px for more, the same choice css/board.css makes with image-set().
+const RASTER = new Set(['studio']);
 function applySavedSet() {
   const root = document.documentElement;
   if (root.hasAttribute('data-pieces')) return;
@@ -60,16 +63,18 @@ function applySavedSet() {
 }
 applySavedSet();
 const currentSet = () => document.documentElement.getAttribute('data-pieces') || SETS[0];
+const pieceFile = (set, code) => (RASTER.has(set) ? `${set}/${code}-${(window.devicePixelRatio || 1) > 1 ? 1024 : 512}.webp` : `${set}/${code}.svg`);
 
 const preloaded = new Set();
 /** Fetch and decode every piece image of the current set once, so the first lift or slide never waits to rasterise. */
 function preloadPieces() {
   const set = currentSet();
-  if (preloaded.has(set)) return;
-  preloaded.add(set);
+  const key = pieceFile(set, 'wK');
+  if (preloaded.has(key)) return;
+  preloaded.add(key);
   for (const code of CODES) {
     const img = new Image();
-    img.src = new URL(`${set}/${code}.svg`, PIECE_ROOT).href;
+    img.src = new URL(pieceFile(set, code), PIECE_ROOT).href;
     if (img.decode) img.decode().catch(() => {});
   }
 }
@@ -97,6 +102,7 @@ export class Board {
     this._sync({ animate: false });
     this._render();
     this._detach = attachInput(this);
+    this._unsnap = keepOnPixels(el);
   }
 
   // ------------------------------------------------------------ building
@@ -264,6 +270,7 @@ export class Board {
 
   destroy() {
     if (this._detach) this._detach();
+    if (this._unsnap) this._unsnap();
     this.el.innerHTML = '';
     this.el.classList.remove('cb-board');
   }
@@ -619,6 +626,47 @@ export class Board {
 }
 
 // ------------------------------------------------------------ helpers
+
+/**
+ * Keep the board's top-left corner on a whole device pixel (#349). The board's side is a whole
+ * number of pixels, but centring it can put its corner on a fraction of one, and then every piece
+ * picture is resampled and soft. The nudge is a translate of under one device pixel, worked out
+ * again whenever the board or the page around it changes size or the pixel ratio changes.
+ */
+function keepOnPixels(el) {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  let nudge = { x: 0, y: 0 };
+  let frame = 0;
+  let media = null;
+  const measure = () => {
+    frame = 0;
+    const dpr = window.devicePixelRatio || 1;
+    const r = el.getBoundingClientRect();
+    const x = r.left - nudge.x + window.scrollX;
+    const y = r.top - nudge.y + window.scrollY;
+    const next = { x: pixelNudge(x, dpr), y: pixelNudge(y, dpr) };
+    if (next.x !== nudge.x || next.y !== nudge.y) {
+      nudge = next;
+      el.style.translate = next.x || next.y ? `${next.x}px ${next.y}px` : '';
+    }
+    if (media) media.removeEventListener('change', schedule);
+    media = matchMedia(`(resolution: ${dpr}dppx)`);
+    media.addEventListener('change', schedule);
+  };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+  const ro = new ResizeObserver(schedule);
+  ro.observe(el);
+  ro.observe(document.documentElement);
+  window.addEventListener('resize', schedule);
+  measure();
+  return () => {
+    ro.disconnect();
+    window.removeEventListener('resize', schedule);
+    if (media) media.removeEventListener('change', schedule);
+    if (frame) cancelAnimationFrame(frame);
+    el.style.translate = '';
+  };
+}
 
 /** Which piece went where in a move: the mover and, when castling, the rook. */
 function moveHints(m) {

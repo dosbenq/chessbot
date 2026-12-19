@@ -17,6 +17,9 @@ export const PIECE_SETS = [
   { id: 'merida', name: 'Merida', licence: 'GPL 2+', credit: 'Armando Hernandez Marroquin' },
   { id: 'fantasy', name: 'Fantasy', licence: 'MIT', credit: 'Maurizio Monge' },
   { id: 'spatial', name: 'Spatial', licence: 'MIT', credit: 'Maurizio Monge' },
+  // Our own set (#349), rendered in 3D and shipped as pictures; its .svg files are flat drawings
+  // of the same shapes, for thumbnails.
+  { id: 'studio', name: 'Studio', licence: 'MIT', credit: 'the chessbot contributors', raster: true },
 ];
 export const BOARDS = [{ id: 'green', name: 'Green' }, { id: 'stone', name: 'Stone' }, { id: 'tide', name: 'Tide' }];
 // What a visitor sees until they choose (the first entry of each list above).
@@ -96,6 +99,9 @@ function preview(set) {
     const img = new Image();
     img.alt = '';
     img.draggable = false;
+    if (PIECE_SETS.find((o) => o.id === set)?.raster) {
+      img.srcset = `${new URL(`${set}/${code}-512.webp`, PIECE_ROOT).href} 1x, ${new URL(`${set}/${code}-1024.webp`, PIECE_ROOT).href} 2x`;
+    }
     img.src = new URL(`${set}/${code}.svg`, PIECE_ROOT).href;
     sq.append(img);
     b.append(sq);
@@ -167,7 +173,7 @@ function build() {
     pair,
   );
 
-  const foot = el('p', 'st-foot', 'Saved in this browser only. Piece sets come from the Lichess open piece library; the licence and credit are in each set\u2019s folder.');
+  const foot = el('p', 'st-foot', 'Saved in this browser only. Studio is ours; the other piece sets come from the Lichess open piece library. Each set\u2019s licence and credit are in its folder.');
 
   d.append(head, body, foot);
 
