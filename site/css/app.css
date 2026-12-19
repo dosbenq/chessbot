@@ -94,6 +94,9 @@
 
 /* ------------------------------------------------------------------ icon buttons */
 
+/* A link that is a button is never underlined. */
+a.btn { text-decoration: none; }
+
 /* Lucide icons (ISC licence), inline: 16 px in a button, stroke follows the text colour. */
 .btn .ic {
   flex: none;
@@ -138,4 +141,3 @@
 /* ------------------------------------------------------------ the start page */
 
 .home-more { margin-top: var(--space-4); }
-a.btn { text-decoration: none; }
