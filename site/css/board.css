@@ -421,7 +421,7 @@
    pixel per CSS pixel get the 1024 px pictures, others the 512 px ones, so a piece is never
    drawn from fewer pixels than it covers. */
 :root:not([data-pieces]) .cb-board,
-:root[data-pieces="studio"] .cb-board { --cb-piece: 1; --cb-piece-base: 0.93; }
+:root[data-pieces="studio"] .cb-board { --cb-piece: 1; --cb-piece-base: 0.955; }
 .cb-piece-img.wK { background-image: image-set(url("../assets/pieces/studio/wK-512.webp") 1x, url("../assets/pieces/studio/wK-1024.webp") 2x); }
 .cb-piece-img.wQ { background-image: image-set(url("../assets/pieces/studio/wQ-512.webp") 1x, url("../assets/pieces/studio/wQ-1024.webp") 2x); }
 .cb-piece-img.wR { background-image: image-set(url("../assets/pieces/studio/wR-512.webp") 1x, url("../assets/pieces/studio/wR-1024.webp") 2x); }

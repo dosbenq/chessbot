@@ -28,7 +28,7 @@ import shapes  # noqa: E402
 
 CODES = [c + p for c in 'wb' for p in 'KQRBNP']
 SIZES = (512, 1024)
-CONTOUR = {'w': ((52, 44, 34), 0.6, 0.004)}   # colour, opacity, width as a share of the picture
+CONTOUR = {'w': ((38, 30, 22), 0.9, 0.006)}   # colour, opacity, width as a share of the picture
 
 
 def contour(img: Image.Image, colour, opacity, width) -> Image.Image:
@@ -49,7 +49,7 @@ def shrink(img: Image.Image, size: int) -> Image.Image:
 
 # ------------------------------------------------------------------ vector drawings
 
-ORTHO, FLOOR, GIRTH = 10.6, 0.06, 1.28   # the renderer's framing (render.py)
+ORTHO, FLOOR, GIRTH = 10.2, 0.035, 1.34  # the renderer's framing (render.py)
 FILL = {
     'w': [('0', '#fffdf7'), ('0.45', '#efe8da'), ('1', '#bdb2a0')],
     'b': [('0', '#5a544e'), ('0.35', '#36312d'), ('1', '#141210')],
@@ -131,7 +131,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('renders')
     ap.add_argument('--out', default=os.path.join(os.path.dirname(__file__), '..', '..', 'site', 'assets', 'pieces', 'studio'))
-    ap.add_argument('--quality', type=int, default=80)
+    ap.add_argument('--quality', type=int, default=76)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     total = {s: 0 for s in SIZES}

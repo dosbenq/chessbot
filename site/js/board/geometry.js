@@ -87,4 +87,3 @@ export function arrowGeometry(a, b, t) {
   const head = [tt, { x: bb.x + nx * hw, y: bb.y + ny * hw }, { x: bb.x - nx * hw, y: bb.y - ny * hw }];
   return { body: pts, head, width: t.width, corner: C };
 }
-

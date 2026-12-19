@@ -4,6 +4,7 @@
 //
 // * compare-<width>-<theme>.png: the same position with Cburnett (left) and Studio (right) on the
 //   green board, at 390 and 1440 px wide, light and dark, device pixel ratio 2.
+// * boards-1440-light.png: Studio on the green, stone and tide boards.
 // * settings-1440-light.png: the settings panel with Studio first and chosen.
 // * crops.png: the white knight on c3, magnified so every device pixel shows, at device pixel
 //   ratios 1, 2 and 3: Cburnett as drawn before #349 (picture 0.92 of the square, a fraction of a
@@ -29,13 +30,13 @@ await mkdir(OUT, { recursive: true });
 const server = await serve();
 const browser = await chromium.launch();
 
-async function boardShot({ size, theme, set, dpr = 2, css = '', square = null }) {
+async function boardShot({ size, theme, set, dpr = 2, css = '', square = null, board = 'green' }) {
   const ctx = await browser.newContext({ ...SIZES[size], deviceScaleFactor: dpr, colorScheme: theme });
   await ctx.route(/chess\.com|lichess\.org/, (r) => r.abort());
   await ctx.addInitScript((s) => { try { localStorage.setItem('gf-pieces', s); } catch {} }, set);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log(`  page error: ${e.message}`));
-  await page.goto(`${server.url}board.html?fen=${encodeURIComponent(FEN)}&theme=${theme}&motion=reduce`);
+  await page.goto(`${server.url}board.html?fen=${encodeURIComponent(FEN)}&theme=${theme}&board=${board}&motion=reduce`);
   await page.evaluate(() => document.fonts.ready);
   if (css) await page.addStyleTag({ content: css });
   await page.waitForTimeout(500);
@@ -67,6 +68,14 @@ for (const size of [1440, 390]) {
     await montage(join(OUT, `compare-${size}-${theme}.png`), [[['Cburnett', a], ['Studio', b]]], { cell: size === 390 ? 374 : 720, bg: theme === 'dark' ? '#1c1b19' : '#fff' });
     console.log(`compare-${size}-${theme}`);
   }
+}
+
+// Studio on each board colour, so the white pieces can be checked on every light square.
+{
+  const shots = [];
+  for (const board of ['green', 'stone', 'tide']) shots.push([`Studio on ${board}`, await boardShot({ size: 1440, theme: 'light', set: 'studio', board })]);
+  await montage(join(OUT, 'boards-1440-light.png'), [shots], { cell: 520 });
+  console.log('boards-1440-light');
 }
 
 // The white knight on c3 (column 2, row 5 from the top).

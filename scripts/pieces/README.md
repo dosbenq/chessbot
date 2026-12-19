@@ -16,7 +16,7 @@ uv run --no-project --python 3.13 --with bpy==5.3.1 --with scikit-image \
 uv run --no-project --with pillow python scripts/pieces/build.py /tmp/studio-renders
 ```
 
-`build.py` writes into `site/assets/pieces/studio/` and prints the total size of each
+`build.py` writes into `site/assets/pieces/studio/` (WebP quality 76) and prints the total size of each
 resolution (the budget is 400 KB for the 12 pieces) and where the foot sits, which is
 `--cb-piece-base` for the set in `site/css/board.css`. For a quick look at a change, render
 at `--size 256 --samples 16` and `--only wN,bN`.
