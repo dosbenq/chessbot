@@ -174,7 +174,7 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
   if (line) paras.push({ label: 'Line', text: line, mono: true });
   return {
     key: move.uci, kind: mode === 'explain' ? 'reply' : 'book', title: label, uci: move.uci, san: move.san,
-    paras, marks, mood: marks.length > 1 ? 'warn' : 'talk', score: move.score, good, bad,
+    paras, marks, mood: marks.length > 1 ? 'warn' : 'talk', score: move.score, good, bad, pv: move.pv, fen: board.fen(),
   };
 }
 
@@ -195,14 +195,14 @@ export function overviewStep({ fen, best, depth }) {
   }
   if (best?.pv?.length) paras.push({ label: 'The engine\u2019s plan', text: lineText(board, best.pv), mono: true });
   const marks = o.rings.map((r) => ({ square: r.square, color: r.color }));
-  return { key: 'overview', kind: 'overview', title: 'The position', paras, marks, mood: marks.some((m) => m.color === 'red') ? 'warn' : 'talk', score: best?.score ?? null };
+  return { key: 'overview', kind: 'overview', title: 'The position', paras, marks, mood: marks.some((m) => m.color === 'red') ? 'warn' : 'talk', score: best?.score ?? null, pv: best?.pv ?? null, fen };
 }
 
 /** The step for a position the game is over in. */
 export function overStep(fen) {
   const board = Position.fromFen(fen);
   const text = board.isCheckmate() ? `Checkmate. ${sideName(!board.turn)} has won.` : 'The game is drawn.';
-  return { key: 'overview', kind: 'overview', title: 'The position', paras: [{ text }], marks: [], mood: 'talk', score: null };
+  return { key: 'overview', kind: 'overview', title: 'The position', paras: [{ text }], marks: [], mood: 'talk', score: null, fen };
 }
 
 /**
@@ -244,7 +244,7 @@ export function openingStep({ fen, opening, replies, best, plans = true }) {
   }
   // Arrows for the three most used replies and the best one; the chips reach the rest (five arrows would hide the pieces).
   const marks = replies.filter((r, i) => i < 3 || r.uci === best).map((r) => arrow(r.uci, r.uci === best ? 'green' : 'blue'));
-  return { key: 'overview', kind: 'overview', title: opening ? opening.name : 'The position', paras, marks, mood: 'talk', score: null };
+  return { key: 'overview', kind: 'overview', title: opening ? opening.name : 'The position', paras, marks, mood: 'talk', score: null, fen };
 }
 
 /** Is the mark list legal for the position? Every arrow is a legal move here, or the move that follows in `lines`. Used by the tests. */

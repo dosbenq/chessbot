@@ -8,6 +8,17 @@
  */
 export const STEPS = Object.freeze([100000, 500000, 2000000, 8000000]);
 
+/**
+ * The number on the evaluation bar (#341): no sign (the fill it sits on says whose it is), one decimal under ten
+ * pawns and none from ten on, mates as "M3". At most four characters, so it fits the narrowest bar at 12 px.
+ */
+export function barText(score) {
+  if (score?.winner) return score.winner === 'white' ? '1-0' : '0-1';
+  if (score?.mate !== null && score?.mate !== undefined) return `M${Math.abs(score.mate)}`;
+  const pawns = Math.abs(score?.cp ?? 0) / 100;
+  return pawns >= 9.95 ? String(Math.round(pawns)) : pawns.toFixed(1);
+}
+
 /** The step whose answer the threat and the "why" are searched at: the second, or the only one. */
 export const SIDE_STEP = 1;
 
