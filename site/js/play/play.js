@@ -340,11 +340,24 @@ async function showNote(over) {
     : `Scores are ${engineName()}\u2019s, in pawns, from your side, each from a search of ${SCORE_NODES.toLocaleString('en-US')} positions. The start score ${game.beforeFromLink ? 'came with the link' : 'was worked out here'}.`;
   $('#note-more').hidden = !!over;
   $('#note-again').textContent = over ? 'Play it again' : 'Start over';
+  const first = $('#note').hidden;
   reveal($('#note'));
   $('#announcer').textContent = `${note.headline} ${$('#note-body').textContent}`;
   if (over) $('#note-title').focus({ preventScroll: true });
-  $('#note').scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
+  if (shouldScrollToNote({ over, first })) $('#note').scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
 }
+
+// The page never scrolls by itself while the game goes on: the board stays where the player
+// put it. Only the end of the game brings the note into view, and on a phone the note's first
+// appearance does when none of it is on the screen (it sits under the board there).
+function shouldScrollToNote({ over, first }) {
+  if (over) return true;
+  if (!first || !matchMedia(NARROW_SCREEN).matches) return false;
+  const r = $('#note').getBoundingClientRect();
+  return r.top >= innerHeight || r.bottom <= 0;
+}
+
+const NARROW_SCREEN = '(max-width: 900px)';
 
 function reveal(el) {
   const wasHidden = el.hidden;
