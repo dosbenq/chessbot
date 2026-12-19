@@ -168,8 +168,10 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
     if (afterBoard.isLegal(reply)) marks.push(arrow(move.pv[1], 'red'));
   }
   const paras = [{ text: lead.join(' ') }];
-  paras.push({ label: 'The good', text: good.length ? good.join(' ') : 'No board fact stands out; its value is in the engine\u2019s score.' });
-  paras.push({ label: 'The bad', text: bad.length ? bad.join(' ') : 'Nothing the checked facts or the engine count against it.' });
+  // An empty paragraph says the opposite of its label: its tone follows the sentence, not the label
+  // ("nothing against it" is good news, so Pip is pleased and the move is drawn green, never red).
+  paras.push(good.length ? { label: 'The good', text: good.join(' ') } : { label: 'The good', text: 'No board fact stands out; its value is in the engine\u2019s score.', tone: 'neutral' });
+  paras.push(bad.length ? { label: 'The bad', text: bad.join(' ') } : { label: 'The bad', text: 'Nothing the checked facts or the engine count against it.', tone: 'good' });
   const line = lineText(board, move.pv);
   if (line) paras.push({ label: 'Line', text: line, mono: true });
   return {

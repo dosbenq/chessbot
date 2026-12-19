@@ -28,7 +28,7 @@ export function scriptOf(step) {
   const deeper = [];
   for (const para of step.paras) {
     if (para.mono) continue; // the line itself is what "Show me" plays
-    const tone = TONE[para.label] ?? 'neutral';
+    const tone = para.tone ?? TONE[para.label] ?? 'neutral';
     const into = para.label && (TONE[para.label] || /wants$/.test(para.label)) ? deeper : lines;
     for (const text of parts(para)) into.push(say(text, tone));
   }

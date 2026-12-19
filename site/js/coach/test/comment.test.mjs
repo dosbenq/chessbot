@@ -60,3 +60,27 @@ test('checkmate is said as checkmate; nothing is said without both searches or f
   assert.equal(moveComment({ fen: SCHOLAR, uci: 'g8f6', before: null, after: { lines: [{ ucis: ['h5f7'], score: cp(0) }] } }), null);
   assert.equal(moveComment({ fen: SCHOLAR, uci: 'e2e4', before, after: null }), null);
 });
+
+test('a capture that is only a trade, or costs the taker, is never "lets X win the piece" (#345 review)', () => {
+  // 3...Nd4?: 4.Nxd4 exd4 is an even trade; the engine's plus comes later in its line.
+  const italian = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const nd4 = moveComment({
+    fen: italian, uci: 'c6d4',
+    before: { lines: [{ ucis: ['g8f6', 'd2d3'], score: cp(30) }] },
+    after: { lines: [{ ucis: ['f3d4', 'e5d4', 'd1h5', 'd8e7', 'c4f7', 'e8d8'], score: cp(120) }] },
+  });
+  assert.doesNotMatch(nd4.text, /win the/);
+  assert.equal(nd4.text, 'Nd4 is an inaccuracy: +0.3 with the best move, +1.2 after Nd4.');
+  assert.ok(nd4.why.every((s) => !/win the knight/.test(s)));
+  assert.ok(nd4.why.some((s) => /^Later in the engine.s line it costs/.test(s)));
+  // 2...f6?: 3.Nxe5 fxe5 gives a knight for a pawn; the engine's +1.8 comes from 4.Qh5+ afterwards.
+  const f6 = moveComment({
+    fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', uci: 'f7f6',
+    before: { lines: [{ ucis: ['b8c6', 'f1b5'], score: cp(30) }] },
+    after: { lines: [{ ucis: ['f3e5', 'f6e5', 'd1h5', 'e8e7', 'h5e5', 'e7f7', 'f1c4', 'd7d5', 'c4d5', 'c8e6', 'd5e6'], score: cp(180) }] },
+  });
+  assert.doesNotMatch(f6.text, /win the/);
+  assert.equal(f6.text, 'f6 is a mistake: +0.3 with the best move, +1.8 after f6.');
+  assert.ok(f6.why.includes("The engine's answer: 3.Nxe5 fxe5 4.Qh5+ Ke7."));
+  // A reply that really wins by exchange is still named (Qh5?? Nxh5 above keeps its sentence).
+});

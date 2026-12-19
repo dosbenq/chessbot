@@ -163,7 +163,9 @@ test('scripts: a step becomes sentences, marks drawn only for legal moves, deepe
   assert.match(reply.lines[0].text, /^3\.Bb5 is the engine's first choice\.$/);
   assert.deepEqual(reply.lines[0].marks.slice(0, 1), [{ from: 'f1', to: 'b5', color: 'green' }]);
   assert.ok(reply.deeper.length >= 2, 'the good and the bad are for Why?');
-  assert.ok(reply.deeper.some((s) => s.tone === 'good') && reply.deeper.some((s) => s.tone === 'bad'));
+  assert.ok(reply.deeper.some((s) => s.tone === 'good'));
+  // "The bad" is red only when it names something; an empty one says "nothing against it" in green.
+  for (const s of reply.deeper.filter((x) => /^Nothing the checked facts/.test(x.text))) assert.equal(s.tone, 'good');
   assert.deepEqual(reply.show.slice(0, 2), ['f1b5', 'a7a6']);
   const board = Position.fromFen(fen);
   for (const s of scripts) for (const sentence of [...s.lines, ...s.deeper]) for (const m of sentence.marks) {
@@ -206,4 +208,17 @@ test('with real Stockfish: the Jerome Gambit line branches at 4.Bxf7+ and the re
     assert.match(reasons[0].text, /^The engine prefers 4\.\S+: it rates it [+-]\d\.\d for White, and your 4\.Bxf7\+ -\d\.\d\.$/);
     assert.ok(reasons.some((r) => /Bxf7\+ lets \.\.\.Kxf7 win the bishop/.test(r.text)), reasons.map((r) => r.text).join(' | '));
   } finally { engine.terminate(); }
+});
+
+test('"nothing against it" is good news: green, never a red mark or a worried Pip (#345 review)', () => {
+  const fen = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3';
+  const moves = [cand(fen, 'g7g6', 20, ['h5f3', 'g8f6', 'g1e2']), cand(fen, 'd8e7', 30, ['b1c3', 'g8f6'])];
+  const [, g6] = explainSteps({ fen, moves, depth: 18 }).map(scriptOf);
+  const nothing = g6.deeper.find((s) => /^Nothing the checked facts or the engine count against it\.$/.test(s.text));
+  assert.ok(nothing, g6.deeper.map((s) => s.text).join(' | '));
+  assert.equal(nothing.tone, 'good');
+  assert.ok(nothing.marks.every((m) => m.color !== 'red'), JSON.stringify(nothing.marks));
+  assert.ok(nothing.marks.some((m) => m.from === 'g7' && m.to === 'g6' && m.color === 'green'));
+  const quiet = g6.deeper.find((s) => /^No board fact stands out/.test(s.text));
+  if (quiet) assert.equal(quiet.tone, 'neutral');
 });
