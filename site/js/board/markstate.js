@@ -71,6 +71,19 @@ export function createModel() {
       this.put(m);
       return had ? 'replace' : 'add';
     },
+    /**
+     * The marks of ``owner`` that touch ``square``: a ring on it, or an arrow that
+     * starts or ends there. A right-click on such a square clears them.
+     */
+    touching(square, owner = 'player') {
+      return [...marks.values()].filter((m) => m.owner === owner && (m.from === square || m.to === square));
+    },
+    /** Remove the marks of ``owner`` that touch ``square``; returns the keys removed. */
+    clearAt(square, owner = 'player') {
+      const gone = this.touching(square, owner).map((m) => m.key);
+      gone.forEach((k) => marks.delete(k));
+      return gone;
+    },
     /** Remove every mark of ``owner`` (all when omitted); returns the keys removed. */
     clear(owner) {
       const gone = [];

@@ -20,10 +20,10 @@
 [data-board="green"] {
   --board-light: #eeeed2;
   --board-dark: #769656;
-  --board-coord-on-light: #46602f;
-  --board-coord-on-dark: #17210d;
-  --hl-last-move: rgb(255 214 0 / 0.58); /* the stock tint is faint on cream */
-  --mark-green: #0a4a1f;                 /* the stock green vanishes on green squares */
+  --hl-last-move: rgb(255 238 56 / 0.5);  /* a clear lemon wash on cream and on green */
+  --hl-selected: rgb(255 222 32 / 0.66);  /* one step stronger than the last move */
+  --hl-hint: rgb(0 0 0 / 0.15);
+  --mark-green: #22c55e;                  /* a bright green: reads on the green and the cream squares */
 }
 
 :root[data-theme="dark"]:not([data-board]),
@@ -31,10 +31,7 @@
 :root[data-theme="dark"][data-board="green"] {
   --board-light: #d4d4bb;
   --board-dark: #69864d;
-  --board-coord-on-light: #34481f;
-  --board-coord-on-dark: #050a02;
-  --hl-last-move: rgb(255 214 0 / 0.58);
-  --mark-green: #0a4a1f;
+  --hl-last-move: rgb(255 238 56 / 0.42);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,29 +40,54 @@
   :root:not([data-theme])[data-board="green"] {
     --board-light: #d4d4bb;
     --board-dark: #69864d;
-    --board-coord-on-light: #34481f;
-    --board-coord-on-dark: #050a02;
-    --hl-last-move: rgb(255 214 0 / 0.58);
-    --mark-green: #0a4a1f;
+    --hl-last-move: rgb(255 238 56 / 0.42);
   }
 }
 
-/* A stone or tide board inside a green page gets the stock tint and arrow green back:
+/* A stone or tide board inside a green page gets the stock tints and arrow green back:
    the overrides above are inherited from :root, so they must be undone on the element. */
 [data-board="stone"],
 [data-board="tide"] {
   --hl-last-move: rgb(255 217 90 / 0.5);
+  --hl-selected: rgb(255 207 64 / 0.68);
+  --hl-hint: rgb(20 20 19 / 0.2);
   --mark-green: #147a3a;
 }
 
+/* The squares as drawn, for the board and the thumbnails (.mb). In the dark UI the light
+   squares step down a little more than the tokens do, so a bright board never glares
+   beside dark panels; the dark squares keep their colour, so the contrast between the two
+   stays. Coordinates take the other square's colour (light on dark, dark on light), as on
+   every board players know, a shade deeper so the small labels stay legible. */
+.cb-board,
+.mb {
+  --cb-dim: 0%;
+  --cb-light: color-mix(in oklab, var(--board-light), black var(--cb-dim));
+  --cb-dark: var(--board-dark);
+  --board-coord-on-light: color-mix(in oklab, var(--cb-dark), black 18%);
+  --board-coord-on-dark: color-mix(in oklab, var(--cb-light), white 12%);
+}
+
+:root[data-theme="dark"] :is(.cb-board, .mb) { --cb-dim: 7%; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) :is(.cb-board, .mb) { --cb-dim: 7%; }
+}
+
 .cb-board {
-  /* Two numbers from the design doc's prose (there is no token for them):
-     the drag-target ring is 0.05 S wide, and the contact shadow's centre sits
-     0.08 S below the piece's base. The base of the Chessnut and Cburnett pieces is
-     0.89 S from the top of their box (measured from the SVGs' bounding boxes). */
+  /* Numbers from the design doc's prose and #338 (there is no token for them): the
+     drag-target ring is 0.05 S wide; the contact shadow's centre sits 0.08 S below the
+     piece's base; a piece fills --cb-piece of its square (the Cburnett and Chessnut
+     bases sit 0.89 of the way down their own box, so 0.86 S down once scaled); a piece
+     in the hand is drawn --cb-lift-scale times its size (more under a finger, which
+     would otherwise hide it). Coordinates are at most 0.14 S (see .cb-coord). */
   --cb-target-ring: 0.05;
   --cb-shadow-drop: 0.08;
-  --cb-piece-base: 0.89;
+  --cb-piece: 0.92;
+  --cb-piece-base: calc(0.5 + 0.39 * var(--cb-piece));
+  --cb-lift-scale: 1.1;
+  --cb-lift-scale-touch: 1.5;
+  --coord-size: 0.14;
   --cb-sq: calc(100cqw / 8);
 
   position: relative;
@@ -76,12 +98,22 @@
   box-shadow: var(--shadow-board);
   container-type: inline-size;
   isolation: isolate;
+  /* Pointer gestures on the board never scroll or zoom the page; the page around it
+     still scrolls normally. */
   touch-action: none;
+  overscroll-behavior: contain;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   outline: none;
 }
+
+/* Sets whose art runs to the edge of its box (the Spatial bishop's feet, the Fantasy
+   pieces' bases) are drawn a little smaller, so they look the same size as the others
+   and never reach the coordinates in the corners. */
+:root[data-pieces="spatial"] .cb-board { --cb-piece: 0.86; }
+:root[data-pieces="fantasy"] .cb-board { --cb-piece: 0.9; }
 
 /* Squares land on whole pixels when the board's side is a multiple of 8. */
 @supports (width: round(down, 100%, 8px)) {
@@ -110,23 +142,32 @@
   z-index: var(--z-board-squares);
 }
 
-.cb-sq { position: relative; background: var(--board-light); }
-.cb-sq.is-dark { background: var(--board-dark); }
+.cb-sq { position: relative; background: var(--cb-light); }
+.cb-sq.is-dark { background: var(--cb-dark); }
 
+/* Coordinates, tucked into the corner of the edge squares: ranks top left of the first
+   file, files bottom right of the first rank, clear of the piece (which leaves 4% of the
+   square free on each side and is narrow at its top). The type is 0.14 S, and never under
+   8 px while its capital height (0.73 em in Inter) still fits in 0.14 S, so phone boards
+   keep readable labels. */
 .cb-coord {
   position: absolute;
-  font-family: var(--font-mono);
+  font-family: "Inter", var(--font-sans);
   font-weight: var(--weight-semibold);
-  font-size: calc(var(--cb-sq) * var(--coord-size));
-  line-height: 1;
+  font-size: max(calc(var(--cb-sq) * var(--coord-size)), min(8px, calc(var(--cb-sq) * var(--coord-size) / 0.73)));
+  font-feature-settings: "tnum" 1, "case" 1;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0;
   color: var(--board-coord-on-light);
   pointer-events: none;
 }
 
 .cb-sq.is-dark .cb-coord { color: var(--board-coord-on-dark); }
-.cb-coord--rank { top: 3%; left: 4%; }
-.cb-coord--file { bottom: 3%; right: 4%; }
+/* The em terms take out the space the font keeps above its capitals and below its baseline,
+   so the glyphs themselves sit 0.03 S from the square's edges. */
+.cb-coord--rank { top: calc(var(--cb-sq) * 0.035 - 0.16em); left: calc(var(--cb-sq) * 0.045); }
+.cb-coord--file { bottom: calc(var(--cb-sq) * 0.03 - 0.2em); right: calc(var(--cb-sq) * 0.045); }
 
 /* ------------------------------------------------------------- highlights */
 
@@ -192,10 +233,15 @@
   width: 12.5%;
   height: 12.5%;
   z-index: var(--z-board-pieces);
-  background-size: 100% 100%;
+  background-size: calc(var(--cb-piece) * 100%) calc(var(--cb-piece) * 100%);
+  background-position: 50% 50%;
   background-repeat: no-repeat;
   pointer-events: none;
 }
+
+/* A movable piece under the mouse lifts a little: a soft shadow, no movement. */
+.cb-piece.is-hover { filter: drop-shadow(0 calc(var(--cb-sq) * 0.03) calc(var(--cb-sq) * 0.03) rgb(0 0 0 / 0.28)); }
+.cb-board.is-grabbable { cursor: grab; }
 
 /* A captured piece fades out underneath the piece arriving on its square. */
 .cb-piece.is-leaving { z-index: var(--z-board-highlight); }
@@ -205,7 +251,11 @@
 .cb-piece.is-returning,
 .cb-piece.is-held { z-index: var(--z-board-drag); }
 
-.cb-piece.is-dragging { will-change: transform; }
+/* In the hand the piece is drawn a little larger, with its contact shadow, both scaled
+   about the square's centre (the CSS scale property composes with the transform that
+   places the piece, so it never moves it). Nothing here animates: the lift is instant. */
+.cb-piece.is-dragging { will-change: transform; scale: var(--cb-lift-scale); }
+.cb-board.is-touch-drag .cb-piece.is-dragging { scale: var(--cb-lift-scale-touch); }
 
 .cb-ghost { opacity: var(--ghost-opacity); }
 .cb-ghost[hidden] { display: none; }
@@ -221,7 +271,10 @@
   z-index: var(--z-board-drag);
   pointer-events: none;
   will-change: transform;
+  scale: var(--cb-lift-scale);
 }
+
+.cb-board.is-touch-drag .cb-shadow { scale: var(--cb-lift-scale-touch); }
 
 .cb-shadow[hidden] { display: none; }
 
@@ -286,7 +339,8 @@
   padding: 0;
   border: 0;
   background-color: transparent;
-  background-size: 100% 100%;
+  background-size: calc(var(--cb-piece) * 100%) calc(var(--cb-piece) * 100%);
+  background-position: 50% 50%;
   background-repeat: no-repeat;
   cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-standard);
@@ -402,3 +456,27 @@
   /* Only the board runs edge to edge: everything after it keeps a normal margin. */
   .board-stage > :not(:first-child) { padding-left: var(--space-2); padding-right: var(--space-2); }
 }
+
+/* ------------------------------------------------------------ thumbnails (#338) */
+/* The small static board of js/review/miniboard.js: one SVG in board units. The page sizes the
+   box (at least 96 px, so a square is 12 px); everything inside is drawn here. The selectors
+   carry the element name so they win over the pages' older per-square rules. */
+
+span.mb.mb--svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 var(--border-width) var(--border);
+}
+
+span.mb.mb--svg .mb-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+span.mb.mb--svg .mb-sq { fill: var(--cb-light); shape-rendering: crispEdges; }
+span.mb.mb--svg .mb-sq.is-dark { fill: var(--cb-dark); }
+span.mb.mb--svg .mb-last { fill: var(--hl-last-move); shape-rendering: crispEdges; }
+span.mb.mb--svg .mb-arrow { opacity: 0.85; color: var(--mark-green); stroke: currentColor; stroke-linecap: round; fill: currentColor; }
+span.mb.mb--svg .mb-arrow line { stroke-width: inherit; opacity: 1; }
+span.mb.mb--svg .mb-arrow path { stroke: none; opacity: 1; }
+span.mb.mb--svg .mb-badge-at { position: absolute; width: 12.5%; height: 12.5%; }

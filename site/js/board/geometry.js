@@ -53,3 +53,37 @@ export function placement(fen) {
   });
   return out;
 }
+
+/**
+ * Geometry of an arrow between two square centres ``a`` and ``b`` ({x, y} in
+ * squares), copied from the reference arrowGeometry() in styleguide.html. Pure,
+ * so the static thumbnails (js/review/miniboard.js) draw the same arrow.
+ * Returns the body's centre line (2 points, or 3 for a knight's L) and the
+ * head triangle, already shrunk by the corner radius so that the round stroke
+ * lands on the true outline.
+ */
+export function arrowGeometry(a, b, t) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const knight = (Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1);
+  const pts = [a];
+  let start = a;
+  if (knight) {
+    // Long leg first, then the one-square leg; the corner is a square centre.
+    const corner = Math.abs(dx) === 2 ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+    pts.push(corner);
+    start = corner;
+  }
+  let ux = b.x - start.x, uy = b.y - start.y;
+  const len = Math.hypot(ux, uy);
+  ux /= len; uy /= len;
+  const nx = -uy, ny = ux;
+  const tip = { x: b.x - ux * t.inset, y: b.y - uy * t.inset };
+  const base = { x: tip.x - ux * t.headLength, y: tip.y - uy * t.headLength };
+  pts.push(base);
+  const C = t.corner;
+  const tt = { x: tip.x - ux * C, y: tip.y - uy * C };
+  const bb = { x: base.x + ux * C, y: base.y + uy * C };
+  const hw = t.headWidth / 2 - C;
+  const head = [tt, { x: bb.x + nx * hw, y: bb.y + ny * hw }, { x: bb.x - nx * hw, y: bb.y - ny * hw }];
+  return { body: pts, head, width: t.width, corner: C };
+}
