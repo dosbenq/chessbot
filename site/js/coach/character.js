@@ -5,7 +5,8 @@
 //   host.append(pip.el);
 //   pip.setMood('pleased');          // neutral | thinking | pleased | concerned | surprised
 //   pip.talk(text);                  // the mouth moves for about as long as the sentence takes to read
-//   pip.point(element | null);       // the arm points at the element's centre (the board), or rests
+//   pip.point(target | null);        // the arm and eyes point at an element's centre, or at the point a
+//                                    // function gives ({x, y}: a square of the board, squareSpot), or rest
 //   pip.destroy();
 //
 // Idle life is CSS only (coach.css): a blink every few seconds and a slow small head tilt, both off under
@@ -85,9 +86,27 @@ const MARKUP = `
     <path class="ch-scarf ch-scarf-tail" d="M66 75.6l3.6 10.8c.4 1.2-.4 2.4-1.6 2.6l-3.4.4c-1.2.1-2.2-.7-2.4-1.9l-1.2-10.4Z"/>
   </g>
   <g class="ch-arm">
-    <path class="ch-limb-o" d="M37 88H20"/><path class="ch-limb" d="M38 88H20"/>
-    <circle class="ch-hand ch-fill ch-line" cx="18" cy="88" r="4.6"/>
+    <path class="ch-limb-o" d="M37 88H15"/><path class="ch-limb" d="M38 88H15"/>
+    <circle class="ch-hand ch-fill ch-line" cx="12.6" cy="88" r="4.8"/>
   </g>`;
+
+/** The point to aim at: an element's centre, or what a function gives ({x, y} in client pixels, or null). */
+function targetPoint(target) {
+  if (typeof target === 'function') return target() ?? null;
+  if (!target.isConnected) return null;
+  const r = target.getBoundingClientRect();
+  return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+}
+
+/** Where the eyes look (drawing units, at most 2.2 from centre) and how far the head leans (degrees), from the eyes toward (tx, ty). */
+export function gazeOf(ex, ey, tx, ty) {
+  const dx = tx - ex;
+  const dy = ty - ey;
+  const d = Math.hypot(dx, dy);
+  if (d < 1) return { x: 0, y: 0, lean: 0 };
+  const r = (n) => Math.round(n * 10) / 10 + 0;
+  return { x: r((dx / d) * 2.2), y: r((dy / d) * 1.8), lean: r(Math.max(-6, Math.min(6, (dx / d) * 6))) };
+}
 
 /**
  * Pip as an element: {el, setMood, talk, point, stop, destroy, mood}. `label` is the accessible name;
@@ -110,19 +129,19 @@ export function createCharacter({ label = 'Pip, your coach' } = {}) {
 
   const aim = () => {
     frame = 0;
-    if (!target || !target.isConnected || !svg.isConnected) { svg.style.setProperty('--arm', `${REST}deg`); svg.dataset.pointing = 'false'; return; }
+    const spot = target && svg.isConnected ? targetPoint(target) : null;
+    if (!spot) { svg.style.setProperty('--arm', `${REST}deg`); svg.dataset.pointing = 'false'; return; }
     const box = svg.getBoundingClientRect();
-    const t = target.getBoundingClientRect();
-    if (!box.width || !t.width) return;
+    if (!box.width) return;
     const sx = box.left + (SHOULDER.x / 120) * box.width;
     const sy = box.top + (SHOULDER.y / 120) * box.height;
-    svg.style.setProperty('--arm', `${armAngle(sx, sy, t.left + t.width / 2, t.top + t.height / 2)}deg`);
+    svg.style.setProperty('--arm', `${armAngle(sx, sy, spot.x, spot.y)}deg`);
     svg.dataset.pointing = 'true';
-    // The eyes follow the arm a little: they look where it points.
-    const dx = t.left + t.width / 2 < sx ? -1.4 : 1.4;
-    const dy = t.top + t.height / 2 < box.top ? -1 : 0;
-    svg.style.setProperty('--look-x', `${dx}px`);
-    svg.style.setProperty('--look-y', `${dy}px`);
+    // The eyes look where the arm points, and the head leans a little that way.
+    const gaze = gazeOf(box.left + box.width / 2, box.top + (41 / 120) * box.height, spot.x, spot.y);
+    svg.style.setProperty('--look-x', `${gaze.x}px`);
+    svg.style.setProperty('--look-y', `${gaze.y}px`);
+    svg.style.setProperty('--lean', `${gaze.lean}deg`);
   };
   const reaim = () => { if (target && !frame) frame = requestAnimationFrame(aim); };
   addEventListener('resize', reaim);
@@ -136,13 +155,17 @@ export function createCharacter({ label = 'Pip, your coach' } = {}) {
     talk(text) {
       clearTimeout(talkTimer);
       svg.dataset.talking = 'true';
+      // A small hop as each new sentence starts (CSS; none under reduced motion).
+      svg.classList.remove('is-hop');
+      void svg.getBoundingClientRect();
+      svg.classList.add('is-hop');
       talkTimer = setTimeout(() => { svg.dataset.talking = 'false'; }, talkMs(text));
     },
     stop() { clearTimeout(talkTimer); svg.dataset.talking = 'false'; },
     /** Point at `element` (null: rest). Called again when the layout changes. */
     point(element) {
       target = element || null;
-      if (!target) { svg.style.setProperty('--arm', `${REST}deg`); svg.style.removeProperty('--look-x'); svg.style.removeProperty('--look-y'); svg.dataset.pointing = 'false'; return; }
+      if (!target) { svg.style.setProperty('--arm', `${REST}deg`); for (const p of ['--look-x', '--look-y', '--lean']) svg.style.removeProperty(p); svg.dataset.pointing = 'false'; return; }
       reaim();
     },
     destroy() {

@@ -24,7 +24,7 @@
 
 import { pieces, sentences } from '../lessons/coach.js';
 import { createCharacter } from './character.js';
-import { marksFor } from './pointing.js';
+import { marksFor, focusSquare, squareSpot } from './pointing.js';
 import { pieceFacts, listenForPiece } from './pieceinfo.js';
 import { stepAt, LEVELS } from './guide.js';
 import { moveComment } from './comment.js';
@@ -166,7 +166,7 @@ export function createCoach(root, opts) {
     const list = itemMarks(it);
     marks(list);
     pip.talk(it.text);
-    pip.point(list.length ? boardEl() : null);
+    pip.point(list.length ? (squareSpot(boardEl(), focusSquare(list)) ?? boardEl()) : null);
   }
 
   function renderStep(step, current) {
@@ -262,7 +262,7 @@ export function createCoach(root, opts) {
     const s = state.piece.sentences[state.piece.at];
     marks(s.marks);
     pip.talk(s.text);
-    pip.point(boardEl());
+    pip.point(squareSpot(boardEl(), focusSquare(s.marks)) ?? boardEl());
   }
   function setAsking(on) {
     state.asking?.();

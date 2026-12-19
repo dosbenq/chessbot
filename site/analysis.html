@@ -100,7 +100,7 @@
             <p class="coach-note" id="coach-note" hidden></p>
             <div class="coach-actions">
               <button type="button" class="btn btn--sm" id="coach-show" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>Show me</button>
-              <button type="button" class="btn btn--sm btn--ghost" id="coach-why" hidden>Why?</button>
+              <button type="button" class="btn btn--sm" id="coach-why" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Why?</button>
               <span class="coach-count" id="coach-count" aria-hidden="true"></span>
               <button type="button" class="btn btn--sm btn--primary" id="coach-next"><span>Next</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
             </div>
@@ -160,10 +160,6 @@
     </div>
 
     <div class="tab" data-panel="openings" hidden>
-      <section class="card" aria-labelledby="h-compare" id="compare" hidden>
-        <div class="card-head"><h2 id="h-compare">Your line vs the best</h2><span class="status-line" id="compare-status"></span></div>
-        <div class="cmp" id="compare-lines"></div>
-      </section>
       <section class="card" aria-labelledby="h-mine" id="mine">
         <div class="card-head">
           <h2 id="h-mine">My openings</h2>
@@ -174,6 +170,10 @@
         </div>
         <p class="source" id="mine-source"></p>
         <ul class="op-list" id="mine-list" aria-label="Your openings, most played first"></ul>
+      </section>
+      <section class="card" aria-labelledby="h-compare" id="compare" hidden>
+        <div class="card-head"><h2 id="h-compare">Your line vs the best</h2><span class="status-line" id="compare-status"></span></div>
+        <div class="cmp" id="compare-lines"></div>
       </section>
     </div>
 

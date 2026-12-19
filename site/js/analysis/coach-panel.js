@@ -10,6 +10,7 @@
 //   setLead(script | null)       a topic kept in front of the steps (the verdict on a move in prep)
 
 import { createCharacter } from '../coach/character.js';
+import { focusSquare } from '../coach/pointing.js';
 import { pieces } from '../lessons/coach.js';
 import { scriptOf } from './scripts.js';
 import { evalText } from './depth.js';
@@ -36,7 +37,7 @@ const MOOD_OF_TONE = { good: 'pleased', bad: 'concerned' };
  *   onShow(script)    "Show me": play script.show from script.fen on the board
  *   onHide(hidden)    folded to the face, or opened
  *   onAsk(on)         the "ask about a piece" button was pressed (the page listens for the piece)
- *   pointAt()         the element Pip points at (the board)
+ *   pointAt(square)   what Pip points at for a square ("e4", or null): an element or a function giving a point
  */
 export function createCoachPanel(root, { onSelect = () => {}, onShow = () => {}, onHide = () => {}, onAsk = () => {}, pointAt = () => null }) {
   const $ = (s) => root.querySelector(s);
@@ -126,7 +127,8 @@ export function createCoachPanel(root, { onSelect = () => {}, onShow = () => {},
     const s = sentence();
     if (s) {
       pip.talk(s.text);
-      pip.point(s.marks?.length ? pointAt() : null);
+      // Pip points at the square the sentence is about (where its first arrow lands, or its ring).
+      pip.point(s.marks?.length ? pointAt(focusSquare(s.marks)) : null);
       $('#coach-announce').textContent = s.text;
     } else pip.point(null);
     onSelect();

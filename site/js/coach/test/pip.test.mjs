@@ -4,8 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOODS, moodOf, talkMs, armAngle, REST } from '../character.js';
-import { marksFor, moveOfSan, MAX_MARKS } from '../pointing.js';
+import { MOODS, moodOf, talkMs, armAngle, REST, gazeOf } from '../character.js';
+import { marksFor, moveOfSan, MAX_MARKS, focusSquare, squareSpot, orientationOf } from '../pointing.js';
 import { pieceFacts, destinations, times, odds } from '../pieceinfo.js';
 import { Position, parseSquare, squareName, moveUci } from '../../gaps/board.js';
 
@@ -81,4 +81,28 @@ test('pieceinfo: the other side\'s piece, a pinned piece, an empty square', () =
   assert.equal(pieceFacts(ITALIAN, 'd4'), null);
   assert.equal(times(2), 'twice');
   assert.equal(odds(2, 0), 'attacked twice and not defended');
+});
+
+test('Pip points at the square a sentence is about, on either side of the board (#345 review)', () => {
+  assert.equal(focusSquare([{ from: 'h5', to: 'f7', color: 'red' }, { square: 'e5', color: 'blue' }]), 'f7');
+  assert.equal(focusSquare([{ square: 'e5', color: 'blue' }]), 'e5');
+  assert.equal(focusSquare([]), null);
+  // A board 800 px wide at (100, 50). Its pieces keep their square as `_sq`, placed where the board draws them.
+  const piece = (sq, col) => ({ _sq: sq, classList: { contains: () => false }, getBoundingClientRect: () => ({ left: 100 + col * 100, width: 100, top: 50, height: 100 }) });
+  const board = (pieces) => ({ isConnected: true, children: pieces, getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 800 }) });
+  const white = board([piece('a8', 0)]);
+  const black = board([piece('a8', 7)]);
+  assert.equal(orientationOf(white), 'white');
+  assert.equal(orientationOf(black), 'black');
+  assert.deepEqual(squareSpot(white, 'f7')(), { x: 650, y: 200 });
+  assert.deepEqual(squareSpot(black, 'f7')(), { x: 350, y: 700 });
+  assert.deepEqual(squareSpot(white, 'a1', 'black')(), { x: 850, y: 100 });
+  assert.equal(squareSpot(white, null), null);
+  // From a shoulder right of the board, f7 (up and to the left) is pointed at upward, a1 downward.
+  assert.ok(armAngle(1000, 400, 650, 200) > 0);
+  assert.ok(armAngle(1000, 400, 150, 850) < 0);
+  // The eyes look the same way, the head leans toward it, within bounds.
+  const g = gazeOf(1000, 400, 650, 200);
+  assert.ok(g.x < 0 && g.y < 0 && g.lean < 0 && g.lean >= -6);
+  assert.deepEqual(gazeOf(10, 10, 10, 10), { x: 0, y: 0, lean: 0 });
 });

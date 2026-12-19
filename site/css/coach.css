@@ -285,10 +285,16 @@
 .pip .ch-head { transform-box: view-box; transform-origin: 60px 76px; animation: pip-tilt 9s var(--ease-in-out) infinite; }
 @keyframes pip-tilt { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(-2.5deg); } 65% { transform: rotate(1.5deg); } }
 .pip[data-mood="thinking"] .ch-head { animation: none; transform: rotate(-5deg); }
+/* Pointing: the head leans toward the square (--lean, set by character.js) instead of the idle tilt. */
+.pip[data-pointing="true"]:not([data-mood="thinking"]) .ch-head { animation: none; transform: rotate(var(--lean, 0deg)); transition: transform var(--dur-panel) var(--ease-standard); }
+/* A small hop as each sentence starts. */
+.pip { transform-origin: 50% 95%; }
+.pip.is-hop { animation: pip-hop 0.46s var(--ease-out, ease-out); }
+@keyframes pip-hop { 0% { transform: none; } 35% { transform: translateY(-6%) scale(0.98, 1.03); } 70% { transform: translateY(0) scale(1.03, 0.97); } 100% { transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .pip :is(.ch-eyes, .ch-head, .m-talk) { animation: none; }
+  :root:not([data-motion="full"]) .pip :is(.ch-eyes, .ch-head, .m-talk), :root:not([data-motion="full"]) .pip.is-hop { animation: none; }
   :root:not([data-motion="full"]) .pip :is(.ch-arm, .ch-look) { transition: none; }
 }
-:root[data-motion="reduce"] .pip :is(.ch-eyes, .ch-head, .m-talk) { animation: none; }
+:root[data-motion="reduce"] .pip :is(.ch-eyes, .ch-head, .m-talk), :root[data-motion="reduce"] .pip.is-hop { animation: none; }
 :root[data-motion="reduce"] .pip :is(.ch-arm, .ch-look) { transition: none; }

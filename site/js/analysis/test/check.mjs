@@ -244,6 +244,52 @@ await check('coach, explain: one sentence at a time, marks in step, Why?, Show m
   await page.context().close();
 });
 
+await check('Pip: tall beside the board, says the mate threat first and points his arm at f7; Why? is a real button', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(String(e)));
+  const fen = encodeURIComponent('r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3');
+  await page.goto(`${server.url}analysis.html?steps=100000,500000&coach=on&fen=${fen}`);
+  await page.waitForFunction(() => /threatens Qxf7#, mate in one/.test(document.querySelector('#coach-lines .is-now')?.textContent ?? ''), null, { timeout: 60000 });
+  const pip = await page.locator('#coach-face svg').boundingBox();
+  assert.ok(pip.height >= 140, `Pip is ${pip.height} px tall`);
+  await page.waitForFunction(() => document.querySelector('#coach-face svg').dataset.pointing === 'true', null, { timeout: 3000 });
+  // The arm's angle is the one from his shoulder to the centre of f7 on screen (up and to the left of him).
+  const aim = await page.evaluate(() => {
+    const svg = document.querySelector('#coach-face svg');
+    const box = svg.getBoundingClientRect();
+    const b = document.querySelector('#board').getBoundingClientRect();
+    const sx = box.left + (37 / 120) * box.width; const sy = box.top + (88 / 120) * box.height;
+    const tx = b.left + 5.5 * b.width / 8; const ty = b.top + 1.5 * b.height / 8; // f7, White at the bottom
+    return { arm: parseFloat(svg.style.getPropertyValue('--arm')), want: Math.atan2(-(ty - sy), -(tx - sx)) * 180 / Math.PI };
+  });
+  assert.ok(Math.abs(aim.arm - aim.want) <= 1, `arm ${aim.arm} aims at f7 (${aim.want.toFixed(1)})`);
+  assert.equal(await page.getAttribute('#coach-face svg', 'data-mood'), 'concerned');
+  const why = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#coach-why')); return { border: s.borderTopWidth, style: s.borderTopStyle }; });
+  assert.ok(parseFloat(why.border) >= 1 && why.style !== 'none', 'Why? has a border');
+  assert.ok(await page.locator('#coach-why svg').count() === 1, 'and an icon');
+  // A move that stops the mate says so, before the numbers.
+  await page.click('#coach-chips .chip:nth-child(2)');
+  await page.click('#coach-next');
+  assert.match(await page.textContent('#coach-lines .is-now'), /^It stops Qxf7#, the mate White threatened\.$/);
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});
+
+await check('My openings: the list of openings stays above the fold at 1440x900 once one is open', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  await context.addInitScript((text) => localStorage.setItem('gapfinder.results.v1', text), storedText());
+  const page = await context.newPage();
+  await page.goto(`${server.url}analysis.html?steps=100000&tab=openings`);
+  await page.waitForSelector('#mine-list button');
+  await page.click('#mine-list button');
+  await page.waitForFunction(() => !document.querySelector('#compare').hidden);
+  const list = await page.locator('#mine-list').boundingBox();
+  assert.ok(list.y + list.height <= 900, `the list ends at ${Math.round(list.y + list.height)} px`);
+  await context.close();
+});
+
 await check('coach: ask about a piece by clicking it', async () => {
   const page = await open('desktop', `?coach=on&fen=${FEN3}`);
   await settled(page);

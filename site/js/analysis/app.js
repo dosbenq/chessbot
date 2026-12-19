@@ -17,6 +17,7 @@ import { scriptFrom } from './scripts.js';
 import { mountMyOpenings, playerGames } from './openings-ui.js';
 import { mountPrep } from './prep-ui.js';
 import { pieceFacts, listenForPiece } from '../coach/pieceinfo.js';
+import { squareSpot } from '../coach/pointing.js';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search);
@@ -496,7 +497,7 @@ let stopAsking = null;
 const coach = createCoachPanel($('#coach'), {
   onSelect: () => syncMarks(),
   onShow: (script) => preview(script),
-  pointAt: () => $('#board'),
+  pointAt: (square) => squareSpot($('#board'), square, null) ?? $('#board'),
   onAsk: (on) => {
     stopAsking?.();
     stopAsking = null;

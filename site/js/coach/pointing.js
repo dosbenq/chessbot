@@ -1,6 +1,8 @@
 // What the coach points at while it speaks (#341). Pure: a sentence and the position go in, marks come out.
 //
 //   marksFor(fen, text, { line, tone })   arrows for the moves the sentence names and rings for its squares
+//   focusSquare(marks)                    the square Pip points at for those marks: the first arrow's end, or the first ring
+//   squareSpot(boardEl, square, side?)    a function giving that square's centre on screen, for pip.point()
 //
 // A move is drawn only when it is legal where the sentence is about: the position itself, or a position
 // further along `line` (the engine's line, as UCI), so the arrow is always a move that can be made there.
@@ -72,4 +74,44 @@ export function marksFor(fen, text, { line = [], tone = 'neutral' } = {}) {
     }
   }
   return out;
+}
+
+/** The square a sentence is about: where its first arrow lands, or its first ring. null without marks. */
+export function focusSquare(marks) {
+  const m = (marks ?? []).find((x) => x.to || x.square);
+  return m ? (m.to ?? m.square) : null;
+}
+
+/**
+ * Which way up a board element is drawn: 'white' or 'black'. Read off a piece element the board places (it keeps
+ * its square as `_sq`; ../board/board.js), so the coach needs no handle on the page's Board. 'white' when unsure.
+ */
+export function orientationOf(boardEl) {
+  const box = boardEl.getBoundingClientRect();
+  if (!box.width) return 'white';
+  for (const p of boardEl.children) {
+    const sq = p._sq;
+    if (typeof sq !== 'string' || !/^[a-h][1-8]$/.test(sq) || p.classList.contains('is-dragging')) continue;
+    const r = p.getBoundingClientRect();
+    if (!r.width) continue;
+    const col = Math.floor(((r.left + r.width / 2) - box.left) / (box.width / 8));
+    return col === sq.charCodeAt(0) - 97 ? 'white' : 'black';
+  }
+  return 'white';
+}
+
+/** The centre of `square` on screen, as a function (the layout may move before Pip aims), or null for no square. */
+export function squareSpot(boardEl, square, orientation = null) {
+  if (!boardEl || !square) return null;
+  return () => {
+    if (!boardEl.isConnected) return null;
+    const box = boardEl.getBoundingClientRect();
+    if (!box.width) return null;
+    const side = orientation ?? orientationOf(boardEl);
+    const f = square.charCodeAt(0) - 97;
+    const r = Number(square[1]) - 1;
+    const col = side === 'white' ? f : 7 - f;
+    const row = side === 'white' ? 7 - r : r;
+    return { x: box.left + ((col + 0.5) * box.width) / 8, y: box.top + ((row + 0.5) * box.height) / 8 };
+  };
 }
