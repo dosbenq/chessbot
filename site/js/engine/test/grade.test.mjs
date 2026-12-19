@@ -179,7 +179,7 @@ test('Stockfish: the engine\'s first choice is never graded below best, and a ti
   const run = (req) => engine.analyse(req);
   try {
     const grader = createGrader(run, { limit: SMALL, multipv: 2 });
-    const find = createAnalysis(run, { nodes: SMALL, multipv: 4 });
+    const find = createAnalysis(run, { limit: SMALL, multipv: 4 });
     const coach = createCoachEngine(run, { depth: SMALL.depth, maxDepth: SMALL.maxDepth });
     const problems = [];
     for (const fen of POSITIONS) {

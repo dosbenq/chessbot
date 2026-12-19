@@ -204,14 +204,9 @@ const sideEngine = () => {
 /** Grades side-line moves by the shared rule, from the deepest search it knows of the position before the move. */
 const grader = createGrader(async (req) => (await sideEngine()).analyse(req), { multipv: MULTIPV });
 const sideEvals = new SideEvals({
-  // a side-line position is searched like a game position: the grading search, which the grader then knows too
-  engine: async () => {
-    const e = await sideEngine();
-    return {
-      analyse: async ({ fen, multipv }) => { const r = await e.analyse({ fen, depth: GRADE_DEPTH, multipv }); grader.offer(fen, r); return r; },
-      terminate: () => e.terminate(),
-    };
-  },
+  // a side-line position is searched like a game position (GRADE_DEPTH), and the grader then knows that search too
+  engine: sideEngine,
+  onResult: (fen, r) => grader.offer(fen, r),
   onEval: redrawSoon,
   onFail: () => refreshMoves(),
 });

@@ -29,17 +29,10 @@ import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
 export const NODES = 20000;
 /** The search for a position that is asked: the best move, the verdict and the lines shown (#311, depth since #347). */
 export const DEEP_LIMIT = Object.freeze({ depth: GRADE_DEPTH });
-/**
- * The same, under its old name: replay/engine.js (outside #347's files) passes it as `nodes`, and createAnalysis takes
- * a number (nodes) or a limit object there. To be renamed when that file is next changed.
- */
-export const DEEP_NODES = DEEP_LIMIT;
 /** Lines of the search of the position itself: the best move and its closest rivals. */
 export const MULTIPV = 5;
 /** The same for the deep search: the best move and up to three other good moves to show. */
 export const DEEP_MULTIPV = 4;
-/** No longer used: every move is valued inside the search of the position itself. Kept for replay/engine.js. */
-export const DEEP_AFTER_NODES = 200000;
 /** A deep search skips a candidate the root search rates this far (expected points) below its best: it cannot be the best move. */
 export const PRUNE_LOSS = 0.15;
 /** A move is correct when it gives up no more than this much expected score against the best move ("good" or better). */
@@ -52,11 +45,12 @@ const EPS = 1e-9;
 /** A loss in expected points as points to show, one decimal, rounded up so a rejected move never reads as 5 or less. */
 export const costPoints = (loss) => Math.ceil(loss * 1000 - 1e-6) / 10;
 
-/** A limit given as a number is nodes; an object is passed as it is ({depth}). */
-const limitOf = (nodes) => (typeof nodes === 'number' ? { nodes } : { ...nodes });
-
-export function createAnalysis(analyse, { nodes = NODES, multipv = MULTIPV, prune = false } = {}) {
-  const grader = createGrader(analyse, { multipv, limit: limitOf(nodes) });
+/**
+ * `nodes` is the node count of a quick (screening) analysis; `limit` ({depth}, like DEEP_LIMIT) makes it a grading
+ * one, adaptive from that depth (../engine/grade.js). `limit` wins when both are given.
+ */
+export function createAnalysis(analyse, { nodes = NODES, limit = null, multipv = MULTIPV, prune = false } = {}) {
+  const grader = createGrader(analyse, { multipv, limit: limit ? { ...limit } : { nodes } });
 
   /** The search of the position itself, with its best lines. ``priority`` ('low' for a prefetch) only orders the queue. */
   const root = (fen, priority) => grader.root(fen, { priority });

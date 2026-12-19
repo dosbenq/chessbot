@@ -6,9 +6,10 @@ import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
-import { runAnalysis, CachedEngine, numberedLine } from './analysis.js';
+import { runAnalysis, CachedEngine, numberedLine, MULTIPV } from './analysis.js';
+import { createGrader } from '../engine/grade.js';
 import {
-  START_FEN, readInput, buildGame, withMove, moveRows, scoreWords, barShare, scoreFor, dropWords, severalWords,
+  START_FEN, readInput, buildGame, withMove, moveRows, scoreWords, barShare, scoreFor, gradeWords, severalWords,
 } from './helpers.js';
 import { STEPS, parseSteps, evalText, evalSpoken, nodesText, progressText, barText } from './depth.js';
 import { createCoachPanel } from './coach-panel.js';
@@ -39,6 +40,23 @@ const state = {
   preview: null,           // "Show me": {timer} while the board plays an idea that is not the game's
 };
 const TABS = ['analyse', 'openings', 'prep'];
+
+/**
+ * The "why" card's grader (#347): the shared rule of ../engine/grade.js over the page's engine, at depth 18 and
+ * deeper when it is close. The Engine card's lines are offered to it as they arrive, so a move played from them
+ * is graded by the search that showed it.
+ */
+const grader = createGrader((request) => state.engine.analyse(request), { multipv: MULTIPV });
+/** The moves the Engine card showed as best (or level with best) in each position, with the depth: {key -> [{uci, depth}]}. */
+const shownBest = new Map();
+const spotKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
+function rememberShown(update) {
+  const list = (update.verdict?.moves ?? []).map((m) => ({ uci: m.uci, depth: update.depth ?? 0 }));
+  if (!list.length) return;
+  const key = spotKey(update.fen);
+  if (shownBest.size >= 400 && !shownBest.has(key)) shownBest.delete(shownBest.keys().next().value);
+  shownBest.set(key, [...(shownBest.get(key) ?? []), ...list]);
+}
 
 const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both' });
 const marks = createMarks(board, { clearOnPress: false });
@@ -113,6 +131,7 @@ function analyse() {
   setStatus($('#engine-status'), 'Analysing', true);
   runAnalysis({
     engine: state.engine, fen: state.game.fens[ply], previous, steps: state.steps, signal: state.abort.signal,
+    grader, shown: (fen) => shownBest.get(spotKey(fen)) ?? [],
     isStale: () => run !== state.run,
     onUpdate: (update) => {
       if (update.type === 'error') {
@@ -122,6 +141,7 @@ function analyse() {
       }
       state.result[update.type] = update;
       if (update.type === 'best') {
+        rememberShown(update);
         state.lastBar = update.score;
         setStatus($('#engine-status'), update.over ? '' : progressText({ depth: update.depth, index: update.step, total: update.steps }), !update.final);
       }
@@ -427,23 +447,33 @@ function renderWhy() {
   if (!w) { head.textContent = 'Checking'; head.classList.add('is-busy'); box.replaceChildren(el('p', { class: 'empty' }, 'Comparing the move with the engine\u2019s choice.')); return; }
   head.classList.remove('is-busy');
   const side = (score) => evalText(scoreFor(score, w.mover));
-  const drop = Math.max(0, w.expectedBefore - w.expectedAfter);
+  const g = w.grade;
+  if (!g) { box.replaceChildren(el('p', { class: 'empty' }, 'No comparison for this move.')); return; }
+  head.textContent = `depth ${g.depth}`;
+  head.title = 'Both moves are scored in one search of the position before the move';
   const kids = [];
   if (w.firstChoice) {
     kids.push(el('p', { class: 'why-verdict' }, text('Playing '), el('b', {}, w.playedSan), text(' was the engine\u2019s first choice.')));
-    if (w.bestText) kids.push(el('div', { class: 'why-block why-block--best' }, el('h3', {}, el('span', {}, 'Its line'), el('span', { class: 'sc' }, side(w.after))), el('p', { class: 't-mono' }, w.bestText)));
+    if (w.bestText) kids.push(el('div', { class: 'why-block why-block--best' }, el('h3', {}, el('span', {}, 'Its line'), el('span', { class: 'sc' }, side(w.before))), el('p', { class: 't-mono' }, w.bestText)));
     box.replaceChildren(...kids);
     return;
   }
-  const quality = dropWords(drop);
-  kids.push(el('p', { class: 'why-verdict' }, el('b', {}, w.playedSan), text(quality ? ` was ${quality}: ${sideName(w.mover)}\u2019s expected score fell from ${w.expectedBefore.toFixed(2)} to ${w.expectedAfter.toFixed(2)}.` : ` is close in value to the engine\u2019s choice, ${w.bestSan}.`)));
+  const quality = gradeWords(g.class);
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const fell = g.class === 'excellent' || g.class === 'good'
+    ? ` The engine\u2019s choice was ${w.bestSan}.`
+    : `: ${sideName(w.mover)}\u2019s winning chances fell from ${pct(w.expectedBefore)} to ${pct(w.expectedAfter)}.`;
+  kids.push(el('p', { class: 'why-verdict' }, el('b', {}, w.playedSan), text(` was ${quality}${fell}`)));
+  if (w.shownAt) {
+    kids.push(el('p', { class: 'why-small' }, `It was the engine\u2019s first choice at depth ${w.shownAt}, before it looked deeper. At depth ${g.depth} it prefers ${w.bestSan}.`));
+  }
   const block = (cls, title, san, score, sentences, line, fallback) => el('div', { class: `why-block ${cls}` },
     el('h3', {}, el('span', {}, title), el('span', { class: 'san' }, san), el('span', { class: 'sc' }, score)),
     ...(sentences.length ? sentences.map((s) => el('p', {}, s)) : [el('p', { class: 'is-quiet' }, fallback)]),
     ...(line ? [el('p', { class: 't-mono' }, line)] : []));
-  kids.push(block('why-block--played', 'Played', w.playedSan, side(w.after), w.playedSentences,
+  kids.push(block('why-block--played', 'Played', w.playedSan, side(w.after), w.playedSentences ?? [],
     w.replyText ? `Then: ${w.replyText}` : '', 'No checked board fact singles this move out; compare the scores.'));
-  kids.push(block('why-block--best', 'Engine\u2019s choice', w.bestSan, side(w.before), w.betterSentences,
+  kids.push(block('why-block--best', 'Engine\u2019s choice', w.bestSan, side(w.before), w.betterSentences ?? [],
     w.bestText, 'No checked board fact singles this move out; compare the scores.'));
   box.replaceChildren(...kids);
 }

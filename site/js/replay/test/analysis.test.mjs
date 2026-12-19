@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
-import { createAnalysis, GOOD_LOSS, CRITICAL_GAP, costPoints } from '../analysis.js';
+import { createAnalysis, GOOD_LOSS, CRITICAL_GAP, costPoints, DEEP_LIMIT } from '../analysis.js';
 import { createSession, listMoments } from '../session.js';
 import { SAMPLE_GAMES } from '../sample.js';
 import { StockfishEngine } from '../../engine/stockfish.js';
@@ -151,7 +151,7 @@ test('a deep search shows only candidates near the best, from one search, and re
   const eng = fakeEngine({ e2e4: 30, d2d4: 25, a2a3: -250, c2c3: -300, h2h4: -400 });
   const seen = [];
   const reqs = [];
-  const a = createAnalysis(async (req) => { reqs.push(req); return eng.analyse(req); }, { nodes: { depth: 18 }, multipv: 4, prune: true });
+  const a = createAnalysis(async (req) => { reqs.push(req); return eng.analyse(req); }, { limit: DEEP_LIMIT, multipv: 4, prune: true });
   const ranked = await a.rank(START, 'high', (p) => seen.push(p));
   assert.deepEqual(ranked.map((c) => c.uci), ['e2e4', 'd2d4'], 'a2a3 and h4 cannot be the best move');
   assert.equal(reqs.length, 1, 'the candidates are valued inside the one search');

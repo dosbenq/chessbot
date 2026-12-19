@@ -168,15 +168,20 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
 
   const deepest = (key) => known.get(key)?.[0] ?? null;
 
-  /** Keep `result` as a search of `fen` (deep enough to grade by; the first one kept at each depth stays). */
+  /**
+   * Keep `result` as a search of `fen` (deep enough to grade by). Two searches can reach the same depth with
+   * different lines (node-limited steps of a page: a bigger one finishes more of its last iteration), and a page
+   * may have shown either: both are kept, the newer first among equals. The same lines twice are kept once.
+   */
+  const sig = (r) => r.lines.map((l) => `${l.pv?.[0]}:${l.score}:${l.mate}`).join(' ');
   function offer(fen, result) {
     if (!result?.lines?.length) return;
     const depth = result.lines[0].depth ?? result.depth ?? 0;
     if (!quick && depth < minDepth) return;
     const key = keyOf(fen);
     const list = known.get(key) ?? [];
-    if (list.some((r) => r.depth === depth)) return;
-    remember(known, key, [...list, { ...result, depth, lines: result.lines }].sort((a, b) => b.depth - a.depth));
+    if (list.some((r) => r.depth === depth && sig(r) === sig(result))) return;
+    remember(known, key, [{ ...result, depth, lines: result.lines }, ...list].sort((a, b) => b.depth - a.depth));
   }
 
   /**

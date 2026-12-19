@@ -298,6 +298,20 @@ export function dropWords(drop) {
   return null;
 }
 
+/**
+ * The words for a grade's class (../engine/grade.js), as the "why" card says them after "<move> was": null for
+ * the engine's first choice (the card says so in its own words).
+ */
+export function gradeWords(cls) {
+  return {
+    excellent: 'excellent, level with the engine\u2019s choice',
+    good: 'good, a little behind the engine\u2019s choice',
+    inaccuracy: 'an inaccuracy',
+    mistake: 'a mistake',
+    blunder: 'a blunder',
+  }[cls] ?? null;
+}
+
 /** The expected score (0 to 1) of `color` for an engine score from white's point of view. */
 export function expectedOf(score, color) {
   if (score.winner) return (score.winner === 'white') === (color === WHITE) ? 1 : 0;

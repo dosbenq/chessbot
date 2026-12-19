@@ -1,15 +1,17 @@
-// The engine behind side lines (#333): one search per side-line position at the review's own limit (NODES,
-// MULTIPV of analyse.js), so a side-line move is marked by the same numbers as the game's moves. Searches run
-// one at a time; the position on the board goes to the front of the queue. Node counts only, never time.
+// The engine behind side lines (#333): one search per side-line position at the review's own limit (the grading
+// depth, GRADE_DEPTH of ../engine/grade.js, and MULTIPV of analyse.js, since #347), so a side-line position is
+// searched like a game position. Searches run one at a time; the position on the board goes to the front of the
+// queue. Depth only, never time.
 //
-//   const evals = new SideEvals({ engine: () => startStockfish(), onEval: (fen, e) => redraw() });
+//   const evals = new SideEvals({ engine: () => startStockfish(), onEval: (fen, e) => redraw(), onResult: (fen, r) => grader.offer(fen, r) });
 //   evals.seed(fen, evaluation);    // a position the review already searched
 //   evals.get(fen);                 // the evaluation, or undefined
 //   evals.want(fen, { first });     // search it when its turn comes
 
 import { Position } from '../gaps/board.js';
 import { terminalEvaluation } from './classify.js';
-import { compact, NODES, MULTIPV } from './analyse.js';
+import { compact, MULTIPV } from './analyse.js';
+import { GRADE_DEPTH } from '../engine/grade.js';
 
 /** The evaluation of a position nobody can move in, or null. */
 export function terminalOf(fen) {
@@ -29,9 +31,11 @@ export class SideEvals {
    * @param {() => Promise<{analyse: Function}>} o.engine  starts the engine, once, when the first search is wanted
    * @param {(fen: string, evaluation: object) => void} [o.onEval]
    * @param {(error: Error) => void} [o.onFail]  the engine could not start or stopped
+   * @param {(fen: string, result: object) => void} [o.onResult]  the engine's whole answer (its lines), before it is compacted
+   * @param {number} [o.depth]  depth of each search
    */
-  constructor({ engine, onEval = () => {}, onFail = () => {} }) {
-    Object.assign(this, { startEngine: engine, onEval, onFail });
+  constructor({ engine, onEval = () => {}, onFail = () => {}, onResult = () => {}, depth = GRADE_DEPTH }) {
+    Object.assign(this, { startEngine: engine, onEval, onFail, onResult, depth });
     this.known = new Map();
     this.queue = [];
     this.running = false;
@@ -63,7 +67,9 @@ export class SideEvals {
         const fen = this.queue.shift();
         if (this.known.has(fenKey(fen))) continue;
         if (!this.engine) this.engine = await this.startEngine();
-        const r = compact(await this.engine.analyse({ fen, nodes: NODES, multipv: MULTIPV }));
+        const raw = await this.engine.analyse({ fen, depth: this.depth, multipv: MULTIPV });
+        this.onResult(fen, raw);
+        const r = compact(raw);
         this.known.set(fenKey(fen), r);
         this.onEval(fen, r);
       }

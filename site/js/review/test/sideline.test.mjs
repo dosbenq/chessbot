@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifySide, explainSide, retryVerdict, SIDE_CLASSES } from '../sideline.js';
 import { SideEvals, fenKey, terminalOf, bestFirst, DeepestLines } from '../sideengine.js';
-import { NODES, MULTIPV } from '../analyse.js';
+import { MULTIPV } from '../analyse.js';
+import { GRADE_DEPTH } from '../../engine/grade.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const ev = (score, bestmove = null, pv = [], lines = []) => ({ score, mate: null, bestmove, pv, lines });
@@ -66,13 +67,14 @@ test('with a grade, a side-line move carries the grade: its class, best move, de
   assert.deepEqual([tie.class, tie.bestSan, tie.replyLine], ['excellent', 'd4', ['g8f6']]);
 });
 
-test('side-line searches run one at a time at the review limit, the board position first, never twice', async () => {
+test('side-line searches run one at a time at the grading depth (never nodes), the board position first, never twice', async () => {
   const calls = [];
   let release;
   const gate = new Promise((r) => { release = r; });
-  const engine = { analyse: async ({ fen, nodes, multipv }) => { calls.push({ fen, nodes, multipv }); await gate; return { score: 10, mate: null, bestmove: 'e2e4', pv: ['e2e4'], lines: [] }; } };
+  const engine = { analyse: async ({ fen, nodes, depth, multipv }) => { calls.push({ fen, nodes, depth, multipv }); await gate; return { score: 10, mate: null, bestmove: 'e2e4', pv: ['e2e4'], lines: [] }; } };
   const seen = [];
-  const evals = new SideEvals({ engine: async () => engine, onEval: (fen) => seen.push(fen) });
+  const results = [];
+  const evals = new SideEvals({ engine: async () => engine, onEval: (fen) => seen.push(fen), onResult: (fen, r) => results.push([fen, r.lines]) });
   const A = START;
   const B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
   const C = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
@@ -83,8 +85,9 @@ test('side-line searches run one at a time at the review limit, the board positi
   release();
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(calls.map((c) => c.fen), [A, C, B]);
-  assert.ok(calls.every((c) => c.nodes === NODES && c.multipv === MULTIPV));
+  assert.ok(calls.every((c) => c.depth === GRADE_DEPTH && c.nodes === undefined && c.multipv === MULTIPV));
   assert.equal(seen.length, 3);
+  assert.deepEqual(results.map(([fen, lines]) => [fen, Array.isArray(lines)]), [[A, true], [C, true], [B, true]], 'the whole answer goes to onResult (the grader)');
   evals.want(B.replace(' 0 1', ' 5 9'));
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(calls.length, 3, 'the move counters do not make a new position');
