@@ -44,7 +44,14 @@ function mark() {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('class', 'brand-mark');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<rect x="1" y="1" width="22" height="22" rx="6" style="fill: var(--ink)"/><path d="M12 1H17A6 6 0 0 1 23 7V12H12Z" style="fill: var(--accent)"/>';
+  // The Gapfinder mark (#351): a corner of a board with one square lifted out of it, the gap.
+  // Drawn on the 24 px grid of assets/brand/mark-24.svg so every edge lands on a pixel; the
+  // colours come from nav.css so the tile inverts in the dark theme.
+  svg.innerHTML = '<rect class="bm-tile" width="24" height="24" rx="5.5"/>'
+    + '<rect class="bm-sq" x="4" y="7" width="6" height="6" rx="1"/>'
+    + '<rect class="bm-sq bm-sq--dim" x="4" y="14" width="6" height="6" rx="1"/>'
+    + '<rect class="bm-sq" x="11" y="14" width="6" height="6" rx="1"/>'
+    + '<rect class="bm-gap" x="13" y="4" width="7" height="7" rx="1.25"/>';
   return svg;
 }
 

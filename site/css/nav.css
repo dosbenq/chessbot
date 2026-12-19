@@ -45,6 +45,18 @@ header.top {
 }
 
 .top .brand-mark { width: var(--space-6); height: var(--space-6); flex: none; }
+
+/* The mark's colours (#351). Light UI: the dark tile of the favicon, with the bright accent that
+   reads on it. Dark UI: the tile inverts to the light ink, and the deeper accent reads on that. */
+.brand-mark { --bm-tile: var(--ink); --bm-sq: var(--surface); --bm-gap: #ff7a33; }
+:root[data-theme="dark"] .brand-mark { --bm-gap: #c2410c; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .brand-mark { --bm-gap: #c2410c; }
+}
+.brand-mark .bm-tile { fill: var(--bm-tile); }
+.brand-mark .bm-sq { fill: var(--bm-sq); }
+.brand-mark .bm-sq--dim { fill-opacity: 0.2; }
+.brand-mark .bm-gap { fill: var(--bm-gap); }
 .top .brand b { font-weight: var(--weight-bold); letter-spacing: var(--tracking-tight); }
 
 .nav-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
