@@ -23,6 +23,14 @@ const prefersReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matc
 const START = new Chess().fen();
 const COLOR = { white: 'White', black: 'Black' };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Lucide icons (ISC licence), inline: repeat, wrench, play.
+const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  practise: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
+  repair: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
+  play: svg('<polygon points="6 3 20 12 6 21 6 3"/>'),
+};
 const pct = (x) => `${Math.round(x * 100)}%`;
 const signed = (p) => `${p > 0 ? '+' : p < 0 ? '\u2212' : ''}${Math.abs(p).toFixed(1)}`;
 const NARROW = '(max-width: 1080px)';
@@ -37,6 +45,7 @@ if (usingSample) games = sampleGames();
 const rep = buildRepertoire(games);
 const savedGaps = own ? read.results.report.positions : [];
 
+$('#source-short').textContent = own && !usingSample ? `From your ${plural(games.length, 'game')}` : 'Sample games';
 $('#source-note').textContent = own && !usingSample
   ? sourceNote(read, { what: 'the openings on this page' })
   : `${own ? 'None of your stored games could be read, so this shows sample games. ' : ''}${sourceNote(own ? { state: 'missing' } : read, {
@@ -115,7 +124,7 @@ function bar(o) {
 
 function rowHtml(o, current, { variation = false } = {}) {
   const tags = (o.mostPlayed ? '<span class="tag tag--accent">Most played</span>' : '') + (o.costliest ? '<span class="tag tag--danger">Costs you most</span>' : '');
-  const meta = [plural(o.games, 'game'), o.score === null ? 'no results' : `scored ${pct(o.score)}`, o.eval.pawns === null ? null : `${signed(o.eval.pawns)} on leaving`].filter(Boolean).join(' \u00b7 ');
+  const meta = [plural(o.games, 'game'), o.score === null ? 'no results' : pct(o.score)].join(' \u00b7 ');
   return `<a class="op-row" href="#${o.id}" aria-current="${current}">
     <span class="op-name">${esc(o.name)}</span><span class="op-eco t-mono">${esc(o.eco)}</span>
     ${variation ? '' : `<span class="op-tags">${tags}</span>`}${bar(o)}<span class="op-meta t-mono">${esc(meta)}</span></a>`;
@@ -177,33 +186,43 @@ function chips(group, fen, steps, withStart) {
 
 // ---------------------------------------------------------------- panel
 
+/** A small "?" that opens what the panel leaves out (css/app.css, `.help`). */
+function help(label, html) {
+  return `<details class="help"><summary aria-label="${esc(label)}" title="${esc(label)}">?</summary><div class="help-body">${html}</div></details>`;
+}
+
+// Three stat tiles: a figure over a short label. Wins, draws and losses are the bar under the games.
 function figures(o) {
-  const ev = o.eval.pawns === null ? '<dd>\u2014</dd><small>not in the saved records</small>' : `<dd class="t-mono">${signed(o.eval.pawns)}</dd><small>${o.eval.from === o.games ? 'for you, all games' : `for you, ${o.eval.from} of ${o.games} games`}</small>`;
+  const evTitle = o.eval.pawns === null ? 'Not in the saved records' : o.eval.from === o.games ? 'For you, all games' : `For you, ${o.eval.from} of ${o.games} games`;
   return `<dl class="op-figures">
-    <div class="op-figure"><dt>Games</dt><dd class="t-mono">${o.games}</dd><small>${o.scored ? `${o.wins} won, ${o.draws} drawn, ${o.losses} lost` : 'no results'}</small></div>
-    <div class="op-figure"><dt>Score</dt><dd class="t-mono">${o.score === null ? '\u2014' : pct(o.score)}</dd><small>${o.scored ? `${plural(o.scored, 'game')} with a result` : 'unfinished games'}</small></div>
-    <div class="op-figure"><dt>On leaving the line</dt>${ev}</div></dl>`;
+    <div class="op-figure"><dt>Games</dt><dd class="t-num">${o.games}</dd>${o.scored ? bar(o) : ''}</div>
+    <div class="op-figure"><dt>Your score</dt><dd class="t-num" title="${o.scored ? `${plural(o.scored, 'game')} with a result` : 'Unfinished games'}">${o.score === null ? '\u2014' : pct(o.score)}</dd></div>
+    <div class="op-figure"><dt>Your eval on leaving</dt><dd class="t-num" title="${esc(evTitle)}">${o.eval.pawns === null ? '\u2014' : signed(o.eval.pawns)}</dd></div></dl>`;
 }
 
 function usualHtml() {
   const { steps, followed } = model;
   if (!steps.length) return '<p class="op-text">Your games here share no first move yet, so there is no usual line.</p>';
   const all = sel.games_list.length;
-  return `<p class="op-text">${followed === all ? `All ${plural(all, 'game')} followed these moves.` : `${followed} of ${plural(all, 'game')} followed these moves; the rest left them earlier.`} Press a move to see the position.</p>${chips('usual', START, steps, 'Start')}`;
+  const note = followed === all ? '' : `<p class="op-text op-sub">${followed} of ${plural(all, 'game')} follow it.</p>`;
+  return `${note}${chips('usual', START, steps, 'Start')}`;
 }
 
 function wrongHtml() {
   const { spot, target } = model;
   const san = (uci) => spellLine(target.fen, [uci])[0]?.san || uci;
   let head;
+  let headHelp;
   let body;
   if (spot) {
     const dropPts = Math.round(spot.record.drop * 100);
     head = 'Where it goes wrong';
-    body = `<p class="op-text">${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move or big drop was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`;
+    headHelp = help('About this move', `<p>${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move or big drop was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`);
+    body = `<p class="op-text op-move">Move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? ` <span class="tag tag--danger t-num">\u2212${dropPts} points</span>` : ''}</p>`;
   } else {
     head = 'What to play next';
-    body = `<p class="op-text">None of your games here had a flagged move or a big drop before move 15. The engine looks at the end of your usual line.</p>`;
+    headHelp = help('Why this position', '<p>None of your games here had a flagged move or a big drop before move 15. The engine looks at the end of your usual line.</p>');
+    body = '';
   }
   let engineHtml;
   if (eng.state === 'working') engineHtml = '<p class="op-status op-working" role="status">The engine is looking for the best line.</p>';
@@ -214,15 +233,15 @@ function wrongHtml() {
     const bestSan = line[0] ? line[0].san : san(eng.best);
     const lead = eng.same
       ? `The engine agrees with <span class="t-mono">${esc(target.san)}</span>; its line continues:`
-      : target.played ? `${eng.weak ? 'The engine would play' : 'The engine prefers'} <span class="t-mono">${esc(bestSan)}</span>. The line:` : `The engine's line from here:`;
+      : target.played ? `${eng.weak ? 'The engine would play' : 'Better is'} <span class="t-mono">${esc(bestSan)}</span>.` : `The engine's line from here:`;
     const little = !eng.same && eng.state === 'ready' && eng.weak
       ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(target.san)}</span> and <span class="t-mono">${esc(bestSan)}</span>${eng.drop >= 0.005 ? ` (${Math.round(eng.drop * 100)} points of expected score)` : ''}, so treat the earlier flag with care.</p>` : '';
     engineHtml = `${little}${eng.reason ? `<p class="op-text op-reason">${esc(eng.reason)}</p>` : ''}
       <p class="op-text">${lead}</p>
       ${chips('best', target.fen, line, target.played ? 'The position' : 'From here')}
-      <p class="op-status t-caption">${eng.state === 'ready' ? `Searched in your browser, ${NODES.toLocaleString('en-US')} nodes per move.` : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
+      <p class="op-status t-caption">${eng.state === 'ready' ? `<span class="t-code" title="Searched in your browser, ${NODES.toLocaleString('en-US')} nodes per move">${NODES.toLocaleString('en-US')} nodes</span>` : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
   } else engineHtml = '';
-  return `<h3 class="op-h3">${head}</h3>${body}${engineHtml}`;
+  return `<div class="op-h3row has-help"><h3 class="op-h3">${head}</h3>${headHelp}</div>${body}${engineHtml}`;
 }
 
 function actionsHtml() {
@@ -231,9 +250,9 @@ function actionsHtml() {
   const play = `play.html?fen=${encodeURIComponent(model.target.fen)}&side=${color}`;
   const fix = repair.spotFor(sel.id);
   return `<div class="op-actions">
-    <button type="button" class="btn btn--primary" data-act="practise" ${canPractise ? '' : 'disabled'}>Practise this line</button>
-    ${fix ? `<a class="btn" href="${repairHref(fix.id)}" data-act="repair" data-id="${esc(fix.id)}">Repair this opening</a>` : ''}
-    <a class="btn" href="${play}">Play it out from here</a></div>`;
+    <button type="button" class="btn btn--primary" data-act="practise" aria-label="Practise this line" title="Practise this line" ${canPractise ? '' : 'disabled'}>${ICON.practise}Practise</button>
+    ${fix ? `<a class="btn" href="${repairHref(fix.id)}" data-act="repair" data-id="${esc(fix.id)}" aria-label="Repair this opening" title="Repair this opening">${ICON.repair}Repair</a>` : ''}
+    <a class="btn" href="${play}" aria-label="Play it out from here" title="Play it out from here">${ICON.play}Play it out</a></div>`;
 }
 
 function practiseHtml() {
@@ -280,7 +299,7 @@ function setView(src, k, { animate = true } = {}) {
     const s = k ? model.steps[k - 1] : null;
     board.setPosition(s ? s.fen : START, opts(s));
     const l = k ? labelled(START, model.steps)[k - 1].label : 'Start position';
-    caption = k ? `Your usual line, after ${l}.` : 'Start position.';
+    caption = k ? `After ${l}` : 'Start position';
   } else {
     const line = eng.line ? spellLine(t.fen, eng.line) : [];
     const s = k ? line[k - 1] : null;

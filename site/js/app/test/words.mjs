@@ -1,6 +1,7 @@
 // The copy budget of #340: how many words each page shows above the fold on a 1440 x 900
 // laptop. A word counts when its text node is visible and the top of its box is inside the
-// first screen. Board coordinates, separators and skip links parked off-screen are not copy and are left out. Stored results come from the plan fixture (made-up games); nothing is
+// first screen. Board coordinates, chess notation, separators and skip links parked off-screen are
+// not copy and are left out. Stored results come from the plan fixture (made-up games); nothing is
 // fetched from a chess site.
 //
 //   NODE_PATH="$(npm root -g)" node site/js/app/test/words.mjs [--shots] [filter ...]
@@ -39,6 +40,7 @@ export function countWords() {
     const onPage = r.bottom + scrollY > 0 && r.right > 0 && r.left < innerWidth; // not a skip link parked off-screen
     return onPage && r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0;
   };
+  const SAN = /^\(?(\d+(\.|\u2026|\.\.\.)+)?(\.\.\.|\u2026)?([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=?[QRBN])?|O-O(-O)?)?[+#]?[!?]*[),.;:]*$/;
   let above = 0;
   let total = 0;
   const lines = [];
@@ -49,7 +51,9 @@ export function countWords() {
     if (p.closest('[hidden], dialog:not([open]), .visually-hidden, .sr-only, .cb-board') || !shown(p)) continue;
     const shut = p.closest('details:not([open])'); // a closed <details> shows its summary only
     if (shut && !shut.querySelector(':scope > summary')?.contains(p)) continue;
-    const words = n.textContent.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length; // a lone "·" is not a word
+    // A lone "·" is not a word, and neither is chess notation: a move ("Nf3", "12.gxf3", "O-O")
+    // or a move number ("12.", "4…") is the position's data, like the board's coordinates.
+    const words = n.textContent.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w) && !SAN.test(w)).length;
     if (!words) continue;
     total += words;
     if (p.getBoundingClientRect().top + scrollY < innerHeight) { above += words; lines.push(n.textContent.trim()); }
