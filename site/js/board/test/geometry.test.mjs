@@ -38,9 +38,11 @@ test('thumbnail arrows use the same shape, from the side the board is seen from'
   assert.equal((arrowSvg({ from: 'g1', to: 'f3' }).match(/<line /g) || []).length, 2, 'a knight arrow bends');
 });
 
-test('a thumbnail is one SVG: 32 dark squares, the last move washed, white pieces contoured', () => {
+test('a thumbnail is one SVG: 64 squares (32 dark), the last move washed, white pieces contoured', () => {
   const html = miniBoard('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', { marks: ['e2', 'e4'], set: 'cburnett' });
-  assert.equal((html.match(/h1v1h-1z/g) || []).length, 32);
+  assert.equal((html.match(/<rect class="mb-sq /g) || []).length, 64);
+  assert.equal((html.match(/<rect class="mb-sq is-dark" /g) || []).length, 32);
+  assert.match(html, /<rect class="mb-sq is-dark" x="0" y="7"/, 'a1 is dark');
   assert.match(html, /<rect class="mb-last" x="4" y="6" width="1" height="1"\/><rect class="mb-last" x="4" y="4"/);
   assert.equal((html.match(/<image /g) || []).length, 32);
   const id = /filter id="([^"]+)"/.exec(html)[1];

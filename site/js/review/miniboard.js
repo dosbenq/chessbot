@@ -82,12 +82,11 @@ let filters = 0;
 export function miniBoard(fen, { orientation = 'white', marks = [], badge = null, arrow = null, set = defaultSet() } = {}) {
   const pieces = piecesOf(fen);
   const id = `mb-contour-${(filters += 1)}`;
-  let dark = '';
+  let cells = '';
   for (let s = 0; s < 64; s += 1) {
-    if ((s % 8 + Math.floor(s / 8)) % 2 === 0) { // a1 is dark
-      const c = corner(s, orientation);
-      dark += `M${c.x} ${c.y}h1v1h-1z`;
-    }
+    const c = corner(s, orientation);
+    const light = (s % 8 + Math.floor(s / 8)) % 2 === 1; // a1 is dark
+    cells += `<rect class="mb-sq ${light ? 'is-light' : 'is-dark'}" x="${c.x}" y="${c.y}" width="1" height="1"/>`;
   }
   const washed = marks.map((m) => { const c = corner(sq(m), orientation); return `<rect class="mb-last" x="${c.x}" y="${c.y}" width="1" height="1"/>`; }).join('');
   const img = (s, code) => {
@@ -105,8 +104,7 @@ export function miniBoard(fen, { orientation = 'white', marks = [], badge = null
     + '<feMorphology in="SourceAlpha" operator="dilate" radius="0.035" result="grown"/>'
     + '<feFlood flood-color="#000" flood-opacity="0.45"/><feComposite in2="grown" operator="in"/>'
     + '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
-    + '<rect class="mb-l" width="8" height="8"/>'
-    + `<path class="mb-d" d="${dark}"/>`
+    + cells
     + washed
     + `<g filter="url(#${id})">${white}</g><g>${black}</g>`
     + (arrow ? arrowSvg(arrow, orientation) : '')
