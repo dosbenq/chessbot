@@ -73,14 +73,16 @@
 
 /* ------------------------------------------------------------ choice cards */
 
-.st-options--pieces { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.st-options--board { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.st-options--pieces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.st-options--board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
 
 .st-card {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
   align-items: baseline;
+  align-content: start;
   gap: var(--space-2) var(--space-2);
   padding: var(--space-2);
   border: var(--border-width) solid var(--border);
@@ -97,16 +99,23 @@
 }
 .st-card:has(.st-radio:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .st-card > .st-mini, .st-card > .st-swatch { grid-column: 1 / -1; }
-.st-name { font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--ink); padding-left: var(--space-1); }
-.st-default { grid-column: 1 / -1; padding-left: var(--space-1); margin-top: calc(var(--space-1) * -1); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-regular); color: var(--ink-subtle); }
+.st-name { min-width: 0; font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-medium); color: var(--ink); padding-left: var(--space-1); }
+.st-default { margin-left: var(--space-2); font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-regular); color: var(--ink-subtle); }
 .st-meta { white-space: nowrap; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); padding-right: var(--space-1); }
+
+/* Piece cards put the licence under the name (#349), so a long licence never runs into a name
+   and every card has the same two text rows. */
+.st-options--pieces .st-card { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
+.st-options--pieces .st-card > .st-mini { margin-bottom: var(--space-1); }
+.st-options--pieces .st-meta { padding-left: var(--space-1); }
 
 /* The selected card also carries a tick badge, so the state is not colour alone. */
 .st-card:has(.st-radio:checked)::after {
   content: "";
   position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
+  top: calc(var(--space-2) * -1);
+  right: calc(var(--space-2) * -1);
+  z-index: 1;
   width: var(--space-4);
   height: var(--space-4);
   border-radius: var(--radius-pill);
@@ -176,7 +185,6 @@
   .st-options--pieces { grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
   .st-options--pieces .st-card { grid-template-columns: 1fr; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-3); }
   .st-options--pieces .st-meta { padding-left: var(--space-1); }
-  .st-card:has(.st-radio:checked)::after { top: var(--space-2); right: var(--space-2); }
   .st-body { gap: var(--space-4); }
 }
 

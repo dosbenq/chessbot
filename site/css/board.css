@@ -239,6 +239,16 @@
   pointer-events: none;
 }
 
+/* Crisp pictures (#349): the square is a whole number of pixels (see the board's width), so the
+   picture's margin is rounded to a whole pixel too. The picture is then a whole number of pixels
+   wide and starts on a pixel, and is never resampled by a fraction. */
+@supports (width: round(nearest, 1.5px, 1px)) {
+  .cb-piece {
+    --cb-inset: round(nearest, calc(var(--cb-sq) * (1 - var(--cb-piece)) / 2), 1px);
+    background-size: calc(100% - 2 * var(--cb-inset)) calc(100% - 2 * var(--cb-inset));
+  }
+}
+
 /* A movable piece under the mouse lifts a little: a soft shadow, no movement. */
 .cb-piece.is-hover { filter: drop-shadow(0 calc(var(--cb-sq) * 0.03) calc(var(--cb-sq) * 0.03) rgb(0 0 0 / 0.28)); }
 .cb-board.is-grabbable { cursor: grab; }
@@ -253,8 +263,11 @@
 
 /* In the hand the piece is drawn a little larger, with its contact shadow, both scaled
    about the square's centre (the CSS scale property composes with the transform that
-   places the piece, so it never moves it). Nothing here animates: the lift is instant. */
-.cb-piece.is-dragging { will-change: transform; scale: var(--cb-lift-scale); }
+   places the piece, so it never moves it). Nothing here animates: the lift is instant.
+   No will-change here (#349): Chromium then draws the layer at its unlifted size and
+   stretches it, which blurred the outline of a piece under a finger (scaled 1.5x) at every
+   device pixel ratio. Without it the piece is drawn afresh at its lifted size. */
+.cb-piece.is-dragging { scale: var(--cb-lift-scale); }
 .cb-board.is-touch-drag .cb-piece.is-dragging { scale: var(--cb-lift-scale-touch); }
 
 .cb-ghost { opacity: var(--ghost-opacity); }
@@ -405,6 +418,7 @@
 :root[data-pieces="spatial"] .cb-piece-img.bB { background-image: url("../assets/pieces/spatial/bB.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bN { background-image: url("../assets/pieces/spatial/bN.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bP { background-image: url("../assets/pieces/spatial/bP.svg"); }
+
 
 /* ------------------------------------------------------------ board pages (#331) */
 /* Shared sizing for every page with a board on it. The rules are in docs/site/design.md
