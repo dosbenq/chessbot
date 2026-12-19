@@ -56,6 +56,10 @@
 .pz-pick { grid-area: pick; margin-top: var(--space-8); }
 .pz-panel { grid-area: panel; }
 .pz-coach { grid-area: coach; margin-top: var(--space-4); }
+/* Desktop: the side column grows as the coach talks, so the board stays in view beside it (#332). */
+@media (min-width: 881px) {
+  .pz-board-col { position: sticky; top: var(--space-6); align-self: start; }
+}
 .pz .cb-board { max-width: none; }
 
 .pz-empty,
@@ -493,7 +497,8 @@
   .pz {
     grid-template-columns: minmax(0, 1fr);
     --board-col: calc(var(--space-16) * 9);
-    grid-template-areas: "intro" "board" "turn" "note" "panel" "coach" "free" "pick";
+    /* The coach comes right under the board, so "Guide me" is in view with the position (#332). */
+    grid-template-areas: "intro" "board" "turn" "note" "coach" "panel" "free" "pick" "sample" "credit";
     grid-template-rows: none;
     max-width: calc(var(--board-col) + var(--space-20));
     padding: var(--space-6) var(--space-5) var(--space-12);
@@ -507,6 +512,9 @@
   .pz-turn { grid-area: turn; }
   .pz-engine-note { grid-area: note; }
   .pz-free { grid-area: free; }
+  /* Named, or they would fill the empty "note" row under the board while the engine note is hidden. */
+  .pz-sample { grid-area: sample; }
+  .pz-credit { grid-area: credit; }
   .pz-panel { margin-top: var(--space-5); }
   .pz-panel { padding: var(--space-4); gap: var(--space-4); }
   .pz-pick { margin: var(--space-8) 0 0; }

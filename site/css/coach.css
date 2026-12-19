@@ -170,10 +170,28 @@
 :root[data-motion="reduce"] .gc-rung { transition: none; }
 
 @media (max-width: 520px) {
-  .gc-head { grid-template-columns: var(--space-10) minmax(0, 1fr); }
+  /* One row on a phone: face, name, and the button beside them, so the card is short and the button
+     stays near the board. The line under the name goes; the button says the same. */
+  .gc-head { grid-template-columns: var(--space-10) minmax(0, 1fr) auto; }
   .gc-face { width: var(--space-10); height: var(--space-10); }
-  .gc-ask { grid-column: 1 / -1; width: 100%; height: var(--target-comfort); }
+  .gc-sub { display: none; }
+  .gc-ask { height: var(--target-comfort); }
   .gc-kbd { display: none; }
+}
+
+/* The floating copy of the button (panel.js): only on a phone, only while the card's button is below
+   the screen, and not once all three levels are shown. */
+.gc-fab { display: none; }
+@media (max-width: 520px) {
+  .gc.is-below .gc-fab:not(:disabled) {
+    display: inline-flex;
+    position: fixed;
+    right: var(--space-4);
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    z-index: var(--z-popover);
+    height: var(--target-comfort);
+    box-shadow: var(--shadow-2);
+  }
 }
 
 /* The avatar (lessons.css, repeated for these pages). */
