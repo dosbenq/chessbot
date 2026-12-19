@@ -16,8 +16,8 @@
 // only when the line takes what they name), or the engine's own numbers and moves. A step is
 //   { level, title, items: [{ text, marks }], marks, mood, uci?, san?, line? }
 
-import { Position, WHITE, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, moveFromUci, sameMove, squareName, squareFile, squareRank, square } from '../gaps/board.js';
-import { NAME, VALUE, moveFacts, exchangeGain, withTurn } from '../gaps/facts.js';
+import { Position, WHITE, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, moveFromUci, sameMove, squareName, squareFile, squareRank, square, parseSquare } from '../gaps/board.js';
+import { NAME, VALUE, moveFacts, exchangeGain, withTurn, isPassed } from '../gaps/facts.js';
 import { makeEvaluation } from '../gaps/analyse.js';
 import { shelter } from '../gaps/classify.js';
 import { isRealThreat, scoreWords, passFen } from '../analysis/helpers.js';
@@ -25,15 +25,17 @@ import { isRealThreat, scoreWords, passFen } from '../analysis/helpers.js';
 /** scoreWords as a clause: "White is slightly better", "the position is about level". */
 const standingWords = (s) => { const w = scoreWords(s).replace(/\.$/, ''); return w === 'Level' ? 'the position is about level' : w; };
 import { evalText } from '../analysis/depth.js';
-import { playLine, bestWhy } from '../replay/explain.js';
+import { playLine, materialBalance } from '../replay/explain.js';
 import { spellLine } from '../replay/session.js';
 import { numberLine } from '../replay/explore.js';
+import { KEEP_PLIES } from './engine.js';
 
 export const LEVELS = Object.freeze(['think', 'plan', 'move']);
 /** Most things said at level 1: the most pressing first. */
 export const THINK_MAX = 5;
-/** Plies of the engine's line shown and playable at level 3. */
-export const LINE_PLIES = 6;
+/** Plies of the engine's line shown and playable at level 3: the same line levels 1 and 2 count from, so
+ * the three levels never disagree about what it wins. */
+export const LINE_PLIES = KEEP_PLIES;
 /** A piece of the side to move with this many squares or fewer is "short of squares". */
 export const FEW_SQUARES = 1;
 
@@ -56,17 +58,41 @@ export function valueFor(score, white) {
 /** The score as the gap finder's Evaluation (White's side), or null. */
 export const evaluationOf = (score) => (score ? makeEvaluation({ cp: score.cp ?? null, mate: score.mate ?? null, winner: score.winner ?? null }) : null);
 
-/** The score for the side that moves first in a line, in replay/explain's shape {cp, mate} (mover's side). */
-function moverScore(score, white) {
-  if (!score || score.winner) return null;
-  const s = white ? 1 : -1;
-  return score.mate !== null && score.mate !== undefined ? { cp: null, mate: s * score.mate } : { cp: s * score.cp, mate: null };
+const WORTH = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 };
+const COUNT = ['', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+
+/**
+ * What a confirmed win of material (a gap finder "wins_material" fact, with its private lists of the pieces
+ * taken and given) comes to in words: "a rook", "a knight and a pawn", "the exchange", else "3 pawns of
+ * material". The pieces are named only when they add up to the gain exactly.
+ */
+export function gainWords(fact) {
+  const d = fact?.data ?? fact ?? {};
+  const gain = d.gain;
+  const taken = d._types ?? [];
+  const given = d._given ?? [];
+  const sum = (xs) => xs.reduce((s, t) => s + (WORTH[t] ?? 0), 0);
+  if (taken.length && !given.length && sum(taken) === gain) {
+    const parts = ['queen', 'rook', 'bishop', 'knight', 'pawn'].map((t) => [t, taken.filter((x) => x === t).length]).filter(([, n]) => n > 0);
+    if (parts.every(([, n]) => n < COUNT.length)) return listOf(parts.map(([t, n]) => (n === 1 ? `a ${t}` : `${COUNT[n]} ${t}s`)));
+  }
+  if (gain === 2 && taken.length === 1 && taken[0] === 'rook' && given.length === 1 && ['knight', 'bishop'].includes(given[0])) return 'the exchange';
+  if (taken.length === 1 && given.length === 1 && sum(taken) - sum(given) === gain) return `a ${taken[0]} for a ${given[0]}`;
+  return `${plural(gain, 'pawn')} of material`;
 }
 
-/** "a pawn", "a knight", "3 pawns of material". */
-function materialText(gain, piece) {
-  if (piece && { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 }[piece] === gain) return `the ${piece}`;
-  return `${plural(gain, 'pawn')} of material`;
+/** Does the line `ucis` from `fen` have `color` capture on one of `squares` (names)? */
+export function lineTakes(fen, ucis, squares, color) {
+  let b = Position.fromFen(fen);
+  const want = new Set(squares);
+  for (const uci of ucis ?? []) {
+    let m;
+    try { m = moveFromUci(uci); } catch { return false; }
+    if (!b.isLegal(m)) return false;
+    if (b.turn === color && b.isCapture(m) && want.has(squareName(m.to))) return true;
+    b = b.pushed(m);
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ board facts for level 1
@@ -80,6 +106,11 @@ export function loosePieces(board, color) {
     out.push({ sq, type: p.type, attacked: board.attackers(!color, sq).length > 0 });
   }
   return out.sort((a, b) => b.attacked - a.attacked || VALUE[b.type] - VALUE[a.type] || a.sq - b.sq);
+}
+
+/** Pawns of `color` that are attacked and that nothing of theirs defends, by square. */
+export function hangingPawns(board, color) {
+  return board.pieces(PAWN, color).filter((sq) => board.attackers(!color, sq).length && !board.attackers(color, sq).length).sort((a, b) => a - b);
 }
 
 /** Pieces of `color` attacked by an enemy piece worth less (a pawn on a knight, a bishop on a rook): [{sq, type, by}] */
@@ -148,9 +179,17 @@ const at = (type, sq) => `${LETTER[type] ?? ''}${squareName(sq)}`;
 // ------------------------------------------------------------------ the threat (a pass)
 
 /**
- * What the other side would do if the side to move passed, when that is a real threat by the analysis
- * board's rule (a mate, or a swing of 1.5 pawns or more, isRealThreat). null otherwise.
+ * What the other side would do if the side to move passed, when that is a real threat. null otherwise.
  *   {san, uci, from, to, text, mateIn, gain}
+ *
+ * The pass search must make it real by the analysis board's rule (isRealThreat), and then the threat itself
+ * must be proved on its own, not by how much the side to move could win now (a piece of theirs left hanging
+ * makes any pass look like a big swing):
+ *   - a mate the pass search finds, or
+ *   - a capture or a check whose line wins material by the gap finder's own check (the pass line takes it,
+ *     and the pass score bears it out against the material now).
+ * A quiet move is never called a threat, and neither is a piece of theirs that the side to move attacks
+ * simply moving away (a retreat), unless it mates.
  */
 export function threatOf(fen, view, threat) {
   if (!threat || !threat.lines?.length || !view?.lines?.length) return null;
@@ -163,22 +202,29 @@ export function threatOf(fen, view, threat) {
   if (!pfen) return null;
   const turned = Position.fromFen(pfen);
   const uci = threat.lines[0].ucis[0];
-  const move = moveFromUci(uci);
+  let move;
+  try { move = moveFromUci(uci); } catch { return null; }
   if (!turned.isLegal(move)) return null;
   const san = turned.san(move);
   const who = sideName(!me);
   const s = threat.lines[0].score;
   const mateIn = s && s.mate !== null && s.mate !== undefined && s.mate !== 0 && (s.mate > 0) === !me ? Math.abs(s.mate) : null;
-  const gain = turned.isCapture(move) ? exchangeGain(turned, move) : 0;
+  const capture = turned.isCapture(move);
+  const gain = capture ? exchangeGain(turned, move) : 0;
+  const base = { san, uci, from: squareName(move.from), to: squareName(move.to), mateIn, gain };
+  if (mateIn !== null) {
+    return { ...base, text: san.endsWith('#') ? `${who} threatens ${san}, checkmate.` : `${who} threatens mate in ${mateIn}, starting with ${san}.` };
+  }
+  const check = turned.pushed(move).isCheck();
+  if (!capture && !check) return null; // a quiet move is a plan, not a threat
+  if (!capture && board.attackers(me, move.from).length) return null; // a retreat of a piece the side to move attacks
+  const win = bestFactsRaw(pfen, threat).find((f) => f.kind === 'wins_material');
+  if (!win) return null;
   const victim = turned.pieceAt(move.to);
   let text;
-  if (mateIn !== null) text = san.endsWith('#') ? `${who} threatens ${san}, checkmate.` : `${who} threatens mate in ${mateIn}, starting with ${san}.`;
-  else if (gain > 0) text = `${who} threatens ${san}, winning ${materialText(gain, victim ? pieceName(victim.type) : 'pawn')}${victim && VALUE[victim.type] === gain ? ` on ${squareName(move.to)}` : ''}.`;
-  else {
-    const swing = (there + here) / 100;
-    text = `${who} threatens ${san}: given a free move, the engine counts it ${swing.toFixed(1)} pawns better for ${who} than now.`;
-  }
-  return { san, uci, from: squareName(move.from), to: squareName(move.to), text, mateIn, gain };
+  if (capture && gain === win.data.gain && victim && VALUE[victim.type] === gain) text = `${who} threatens ${san}, winning the ${pieceName(victim.type)} on ${squareName(move.to)}.`;
+  else text = `${who} threatens ${san}, and the engine's line wins ${gainWords(win)}.`;
+  return { ...base, text };
 }
 
 // ------------------------------------------------------------------ the engine's move, checked
@@ -188,17 +234,26 @@ export function threatOf(fen, view, threat) {
  * material and tactics are stated only when the line and the score bear them out. [] without a line.
  */
 export function bestFacts(fen, view) {
+  return bestFactsRaw(fen, view).map((f) => (f.kind === 'wins_material' ? { ...f.public(), words: gainWords(f) } : f.public()));
+}
+
+/**
+ * The same as gap finder Facts (with their private data). A pin is kept only when the line goes on to take
+ * the pinned piece or the one behind it: a pin the line does not use is not why the move is good.
+ */
+function bestFactsRaw(fen, view) {
   const line = view?.lines?.[0];
   if (!line?.ucis?.length) return [];
   const board = Position.fromFen(fen);
-  const best = moveFromUci(line.ucis[0]);
+  let best;
+  try { best = moveFromUci(line.ucis[0]); } catch { return []; }
   if (!board.isLegal(best)) return [];
   // moveFacts explains a played move against the best; any other legal move stands in for "played", and
   // only the facts of the best line are kept.
   const other = board.legalMoves.find((m) => !sameMove(m, best));
   if (!other) return [];
   const [, better] = moveFacts(board, other, evaluationOf(line.score), null, line.ucis, []);
-  return better.map((f) => f.public());
+  return better.filter((f) => f.kind !== 'pin' || lineTakes(fen, line.ucis, [f.data.pinned, f.data.behind], board.turn));
 }
 
 /**
@@ -231,7 +286,7 @@ export function severalGood(fen, view) {
 // ------------------------------------------------------------------ level 1: what to think about
 
 /** @returns {{level: 1, title, items, marks, mood}} */
-export function thinkStep({ fen, view = null, threat = null, showEval = true }) {
+export function thinkStep({ fen, view = null, threat = null, showEval = true, solving = false }) {
   const board = Position.fromFen(fen);
   const me = board.turn;
   const you = sideName(me);
@@ -249,12 +304,13 @@ export function thinkStep({ fen, view = null, threat = null, showEval = true }) 
   const t = threatOf(fen, view, threat);
   if (t) add(t.text, [{ from: t.from, to: t.to, color: 'red' }]);
 
-  // Something to win, said only when the engine's line proves it, and without the move.
-  const facts = bestFacts(fen, view);
+  // Something to win, said only when the engine's line proves it, and without the move. Not while solving
+  // a puzzle or a question: "there is a mate in one" is half the answer, so level 1 stays general there.
+  const facts = solving ? [] : bestFacts(fen, view);
   const kinds = new Set(facts.map((f) => f.kind));
   if (kinds.has('mates')) add('There is a checkmate in one move.');
   else if (kinds.has('forces_mate')) add(`There is a forced mate in ${facts.find((f) => f.kind === 'forces_mate').in}.`);
-  else if (kinds.has('wins_material')) add(`There is material to win: the engine's line wins ${plural(facts.find((f) => f.kind === 'wins_material').gain, 'pawn')}.`);
+  else if (kinds.has('wins_material')) add(`There is material to win: the engine's line wins ${facts.find((f) => f.kind === 'wins_material').words}.`);
 
   // Your pieces in danger: no defender and attacked, or attacked by something cheaper.
   const threatened = new Set(t ? [t.to] : []);
@@ -296,6 +352,17 @@ export function thinkStep({ fen, view = null, threat = null, showEval = true }) 
     add(`${them}'s ${listOf(l.map((x) => `${pieceName(x.type)} on ${squareName(x.sq)}`))} ${l.length === 1 ? 'has' : 'have'} no defender.`, l.map((x) => ({ square: squareName(x.sq), color: 'blue' })));
   }
 
+  // Their pieces you attack with something cheaper.
+  const named = new Set(theirLoose.slice(0, 2).map((x) => x.sq));
+  const hit = chasedPieces(board, !me).find((c) => !named.has(c.sq));
+  if (hit) add(`${them}'s ${pieceName(hit.type)} on ${squareName(hit.sq)} is attacked by your ${pieceName(hit.byType)}.`, [{ square: squareName(hit.sq), color: 'blue' }]);
+
+  // Pawns left hanging (attacked, no defender), theirs then yours.
+  for (const color of [!me, me]) {
+    const p = hangingPawns(board, color)[0];
+    if (p !== undefined) add(`${color === me ? 'Your' : `${sideName(color)}'s`} pawn on ${squareName(p)} is attacked and has no defender.`, [{ square: squareName(p), color: color === me ? 'red' : 'blue' }]);
+  }
+
   // Pieces doing little.
   const cramped = shortOfSquares(board);
   if (cramped.length) {
@@ -309,7 +376,7 @@ export function thinkStep({ fen, view = null, threat = null, showEval = true }) 
     const s = view.lines[0].score;
     add(`The engine rates the position ${evalText(s)}: ${standingWords(s)}.`);
   }
-  if (!items.length) items.push({ text: 'No threats on either side and no loose pieces. Look for the piece that does the least, and give it a better square.', marks: [] });
+  if (!items.length) items.push({ text: 'Nothing is left hanging on either side, and no piece is attacked by a cheaper one. Look for the piece that does the least, and give it a better square.', marks: [] });
   return {
     level: 1,
     title: `${you} to move: what to think about`,
@@ -322,7 +389,7 @@ export function thinkStep({ fen, view = null, threat = null, showEval = true }) 
 // ------------------------------------------------------------------ level 2: a plan
 
 /** The idea of the engine's move from its checked facts, without the move itself. */
-export function planStep({ fen, view = null, threat = null }) {
+export function planStep({ fen, view = null, threat = null, solving = false }) {
   const board = Position.fromFen(fen);
   const me = board.turn;
   const line = view?.lines?.[0];
@@ -343,6 +410,10 @@ export function planStep({ fen, view = null, threat = null }) {
   const items = [];
   const ring = (sq, color = 'blue') => ({ square: sq, color });
   const tactic = ['fork', 'pin', 'skewer', 'discovered'].map(find).find(Boolean);
+  // What stands on a square, as a word: "the rook", "the king".
+  const onSq = (sq) => { const p = board.pieceAt(parseSquare(sq)); return p ? `the ${pieceName(p.type)}` : sq; };
+  // While solving (a puzzle, the question of find the move) the plan names the idea and the piece, never
+  // where the piece goes and never what is won where: that is the answer, kept for level 3.
   if (find('mates')) {
     const k = board.king(!me);
     items.push({ text: `${sideName(!me)}'s king can be checkmated now. Find the move that does it.`, marks: k === null ? [] : [ring(squareName(k), 'red')] });
@@ -350,36 +421,57 @@ export function planStep({ fen, view = null, threat = null }) {
     items.push({ text: `There is a forced mate in ${find('forces_mate').in}, and it starts with your ${piece} on ${from}.`, marks: [ring(from)] });
   } else if (tactic) {
     const d = tactic;
-    if (d.kind === 'fork') items.push({ text: `Your ${d.piece} can attack ${listOf(d.targets)} at once, from ${d.square}.`, marks: [ring(from), ...d.targets.map((s) => ring(s, 'red'))] });
-    else if (d.kind === 'pin') items.push({ text: `Your ${d.piece} can pin the piece on ${d.pinned} to the ${d.absolute ? 'king' : 'piece'} on ${d.behind}.`, marks: [ring(from), ring(d.pinned, 'red'), ring(d.behind, 'red')] });
-    else if (d.kind === 'skewer') items.push({ text: `Your ${d.piece} can line up against ${d.front}, with ${d.behind} behind it.`, marks: [ring(from), ring(d.front, 'red'), ring(d.behind, 'red')] });
-    else items.push({ text: `Moving your ${piece} on ${from} opens your ${d.piece} on ${d.square} against ${d.target}${d.check ? ', with check' : ''}.`, marks: [ring(from), ring(d.target, 'red')] });
-    const w = find('wins_material');
-    if (w) items.push({ text: `The engine's line wins ${plural(w.gain, 'pawn')} of material.`, marks: [] });
+    if (solving) {
+      if (d.kind === 'fork') items.push({ text: `Look for a fork: your ${piece} on ${from} can attack ${listOf(d.targets.map(onSq))} at once.`, marks: [ring(from)] });
+      else if (d.kind === 'pin') items.push({ text: `Look for a pin: your ${piece} on ${from} can pin ${onSq(d.pinned)} to ${onSq(d.behind)}.`, marks: [ring(from)] });
+      else if (d.kind === 'skewer') items.push({ text: `Look for a skewer: your ${piece} on ${from} can line up against ${onSq(d.front)}, with ${onSq(d.behind)} behind it.`, marks: [ring(from)] });
+      else items.push({ text: `Look for a discovered attack: moving your ${piece} on ${from} opens your ${d.piece} on ${d.square}.`, marks: [ring(from), ring(d.square)] });
+    } else {
+      if (d.kind === 'fork') items.push({ text: `Your ${d.piece} can attack ${listOf(d.targets)} at once, from ${d.square}.`, marks: [ring(from), ...d.targets.map((sq) => ring(sq, 'red'))] });
+      else if (d.kind === 'pin') items.push({ text: `Your ${d.piece} can pin the piece on ${d.pinned} to the ${d.absolute ? 'king' : 'piece'} on ${d.behind}.`, marks: [ring(from), ring(d.pinned, 'red'), ring(d.behind, 'red')] });
+      else if (d.kind === 'skewer') items.push({ text: `Your ${d.piece} can line up against ${d.front}, with ${d.behind} behind it.`, marks: [ring(from), ring(d.front, 'red'), ring(d.behind, 'red')] });
+      else items.push({ text: `Moving your ${piece} on ${from} opens your ${d.piece} on ${d.square} against ${d.target}${d.check ? ', with check' : ''}.`, marks: [ring(from), ring(d.target, 'red')] });
+      const w = find('wins_material');
+      if (w) items.push({ text: `The engine's line wins ${w.words}.`, marks: [] });
+    }
   } else if (find('wins_material')) {
     const w = find('wins_material');
-    if (w.takes) items.push({ text: `The ${w.taken} on ${w.takes} can be won: the engine's line comes out ${plural(w.gain, 'pawn')} ahead.`, marks: [ring(w.takes, 'red')] });
-    else items.push({ text: `A forcing line wins ${plural(w.gain, 'pawn')} of material, starting with your ${piece} on ${from}.`, marks: [ring(from)] });
+    if (solving) items.push({ text: `There is something to win. Look at what your ${piece} on ${from} can do.`, marks: [ring(from)] });
+    else if (w.takes) items.push({ text: `The ${w.taken} on ${w.takes} can be won: the engine's line wins ${w.words}.`, marks: [ring(w.takes, 'red')] });
+    else items.push({ text: `A forcing line wins ${w.words}, starting with your ${piece} on ${from}.`, marks: [ring(from)] });
   } else if (find('trades_instead')) {
     const d = find('trades_instead');
-    items.push({ text: `Your ${d.piece} on ${from} is attacked. Rather than leave it, trade it for the ${d.for} on ${d.square}.`, marks: [ring(from, 'red'), ring(d.square)] });
+    if (solving) items.push({ text: `Your ${d.piece} on ${from} is attacked. Rather than retreat, look for a trade.`, marks: [ring(from, 'red')] });
+    else items.push({ text: `Your ${d.piece} on ${from} is attacked. Rather than leave it, trade it for the ${d.for} on ${d.square}.`, marks: [ring(from, 'red'), ring(d.square)] });
   } else if (find('saves_piece')) {
     const d = find('saves_piece');
     items.push({ text: `Your ${d.piece} on ${d.square} is attacked. Bring it to a safe square first.`, marks: [ring(d.square, 'red')] });
   } else if (find('castles')) {
     items.push({ text: 'Bring the king to safety: castling is the plan.', marks: [ring(from)] });
-  } else if (find('passed_pawn')) {
+  } else if (find('passed_pawn') && (find('passed_pawn').promotes || !lineTakes(fen, line.ucis.slice(0, 2), [find('passed_pawn').square], !me))) {
+    // (A pawn that the engine's own line takes at once is not called passed.)
     const d = find('passed_pawn');
-    items.push({ text: d.promotes ? `Your pawn on ${from} can promote.` : `Your passed pawn on ${from} wants to run: it goes to ${d.square}.`, marks: [ring(from), ring(d.square)] });
+    // The fact is about the pawn after the move (it is passed on its new square); the pawn on `from` may not
+    // be passed yet, so it is called passed only when the board says so.
+    const already = isPassed(board, best.from);
+    if (d.promotes) items.push({ text: `Your pawn on ${from} can promote.`, marks: [ring(from)] });
+    else if (solving) items.push({ text: already ? `Your passed pawn on ${from} wants to run.` : `Your pawn on ${from} can become a passed pawn.`, marks: [ring(from)] });
+    else if (board.isCapture(best)) items.push({ text: `Your pawn on ${from} can take on ${d.square} and be a passed pawn there.`, marks: [ring(from), ring(d.square)] });
+    else items.push({ text: already ? `Your passed pawn on ${from} wants to run: it goes to ${d.square}.` : `Your pawn on ${from} can go to ${d.square} and be a passed pawn there.`, marks: [ring(from), ring(d.square)] });
   } else if (find('develops')) {
-    items.push({ text: `Bring out your ${piece}: it wants ${to}.`, marks: [ring(from), ring(to)] });
+    if (solving) items.push({ text: `Bring out a piece: your ${piece} on ${from} is not in play yet.`, marks: [ring(from)] });
+    else items.push({ text: `Bring out your ${piece}: it wants ${to}.`, marks: [ring(from), ring(to)] });
   } else if (find('centre')) {
-    items.push({ text: `Claim the centre: your pawn on ${from} wants ${to}.`, marks: [ring(from), ring(to)] });
+    if (solving) items.push({ text: `Claim the centre with your pawn on ${from}.`, marks: [ring(from)] });
+    else items.push({ text: `Claim the centre: your pawn on ${from} wants ${to}.`, marks: [ring(from), ring(to)] });
   } else if (find('trade_when_ahead')) {
     const d = find('trade_when_ahead');
-    items.push({ text: `You are ${plural(d.lead, 'pawn')} ahead: trade pieces, starting with the ${d.piece} on ${d.square}.`, marks: [ring(d.square)] });
+    if (solving) items.push({ text: `You are ${plural(d.lead, 'pawn')} ahead: look for a trade.`, marks: [] });
+    else items.push({ text: `You are ${plural(d.lead, 'pawn')} ahead: trade pieces, starting with the ${d.piece} on ${d.square}.`, marks: [ring(d.square)] });
+  } else if (solving) {
+    items.push({ text: `The idea starts with your ${piece} on ${from}.`, marks: [ring(from)] });
   } else if (piece === 'pawn') {
-    items.push({ text: `Push the pawn on ${from} to ${to}.`, marks: [ring(from), ring(to)] });
+    items.push({ text: board.isCapture(best) ? `Your pawn on ${from} takes on ${to}.` : `Push the pawn on ${from} to ${to}.`, marks: [ring(from), ring(to)] });
   } else {
     items.push({ text: `Your ${piece} on ${from} wants ${to}.`, marks: [ring(from), ring(to)] });
   }
@@ -397,6 +489,32 @@ export function planStep({ fen, view = null, threat = null }) {
 
 // ------------------------------------------------------------------ level 3: the move
 
+const LETTER_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+/**
+ * Why the engine's move is good, from the same checked facts as levels 1 and 2 (so the three levels never
+ * disagree about what the line wins), with no number in it: the score is said once, from White's side,
+ * in the sentence after it.
+ */
+function moveWhy(fen, view, played) {
+  const first = played[0];
+  const san = first.san;
+  if (first.mate) return `${san} is checkmate.`;
+  const facts = bestFacts(fen, view);
+  const find = (k) => facts.find((f) => f.kind === k);
+  const check = first.check ? ', with check' : '';
+  if (find('forces_mate')) return `${san} forces mate in ${find('forces_mate').in}.`;
+  const short = materialBalance(fen, first.color);
+  if (first.captured && short < 0 && LETTER_VALUE[first.captured] <= -short) return `${san} takes back the ${NAME_OF[first.captured]}${check}.`;
+  if (find('wins_material')) return `${san} wins ${find('wins_material').words}${check}.`;
+  const s = line0Score(view);
+  const mover = Position.fromFen(fen).turn;
+  if (s && s.mate !== null && s.mate !== undefined && s.mate !== 0 && (s.mate > 0) !== mover) return `${san} is the stubborn defence: every move loses to mate, this one holds out longest.`;
+  return first.check ? `${san} gives check, and it is the engine's choice here.` : `${san} is the engine's choice here.`;
+}
+const NAME_OF = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
+const line0Score = (view) => view?.lines?.[0]?.score ?? null;
+
 /** The move with an arrow, why it is good (replay/explain's bestWhy) and its line, playable. */
 export function moveStep({ fen, view = null }) {
   const board = Position.fromFen(fen);
@@ -406,9 +524,8 @@ export function moveStep({ fen, view = null }) {
   const steps = spellLine(fen, line.ucis.slice(0, LINE_PLIES));
   if (!steps.length) return { ...base, items: [{ text: 'The move needs the engine, which is not available here.', marks: [] }], marks: [] };
   const first = steps[0];
-  const why = bestWhy({ steps: playLine(fen, line.ucis.slice(0, LINE_PLIES)), ev: moverScore(line.score, board.turn), rank: 'best', fen });
   const arrow = { from: first.from, to: first.to, color: 'green' };
-  const items = [{ text: why || `${first.san} is the engine's move here.`, marks: [arrow] }];
+  const items = [{ text: moveWhy(fen, view, playLine(fen, line.ucis.slice(0, LINE_PLIES))), marks: [arrow] }];
   // The line itself is shown under the words as moves to play (step.numbered); here only what it is worth.
   if (steps.length > 1 && line.score) items.push({ text: `The engine rates the line ${evalText(line.score)}: ${standingWords(line.score)}.`, marks: [] });
   return { ...base, items, marks: [arrow], uci: first.uci, san: first.san, line: steps, numbered: numberLine(fen, steps) };

@@ -5,8 +5,9 @@
 //
 //   const coach = createCoach(el, {
 //     engine: () => coachEngine | null,              // engine.js; null while there is none
-//     context: () => ({ fen, showEval, line, score, allowed }) | null,   // the position the guidance is about;
-//                                                    // `line` (and its `score`, White's side) when the answer is known
+//     context: () => ({ fen, showEval, line, score, allowed, solving }) | null,   // the position the guidance is about;
+//                                                    // `line` (and its `score`, White's side) when the answer is known;
+//                                                    // `solving` (default: a line is given) keeps levels 1-2 from giving it away
 //     setMarks: (marks) => {},                       // draw the coach's arrows and rings
 //     onPlay: (steps, k) => {},                      // play the level-3 line up to its k-th move (optional)
 //     onLevel: (level, step) => {},                  // a level was shown (a puzzle counts level 3 as "shown")
@@ -86,7 +87,19 @@ export function createCoach(root, opts) {
   toggle.checked = state.comments;
   const toggleLabel = el('label', 'gc-switch', toggle, el('span', null, 'A word after each move'));
 
-  root.replaceChildren(head, ladder, talk, cmt, toggleLabel);
+  // On a phone the card can sit below the fold. While its button is below the screen, a copy of it floats
+  // at the bottom corner (coach.css shows it only on narrow screens); pressing it guides and brings the
+  // coach's words into view.
+  const fab = el('button', 'btn btn--primary gc-fab');
+  fab.type = 'button';
+  fab.setAttribute('aria-hidden', 'true'); // the card's own button is the one in the reading order
+  fab.tabIndex = -1;
+  root.replaceChildren(head, ladder, talk, cmt, toggleLabel, fab);
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver(([e]) => {
+      root.classList.toggle('is-below', !e.isIntersecting && e.boundingClientRect.top > 0);
+    }).observe(ask);
+  }
 
   function paintLadder() {
     rungs.forEach((r, i) => {
@@ -95,6 +108,8 @@ export function createCoach(root, opts) {
     });
     askText.textContent = state.busy ? 'Thinking' : BUTTON[state.level];
     ask.disabled = !state.enabled || state.busy || state.level >= 3;
+    fab.textContent = askText.textContent;
+    fab.disabled = ask.disabled;
     ask.classList.toggle('is-busy', state.busy);
     ask.classList.toggle('btn--primary', state.level < 3);
   }
@@ -170,7 +185,8 @@ export function createCoach(root, opts) {
       // The other lines are left out: the question has one answer, so "other moves are as good" is not said.
       view = { fen: ctx.fen, depth: view?.depth ?? null, lines: [{ ucis: ctx.line, score: ctx.score ?? (top && top.ucis[0] === ctx.line[0] ? top.score : null) }] };
     }
-    const step = stepAt(level, { fen: ctx.fen, view, threat, showEval: ctx.showEval !== false });
+    // Solving (a puzzle, the question of find the move): levels 1 and 2 must not give the answer away.
+    const step = stepAt(level, { fen: ctx.fen, view, threat, showEval: ctx.showEval !== false, solving: ctx.solving ?? !!ctx.line?.length });
     state.level = level;
     state.steps.push(step);
     const mood = step.mood;
@@ -269,6 +285,12 @@ export function createCoach(root, opts) {
   }
 
   ask.addEventListener('click', guide);
+  fab.addEventListener('click', async () => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
+    const p = guide();
+    root.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    await p;
+  });
   toggle.addEventListener('change', () => {
     state.comments = toggle.checked;
     saveComments(state.comments);

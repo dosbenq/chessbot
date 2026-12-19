@@ -5,18 +5,20 @@
 //     -> { grade, san, text, why: [sentence], mood, takeBack, bestSan, bestUci }   or null
 //
 // The grade comes from the drop in expected score, with the gap finder's own thresholds (0.07 an
-// inaccuracy, 0.15 a mistake, 0.30 a blunder; analysis/helpers.js dropWords). The reasons are the gap
+// inaccuracy, 0.15 a mistake, 0.30 a blunder; analysis/helpers.js dropWords), raised where the game is
+// already decided and that drop says too little: by the swing in pawns, by the material a reason says is
+// lost, for allowing mate, and for missing a mate (SWING_FLOORS, LOSS_FLOORS). The reasons are the gap
 // finder's facts about the move (../gaps/facts.js moveFacts, checked against the engine's reply line and
 // score), the engine's preferred move and its facts, and the numbers. Nothing else is said.
 
-import { Position, WHITE, moveFromUci } from '../gaps/board.js';
-import { moveFacts } from '../gaps/facts.js';
+import { Position, WHITE, moveFromUci, parseSquare } from '../gaps/board.js';
+import { moveFacts, exchangeGain } from '../gaps/facts.js';
 import { expectedOf, describeFacts } from '../analysis/helpers.js';
 import { evalText } from '../analysis/depth.js';
 import { terminalScore } from '../puzzles/evalbar.js';
 import { spellLine } from '../replay/session.js';
 import { numberLine } from '../replay/explore.js';
-import { evaluationOf } from './guide.js';
+import { evaluationOf, lineTakes } from './guide.js';
 
 export const GRADES = Object.freeze(['best', 'good', 'inaccuracy', 'mistake', 'blunder']);
 /** Drops in expected score, the gap finder's thresholds. */
@@ -31,6 +33,48 @@ export function gradeOf(drop) {
   if (drop >= MISTAKE) return 'mistake';
   if (drop >= INACCURACY) return 'inaccuracy';
   return 'good';
+}
+
+/**
+ * The expected score saturates once a game is decided (-4 and -10 are both "lost"), so a move that throws
+ * away a rook in a lost position would read as an inaccuracy. These floors keep the grade honest there:
+ * a swing in the engine's score (not a mate) of SWING_FLOORS[grade] centipawns or more is at least that grade,
+ */
+export const SWING_FLOORS = Object.freeze({ inaccuracy: 150, mistake: 300, blunder: 500 });
+/** ... and a reason that loses LOSS_FLOORS[g] pawns of material or more is at least that grade. */
+export const LOSS_FLOORS = Object.freeze({ mistake: 3, blunder: 5 });
+
+const RANK = { best: 0, good: 1, inaccuracy: 2, mistake: 3, blunder: 4 };
+const atLeast = (grade, floor) => (RANK[floor] > RANK[grade] ? floor : grade);
+
+/** The score as centipawns for `color` when it is not a mate, else null. */
+function cpFor(score, color) {
+  if (!score || score.winner || (score.mate !== null && score.mate !== undefined)) return null;
+  return color === WHITE ? score.cp : -score.cp;
+}
+
+/** Mate in N for `color` (N > 0) in a score, else null. */
+function mateFor(score, color) {
+  if (!score || score.winner || score.mate === null || score.mate === undefined || score.mate === 0) return null;
+  return (score.mate > 0) === (color === WHITE) ? Math.abs(score.mate) : null;
+}
+
+/**
+ * Was the capture that a loses_material fact names there after the engine's own move too? Then it is not
+ * why the move is worse, and it is not blamed on the move. Only a capture that is the very next move is
+ * checked (the move must be legal right after the engine's choice and still win material).
+ */
+function alsoAfterBest(board, bestMove, afterFen, replyLine, fact) {
+  if (!bestMove || !board.isLegal(bestMove)) return false;
+  const sq = parseSquare(fact.square);
+  let b = Position.fromFen(afterFen);
+  const first = replyLine[0];
+  if (!first) return false;
+  let m;
+  try { m = moveFromUci(first); } catch { return false; }
+  if (!b.isLegal(m) || !b.isCapture(m) || m.to !== sq) return false;
+  b = board.pushed(bestMove);
+  return b.isLegal(m) && b.isCapture(m) && exchangeGain(b, m) >= 1;
 }
 
 const LABEL = { inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' };
@@ -79,18 +123,38 @@ export function moveComment({ fen, uci, before, after = null }) {
   if (uci === bestUci) {
     return { grade: 'best', san, text: `${san} is the engine's choice here.`, why: [`The engine rates it ${evalText(best.score)}.`], mood: 'cheer', takeBack: false, bestSan, bestUci, drop: 0 };
   }
-  const grade = gradeOf(drop);
+  let grade = gradeOf(drop);
   const replyLine = after?.lines?.[0]?.ucis ?? [];
   const [played, better] = moveFacts(board, move, evaluationOf(best.score), evaluationOf(afterScore), best.ucis, replyLine);
-  const playedPub = played.map((f) => f.public());
+  const playedPub = played.map((f) => f.public())
+    // A capture that the engine's own move allows as well is not this move's fault.
+    .filter((f) => !(f.kind === 'loses_material' && alsoAfterBest(board, bestSan ? bestMove : null, afterFen, replyLine, f)))
+    // A pin is named only when the engine's answer goes on to take the pinned piece or the one behind it.
+    .filter((f) => f.kind !== 'pin' || lineTakes(afterFen, replyLine, [f.pinned, f.behind], !mover));
   const why = [];
+  // Floors for a decided game, where the expected score hardly moves.
+  const bestCp = cpFor(best.score, mover);
+  const afterCp = cpFor(afterScore, mover);
+  if (bestCp !== null && afterCp !== null) {
+    const swing = bestCp - afterCp;
+    for (const g of ['inaccuracy', 'mistake', 'blunder']) if (swing >= SWING_FLOORS[g]) grade = atLeast(grade, g);
+  }
+  const lost = playedPub.find((f) => f.kind === 'loses_material');
+  if (lost) for (const g of ['mistake', 'blunder']) if (lost.loss >= LOSS_FLOORS[g]) grade = atLeast(grade, g);
+  const bestMate = mateFor(best.score, mover);
+  const afterMate = mateFor(afterScore, mover);
+  if (playedPub.some((f) => f.kind === 'allows_mate') && mateFor(best.score, !mover) === null) grade = atLeast(grade, 'blunder');
+  // A mate thrown away: not "close to the best", however won the position still is.
+  const missedMate = bestMate !== null && afterMate === null;
+  if (missedMate) grade = atLeast(grade, 'mistake');
   if (grade === 'good') {
-    why.push(`It keeps close to the best: ${numbers}.`);
+    if (bestMate !== null) why.push(`It still mates: ${numbers}.`);
+    else why.push(`It keeps close to the best: ${numbers}.`);
     if (bestSan) why.push(`The engine's first choice was ${bestSan}.`);
     return { grade, san, text: `${san} is a good move.`, why, mood: 'cheer', takeBack: false, bestSan, bestUci, drop };
   }
   const reasonFact = playedPub.find((f) => shortReason(f));
-  const reason = reasonFact ? shortReason(reasonFact) : null;
+  const reason = reasonFact ? shortReason(reasonFact) : (missedMate ? `it misses mate in ${bestMate}` : null);
   const text = reason ? `${san} is ${LABEL[grade]}: ${reason}.` : `${san} is ${LABEL[grade]}: ${numbers}.`;
   why.push(...describeFacts(playedPub.filter((f) => f !== reasonFact)));
   const replies = spellLine(afterFen, replyLine.slice(0, REPLY_PLIES));

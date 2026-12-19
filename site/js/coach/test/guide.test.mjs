@@ -62,9 +62,9 @@ test('a fork and the material are said only when the line takes what the fork na
   assert.ok(facts.includes('wins_material'));
   const plan = planStep({ fen: FORK, view: forkView });
   assert.equal(texts(plan)[0], 'Your knight can attack a8 and e8 at once, from c7.');
-  assert.equal(texts(plan)[1], 'The engine\'s line wins 5 pawns of material.');
+  assert.equal(texts(plan)[1], 'The engine\'s line wins a rook.');
   const think = thinkStep({ fen: FORK, view: forkView });
-  assert.ok(texts(think).includes('There is material to win: the engine\'s line wins 5 pawns.'));
+  assert.ok(texts(think).includes('There is material to win: the engine\'s line wins a rook.'));
   // The same line with no score proves nothing: no fork, no material, only where the piece goes.
   const bare = { lines: [{ ucis: ['d5c7', 'e8d7', 'c7a8'], score: null }] };
   assert.deepEqual(bestFacts(FORK, bare).map((f) => f.kind).filter((k) => ['fork', 'wins_material'].includes(k)), []);

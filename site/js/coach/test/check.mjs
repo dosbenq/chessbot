@@ -4,7 +4,8 @@
 // through the three levels on each page (on the question, on a puzzle while solving, and in a game); level 3
 // on a puzzle counts as shown; a free move after a puzzle and a move in play get a word with a Why?; the
 // coach's take-back works after a mistake; the word can be turned off; the board is larger than before and
-// nothing overflows at 390 px. Then screenshots light and dark at 390, 1280 and 1920 px into
+// nothing overflows at 390 px; Guide me is on the first screen (on a phone, its floating copy when the
+// card is lower down); the puzzle board stays in view while the side column scrolls. Then screenshots light and dark at 390, 1280 and 1920 px into
 // site/guide-shots/ (review only).
 //
 //   NODE_PATH="$(npm root -g)" node site/js/coach/test/check.mjs [--no-shots]
@@ -53,6 +54,12 @@ const levels = (page) => page.$$eval('.gc-step-t', (els) => els.map((e) => e.tex
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const boardWidth = (page) => page.$eval('.cb-board', (e) => e.getBoundingClientRect().width);
 
+/** A "Guide me" button (the card's, or its floating copy on a phone) is on the first screen. */
+const guideInView = (page) => page.evaluate(() => [...document.querySelectorAll('.gc-ask, .gc-fab')].some((b) => {
+  const r = b.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(b).display !== 'none' && r.top >= 0 && r.bottom <= window.innerHeight;
+}));
+
 async function shot(page, name) {
   if (!shots) return;
   await page.evaluate(() => { window.scrollTo(0, 0); return document.fonts.ready; });
@@ -70,6 +77,14 @@ for (const theme of ['light', 'dark']) {
     await check(`play ${theme} ${device}`, async () => {
       const page = await open('play.html?level=1', device, theme);
       await page.waitForFunction(() => window.play && window.play.game.state === 'player', null, LONG);
+      await page.waitForTimeout(300);
+      assert.ok(await guideInView(page), 'Guide me is on the first screen');
+      if (device === 'phone') {
+        // The card is below the board and the game card here: its floating copy guides and scrolls to it.
+        await page.click('.gc-fab');
+        await page.waitForFunction(() => document.querySelectorAll('.gc-step').length === 1 && !document.querySelector('.gc-wait'), null, LONG);
+        assert.ok(await page.$eval('#coach', (e) => e.getBoundingClientRect().top < window.innerHeight), 'the coach is brought into view');
+      }
       await guideTo(page, 3, { key: device !== 'phone' });
       assert.deepEqual(await levels(page), ['White to move: what to think about', 'A plan', 'The move']);
       assert.equal(await page.locator('.gc-ask').isDisabled(), true, 'nothing beyond level 3');
@@ -107,7 +122,14 @@ for (const theme of ['light', 'dark']) {
       await page.waitForSelector('#stage:not([hidden])', LONG);
       await page.waitForFunction(() => !document.querySelector('#btn-hint').disabled, null, LONG);
       await page.waitForTimeout(800);
+      assert.ok(await guideInView(page), 'Guide me is on the first screen');
       await guideTo(page, 2, { key: device !== 'phone' });
+      if (device === 'desktop') {
+        // The side column runs longer than the board: the board stays in view beside it.
+        await page.evaluate(() => window.scrollTo(0, 400));
+        assert.ok(await page.$eval('.cb-board', (e) => e.getBoundingClientRect().top) >= 0, 'the board stays in view');
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
       assert.equal(await page.locator('#bar').getAttribute('data-on'), 'false', 'guidance while solving does not bring the bar in');
       assert.ok(!(await page.textContent('#coach')).includes('engine rates the position'), 'no evaluation while solving');
       if (device === 'desktop') assert.ok(await boardWidth(page) > 576, 'the board is bigger than before');
@@ -141,6 +163,8 @@ for (const theme of ['light', 'dark']) {
     await check(`replay ${theme} ${device}`, async () => {
       const page = await open('replay.html?game=sample-1&moment=2', device, theme);
       await page.waitForSelector('[data-act=giveup]', LONG);
+      await page.waitForTimeout(300);
+      assert.ok(await guideInView(page), 'Guide me is on the first screen');
       await guideTo(page, 2, { key: device !== 'phone' });
       const words = await page.textContent('#coach');
       assert.ok(!/Other moves are about as good/.test(words), 'a question has one answer');

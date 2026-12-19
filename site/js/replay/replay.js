@@ -957,7 +957,7 @@ const coach = createCoach($('#coach'), {
       const top = deep?.ranked?.[0];
       const sign = m.record.color === 'white' ? 1 : -1;
       const score = top ? (top.mate !== null && top.mate !== undefined ? { cp: null, mate: sign * top.mate } : { cp: sign * top.cp, mate: null }) : null;
-      return { fen: m.record.fen, showEval: false, line: line?.length ? line : null, score };
+      return { fen: m.record.fen, showEval: false, line: line?.length ? line : null, score, solving: true };
     }
     if (ex.on) return { fen: ex.line.fen, showEval: true };
     return null;
