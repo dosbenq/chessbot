@@ -340,7 +340,7 @@ function revealBoard() {
 }
 
 /** Show node `id` (a game position or a side-line move). */
-function goNode(id, { animate = true, showBest = false, view = null, fromBoard = false } = {}) {
+function goNode(id, { animate = true, showBest = false, view = null, fromBoard = false, leaveRetry = false } = {}) {
   if (!node(id)) return;
   const prev = state.at;
   const n = node(id);
@@ -349,8 +349,8 @@ function goNode(id, { animate = true, showBest = false, view = null, fromBoard =
   state.cursor = node(branchPoint(tree, id)).ply;
   state.bestShown = n.main && showBest && !!classOf(n.ply)?.best;
   state.playedShown = false;
-  // a retry lasts while the board is on its position or on a move tried from it
-  if (state.retry && id !== state.retry.from && n.parent !== state.retry.from) state.retry = null;
+  // a retry lasts while the board is on its position or on a move tried from it, until a move is picked elsewhere
+  if (state.retry && (leaveRetry || (id !== state.retry.from && !state.retry.tries.has(id)))) state.retry = null;
   if (view) setView(view);
   drawBoard({ animate: animate && near, keep: fromBoard });
   if (n.main) live.stop();
@@ -360,7 +360,7 @@ function goNode(id, { animate = true, showBest = false, view = null, fromBoard =
 
 /** Show the game's position after `k` plies. */
 function go(k, opts = {}) {
-  goNode(`m${Math.max(0, Math.min(N, k))}`, opts);
+  goNode(`m${Math.max(0, Math.min(N, k))}`, { leaveRetry: true, ...opts });
 }
 
 /** A move made on the board: the game's own move follows the game; anything else is a side line. */
@@ -370,12 +370,11 @@ function onBoardMove(m) {
   const from = shownId(); // with the better move drawn, the board stands before the move
   const id = addMove(tree, from, uci);
   if (!id) { drawBoard({ animate: false }); return; }
-  if (state.retry && from === state.retry.from && !node(id).main) state.retry.tries.set(id, null);
-  else if (state.retry && from === state.retry.from) state.retry.tries.set(id, 'wrong'); // the game's move again
+  if (state.retry && from === state.retry.from && !state.retry.tries.has(id)) state.retry.tries.set(id, node(id).main ? 'wrong' : null); // the game's move again is wrong
   saveTree();
   goNode(id, { view: 'moves', fromBoard: true });
   settleRetry();
-  drawMoves();
+  refreshMoves();
 }
 
 function pause() {
@@ -482,6 +481,7 @@ function showFollowUp(from, pv) {
   saveTree();
   for (const id of ids) wantMarks(id);
   goNode(ids[0], { view: 'moves', animate: !state.bestShown });
+  refreshMoves();
   revealBoard();
 }
 
@@ -658,7 +658,9 @@ function sideCommentaryHtml() {
     const best = mark.bestSan && mark.class !== 'best' ? `<p>Best was <b class="t-mono">${esc(mark.bestSan)}</b>.</p>` : '';
     const bad = ['inaccuracy', 'mistake', 'blunder'].includes(mark.class);
     if (best && !bad) lines.push(best);
-    if (reason) lines.push(`<p>${esc(reason)}</p>`);
+    const lost = Math.round(mark.loss * 100);
+    const plain = mark.class === 'best' ? 'The engine\'s first choice in this position.' : lost ? `It gives up ${lost} ${lost === 1 ? 'point' : 'points'} of winning chances.` : '';
+    if (reason || plain) lines.push(`<p>${esc(reason || plain)}</p>`);
     if (best && bad) lines.push(best);
   }
   const buttons = [];
@@ -714,6 +716,7 @@ function playLine(i, j) {
   saveTree();
   for (const id of ids) wantMarks(id);
   goNode(ids[ids.length - 1], { animate: ids.length === 1 });
+  refreshMoves();
 }
 
 // ---- the move list
@@ -764,7 +767,7 @@ function drawMoves() {
       pause();
       const id = b.dataset.id;
       const n = node(id);
-      goNode(id, { showBest: n.main && SHOW_BEST.has(classOf(n.ply)?.class) });
+      goNode(id, { showBest: n.main && SHOW_BEST.has(classOf(n.ply)?.class), leaveRetry: true });
       revealBoard();
     });
     host.addEventListener('click', (e) => {

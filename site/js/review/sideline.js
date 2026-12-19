@@ -32,7 +32,7 @@ export function classifySide({ fen, uci, before, after }) {
   return { class: cls, loss, best, bestSan: best && best !== uci ? sanOf(fen, best) : null };
 }
 
-/** The one-line reason for a side-line move's mark: what the board shows, else what the engine's reply does. */
+/** The one-line reason for a side-line move's mark: what the board shows; for a bad move, else what the engine's reply does. */
 export function explainSide({ fen, uci, before, after, mark }) {
   if (!mark) return '';
   const [playedFacts, betterFacts] = factsFor({
@@ -42,11 +42,9 @@ export function explainSide({ fen, uci, before, after, mark }) {
   const better = mark.bestSan ? betterSentence(betterFacts, mark.bestSan) : null;
   const reply = replySentence(fen, uci, after.pv);
   if (BAD.has(mark.class)) return played || better || reply || '';
-  if (mark.class === 'best') {
-    const own = betterSentence(betterFacts, sanOf(fen, uci) || '');
-    return own || reply || '';
-  }
-  return better || reply || '';
+  // a sound move: what it (or the better one) does on the board; the reply's threat would read as a fault
+  if (mark.class === 'best') return betterSentence(betterFacts, sanOf(fen, uci) || '') || '';
+  return better || '';
 }
 
 /**
