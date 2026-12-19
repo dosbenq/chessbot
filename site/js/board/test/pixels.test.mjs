@@ -1,11 +1,11 @@
 // Crisp pieces (#349): whole-pixel pictures, a lifted piece drawn at its size, Cburnett by
-// default and the optional Studio set's files.
+// default and no Studio set.
 //
 //   node --test site/js/board/test/pixels.test.mjs
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 test('piece pictures are a whole number of pixels wide and start on a pixel', () => {
   const css = readFileSync(new URL('../../../css/board.css', import.meta.url), 'utf8');
@@ -27,9 +27,8 @@ test('Cburnett is drawn from its SVG files by default', () => {
   }
 });
 
-test('the Studio set ships 1x and 2x pictures for every piece', () => {
+test('the dropped Studio set leaves no files and no rules behind', () => {
   const css = readFileSync(new URL('../../../css/board.css', import.meta.url), 'utf8');
-  for (const c of ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP']) {
-    assert.ok(css.includes(`:root[data-pieces="studio"] .cb-piece-img.${c} { background-image: image-set(url("../assets/pieces/studio/${c}-512.webp") 1x, url("../assets/pieces/studio/${c}-1024.webp") 2x); }`), c);
-  }
+  assert.ok(!css.includes('studio'));
+  assert.ok(!existsSync(new URL('../../../assets/pieces/studio', import.meta.url)));
 });

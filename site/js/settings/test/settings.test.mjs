@@ -34,7 +34,7 @@ test('a fresh browser is Cburnett on Green', () => {
 
 test('the lists put the defaults first', () => {
   assert.equal(PIECE_SETS[0].id, 'cburnett');
-  assert.ok(PIECE_SETS.some((s) => s.id === 'studio'), 'Studio is an optional choice');
+  assert.ok(!PIECE_SETS.some((s) => s.id === 'studio'), 'the Studio set was dropped (#349)');
   assert.equal(BOARDS[0].id, 'green');
   assert.deepEqual(DEFAULTS, { pieces: 'cburnett', board: 'green' });
   assert.deepEqual(BOARDS.map((b) => b.id), ['green', 'stone', 'tide']);
@@ -61,19 +61,30 @@ test('an unknown saved value falls back to the default', () => {
   assert.deepEqual({ pieces: currentSettings().pieces, board: currentSettings().board }, { pieces: 'cburnett', board: 'green' });
 });
 
+test('a browser that saved the dropped Studio set (#349) gets Cburnett', () => {
+  reset();
+  store.set('gf-pieces', 'studio');
+  applySavedSettings();
+  assert.equal(rootEl.hasAttribute('data-pieces'), false, 'studio is not put on the page');
+  assert.equal(currentSettings().pieces, 'cburnett');
+  attrs.set('data-pieces', 'studio');
+  assert.equal(currentSettings().pieces, 'cburnett', 'even if a page already carries it');
+});
+
 test('board.css draws Cburnett unless another set is chosen, and defines Green', () => {
   const css = here('../../../css/board.css');
   const plain = css.split('\n').filter((l) => /^\.cb-piece-img\.[wb][KQRBNP] /.test(l));
   assert.equal(plain.length, 12);
   assert.ok(plain.every((l) => l.includes('/pieces/cburnett/')), 'every unattributed rule is Cburnett');
-  assert.equal(css.split('\n').filter((l) => l.startsWith(':root[data-pieces="studio"] .cb-piece-img')).length, 12);
+  assert.ok(!css.includes('studio'), 'no Studio rules are left');
   assert.equal(css.split('\n').filter((l) => l.startsWith(':root[data-pieces="chessnut"]')).length, 12);
   assert.match(css, /:root:not\(\[data-board\]\),\s*\[data-board="green"\]\s*\{[^}]*--board-light: #eeeed2;[^}]*--board-dark: #769656;/);
 });
 
 test('board.js falls back to the same set', () => {
   const js = here('../../board/board.js');
-  assert.match(js, /const SETS = \['cburnett', 'studio', 'chessnut'/);
+  assert.match(js, /const SETS = \['cburnett', 'chessnut'/);
+  assert.ok(!js.includes('studio'), 'a saved studio is not applied');
   assert.match(js, /getAttribute\('data-pieces'\) \|\| SETS\[0\]/);
   assert.ok(!js.includes("|| 'chessnut'"));
 });

@@ -49,10 +49,7 @@ const CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 // The piece-set hook (#231): the set is the data-pieces attribute on <html>, which the
 // settings panel writes (css/board.css draws it). Applied here too from the saved choice,
 // so a page that has no header still shows the set the visitor picked.
-const SETS = ['cburnett', 'studio', 'chessnut', 'merida', 'fantasy', 'spatial'];
-// Sets drawn as pictures rather than vectors (#349): 512 px for one device pixel per CSS pixel,
-// 1024 px for more, the same choice css/board.css makes with image-set().
-const RASTER = new Set(['studio']);
+const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
 function applySavedSet() {
   const root = document.documentElement;
   if (root.hasAttribute('data-pieces')) return;
@@ -63,18 +60,16 @@ function applySavedSet() {
 }
 applySavedSet();
 const currentSet = () => document.documentElement.getAttribute('data-pieces') || SETS[0];
-const pieceFile = (set, code) => (RASTER.has(set) ? `${set}/${code}-${(window.devicePixelRatio || 1) > 1 ? 1024 : 512}.webp` : `${set}/${code}.svg`);
 
 const preloaded = new Set();
 /** Fetch and decode every piece image of the current set once, so the first lift or slide never waits to rasterise. */
 function preloadPieces() {
   const set = currentSet();
-  const key = pieceFile(set, 'wK');
-  if (preloaded.has(key)) return;
-  preloaded.add(key);
+  if (preloaded.has(set)) return;
+  preloaded.add(set);
   for (const code of CODES) {
     const img = new Image();
-    img.src = new URL(pieceFile(set, code), PIECE_ROOT).href;
+    img.src = new URL(`${set}/${code}.svg`, PIECE_ROOT).href;
     if (img.decode) img.decode().catch(() => {});
   }
 }

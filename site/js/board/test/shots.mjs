@@ -14,7 +14,7 @@ import { storedResults } from '../../plan/test/fixture.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = join(SITE, 'board-shots');
-const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial', 'studio'];
+const SETS = ['cburnett', 'chessnut', 'merida', 'fantasy', 'spatial'];
 const SIZES = {
   1440: { viewport: { width: 1440, height: 900 } },
   390: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },

@@ -419,23 +419,6 @@
 :root[data-pieces="spatial"] .cb-piece-img.bN { background-image: url("../assets/pieces/spatial/bN.svg"); }
 :root[data-pieces="spatial"] .cb-piece-img.bP { background-image: url("../assets/pieces/spatial/bP.svg"); }
 
-/* Studio (#349), an optional set: our own rendered set. Each picture is the whole square with its margin drawn in,
-   so it fills the square; its foot sits --cb-piece-base down. Screens of more than one device
-   pixel per CSS pixel get the 1024 px pictures, others the 512 px ones, so a piece is never
-   drawn from fewer pixels than it covers. */
-:root[data-pieces="studio"] .cb-board { --cb-piece: 1; --cb-piece-base: 0.955; }
-:root[data-pieces="studio"] .cb-piece-img.wK { background-image: image-set(url("../assets/pieces/studio/wK-512.webp") 1x, url("../assets/pieces/studio/wK-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.wQ { background-image: image-set(url("../assets/pieces/studio/wQ-512.webp") 1x, url("../assets/pieces/studio/wQ-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.wR { background-image: image-set(url("../assets/pieces/studio/wR-512.webp") 1x, url("../assets/pieces/studio/wR-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.wB { background-image: image-set(url("../assets/pieces/studio/wB-512.webp") 1x, url("../assets/pieces/studio/wB-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.wN { background-image: image-set(url("../assets/pieces/studio/wN-512.webp") 1x, url("../assets/pieces/studio/wN-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.wP { background-image: image-set(url("../assets/pieces/studio/wP-512.webp") 1x, url("../assets/pieces/studio/wP-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bK { background-image: image-set(url("../assets/pieces/studio/bK-512.webp") 1x, url("../assets/pieces/studio/bK-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bQ { background-image: image-set(url("../assets/pieces/studio/bQ-512.webp") 1x, url("../assets/pieces/studio/bQ-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bR { background-image: image-set(url("../assets/pieces/studio/bR-512.webp") 1x, url("../assets/pieces/studio/bR-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bB { background-image: image-set(url("../assets/pieces/studio/bB-512.webp") 1x, url("../assets/pieces/studio/bB-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bN { background-image: image-set(url("../assets/pieces/studio/bN-512.webp") 1x, url("../assets/pieces/studio/bN-1024.webp") 2x); }
-:root[data-pieces="studio"] .cb-piece-img.bP { background-image: image-set(url("../assets/pieces/studio/bP-512.webp") 1x, url("../assets/pieces/studio/bP-1024.webp") 2x); }
 
 /* ------------------------------------------------------------ board pages (#331) */
 /* Shared sizing for every page with a board on it. The rules are in docs/site/design.md

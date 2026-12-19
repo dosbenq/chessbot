@@ -2,14 +2,11 @@
 //
 //   NODE_PATH="$(npm root -g)" node site/js/board/test/pieces-shots.mjs
 //
-// * compare-<width>-<theme>.png: the same position with Cburnett (left) and Studio (right) on the
-//   green board, at 390 and 1440 px wide, light and dark, device pixel ratio 2.
-// * boards-1440-light.png: Studio on the green, stone and tide boards.
-// * settings-1440-light.png: the settings panel, Cburnett first (the default), Studio optional.
+// * settings-1440-light.png: the settings panel, Cburnett first (the default).
 // * cburnett-crisp.png comes from scripts/pieces/crisp_bench.mjs and crisp_metrics.py instead.
 // * crops.png: the white knight on c3, magnified so every device pixel shows, at device pixel
 //   ratios 1, 2 and 3: Cburnett as drawn before #349 (picture 0.92 of the square, a fraction of a
-//   pixel wide), Cburnett now (margin rounded to a whole pixel) and Studio.
+//   pixel wide) and Cburnett now (margin rounded to a whole pixel).
 // Nothing is fetched from a chess site.
 
 import { createRequire } from 'node:module';
@@ -62,31 +59,14 @@ async function montage(path, rows, { cell, pixelated = false, bg = '#fff' }) {
   await page.close();
 }
 
-for (const size of [1440, 390]) {
-  for (const theme of ['light', 'dark']) {
-    const a = await boardShot({ size, theme, set: 'cburnett' });
-    const b = await boardShot({ size, theme, set: 'studio' });
-    await montage(join(OUT, `compare-${size}-${theme}.png`), [[['Cburnett', a], ['Studio', b]]], { cell: size === 390 ? 374 : 720, bg: theme === 'dark' ? '#1c1b19' : '#fff' });
-    console.log(`compare-${size}-${theme}`);
-  }
-}
-
-// Studio on each board colour, so the white pieces can be checked on every light square.
-{
-  const shots = [];
-  for (const board of ['green', 'stone', 'tide']) shots.push([`Studio on ${board}`, await boardShot({ size: 1440, theme: 'light', set: 'studio', board })]);
-  await montage(join(OUT, 'boards-1440-light.png'), [shots], { cell: 520 });
-  console.log('boards-1440-light');
-}
-
 // The white knight on c3 (column 2, row 5 from the top).
 {
   const rows = [];
   for (const dpr of [1, 2, 3]) {
     const shot = (set, css = '') => boardShot({ size: 1440, theme: 'light', set, dpr, css, square: [2, 5] });
-    rows.push([[`Cburnett before, ${dpr}x`, await shot('cburnett', BEFORE)], [`Cburnett now, ${dpr}x`, await shot('cburnett')], [`Studio, ${dpr}x`, await shot('studio')]]);
+    rows.push([[`Cburnett before, ${dpr}x`, await shot('cburnett', BEFORE)], [`Cburnett now, ${dpr}x`, await shot('cburnett')]]);
   }
-  await montage(join(OUT, 'crops.png'), rows, { cell: 480, pixelated: true });
+  await montage(join(OUT, 'crops.png'), rows, { cell: 640, pixelated: true });
   console.log('crops');
 }
 
