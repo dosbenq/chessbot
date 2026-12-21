@@ -767,7 +767,7 @@ async function renderPicker() {
     const n = S.source === 'own' ? S.data.own(b.dataset.gap).length : choose((await S.data.lichess(b.dataset.gap)).puzzles, S.b).length;
     b.querySelector('.pz-gap-n').textContent = String(n);
     b.classList.toggle('is-none', n === 0);
-    b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short}, ${n} ${n === 1 ? 'puzzle' : 'puzzles'}`);
+    b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short} ${n} ${n === 1 ? 'puzzle' : 'puzzles'}`);
   }
   for (const b of $('#pick-source').children) b.setAttribute('aria-pressed', String(b.dataset.source === S.source));
 }
