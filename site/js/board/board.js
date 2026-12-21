@@ -227,6 +227,7 @@ export class Board {
     this.orientation = color;
     this._promoEpoch = (this._promoEpoch || 0) + 1;
     // A flip is a change of view, not a move: everything is redrawn in place at once.
+    this.ghostEl.hidden = true; // a piece on its way home is there now
     for (const [sq, el] of this.pieces) {
       stopSlide(el);
       const p = toScreen(sq, color);
@@ -522,8 +523,9 @@ export class Board {
     const d = this.drag;
     if (!d) return null;
     const r = d.rect;
-    // A raised piece near the top edge still counts as over the top row.
-    const cy = Math.min(Math.max(r.top, y - d.lift * d.S), r.bottom - 0.5);
+    let cy = y - d.lift * d.S;
+    // A finger on the top row raises the piece past the edge: that is still the top row. A pointer off the board is not.
+    if (d.lift > 0 && y >= r.top) cy = Math.max(cy, r.top);
     return this.squareAt(x, cy, r);
   }
 

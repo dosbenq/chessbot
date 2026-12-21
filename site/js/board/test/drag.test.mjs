@@ -98,6 +98,20 @@ test('a finger: the piece is the touch lift above it, and lands on the square un
   await ctx.close();
 });
 
+test('the piece in the hand is drawn larger, more so under a finger', { skip }, async () => {
+  for (const [touch, by] of [[false, 1.1], [true, 1.5]]) {
+    const { ctx, page } = await open({ touch });
+    const b = await boxOf(page);
+    const w = await page.evaluate(([touch, x, y]) => {
+      const el = document.getElementById('t');
+      el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, pointerType: touch ? 'touch' : 'mouse', button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true }));
+      return document.querySelector('.is-dragging').getBoundingClientRect().width;
+    }, [touch, ...centre(b, 'd4')]);
+    assert.ok(Math.abs(w / b.S - by) < 0.01, `${w / b.S}`);
+    await ctx.close();
+  }
+});
+
 test('the page scrolls during a drag: the piece stays under the pointer and lands where it is seen', { skip }, async () => {
   const { ctx, page } = await open();
   await page.mouse.move(...centre(await boxOf(page), 'd4'));
@@ -125,5 +139,61 @@ test('let go on a square it cannot reach: it goes home and nothing is moved', { 
   const p = await page.evaluate(() => { const r = window.board.pieces.get('d4').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; });
   near(p, centre(b, 'd4'), 'home');
   assert.ok(Math.abs(p[2] - b.S) < 0.5, 'at its own size again');
+  await ctx.close();
+});
+
+test('let go outside the board, on any side: no move', { skip }, async () => {
+  const { ctx, page } = await open({ size: 400 });
+  const b = await boxOf(page);
+  const [x, y] = centre(b, 'd4');
+  for (const at of [[x, b.y - 8], [x, b.y + 8 * b.S + 8], [b.x - 8, y], [b.x + 8 * b.S + 8, y]]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(...at, { steps: 3 });
+    await page.mouse.up();
+    assert.equal(await where(page), 'd4', `let go at ${at}`);
+    await page.waitForFunction(() => !document.querySelector('.is-returning'));
+  }
+  await ctx.close();
+});
+
+test('a right press during a drag puts the piece back, whichever button is let go first', { skip }, async () => {
+  for (const order of [['left', 'right'], ['right', 'left']]) {
+    const { ctx, page } = await open();
+    const b = await boxOf(page);
+    await page.mouse.move(...centre(b, 'd4'));
+    await page.mouse.down();
+    await page.mouse.move(...centre(b, 'd7'), { steps: 3 });
+    await page.mouse.down({ button: 'right' });
+    assert.equal(await page.evaluate(() => window.board.drag), null, 'nothing in the hand');
+    for (const button of order) await page.mouse.up({ button });
+    await page.mouse.move(...centre(b, 'h4'), { steps: 3 });
+    await page.mouse.click(...centre(b, 'h4'));
+    assert.equal(await where(page), 'd4');
+    await ctx.close();
+  }
+});
+
+test('the board is turned during a drag: no ghost stays behind', { skip }, async () => {
+  const { ctx, page } = await open();
+  const b = await boxOf(page);
+  await page.mouse.move(...centre(b, 'd4'));
+  await page.mouse.down();
+  await page.mouse.move(...centre(b, 'd7'), { steps: 3 });
+  await page.evaluate(() => window.board.flip());
+  await page.mouse.up();
+  assert.equal(await page.locator('.cb-ghost').isVisible(), false);
+  assert.equal(await where(page), 'd4');
+  await ctx.close();
+});
+
+test('a scroll alone, with the mouse still, is a drag too', { skip }, async () => {
+  const { ctx, page } = await open();
+  await page.mouse.move(...centre(await boxOf(page), 'd4'));
+  await page.mouse.down();
+  await page.evaluate(() => window.scrollBy(0, 140));
+  await page.waitForFunction(() => window.scrollY === 140 && document.querySelector('.cb-hl--target:not([hidden])'));
+  await page.mouse.up();
+  assert.equal(await where(page), 'd2');
   await ctx.close();
 });

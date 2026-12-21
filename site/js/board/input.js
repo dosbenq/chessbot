@@ -98,6 +98,11 @@ export function attachInput(board) {
       return;
     }
     if (!press || e.pointerId !== press.id || !board.drag) return;
+    if (e.pointerType === 'mouse') {
+      // A second button pressed or let go during a drag arrives as a move, not as a press or a release.
+      if (e.buttons & 2) { finishPress(e, true); return; }
+      if (!(e.buttons & 1)) { finishPress(e, false); return; }
+    }
     const pt = latest(e);
     press.at = [pt.clientX, pt.clientY];
     if (!press.moved && Math.hypot(pt.clientX - press.x, pt.clientY - press.y) >= press.threshold) press.moved = true;
@@ -136,8 +141,9 @@ export function attachInput(board) {
     if (!press || !board.drag) return;
     board._dragRect(root.getBoundingClientRect());
     board._dragTo(...press.at);
-    if (!press.moved) return;
     const over = board._dragSquare(...press.at);
+    if (over !== press.sq) press.moved = true; // no longer a click on its own square
+    if (!press.moved) return;
     board._showTarget(over && over !== press.sq ? over : null);
   };
 
