@@ -16,6 +16,8 @@
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
+import { createFeedback, landing } from '../board/feedback.js';
+import { play, voiceOf, soundOn, setSoundOn } from '../board/sound.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
 import { GAPS } from '../report/copy.js';
@@ -93,6 +95,7 @@ const S = {
   run: null,
   board: null,
   marks: null,
+  feedback: null, // the tick or cross on the board (#372)
   busy: true,
   epoch: 0, // bumped whenever the puzzle changes, so late timers do nothing
   hintShown: 0,
@@ -144,6 +147,11 @@ function later(ms, fn) {
   setTimeout(() => { if (epoch === S.epoch) fn(); }, ms);
 }
 
+/** The sound of the verdict comes just after the piece is heard on its square. */
+const VERDICT_AFTER = 70;
+/** How long a tick is seen before the opponent answers. The same with reduced motion: it takes as long to read. */
+const TICK_MS = 620;
+
 /** A pause that follows the reduced-motion setting: moves land at once, so the pause is shorter. */
 const beat = (ms) => (durationMs('--dur-move') > 0 ? ms : Math.min(ms, 200));
 
@@ -167,6 +175,7 @@ function setStreak(n) {
   if (n > S.best) { S.best = n; store.set('puzzle-best', String(n)); }
   store.set('puzzle-streak', String(n));
   renderStreak();
+  $('#streak').classList.toggle('is-up', n > 0);
 }
 
 function renderProgress() {
@@ -230,6 +239,8 @@ function startPuzzle(i, { animateSetup }) {
   coach.reset();
   coach.clearComment();
   $('#free').hidden = true;
+  $('#streak').classList.remove('is-up');
+  S.feedback.clear({ fade: false });
   S.marks.clear({ fade: false });
   $('#why').hidden = true;
   $('#why').innerHTML = '';
@@ -305,8 +316,8 @@ function url() {
   return `${location.pathname}?${q}`;
 }
 
-/** The user moved a piece. */
-function onMove(m, { source }) {
+/** The user moved a piece, or the coach did for them (``shown``). */
+function onMove(m, { source, shown = false }) {
   if (source === 'user' && S.free) { freeMoved(m); return; }
   if (source !== 'user' || S.busy || !S.run) return;
   coach.reset();
@@ -320,6 +331,7 @@ function onMove(m, { source }) {
 
   if (!r.ok) {
     if (S.streak > 0) setStreak(0);
+    play('wrong', { delay: S.feedback.wrong(m) + VERDICT_AFTER });
     const n = S.run.mistakes;
     const own = S.puzzle.kind === 'own';
     say(n === 1 ? 'Not that one.' : 'Still not it.',
@@ -340,6 +352,7 @@ function onMove(m, { source }) {
     Promise.race([looked, delay(2500)]).then(() => {
       if (epoch !== S.epoch) return;
       later(beat(650), () => {
+        S.feedback.clear();
         S.board.undo();
         S.busy = false;
         S.board.setMovableColor(S.puzzle.solver);
@@ -353,17 +366,21 @@ function onMove(m, { source }) {
     });
     return;
   }
-  afterRight(r, { revealed: false });
+  // A move the coach played is not the player's: no tick for it. One the coach only told them gets a plain tick.
+  const solved = r.done && !S.run.revealed;
+  if (!shown) play(solved ? 'solved' : 'right', { delay: S.feedback.right(m, { last: solved }) + VERDICT_AFTER });
+  afterRight(r);
 }
 
 /** A correct move was made (by the player or shown): play the replies, then finish or wait for the next move. */
-function afterRight(r, { revealed }) {
+function afterRight(r) {
   const board = S.board;
   S.busy = true;
   board.setMovableColor('none');
   if (r.done) return finish();
   say('Yes.', 'Your opponent replies.', 'right');
-  later(beat(420), () => {
+  later(TICK_MS, () => {
+    S.feedback.clear();
     let sans = [];
     const c = new Chess(board.fen());
     for (const u of r.replies) {
@@ -492,7 +509,7 @@ function onShow() {
   if (!r.done) {
     S.run.revealed = false; // only the shown move is given away; the rest is still yours to find
     S.run.hints += 1;
-    afterRight(r, { revealed: true });
+    afterRight(r);
   } else {
     finish();
   }
@@ -527,6 +544,7 @@ function freeMoved(m, { engine = false } = {}) {
   const uci = m.from + m.to + (m.promotion || '');
   S.free.push({ uci, san: m.san, fen: S.board.fen() });
   S.marks.clear();
+  S.feedback.clear();
   coach.reset();
   if (!engine) coach.comment({ fen: before, uci }); // a word on the player's own move, not on a line the coach played
   renderFree();
@@ -543,6 +561,7 @@ function freeGo(i) {
   S.board.cancelInteraction();
   S.board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1, lastMove: f.lastMove });
   S.marks.clear({ fade: false });
+  S.feedback.clear({ fade: false });
   coach.reset();
   coach.clearComment();
   if (f.atPuzzle) drawWhy();
@@ -622,7 +641,7 @@ const coach = createCoach($('#coach'), {
     if (S.busy || !S.run || S.run.done) return;
     const st = steps[0];
     const m = S.board.move(st.from, st.to, st.uci[4]);
-    if (m) onMove(m, { source: 'user' });
+    if (m) onMove(m, { source: 'user', shown: true });
   },
 });
 
@@ -666,6 +685,7 @@ function empty(head, sub, actions = []) {
 }
 
 function showDone() {
+  play('complete');
   if (S.tab === 'you') { showSetDone(); return; }
   const solved = S.queue.length;
   if (S.tab === 'themes') {
@@ -1192,6 +1212,15 @@ $('#band-easier').addEventListener('click', () => nudgeBand(-1));
 $('#band-harder').addEventListener('click', () => nudgeBand(1));
 renderStreak();
 
+const renderSound = () => {
+  const on = soundOn();
+  $('#btn-sound').setAttribute('aria-pressed', String(on));
+  $('#btn-sound').title = on ? 'Sound is on' : 'Sound is off';
+};
+$('#btn-sound').addEventListener('click', () => setSoundOn(!soundOn()));
+document.addEventListener('gf:settings', renderSound); // also when it is changed in the settings panel
+renderSound();
+
 try {
   S.data = await PuzzleData.load(params.real, stored.state === 'real' ? ownFromStored(stored.results) : null);
 } catch (err) {
@@ -1213,6 +1242,9 @@ window.puzzles = { S }; // for the browser checks and the console
 coachEngine = createCoachEngine((req) => getEngine().then((e) => e.engine.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
+S.feedback = createFeedback(S.board);
+// Every move on the board is heard as its piece arrives: the player's, the opponent's and the ones after the puzzle.
+S.board.el.addEventListener('board:move', ({ detail: { move } }) => play(voiceOf(move), { delay: landing(S.board, move.to) }));
 S.bar = new EvalBar($('#bar'));
 S.live = new LiveEval({
   getEngine,

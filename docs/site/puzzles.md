@@ -58,6 +58,11 @@ How a puzzle plays:
   in by itself. After each correct move of yours the opponent's reply is played for
   you, until the line ends. Any move that checkmates also counts on the last move,
   as on Lichess.
+* **Right and wrong are shown on the board** (`board/feedback.js`): the move's squares turn green with a tick, or red
+  with a cross while the piece shakes. The puzzle's last move also gets sparks and a lit edge. The marks leave with
+  the opponent's reply or when the wrong move goes back. A move shown by the page or played by the coach gets none.
+* **Sounds** (`board/sound.js`, computed in `board/voices.js`; no audio files): moves, captures, castling, checks,
+  right, wrong, solved, set finished. The speaker under the board and Settings turn them off (`gf-sound`).
 * A wrong move is left on the board for a moment, then slides back, with a short,
   gentle word. After the second one the page points to the hint.
 * **Hint** rings the piece to move; pressed again it draws the move. **Show the move**

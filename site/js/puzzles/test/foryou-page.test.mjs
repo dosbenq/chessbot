@@ -158,7 +158,8 @@ test('the level line says what Easier in Themes has done to it', { skip }, async
 
 test('slow files: the old puzzle still works while the set loads, and a late gap never replaces it', { skip }, async () => {
   const { ctx, page, problems } = await open('gap=missed_tactic&source=lichess', { results: storedResults() });
-  await page.route('**/data/puzzles/{theme,opening}-*.json', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+  // Long enough to solve the puzzle meanwhile, with its pause for the tick after each right move.
+  await page.route('**/data/puzzles/{theme,opening}-*.json', async (r) => { await new Promise((ok) => setTimeout(ok, 4000)); await r.continue(); });
   await page.click('#tabs [data-tab=you]');
   await solve(page);
   assert.equal(await page.locator('#btn-next').isVisible(), true);
