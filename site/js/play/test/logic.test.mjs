@@ -5,8 +5,9 @@ import { Chess } from '../../../vendor/chess.js/chess.js';
 import {
   nodesForRating, scoreOf, toMine, parseParams, formatScore, standing, judge, endNote,
   describeEnd, resultScore, parseUci, toUci, gameOver, playerMoves, SAMPLE_FEN, SCORE_CAP,
-  MIN_NODES, MAX_NODES, legalFen, DEFAULT_MOVES, goalFor, NODE_TABLE, pairMoves,
+  MIN_NODES, MAX_NODES, legalFen, DEFAULT_MOVES, goalFor, NODE_TABLE, pairMoves, ownMistake,
 } from '../logic.js';
+import { storedResults } from '../../plan/test/fixture.mjs';
 
 test('node budget rises with rating, never decreases, and has a default', () => {
   let last = 0;
@@ -190,4 +191,42 @@ test('a position that looks like a FEN but is not legal falls back to the sample
     assert.equal(p.notes.length, 1);
   }
   assert.equal(legalFen(SAMPLE_FEN), true);
+});
+
+test('no position in the link: the costliest stored mistake, as the position before it', () => {
+  const results = storedResults();
+  const worst = [...results.report.positions].sort((a, b) => b.record.drop - a.record.drop)[0];
+  const p = parseParams('', { state: 'real', results });
+  assert.equal(p.fen, worst.record.fen);
+  assert.equal(p.side, worst.record.color);
+  assert.equal(p.sample, false);
+  assert.equal(p.goal, 'try');
+  assert.match(p.notes[0], new RegExp(`^From your game against .+, move ${worst.record.move_number}: you played `));
+  assert.ok(p.notes[0].includes(worst.record.san));
+  assert.equal(parseParams('?goal=hold', { state: 'real', results }).goal, 'hold');
+});
+
+test('the sample is only for visitors without a stored mistake', () => {
+  for (const stored of [null, { state: 'missing' }, () => ({ state: 'missing' })]) {
+    const p = parseParams('', stored);
+    assert.equal(p.fen, SAMPLE_FEN);
+    assert.equal(p.sample, true);
+    assert.deepEqual(p.notes, []);
+  }
+  const corrupt = parseParams('', { state: 'corrupt', why: 'not JSON' });
+  assert.equal(corrupt.fen, SAMPLE_FEN);
+  assert.match(corrupt.notes[0], /could not be read/);
+  const none = storedResults();
+  none.report.positions = [];
+  assert.equal(ownMistake(none), null);
+});
+
+test('a link that carries a position never reads the stored results', () => {
+  const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+  const stored = () => { throw new Error('read'); };
+  const p = parseParams(`?fen=${encodeURIComponent(fen)}`, stored);
+  assert.equal(p.fen, fen);
+  assert.equal(p.goal, 'keep');
+  assert.deepEqual(p.notes, []);
+  assert.equal(parseParams('?fen=nonsense', stored).fen, SAMPLE_FEN);
 });

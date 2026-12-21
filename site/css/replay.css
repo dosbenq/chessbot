@@ -284,6 +284,17 @@ kbd {
 
 /* ------------------------------------------------------------------ phone */
 
+/* The coach's button under the board (phones): only while there is something to ask about, which is the
+   question (its hints are showing) and the free board after it. */
+.rp-coach-dock { display: none; }
+@media (max-width: 520px) {
+  .rp-coach-dock { display: grid; }
+  .rp-coach-dock:empty, .rp-grid:not(:has(.rp-hints)):has(#explore[hidden]) .rp-coach-dock { display: none; }
+}
+
+/* No keyboard, no keyboard hints. */
+@media (hover: none) { .rp-keys { display: none; } }
+
 @media (max-width: 900px) {
   .rp-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); --pic: 100%; --bar-col: 0px; }
   .rp, .rp-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
