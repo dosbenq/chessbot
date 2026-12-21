@@ -45,3 +45,28 @@ export function shouldReveal({ top, bottom, height, width, fromBoard = false }) 
 export function resultMark(result) {
   return { '1-0': '1–0', '0-1': '0–1', '1/2-1/2': '½–½' }[result] || '';
 }
+
+/**
+ * Which game moves have their final mark, from the grading searches done so far (`positions`, one more than `grades`;
+ * null where there is none yet). A mark rests on the search before the move, the grade in it, the search after the
+ * move, and the grade of the move before (a miss needs a mistake before it). Until all are there it is provisional.
+ */
+export function finalMoves(positions, grades) {
+  const graded = (i) => !!grades[i] && !!positions[i];
+  return grades.map((_, i) => graded(i) && !!positions[i + 1] && (i === 0 || graded(i - 1)));
+}
+
+/**
+ * The words beside the tabs while a review runs, or null when there is nothing to say (done, kept, or no engine):
+ * {phase, text, title, said, share}; `share` of the present pass is done, `said` is for screen readers, once a phase.
+ */
+export function reviewStatus({ done = false, problem = false, kept = false, quickSeen = 0, quickDone = false, filled = false, progress }) {
+  if (done || kept || (problem && !filled)) return null;
+  const { done: n, total } = progress;
+  if (problem) return { phase: 'stopped', text: 'Provisional', title: 'The review stopped before every move was checked.', said: '', share: n / total };
+  if (!quickDone) {
+    const left = Math.max(1, total - n);
+    return { phase: 'quick', text: 'Quick look', title: 'A first look at every position. The numbers fill in as it goes.', said: 'Reviewing the game: a quick look first.', share: Math.min(1, quickSeen / left) };
+  }
+  return { phase: 'grading', text: `Provisional · ${n} of ${total}`, title: `${n} of ${total} positions checked in full. Until all are, the numbers come partly from a quick look.`, said: 'Provisional summary ready. Every move is now checked in full.', share: n / total };
+}
