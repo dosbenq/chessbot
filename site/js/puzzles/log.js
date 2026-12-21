@@ -10,9 +10,11 @@ export const KEEP_LOG = 800;
 /** A theme says something about the player from this many puzzles on. */
 export const ENOUGH = 3;
 
-const FAST_FOR = 10; // the first puzzles of a theme move its level faster
-const K_FAST = 60;
-const K_SLOW = 30;
+/** Only the newest results count: this many in a theme, and this many overall. */
+const RECENT = 30;
+const RECENT_ALL = 200;
+/** Results assumed at the player's rating, half of them clean, so a handful of puzzles cannot swing a level far. */
+const PRIOR = 4;
 
 /** The stored log (JSON in a string, maybe missing or damaged) as a list of well-formed entries. */
 export function readLog(text) {
@@ -32,26 +34,32 @@ export function addLog(log, puzzle, clean) {
   return [...log, [puzzle.id, puzzle.rating, clean ? 1 : 0, themes]].slice(-KEEP_LOG);
 }
 
+/** The chance that a player of ``level`` solves a puzzle of ``rating`` clean. */
+export const expected = (rating, level) => 1 / (1 + 10 ** ((rating - level) / 400));
+
+/** The level at which these results are what one would expect, pulled towards ``base`` while there are few. */
+function levelOf(entries, base) {
+  let lo = base - 1200;
+  let hi = base + 1200;
+  for (let i = 0; i < 24; i += 1) {
+    const mid = (lo + hi) / 2;
+    const over = entries.reduce((s, [, rating, clean]) => s + clean - expected(rating, mid), 0) + PRIOR * (0.5 - expected(base, mid));
+    if (over > 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 /**
- * The player's level overall and in each theme, starting from ``base``: {all: {level, n, clean}, themes: Map(id -> same)}.
- * Each puzzle moves a level the way a rating moves: a miss on an easy puzzle costs more than one on a hard puzzle.
+ * What the log says: {all: {level}, themes: Map(id -> {level, n, clean, entries})}, from the newest results only.
+ * Every level is worked out the same way from ``base`` (the player's rating).
  */
 export function skillsFrom(log, base) {
-  const fresh = () => ({ level: base, n: 0, clean: 0 });
-  const step = (s, rating, clean) => {
-    const expected = 1 / (1 + 10 ** ((rating - s.level) / 400));
-    s.level += (s.n < FAST_FOR ? K_FAST : K_SLOW) * (clean - expected);
-    s.n += 1;
-    s.clean += clean;
+  const by = new Map();
+  for (const e of log) for (const id of e[3]) by.set(id, [...(by.get(id) || []), e].slice(-RECENT));
+  return {
+    all: { level: levelOf(log.slice(-RECENT_ALL), base) },
+    themes: new Map([...by].map(([id, entries]) => [id, {
+      entries, level: levelOf(entries, base), n: entries.length, clean: entries.reduce((s, e) => s + e[2], 0),
+    }])),
   };
-  const all = fresh();
-  const themes = new Map();
-  for (const [, rating, clean, ids] of log) {
-    step(all, rating, clean);
-    for (const id of ids) {
-      if (!themes.has(id)) themes.set(id, fresh());
-      step(themes.get(id), rating, clean);
-    }
-  }
-  return { all, themes };
 }

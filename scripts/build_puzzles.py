@@ -86,6 +86,9 @@ FALLBACK_THEMES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("threw_away_win", ("advantage", "crushing")),
 )
 
+#: Families Lichess tags under two names, as the site names them (site/data/openings/names.js).
+FAMILY_ALIASES = {"Russian_Game": "Petrovs_Defense"}
+
 SOURCE = "Lichess puzzle database"
 SOURCE_URL = "https://database.lichess.org/#puzzles"
 LICENSE = "CC0 1.0"
@@ -176,6 +179,7 @@ def parse_row(row: dict[str, str]) -> dict | None:
         }
     except (KeyError, ValueError, AttributeError):
         return None
+    puzzle["family"] = FAMILY_ALIASES.get(puzzle["family"], puzzle["family"])
     # The line is the opponent's setup move, then the solver's answer, and so on, so it ends
     # on the solver's move: an even number of moves, at least two. An odd length is malformed.
     if not puzzle["id"] or len(moves) < 2 or len(moves) % 2 or not all(UCI.match(m) for m in moves):

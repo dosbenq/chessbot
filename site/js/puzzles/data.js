@@ -37,9 +37,11 @@ export function readParams(search) {
   // ``theme`` is also the light/dark choice of every page; a Lichess theme id is never one of those two words.
   const theme = isTheme(q.get('theme')) ? q.get('theme') : null;
   // With nothing asked for, the page opens on the puzzles picked for the player.
+  const family = theme === 'opening' && /^[a-z0-9-]+$/.test(q.get('family') || '') ? q.get('family') : null;
   const gaps = q.get('tab') === 'gaps' || q.has('gap') || q.has('source');
   return {
     theme,
+    ...(family ? { family } : {}), // one opening family of the opening theme
     tab: theme || q.get('tab') === 'themes' ? 'themes' : gaps ? 'gaps' : 'you',
     gap,
     source,

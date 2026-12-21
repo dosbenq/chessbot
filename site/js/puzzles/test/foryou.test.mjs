@@ -31,7 +31,7 @@ test('a level rises with clean solves and falls with misses, more for an easy pu
 });
 
 test('every type leads to themes the page has, sharing one whole cost; an unproven move leads nowhere', () => {
-  const rec = { fen: '8/8/4k3/8/8/4K3/4R3/8 w - - 0 1' };
+  const rec = { fen: '8/8/4k3/8/8/4K3/4R3/8 w - - 0 1', move: 'e3d3', reply_line: ['e6d6'] };
   for (const type of TYPE_IDS) {
     const got = themesFor({ type, theme: TYPES[type].theme }, rec);
     for (const [id] of got) assert.ok(isTheme(id), `${type}: ${id}`);
@@ -46,7 +46,7 @@ test('games: the themes that cost most come first, with their evidence', () => {
   assert.ok(areas.length > 1 && areas.length <= MAX_AREAS);
   assert.equal(areas[0].weight, 1);
   assert.equal(areas[0].games.points, Math.max(...[...ev.values()].map((e) => e.points)));
-  for (const a of areas) { assert.equal(a.level, 1500 - EASE); assert.match(reasonFor(a), /in your games\.$/); }
+  for (const a of areas) assert.equal(a.level, 1500 - EASE);
   assert.ok(!weakAreas({ positions, base: 1500, has: (t) => t !== areas[0].theme }).some((a) => a.theme === areas[0].theme));
 });
 
@@ -68,8 +68,39 @@ test('puzzles: a theme that lags is added, a theme that is mastered fades, two r
   assert.deepEqual(weakAreas({ log: many(2, 'pin', 0), base: 1500 }), []);
   const top = weakAreas({ positions, base: 1500 })[0].theme;
   const after = weakAreas({ positions, log: many(20, top, 1), base: 1500 }).find((a) => a.theme === top);
-  assert.ok(after.weight < 0.6 && after.weight > 0.3);
+  assert.ok(after.weight < 0.6 && after.weight > 0.3, String(after.weight));
   assert.equal(puzzleSignal(undefined, { level: 1500 }, 1500), 0);
+});
+
+test('a player who solves everything has no weak theme, however unevenly the puzzles were spread', () => {
+  const even = ['fork', 'pin', 'skewer', 'mateIn1', 'hangingPiece'].flatMap((t) => many(8, t, 1, 1400));
+  const uneven = [...many(20, 'fork', 1, 1400), ...many(3, 'pin', 1, 1400), ...many(3, 'skewer', 1, 1400)];
+  for (const log of [even, uneven]) assert.deepEqual(weakAreas({ log, base: 1500 }), []);
+  const before = weakAreas({ positions, base: 1500 });
+  const faded = weakAreas({ positions, log: before.flatMap((a) => many(6, a.theme, 1, 1400)), base: 1500 });
+  assert.deepEqual(faded.map((a) => a.theme).sort(), before.map((a) => a.theme).sort(), 'nothing new is added');
+  for (const a of faded) assert.ok(a.weight < before.find((b) => b.theme === a.theme).weight, a.theme);
+});
+
+test('a player who misses everything is behind in every theme tried', () => {
+  const log = ['fork', 'pin', 'skewer'].flatMap((t) => many(4, t, 0, 1400));
+  assert.deepEqual(weakAreas({ log, base: 1500 }).map((a) => a.theme).sort(), ['fork', 'pin', 'skewer']);
+});
+
+test('a strong solver: the one theme behind the others is found, though it is not under their rating', () => {
+  const log = [...many(20, 'fork', 1, 1800), ...many(20, 'pin', 1, 1800), ...many(8, 'skewer', 1, 1800).map((e, i) => [e[0], 1800, i % 4 ? 0 : 1, e[3]])];
+  assert.deepEqual(weakAreas({ log, base: 1400 }).map((a) => a.theme), ['skewer']);
+});
+
+test('the reason counts each kind of mistake on its own', () => {
+  const games = { times: 3, points: 9, types: new Map([['missed_fork', 1], ['allowed_fork', 2]]), positions: [] };
+  assert.equal(reasonFor({ theme: 'fork', games, solved: { n: 4, clean: 1 } }),
+    'In your games: walked into forks twice, missed forks once. 1 of 4 puzzles solved first try.');
+});
+
+test('a trade into a lost ending is trained by what was left after the trade', () => {
+  const record = { fen: '3rk1n1/8/8/3q4/3Q4/8/8/3RK1N1 w - - 0 40', move: 'd4d5', reply_line: ['d8d5'] };
+  assert.deepEqual(themesFor({ type: 'lost_ending', theme: null }, record), [['rookEndgame', 1]]);
 });
 
 test('nothing known: the common ideas, which are all themes', () => {

@@ -6,15 +6,15 @@
 //            train it (themesFor), and carries what it cost. A move with no proven type ("other") only counts for what
 //            the board still shows: that it was an ending, or that the better move was a quiet one, at half its cost.
 //            This follows the report's "Your mistakes by type", not the headline gaps, which sort differently.
-//   puzzles  the player's own results (log.js): a theme whose level is under their overall level counts for it, and a
-//            theme they now solve above their rating counts against it, so it fades as they improve.
+//   puzzles  the player's own results (log.js): a theme solved less often than expected counts for it, and a theme
+//            solved more often than their rating suggests counts against it, so it fades as they improve.
 //
 // With neither, there is nothing to match, and the set is a mix of the common ideas (STARTER) that finds out.
 
 import { classifyMistake, isEnding, endgameTheme, TYPES, THEMES_TAB, pointsOf } from '../report/mistakes.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { themeInfo } from './themes.js';
-import { skillsFrom, ENOUGH } from './log.js';
+import { skillsFrom, expected, ENOUGH } from './log.js';
 
 export const SET_SIZE = 10;
 /** No theme fills more than this many of a set, however large its share, so the answer is never given by the theme. */
@@ -24,6 +24,9 @@ export const MAX_AREAS = 5;
 export const MIN_WEIGHT = 0.08;
 /** How far the puzzles of a theme start under the player's level in it: a little more than half should be solved clean. */
 export const EASE = 100;
+/** Clean solves over or under what is expected, per puzzle: ignored up to SLACK, counted in full from FULL. */
+const SLACK = 0.1;
+const FULL = 0.35;
 /** A theme's level is trusted within this far of the player's rating. */
 export const LEVEL_SPAN = 400;
 export const STARTER = ['fork', 'hangingPiece', 'mateIn2', 'pin', 'defensiveMove', 'discoveredAttack', 'rookEndgame', 'backRankMate', 'skewer', 'mateIn1'];
@@ -36,6 +39,11 @@ function mixedEndgame(fen) {
   if (pieces.includes('q')) return 'queenEndgame';
   if (pieces.includes('r')) return 'rookEndgame';
   return pieces.includes('n') ? 'knightEndgame' : 'bishopEndgame';
+}
+
+/** The position a trade led to: after the move and the reply. */
+function afterTrade(record) {
+  return Position.fromFen(record.fen).pushed(moveFromUci(record.move)).pushed(moveFromUci(record.reply_line[0])).fen();
 }
 
 /** What a move without a proven type still shows on the board, as {theme, type}, or null. */
@@ -69,7 +77,7 @@ export function themesFor({ type, theme }, record) {
     case 'allowed_fork':
     case 'allowed_skewer':
     case 'allowed_discovered': return [[one, 0.7], ['defensiveMove', 0.3]];
-    case 'lost_ending':
+    case 'lost_ending': return [[one || mixedEndgame(afterTrade(record)), 1]];
     case 'missed_ending_win': return [[one || mixedEndgame(record.fen), 1]];
     case 'opening': return [['opening', 1]];
     default: return one ? [[one, 1]] : [];
@@ -96,13 +104,20 @@ export function gameEvidence(positions) {
   return out;
 }
 
-/** How far the puzzles say a theme lags (1: far under the player's overall level) or is mastered (-1). 0 with too few. */
+/**
+ * What the puzzle results say about a theme: 1 for far fewer clean solves than expected, -1 for far more, 0 for about as
+ * many (or too few puzzles to tell). Behind is measured against the player's overall level or their rating, whichever is
+ * higher, so one weak theme shows in a strong solver and a player who misses everything is behind everywhere. Ahead is
+ * measured against their rating. A theme solved clean every time is never behind.
+ */
 export function puzzleSignal(skill, all, base) {
   if (!skill || skill.n < ENOUGH) return 0;
-  const trust = skill.n / (skill.n + ENOUGH);
-  const lag = (all.level - skill.level) / 150;
-  if (lag > 0) return clamp(lag, 0, 1) * trust;
-  return -clamp((skill.level - base) / 150, 0, 1) * trust;
+  const over = (level) => skill.entries.reduce((s, [, rating, clean]) => s + clean - expected(rating, level), 0) / skill.n;
+  const trust = skill.n / (skill.n + 2 * ENOUGH);
+  const behind = -over(Math.max(base, all.level));
+  if (behind > SLACK) return clamp(behind / FULL, 0, 1) * trust;
+  const ahead = over(base);
+  return ahead > SLACK ? -clamp(ahead / FULL, 0, 1) * trust : 0;
 }
 
 /**
@@ -182,13 +197,14 @@ export function pickSet(areas, lists, log = [], size = SET_SIZE) {
   return out;
 }
 
-/** Why an area was picked, from its evidence only: "3 times in your games: walked into forks. 1 of 4 solved here." */
+const timesWords = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+
+/** Why an area was picked, from its evidence only: "In your games: missed forks once, walked into forks twice." */
 export function reasonFor(area) {
   const parts = [];
   if (area.games) {
-    const n = area.games.times;
-    const type = [...area.games.types].sort((a, b) => b[1] - a[1])[0][0];
-    parts.push(`${nameOf(type)}: ${n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`} in your games.`);
+    const types = [...area.games.types].sort((a, b) => b[1] - a[1]);
+    parts.push(`In your games: ${types.map(([type, n]) => `${nameOf(type).toLowerCase()} ${timesWords(n)}`).join(', ')}.`);
   }
   if (area.solved) parts.push(`${area.solved.clean} of ${area.solved.n} puzzles solved first try.`);
   return parts.join(' ') || themeInfo(area.theme).blurb;

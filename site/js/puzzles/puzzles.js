@@ -82,6 +82,7 @@ const S = {
   tab: params.tab, // 'you', 'gaps' or 'themes'
   you: null, // the "For you" set: {areas, starter, results: [true for clean, by place in the queue]}
   theme: params.theme, // the open Lichess theme id on the Themes tab, or null for the grid
+  family: null, // with the opening theme: one opening family, {id, name}
   themeIndex: null,
   done: [], // ids of the open theme's puzzles solved cleanly before
   b: null, // the band state of the gap puzzles (band.js), set below
@@ -283,6 +284,7 @@ function url() {
   const q = new URLSearchParams(location.search);
   // ``theme`` is a puzzle theme here or the colour theme (light, dark): only a puzzle theme is ours to change.
   if (isTheme(q.get('theme'))) q.delete('theme');
+  if (S.tab !== 'themes') q.delete('family');
   if (S.tab === 'you') {
     for (const k of ['gap', 'source', 'n']) q.delete(k);
     q.set('tab', 'you');
@@ -292,6 +294,7 @@ function url() {
     q.delete('gap');
     q.delete('source');
     q.delete('n');
+    if (S.family) q.set('family', S.family.id); else q.delete('family');
     if (S.theme) { q.set('theme', S.theme); q.set('n', String(S.index + 1)); q.delete('tab'); } else q.set('tab', 'themes');
     return `${location.pathname}?${q}`;
   }
@@ -399,7 +402,7 @@ function finish() {
     // Lichess puzzles move the band: up after a clean solve, down after two misses in a row.
     // Every finished puzzle is also logged, whichever tab it came from: "For you" reads what it says about each theme.
     store.set(LOG_KEY, JSON.stringify(addLog(readLog(store.get(LOG_KEY)), p, run.clean)));
-    if (S.tab === 'you') {
+    if (p.area) {
       S.you.results[S.index] = run.clean;
       showArea(p.area);
     } else if (S.tab === 'themes') {
@@ -691,9 +694,10 @@ const select = (opts) => (S.tab === 'themes' ? selectTheme(S.theme, opts) : sele
 
 async function selectGap({ gap = S.gap, source = S.source, index = 0 } = {}) {
   S.gap = gap;
-  S.epoch += 1;
+  const mine = (S.epoch += 1);
   const own = S.data.own(gap);
   const l = await S.data.lichess(gap);
+  if (mine !== S.epoch) return; // something else was opened meanwhile
   S.source = source || (own.length ? 'own' : 'lichess');
   S.bandWidth = l.bandWidth || 200;
   S.queue = S.source === 'own'
@@ -830,6 +834,7 @@ const themeWhere = () => {
 async function openThemes({ push = true } = {}) {
   S.tab = 'themes';
   S.theme = null;
+  S.family = null;
   S.epoch += 1;
   S.live?.stop();
   try {
@@ -875,8 +880,7 @@ async function familyOfArea(area) {
 
 /** What the next set is made of, and why. */
 async function openYou({ push = true } = {}) {
-  S.tab = 'you';
-  S.theme = null;
+  // The tab only changes once the set is ready: until then the puzzle on the board still belongs to its own tab.
   const mine = (S.epoch += 1);
   S.live?.stop();
   try {
@@ -895,16 +899,26 @@ async function openYou({ push = true } = {}) {
     S.you = { areas, starter, set, results: [] };
   } catch {
     if (mine !== S.epoch) return;
+    S.tab = 'you';
+    S.theme = null;
+    S.family = null;
     empty('The puzzles could not be loaded.', 'Check your connection and try again.',
       [{ label: 'Try again', primary: true, run: () => openYou({ push: false }) }]);
     return;
   }
+  S.tab = 'you';
+  S.theme = null;
+  S.family = null;
   const { areas, starter, set } = S.you;
+  // A warm-up because nothing is known, or because what is known points at no one idea: the page says which.
+  const known = stored.state === 'real' || readLog(store.get(LOG_KEY)).length >= set.length;
   show('you');
-  $('#pz-title').textContent = starter ? 'Find your weak spots' : 'Picked for you';
+  $('#pz-title').textContent = !starter ? 'Picked for you' : known ? 'No weak spot stands out' : 'Find your weak spots';
   setLead(starter ? `${set.length} puzzles on the common ideas.` : `${set.length} puzzles on what costs you most.`,
-    starter
-      ? 'Nothing is known about your play yet. Analyse your games, or solve a few puzzles, and the next set is matched to what goes wrong.'
+    starter && known
+      ? 'Nothing in your games or puzzle results points at one idea, so this set covers the common ones.'
+      : starter
+      ? 'Not enough is known about your play yet. Analyse your games, or solve a few puzzles, and the next set is matched to what goes wrong.'
       : 'From the flagged moves in your analysed games and from your puzzle results. Ideas you start to solve get fewer puzzles, ideas you miss get more.');
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('your gap report', 'report.html'));
   const note = $('#sample-note');
@@ -928,8 +942,8 @@ async function openYou({ push = true } = {}) {
 function areaRow(area, n, drawn) {
   const li = el('li');
   const card = el('a', 'pz-theme pz-area');
-  card.href = `?theme=${area.theme}`;
-  card.addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); selectTheme(area.theme, { push: true }); });
+  card.href = `?theme=${area.theme}${area.family ? `&family=${area.family.id}` : ''}`;
+  card.addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); selectTheme(area.theme, { push: true, family: area.family?.id }); });
   const thumb = el('span', 'pz-theme-thumb');
   thumb.setAttribute('aria-hidden', 'true');
   const mistakes = (area.games?.positions || []).map((p) => p.record).sort((a, b) => b.drop - a.drop);
@@ -973,12 +987,15 @@ function showSetDone() {
   ]);
 }
 
+/** What Easier or Harder, beside a theme's puzzles, has done to the level; '' when untouched. */
+const nudgeWords = () => (S.tb.nudge ? `, set ${Math.abs(S.tb.nudge)} ${S.tb.nudge < 0 ? 'easier' : 'harder'} in Themes` : '');
+
 function renderLevel() {
   const known = knownRating();
   $('#level').hidden = known !== null;
   const k = $('#level-known');
   k.hidden = known === null;
-  if (known !== null) k.textContent = `Puzzles are picked near ${known}, from ${themeWhere()}.`;
+  if (known !== null) k.textContent = `Puzzles are picked near ${bandOf({ ...S.tb, climb: 0 }).low}, from ${themeWhere()}${nudgeWords()}.`;
   if (known !== null) return;
   const seg = $('#level-seg');
   const mine = savedLevel();
@@ -1000,7 +1017,7 @@ function renderLevel() {
   for (const b of seg.children) b.setAttribute('aria-pressed', String(Number(b.dataset.rating) === mine));
   $('#level-note').textContent = mine === null
     ? `No rating was found in your games, so puzzles start around ${S.tb.base} until you choose.`
-    : `Puzzles start around ${mine}. They move with you as you solve.`;
+    : `Puzzles start around ${bandOf({ ...S.tb, climb: 0 }).low}${nudgeWords()}. They move with you as you solve.`;
 }
 
 function renderGrid() {
@@ -1076,7 +1093,7 @@ function noPuzzles(info, group) {
 }
 
 /** Work through the puzzles of one theme, nearest the player's level first. */
-async function selectTheme(id, { index = 0, push = false } = {}) {
+async function selectTheme(id, { index = 0, push = false, family = id === S.theme ? S.family?.id : null } = {}) {
   if (!isTheme(id)) return openThemes();
   S.tab = 'themes';
   S.theme = id;
@@ -1093,7 +1110,8 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
       if (mine === S.epoch) noPuzzles(info, group);
       return;
     }
-    const docs = await Promise.all(ids.map((x) => S.data.theme(x)));
+    S.family = (id === 'opening' && S.themeIndex.openings?.find((o) => o.id === family)) || null;
+    const docs = await Promise.all(ids.map((x) => (S.family ? S.data.opening(S.family.id) : S.data.theme(x))));
     const seen = new Set();
     doc = { bandWidth: docs[0].bandWidth, puzzles: docs.flatMap((d) => d.puzzles).filter((p) => !seen.has(p.id) && seen.add(p.id)) };
   } catch {
@@ -1106,7 +1124,7 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
   S.bandWidth = doc.bandWidth || 200;
   S.done = readDone(store.get(`theme-done-${id}`));
   S.queue = buildQueue('lichess', orderTheme(doc.puzzles, S.tb, S.done), bandOf(S.tb).target, { keepOrder: true });
-  $('#pz-title').textContent = info.name;
+  $('#pz-title').textContent = areaName({ theme: id, family: S.family });
   setLead(info.blurb, `${S.themeIndex.sample ? 'Sample puzzles' : 'Puzzles'} near your level.`);
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
   const note = $('#sample-note');
@@ -1129,7 +1147,7 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
 function openGaps() {
   S.tab = 'gaps';
   S.theme = null;
-  return selectGap({ index: 0 });
+  return selectGap({ source: null, index: 0 }); // the other tabs' source is not a choice made here
 }
 
 function openTab(tab) {
@@ -1141,7 +1159,7 @@ function openTab(tab) {
 window.addEventListener('popstate', () => {
   const p = readParams(location.search);
   if (p.tab === 'you') return openYou({ push: false });
-  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1 }) : openThemes({ push: false });
+  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1, family: p.family || null }) : openThemes({ push: false });
   S.tab = 'gaps';
   S.theme = null;
   return selectGap({ gap: p.gap, source: p.source, index: p.n - 1 });
@@ -1205,7 +1223,7 @@ S.live = new LiveEval({
 if (params.tab === 'you') {
   await openYou({ push: false });
 } else if (params.tab === 'themes') {
-  if (params.theme) await selectTheme(params.theme, { index: params.n - 1 });
+  if (params.theme) await selectTheme(params.theme, { index: params.n - 1, family: params.family });
   else await openThemes({ push: false });
 } else {
   await selectGap({ gap: params.gap, source: params.source, index: params.n - 1 });

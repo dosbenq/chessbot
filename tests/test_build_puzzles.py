@@ -324,6 +324,11 @@ def test_openings_keep_the_biggest_families_and_only_opening_puzzles():
                                     "min": 1500, "max": 1500}
 
 
+def test_the_russian_game_is_the_petrov():
+    _, _, opened, _ = bp.select_all(rows(opening_row("a", "Russian_Game"), opening_row("b", "Petrovs_Defense")))
+    assert {tag: [p["id"] for p in ps] for tag, ps in opened.items()} == {"Petrovs_Defense": ["a", "b"]}
+
+
 def test_the_puzzle_on_a_theme_card_is_not_one_to_solve():
     _, themed, opened, _ = bp.select_all(rows(row("card", "fork pin", rating=1200), row("play", "fork", rating=1500)))
     thumbs = {theme: bp.thumbnail(puzzles) for theme, puzzles in themed.items()}

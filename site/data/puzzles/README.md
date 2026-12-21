@@ -1,7 +1,7 @@
 # Puzzle files
 
 Built by `scripts/build_puzzles.py` from the **Lichess puzzle database** (<https://database.lichess.org/#puzzles>,
-licence **CC0 1.0**), downloaded 2026-12-21: 6,217,718 puzzles in, 42,707 different ones kept, 12.7 MB in all.
+licence **CC0 1.0**), downloaded 2026-12-21: 6,217,718 puzzles in, 42,699 different ones kept, 12.7 MB in all.
 
 | File | Holds |
 |---|---|

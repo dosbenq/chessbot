@@ -10,14 +10,15 @@ beyond the puzzle files). Two kinds of evidence decide the themes:
   the themes that train it (`themesFor`) and carries the points it cost. A move of type "other" counts at half its
   cost, and only for what the board still shows: an ending (its endgame theme) or a quiet better move (`quietMove`).
   Any other "other" move is left out rather than guessed at. The sample report is never used.
-* **Puzzles.** Each finished database puzzle, from any tab, is logged in `gf-puzzle-log` (the newest 800). Each theme
-  has a level that moves like a rating. From 3 puzzles on, a theme under the player's overall level is added; one
-  solved above their rating loses up to two thirds of the weight its games gave it.
+* **Puzzles.** Each finished database puzzle, from any tab, is logged in `gf-puzzle-log` (the newest 800). From 3
+  puzzles on, a theme's newest 30 results are compared with what is expected of the player on puzzles of those
+  ratings. Clearly fewer clean solves than expected (at their overall level or their rating, whichever is higher) add the theme; clearly
+  more than their rating suggests take away up to two thirds of the weight its games gave it.
 
 At most 5 themes make a set, in proportion to weight, no theme more than 4 of 10 unless there are too few themes. Puzzles start
 100 under the player's level in the theme. Puzzles already in the log come back only when a theme has nothing new. The idea is named
 only after the puzzle, with the reason it was picked. Opening mistakes use the puzzles of the player's own opening
-family when there is a file for it. With no evidence at all the set is a warm-up over ten common ideas. These numbers
+family when there is a file for it. When nothing points at a theme the set is a warm-up over ten common ideas. These numbers
 are first choices, not tuned on real players.
 
 Issue #214 (story CB-21). Finding a gap is not enough; the site turns each one into

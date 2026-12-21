@@ -50,7 +50,9 @@ test('stored games: the page opens on the themes behind the mistakes, with the r
   assert.equal(await page.locator('#pz-title').textContent(), 'Picked for you');
   const rows = await page.locator('.pz-area').count();
   assert.ok(rows >= 2 && rows <= 5);
-  for (const why of await page.locator('.pz-area-why').allTextContents()) assert.match(why, /(once|twice|\d+ times) in your games\./);
+  for (const why of await page.locator('.pz-area-why').allTextContents()) assert.match(why, /^In your games: .+ (once|twice|\d+ times)\.$/);
+  const fork = await page.locator('.pz-area', { hasText: 'Fork' }).first().locator('.pz-area-why').textContent();
+  assert.equal(fork, 'In your games: missed forks once, walked into forks once.');
   assert.equal(await page.locator('#btn-start').textContent(), 'Start 10 puzzles');
   assert.equal(await page.locator('#you-analyse').isVisible(), false);
   assert.equal(await page.locator('#tabs [data-tab=you]').getAttribute('aria-pressed'), 'true');
@@ -119,5 +121,59 @@ test('a phone: no sideways scroll on the overview or in a set', { skip }, async 
   await page.click('#btn-start');
   await page.waitForSelector('#stage:not([hidden])');
   assert.ok(await wide() <= 0);
+  await ctx.close();
+});
+
+test('an opening row opens that opening, and the address and the back button keep it', { skip }, async () => {
+  const { ctx, page, problems } = await open('', { results: storedResults() });
+  await page.click('.pz-area:has-text("Opening tactics")');
+  await page.waitForSelector('#stage:not([hidden])');
+  assert.equal(await page.locator('#pz-title').textContent(), 'Opening tactics: Four Knights Game');
+  assert.match(page.url(), /family=four-knights-game&theme=opening/);
+  assert.ok(await page.evaluate(() => puzzles.S.queue.length) < 200);
+  await page.reload();
+  await page.waitForSelector('#stage:not([hidden])');
+  assert.equal(await page.locator('#pz-title').textContent(), 'Opening tactics: Four Knights Game');
+  await page.click('#tabs [data-tab=you]');
+  await page.waitForSelector('#you:not([hidden])');
+  assert.doesNotMatch(page.url(), /family/);
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('analysed games with nothing typed: a warm-up that does not claim to know nothing', { skip }, async () => {
+  const results = storedResults();
+  results.report.positions = [];
+  const { ctx, page } = await open('', { results });
+  assert.equal(await page.locator('#pz-title').textContent(), 'No weak spot stands out');
+  assert.doesNotMatch(await page.locator('#pz-lead-more').textContent(), /Analyse your games/);
+  await ctx.close();
+});
+
+test('the level line says what Easier in Themes has done to it', { skip }, async () => {
+  const { ctx, page } = await open('', { results: storedResults(), local: { 'gf-theme-nudge': '-800' } });
+  assert.match(await page.locator('#level-known').textContent(), /^Puzzles are picked near 662, .+, set 800 easier in Themes\.$/);
+  await ctx.close();
+});
+
+test('slow files: the old puzzle still works while the set loads, and a late gap never replaces it', { skip }, async () => {
+  const { ctx, page, problems } = await open('gap=missed_tactic&source=lichess', { results: storedResults() });
+  await page.route('**/data/puzzles/{theme,opening}-*.json', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+  await page.click('#tabs [data-tab=you]');
+  await solve(page);
+  assert.equal(await page.locator('#btn-next').isVisible(), true);
+  await page.waitForSelector('#you:not([hidden])');
+  await page.click('#btn-start');
+  await page.waitForSelector('#stage:not([hidden])');
+  await page.click('#tabs [data-tab=gaps]');
+  await page.waitForFunction(() => puzzles.S.tab === 'gaps' && !puzzles.S.puzzle.area);
+  assert.equal(await page.evaluate(() => puzzles.S.source), 'own', 'the gaps tab goes back to the player\'s own positions');
+  await page.route('**/data/puzzles/puzzles-*.json', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+  await page.click('#pick-gap [data-gap=king_safety]');
+  await page.click('#tabs [data-tab=you]');
+  await page.waitForSelector('#you:not([hidden])');
+  await page.waitForTimeout(2000);
+  assert.equal(await page.locator('#you').isVisible(), true);
+  assert.deepEqual(problems, []);
   await ctx.close();
 });
