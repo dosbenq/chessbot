@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!--
+  Privacy (#364, story GF-10).
+
+  Every statement on this page is traced to the code that makes it:
+
+    "Your games are read and checked in this browser"  js/app/app.js (the PGN file is read with
+                                                        File.text(); pasted text stays in the page),
+                                                        js/engine/stockfish.js (the engine is a Web
+                                                        Worker loaded from site/engine-sf/)
+    "Results are kept in this browser"                  js/app/results.js (RESULTS_KEY in localStorage)
+    "Other pages keep their progress here"              js/lessons/progress.js, js/endgames/progress.js,
+                                                        js/puzzles/puzzles.js, js/openings/repetition.js,
+                                                        js/analysis/prep.js, js/review/analyse.js,
+                                                        js/review/review.js, js/play/play.js,
+                                                        js/settings/settings.js, js/app/app.js (gf- keys)
+    "Replay asks for your recent games again"           js/app/background.js (loadMoreGames, one hour
+                                                        cache under MORE_KEY), js/replay/replay.js
+                                                        (refreshMore on open after a real import)
+    "A visit keeps some values until the tab closes"    js/app/derived.js (sessionStorage)
+    "Importing sends one request to chess.com/Lichess"  js/app/importers.js (api.chess.com and
+                                                        lichess.org/api/games/user; the username is
+                                                        in the URL)
+    "No analytics, no cookies, no other requests"       grep: no analytics or tracking script in site/,
+                                                        no document.cookie, no sendBeacon, and no
+                                                        external src or href in any page
+    "Feedback opens GitHub"                             site/index.html (footer link), site/privacy.html
+    "Hosted on Vercel"                                  vercel.json, docs/site/hosting.md
+
+  Update this page in the same pull request as any change to those files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy · Gapfinder</title>
+<meta name="description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no analytics.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="preload" href="assets/fonts/inter/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  .privacy {
+    max-width: var(--content-max);
+    margin: 0 auto;
+    padding: var(--space-10) var(--space-5) var(--space-16);
+  }
+  .privacy-body {
+    max-width: var(--prose-max);
+    margin-top: var(--space-8);
+    display: grid;
+    gap: var(--space-8);
+    color: var(--ink-muted);
+  }
+  .privacy-body h2 { color: var(--ink); margin-bottom: var(--space-3); }
+  .privacy-body ul { display: grid; gap: var(--space-3); padding-left: var(--space-5); }
+  .privacy-body li { padding-left: var(--space-1); }
+  .privacy-body p + p, .privacy-body ul + p { margin-top: var(--space-3); }
+  .privacy-body code { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink); }
+  .privacy-foot { margin-top: var(--space-12); color: var(--ink-subtle); font-size: var(--text-sm); }
+</style>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<header id="site-header" class="top">
+  <!-- js/nav/nav.js builds the mark and the sections around this. -->
+  <div data-nav-actions>
+    <button type="button" class="btn btn--ghost icon-btn" id="theme-toggle" aria-label="Use dark theme">
+      <svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 12.2A6.75 6.75 0 0 1 7.8 3.5a6.75 6.75 0 1 0 8.7 8.7Z"/></svg>
+      <svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="privacy">
+  <p class="t-overline">Last updated 21 December 2026</p>
+  <h1>Privacy</h1>
+  <p class="t-lead">Gapfinder has no accounts and no analytics. Your games are checked in your browser, and the site keeps what it needs there. This page says what leaves your browser and what does not.</p>
+
+  <div class="privacy-body">
+
+    <section aria-labelledby="p-stays">
+      <h2 id="p-stays">What stays in your browser</h2>
+      <ul>
+        <li><strong>Your games.</strong> Pasted text and a PGN file you choose are read in your browser. A PGN file is not uploaded.</li>
+        <li><strong>The checking.</strong> The engine that checks positions (Stockfish, and our own engine on the Play page) runs in your browser as a web worker. The engine files are served from this site. Positions are not sent to a server to be checked.</li>
+        <li><strong>Your results.</strong> The finished analysis is saved in this browser under one key (<code>gapfinder.results.v1</code>). It holds your username, the games' PGN text and the figures for your report and plan.</li>
+        <li><strong>Your progress and settings.</strong> Lessons, endgames, puzzles and the openings review schedule are kept in this browser. So are the lines you save on the analysis board, the game reviews the site has already made, your board and piece choices, your theme, and your level on the Play page.</li>
+        <li><strong>Other recent games.</strong> After a chess.com or Lichess import, the list of your newer games is kept here for an hour (<code>gapfinder.more.v1</code>).</li>
+        <li><strong>The current visit.</strong> Some computed values are kept in this tab's session storage. The browser clears them when the tab closes.</li>
+      </ul>
+      <p>None of this is uploaded by the site's code. To delete it, clear this site's data in your browser's settings.</p>
+    </section>
+
+    <section aria-labelledby="p-leaves">
+      <h2 id="p-leaves">What leaves your browser</h2>
+      <ul>
+        <li><strong>Importing by username.</strong> Your browser asks chess.com (its public game archives) or Lichess (its games for that user) for your recent games. The request contains the username you typed. Those sites receive it as they receive any web request, under their own privacy policies.</li>
+        <li><strong>The Replay page.</strong> After a chess.com or Lichess import, opening the Replay page asks the same site for your newer games again, unless the list it kept is less than an hour old.</li>
+        <li><strong>Loading the site.</strong> Your browser requests the site's files from its hosting provider, Vercel. Like any website, the host receives those ordinary web requests. The site's code adds nothing to them.</li>
+        <li><strong>The feedback link.</strong> It opens the project's issue page on GitHub only when you click it. GitHub handles that visit under its own policy.</li>
+      </ul>
+      <p>A PGN file or pasted games never leave your browser.</p>
+    </section>
+
+    <section aria-labelledby="p-not">
+      <h2 id="p-not">What the site does not do</h2>
+      <ul>
+        <li>It has no accounts and asks for no sign-in.</li>
+        <li>It has no analytics, advertising or tracking code, and it sets no cookies.</li>
+        <li>It loads its fonts, images and engine from this site, not from third-party servers.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="p-who">
+      <h2 id="p-who">Who runs this</h2>
+      <p>Gapfinder is an independent project. It is not affiliated with chess.com or Lichess. Questions and corrections to this page are welcome: <a href="https://github.com/dosbenq/chessbot/issues/new/choose">open an issue on GitHub</a>.</p>
+    </section>
+  </div>
+
+  <p class="privacy-foot"><a href="index.html">Back to the start page</a></p>
+</main>
+
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  mountNav(document.getElementById('site-header'), { current: null, productName: 'Gapfinder' });
+</script>
+</body>
+</html>
