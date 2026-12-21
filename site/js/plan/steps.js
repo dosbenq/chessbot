@@ -2,8 +2,8 @@
 //
 // planSteps(path, done) turns the learning path (path.js) into an ordered list of
 // steps, each saying what it asks of the player: "Stop leaving pieces undefended",
-// with what it contains ("2 positions to solve, then 1 set of puzzles, then 1
-// position to play out") and how far along it is. Everything comes from the gap
+// with what it contains ("2 positions · 1
+// puzzle set · 1 game to play") and how far along it is. Everything comes from the gap
 // plan (build.js) and the course summaries; nothing is invented, and no wording
 // depends on the player remembering a game.
 //
@@ -12,6 +12,7 @@
 import { GAPS } from '../report/copy.js';
 import { chooseFromQuery, listMoments } from '../replay/session.js';
 import { ACTIONS, COURSE_ACTIONS, FOCUS, OPEN_LABEL } from './copy.js';
+import { lessonFor, goalLesson, opponentOf } from './names.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -24,14 +25,6 @@ export function gapContents(sessions) {
   if (n('puzzles')) parts.push(plural(n('puzzles'), 'puzzle set', 'puzzle sets'));
   if (n('play')) parts.push(plural(n('play'), 'game to play', 'games to play'));
   return parts.join(' · ');
-}
-
-/** The exercise's own title: what to do on the board, with the side to move and the move number for a position. */
-function exerciseTitle(item) {
-  const at = item.position && item.position.moveNumber ? `, move ${item.position.moveNumber}` : '';
-  if (item.kind === 'replay' && item.position) return `Find the best move for ${cap(item.position.color)}${at}`;
-  if (item.kind === 'play' && item.position) return `Play on as ${cap(item.position.color)}${at}`;
-  return item.title;
 }
 
 /**
@@ -59,22 +52,54 @@ function withGamePly(href, game, ply) {
   return `${q < 0 ? base : base.slice(0, q)}?${params}${frag}`;
 }
 
-function gapStep(g, path, doneSet, sampleGames) {
+/**
+ * The lesson and the game of one exercise: {lesson, game}. ``game`` is "against <opponent>",
+ * or "in game N" when no name is stored, or '' for puzzles and for a replay that opens nothing.
+ */
+function nameParts(s, position, { sampleGames, games, positions }) {
+  if (s.kind === 'puzzles') return { lesson: s.title, game: '' };
+  // A replay that opens nothing has no game to name; the second one says it is another.
+  if (!position) return { lesson: lessonFor(null, null, s.gap), game: s.title === 'Find another move' ? 'another position' : '' };
+  // The sample page opens a sample game for a replay link; everything else is the report's own game.
+  const sample = sampleGames && s.kind === 'replay';
+  const from = sample ? sampleGames.find((g) => g.id === position.game) : games.find((g) => String(g.index) === String(position.game));
+  const moment = sample
+    ? from?.moments.find((m) => m.record.ply === position.ply)
+    : positions.find((p) => String(p.game.index) === String(position.game) && p.record.ply === position.ply);
+  const lesson = s.kind === 'play' ? goalLesson(s.goal) : lessonFor(moment?.record, moment?.gap, s.gap);
+  const opponent = opponentOf(from);
+  const no = Number(position.game);
+  const game = opponent ? `against ${opponent}` : Number.isInteger(no) ? `in game ${no + (games.length ? 1 : 0)}` : '';
+  return { lesson, game };
+}
+
+/** Two exercises with one name get the move number too, so they can be told apart. */
+function tellApart(items) {
+  const name = (x) => `${x.lesson}\n${x.game}`;
+  const names = items.map(name);
+  items.forEach((x, i) => {
+    if (x.position && names.indexOf(names[i]) !== names.lastIndexOf(names[i])) x.game = `at move ${x.position.moveNumber} ${x.game}`.trim();
+    x.title = x.game ? `${x.lesson}, ${x.game}` : x.lesson;
+  });
+}
+
+function gapStep(g, path, doneSet, from) {
+  const { sampleGames } = from;
   const sessions = path.stages[0].steps.filter((s) => s.gap === g.type);
   const items = sessions.map((s) => {
     let position = s.position || null;
-    let detail = s.why;
+    // A position's name says the lesson; the side and move are on the board it opens.
+    let detail = position ? '' : s.why;
     let href = s.href;
     // With the sample report the replay link opens one of the sample games: draw that position, not the report's.
     if (sampleGames && s.kind === 'replay' && position) {
       const at = sampleReplayPosition(s.href, sampleGames);
       position = at;
-      detail = at ? `Move ${at.moveNumber}, ${at.color} to move.` : '';
       // Name that exact game and ply, so the replay page opens the position the card shows.
       if (at) href = withGamePly(href, at.game, at.ply);
     }
     return {
-      id: s.id, kind: s.kind, title: exerciseTitle({ kind: s.kind, title: s.title, position }), detail, href, position,
+      id: s.id, kind: s.kind, ...nameParts(s, position, from), detail, href, position,
       done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
     };
   });
@@ -83,7 +108,7 @@ function gapStep(g, path, doneSet, sampleGames) {
 
 function courseStep(stage, doneSet) {
   const items = stage.steps.map((s) => ({
-    id: s.id, kind: stage.id, title: s.title, detail: s.why, href: s.href, position: null,
+    id: s.id, kind: stage.id, title: s.title, lesson: s.title, game: '', detail: s.why, href: s.href, position: null,
     done: doneSet.has(s.id), open: OPEN_LABEL[stage.id], minutes: s.minutes,
   }));
   let contents;
@@ -100,15 +125,17 @@ function courseStep(stage, doneSet) {
 /**
  * @param path  from buildPath()
  * @param done  Set of finished step ids (doneSet())
- * @param opts  {sampleGames}: the replay page's sample games, given only when the plan is built from the sample report
- * @returns [{id, n, kind: 'gap'|'course'|'check', title, contents, items: [{id, kind, title, detail, href, position, done (true when finished), open, minutes}],
+ * @param opts  {sampleGames}: the replay page's sample games, given only when the plan is built from the sample report;
+ *              {games, positions}: the stored games and the report's positions, which name the exercises
+ * @returns [{id, n, kind: 'gap'|'course'|'check', title, contents, items: [{id, kind, title, lesson, game, detail, href, position, done (true when finished), open, minutes}],
  *            done (how many items are finished), total, state: 'todo'|'doing'|'done'|'soon'}]  numbered from 1 in the order to work in
  */
-export function planSteps(path, done, { sampleGames = null } = {}) {
+export function planSteps(path, done, { sampleGames = null, games = [], positions = [] } = {}) {
   const doneSet = done instanceof Set ? done : new Set(done);
   const out = [];
   const gaps = path.stages[0];
-  for (const g of gaps.gaps || []) out.push(gapStep(g, path, doneSet, sampleGames));
+  for (const g of gaps.gaps || []) out.push(gapStep(g, path, doneSet, { sampleGames, games, positions }));
+  tellApart(out.flatMap((s) => s.items));
   for (const st of path.stages.slice(1)) out.push(courseStep(st, doneSet));
   out.forEach((s, i) => {
     s.n = i + 1;

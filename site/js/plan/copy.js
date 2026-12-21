@@ -89,6 +89,20 @@ export const ACTIONS = {
   time_trouble: 'Choose quickly when the clock is low',
 };
 
+/** An exercise's lesson when its move has no fact to name it by (names.js). */
+export const LESSONS = {
+  hung_piece: 'Keep your pieces safe',
+  missed_tactic: 'Find the tactic',
+  king_safety: 'Keep your king safe',
+  threw_away_win: 'Hold on to your win',
+  opening_trouble: 'Get through the opening',
+  time_trouble: 'Choose well on low time',
+  other: 'Find a better move',
+};
+
+/** The lesson of a "play it out" exercise, by its goal. */
+export const GOAL_LESSONS = { win: 'Play for the win', keep: 'Hold the balance', draw: 'Hold the draw' };
+
 /** The course steps' titles. */
 export const COURSE_ACTIONS = {
   openings: 'Learn the openings that cost you points',
