@@ -349,7 +349,7 @@ test('the second report shows the change per gap, with shared games counted once
   const { ctx, page, problems } = await openAfter(twoReports());
   await page.waitForSelector('.since');
   assert.match(await page.textContent('.since-lead'), /^40 new games, next to the 60 in your last report of 1 December\.$/);
-  assert.match(await page.textContent('.since-note'), /^20 games are in both reports and are counted once, in the last one\./);
+  assert.match(await page.textContent('.since-note'), /^20 games are in both reports and are counted once, in the last report\./);
   const rows = await page.$$eval('.since tbody tr', (trs) => trs.map((r) => [r.dataset.type, r.dataset.verdict, ...[...r.querySelectorAll('.since-of')].map((x) => x.textContent)]));
   assert.deepEqual(rows.find((r) => r[0] === 'hung_piece'), ['hung_piece', 'less', '30 of 60', '4 of 40']);
   assert.equal(await page.textContent('.since tr[data-type="hung_piece"] .since-verdict'), 'Less often');

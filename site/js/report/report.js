@@ -282,12 +282,12 @@ async function renderTypes(report, games) {
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "of 9 December", with the year when it is another one; "from earlier the same day" when it is. */
+/** "of 9 December", with the year when it is another one; ", from earlier the same day" when it is. */
 function reportDate(iso, now) {
   const a = new Date(iso);
   const b = new Date(now);
   if (Number.isNaN(a.getTime())) return '';
-  if (a.toDateString() === b.toDateString()) return ' from earlier the same day';
+  if (a.toDateString() === b.toDateString()) return ', from earlier the same day';
   return ` of ${a.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(a.getFullYear() === b.getFullYear() ? {} : { year: 'numeric' }) })}`;
 }
 
@@ -355,7 +355,7 @@ function renderSince(player, savedAt, order) {
       : `All of these games were already in your last report${when}, so there is no change to show yet.`));
   } else {
     title.append(helpToggle('How the two reports are compared', [
-      `The first figure is your last report, all ${count(last.games, 'game')} of it. The second is only the ${count(diff.fresh, 'game')} played since, so no game counts on both sides. The rest of this page is about all the games of this report.`,
+      `The first figure is your last report, all ${count(last.games, 'game')} of it. The second is only the ${count(diff.fresh, 'game')} not in it, so no game counts on both sides. The rest of this page is about all the games of this report.`,
       `With fewer than ${EARLY_GAMES} games on either side a change is an early signal: it can easily be chance. From ${EARLY_GAMES} on, we call it a change only when the difference is larger than chance would usually make it.`,
       ...(last.nodes !== current.nodes ? ['The two reports were read with different engine settings, so part of a difference may come from that.'] : []),
     ]));
@@ -363,7 +363,7 @@ function renderSince(player, savedAt, order) {
     if (early) text.append(el('span', 'tag tag--warning since-tag', VERDICTS.early));
     text.append(el('p', 'since-lead', `${count(diff.fresh, 'new game')}, next to the ${last.games} in your last report${when}.${early ? ' Too few to call anything a change yet.' : ''}`));
     const notes = [];
-    if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${count(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last one.`);
+    if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${count(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last report.`);
     if (diff.older) notes.push(`${count(diff.older, 'game is', 'games are')} older than your last report's newest and ${diff.older === 1 ? 'is' : 'are'} left out.`);
     if (last.rating && current.rating && last.rating !== current.rating) notes.push(`Your rating was ${last.rating} then and is ${current.rating} now.`);
     if (notes.length) text.append(el('p', 'since-note', notes.join(' ')));
