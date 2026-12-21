@@ -76,6 +76,8 @@
 
 /* The grid of themes has no board beside it, so it uses the page's full width. */
 .pz:has(#themes:not([hidden])) { max-width: var(--content-max); padding-left: var(--space-10); }
+.pz-levels { margin-top: var(--space-6); }
+.pz-levels[hidden] { display: none; }
 .pz:has(#themes:not([hidden])) .pz-intro { max-width: calc(var(--space-16) * 12); }
 
 .pz-back { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
@@ -674,4 +676,24 @@ a.pz-theme:active { transform: translateY(1px); }
 @media (max-width: 520px) {
   .pz-theme-list { grid-template-columns: 1fr; }
   .pz-level .seg button { flex: 1 1 calc(50% - var(--space-1)); }
+}
+
+/* ------------------------------------------------------------------ for you */
+
+.pz-you { display: grid; gap: var(--space-6); margin-top: var(--space-6); }
+.pz-you[hidden] { display: none; }
+.pz-you-go { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pz-you-go .btn { height: var(--control-height-lg); padding: 0 var(--space-6); font-size: var(--text-md); }
+
+.pz-areas { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.pz-areas[hidden] { display: none; }
+.pz-area { grid-template-columns: calc(var(--space-6) * 4) minmax(0, 1fr); padding: var(--space-4); gap: var(--space-5); }
+.pz-area-why { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); text-wrap: pretty; }
+/* The arrow on a position from the player's own game is the move that went wrong. */
+.pz-theme-thumb.is-mistake .mb-arrow line { stroke: var(--mark-red); }
+.pz-theme-thumb.is-mistake .mb-arrow path { fill: var(--mark-red); }
+
+@media (max-width: 520px) {
+  .pz-area { grid-template-columns: calc(var(--space-6) * 3) minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); }
+  .pz-you-go .btn { flex: 1 1 100%; }
 }

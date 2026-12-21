@@ -234,7 +234,7 @@ def test_theme_list_matches_the_page_catalog_and_is_unique():
 
 
 def test_a_puzzle_goes_into_every_listed_theme_it_has():
-    chosen, themed, _ = bp.select_all(rows(row("a", "fork mateIn1 backRankMate short extraThemeNobodyListed")))
+    chosen, themed, _, _ = bp.select_all(rows(row("a", "fork mateIn1 backRankMate short extraThemeNobodyListed")))
     assert [p["id"] for p in themed["fork"]] == ["a"]
     assert [p["id"] for p in themed["mateIn1"]] == ["a"] and [p["id"] for p in themed["backRankMate"]] == ["a"]
     assert themed["pin"] == []
@@ -243,16 +243,16 @@ def test_a_puzzle_goes_into_every_listed_theme_it_has():
 
 
 def test_a_row_with_only_a_theme_is_kept_for_the_theme_and_not_for_a_gap():
-    chosen, themed, stats = bp.select_all(rows(row("e", "rookEndgame equality long")))
+    chosen, themed, _, stats = bp.select_all(rows(row("e", "rookEndgame equality long")))
     assert [p["id"] for p in themed["rookEndgame"]] == ["e"]
     assert all(not v for v in chosen.values()) and stats["no_theme"] == 0
-    _, _, stats = bp.select_all(rows(row("n", "endgame equality long")))
+    *_, stats = bp.select_all(rows(row("n", "endgame equality long")))
     assert stats["no_theme"] == 1
 
 
 def test_theme_rating_range_and_per_band_quota():
-    lines = [row(f"r{r}", "fork", rating=r) for r in (700, 800, 1000, 1010, 1020, 2600, 2700)]
-    _, themed, stats = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=2, min_rating=3000, max_rating=3100)
+    lines = [row(f"r{r}", "fork", rating=r) for r in (500, 800, 1000, 1010, 1020, 2600, 2900)]
+    _, themed, _, stats = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=2, min_rating=3000, max_rating=3100)
     # the 1000 band keeps two of its three (a tie on popularity and plays goes to the higher id)
     assert [p["rating"] for p in themed["fork"]] == [800, 1010, 1020, 2600]
     assert stats["rating"] == 2
@@ -262,12 +262,12 @@ def test_theme_selection_is_deterministic_and_independent_of_row_order():
     lines = [row(f"id{i}", "pin", rating=900 + i * 41, pop=80 + i % 9) for i in range(40)]
     a = bp.select_all(rows(*lines), theme_per_band=3)[1]
     b = bp.select_all(rows(*reversed(lines)), theme_per_band=3)[1]
-    assert a == b and len(a["pin"]) <= 3 * 9
+    assert a == b and len(a["pin"]) <= 3 * 11
 
 
 def test_illegal_lines_never_reach_a_theme_file():
     lines = [row("bad", "fork", pop=99, moves="g2g4 d8d1"), row("good", "fork", pop=90)]
-    _, themed, _ = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=1)
+    _, themed, _, _ = bp.select_all(rows(*lines), themes=("fork",), theme_per_band=1)
     assert [p["id"] for p in themed["fork"]] == ["good"]
 
 
@@ -302,11 +302,43 @@ def test_written_theme_files_and_index(tmp_path):
     assert (out / "theme-fork.json").read_bytes() == first
 
 
+OPENING_ROW = "{id},{fen},{moves},{rating},75,95,1000,{themes},https://lichess.org/x/{id},{tags}"
+
+
+def opening_row(pid, tags, rating=1500, themes="opening short"):
+    return OPENING_ROW.format(id=pid, fen=FOOL_FEN, moves=FOOL_MOVES, rating=rating, themes=themes, tags=tags)
+
+
+def test_openings_keep_the_biggest_families_and_only_opening_puzzles():
+    lines = [opening_row("s1", "Sicilian_Defense Sicilian_Defense_Najdorf_Variation"), opening_row("s2", "Sicilian_Defense", 1700),
+             opening_row("q1", "Queens_Gambit_Declined"), opening_row("q2", "Queens_Gambit_Declined"),
+             opening_row("r1", "Reti_Opening"), opening_row("late", "Reti_Opening", themes="fork middlegame short"),
+             opening_row("none", "")]
+    _, themed, opened, _ = bp.select_all(rows(*lines), openings=2)
+    assert {tag: [p["id"] for p in ps] for tag, ps in opened.items()} == {
+        "Queens_Gambit_Declined": ["q1", "q2"], "Sicilian_Defense": ["s1", "s2"]}
+    assert len(themed["opening"]) == 6
+    assert bp.select_all(rows(*reversed(lines)), openings=2)[2] == opened
+    index = bp.index_document(themed, opened)
+    assert index["openings"][0] == {"id": "queens-gambit-declined", "name": "Queens Gambit Declined", "count": 2,
+                                    "min": 1500, "max": 1500}
+
+
+def test_the_puzzle_on_a_theme_card_is_not_one_to_solve():
+    _, themed, opened, _ = bp.select_all(rows(row("card", "fork pin", rating=1200), row("play", "fork", rating=1500)))
+    thumbs = {theme: bp.thumbnail(puzzles) for theme, puzzles in themed.items()}
+    bp.hold_out(themed, thumbs, opened)
+    assert thumbs["fork"]["id"] == "card" and [p["id"] for p in themed["fork"]] == ["play"]
+    assert [p["id"] for p in themed["pin"]] == ["card"]  # its only puzzle stays
+
+
 def test_stale_theme_files_are_removed_and_no_themes_skips_them(tmp_path):
     src = tmp_path / "db.csv"
     src.write_text("\n".join([HEADER, row("f1", "fork")]) + "\n")
     (tmp_path / "theme-pin.json").write_text("{}")
+    (tmp_path / "opening-old.json").write_text("{}")
     assert bp.main([str(src), "--out", str(tmp_path)]) == 0
+    assert not (tmp_path / "opening-old.json").exists()
     assert not (tmp_path / "theme-pin.json").exists() and (tmp_path / "theme-fork.json").exists()
     out = tmp_path / "plain"
     assert bp.main([str(src), "--out", str(out), "--no-themes"]) == 0
@@ -337,4 +369,11 @@ def test_shipped_theme_files_are_legal_and_consistent():
             assert entry["id"] in p["themes"] or p["id"].startswith("s-"), p["id"]
         board = chess.Board(entry["thumb"]["fen"])
         assert chess.Move.from_uci(entry["thumb"]["move"]) in board.legal_moves
-    assert index["sample"] is True and index["sampleNote"]
+    assert index["sample"] is False and "CC0" in index["credit"]
+    assert sum(e["count"] for e in index["themes"]) > 40_000
+    shown = {e["thumb"]["id"] for e in index["themes"]}
+    assert len(index["openings"]) == bp.OPENINGS
+    for entry in index["openings"]:
+        doc = json.loads((built / f"opening-{entry['id']}.json").read_text())
+        assert doc["opening"] == entry["id"] and len(doc["puzzles"]) == entry["count"]
+        assert not shown & {p["id"] for p in doc["puzzles"]}

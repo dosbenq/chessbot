@@ -26,6 +26,9 @@ import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.j
 import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
 import { THEMES, themeInfo, isTheme, groupOf, gridOf, LEVELS, levelByRating, adaptTheme, clampClimb } from './themes.js';
 import { orderTheme, readDone, addDone } from './themequeue.js';
+import { weakAreas, starterAreas, pickSet, reasonFor } from './foryou.js';
+import { LOG_KEY, readLog, addLog } from './log.js';
+import { openingRepairId } from '../report/mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { ownFromStored } from './own.js';
@@ -54,13 +57,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(STORAGE_PREFIX + k, v); } catch { /* private mode */ } },
 };
 
+/** How many themes a mixed queue (all checkmates, all endgames) is made of. */
+const MIXED_THEMES = 6;
+
 const params = readParams(location.search);
 // The player's own flagged positions when the start page stored them (#232), else the sample's.
 const stored = readResults();
 /** Saved as one small number each: how far the player nudged the band, and how far up it the target has climbed. */
 const savedInt = (k) => { const n = Number.parseInt(store.get(k), 10); return Number.isFinite(n) ? n : 0; };
 const saveBand = () => {
-  const [nudge, climb] = S.tab === 'themes' ? ['theme-nudge', 'theme-climb'] : ['puzzle-nudge', 'puzzle-climb'];
+  const [nudge, climb] = S.tab !== 'gaps' ? ['theme-nudge', 'theme-climb'] : ['puzzle-nudge', 'puzzle-climb'];
   store.set(nudge, String(B().nudge));
   store.set(climb, String(B().climb));
 };
@@ -73,7 +79,8 @@ const S = {
   data: null,
   gap: params.gap,
   source: params.source,
-  tab: params.tab, // 'gaps' or 'themes' (#323)
+  tab: params.tab, // 'you', 'gaps' or 'themes'
+  you: null, // the "For you" set: {areas, starter, results: [true for clean, by place in the queue]}
   theme: params.theme, // the open Lichess theme id on the Themes tab, or null for the grid
   themeIndex: null,
   done: [], // ids of the open theme's puzzles solved cleanly before
@@ -99,8 +106,8 @@ const S = {
   whyMarks: null,
 };
 
-/** The band state in use: the Themes tab has its own, so the two tabs do not move each other's level. */
-const B = () => (S.tab === 'themes' ? S.tb : S.b);
+/** The band state in use: "For you" and the Themes tab share one of their own, so the two tabs do not move each other's level. */
+const B = () => (S.tab === 'gaps' ? S.b : S.tb);
 
 // ------------------------------------------------------------------ the engine and the bar
 
@@ -182,6 +189,9 @@ function renderTags(p) {
     tags.append(el('span', 'tag tag--accent', 'From your games'));
     tags.append(el('span', 'tag t-mono', `Game ${o.gameNo ?? o.game} · move ${o.moveNumber}`));
     if (o.label) tags.append(el('span', `tag ${o.difficulty.hard ? 'tag--warning' : ''}`.trim(), o.label));
+  } else if (S.tab === 'you') {
+    // The idea is not named before the puzzle is over: finding it is the exercise.
+    tags.append(el('span', 'tag tag--accent', S.you.starter ? 'Warm-up' : 'Picked for you'), el('span', 'tag', `Rated ${p.rating}`));
   } else {
     const lvl = levelOf(p.rating, bandOf(B()).target, S.bandWidth);
     tags.append(el('span', 'tag', S.tab === 'themes' ? themeInfo(S.theme).name : 'Lichess puzzle'));
@@ -273,6 +283,11 @@ function url() {
   const q = new URLSearchParams(location.search);
   // ``theme`` is a puzzle theme here or the colour theme (light, dark): only a puzzle theme is ours to change.
   if (isTheme(q.get('theme'))) q.delete('theme');
+  if (S.tab === 'you') {
+    for (const k of ['gap', 'source', 'n']) q.delete(k);
+    q.set('tab', 'you');
+    return `${location.pathname}?${q}`;
+  }
   if (S.tab === 'themes') {
     q.delete('gap');
     q.delete('source');
@@ -382,7 +397,12 @@ function finish() {
   if (p.kind === 'own') showWhy(p);
   else {
     // Lichess puzzles move the band: up after a clean solve, down after two misses in a row.
-    if (S.tab === 'themes') {
+    // Every finished puzzle is also logged, whichever tab it came from: "For you" reads what it says about each theme.
+    store.set(LOG_KEY, JSON.stringify(addLog(readLog(store.get(LOG_KEY)), p, run.clean)));
+    if (S.tab === 'you') {
+      S.you.results[S.index] = run.clean;
+      showArea(p.area);
+    } else if (S.tab === 'themes') {
       S.tb = adaptTheme(S.tb, run.clean);
       if (run.clean) {
         S.done = addDone(S.done, p.id);
@@ -394,6 +414,14 @@ function finish() {
   }
   later(60, () => $('#btn-next').focus({ preventScroll: true }));
   startFree();
+}
+
+/** After a "For you" puzzle: the idea it was about, and why it was picked. */
+function showArea(area) {
+  const why = $('#why');
+  const reason = S.you.starter ? themeInfo(area.theme).blurb : reasonFor(area);
+  why.replaceChildren(el('p', 'pz-why-head', areaName(area)), el('p', 'pz-why-reason', reason));
+  why.hidden = false;
 }
 
 /** After an own-mistake puzzle: what was played, and the classifier's reason, word for word. */
@@ -469,7 +497,7 @@ function onShow() {
 
 function onNext() {
   if (S.index >= S.queue.length - 1) return showDone();
-  if (S.puzzle.kind === 'lichess') {
+  if (S.puzzle.kind === 'lichess' && S.tab !== 'you') {
     // The rest of the set is chosen again for where the target is now.
     const left = S.queue.slice(S.index + 1);
     const rest = S.tab === 'themes' ? orderTheme(left, S.tb, S.done) : choose(left, S.b);
@@ -601,11 +629,13 @@ function show(view) {
   $('#stage').hidden = view !== 'stage';
   $('#empty').hidden = view !== 'empty';
   $('#themes').hidden = view !== 'themes';
-  // The gap pickers belong to the first tab; on the Themes tab only the level control stays, and only beside a puzzle.
-  const themes = S.tab === 'themes';
-  $('#blk-source').hidden = themes;
-  $('#blk-gap').hidden = themes;
-  $('#pick').hidden = view === 'themes';
+  $('#you').hidden = view !== 'you';
+  $('#levels').hidden = view !== 'themes' && view !== 'you';
+  // The gap pickers belong to their own tab; on the Themes tab only the level control stays, and only beside a puzzle.
+  // A "For you" set is fixed once it has started, so it has none.
+  $('#blk-source').hidden = S.tab !== 'gaps';
+  $('#blk-gap').hidden = S.tab !== 'gaps';
+  $('#pick').hidden = view === 'themes' || S.tab === 'you';
   for (const b of $('#tabs').children) b.setAttribute('aria-pressed', String(b.dataset.tab === S.tab));
 }
 
@@ -633,6 +663,7 @@ function empty(head, sub, actions = []) {
 }
 
 function showDone() {
+  if (S.tab === 'you') { showSetDone(); return; }
   const solved = S.queue.length;
   if (S.tab === 'themes') {
     empty('That is every puzzle in this theme.',
@@ -655,7 +686,7 @@ function showDone() {
 
 const nextGap = () => GAP_ORDER[(GAP_ORDER.indexOf(S.gap) + 1) % GAP_ORDER.length];
 
-/** Show the first tab's puzzles or the open theme's, whichever tab is on. */
+/** Show the gap's puzzles or the open theme's, whichever tab is on. */
 const select = (opts) => (S.tab === 'themes' ? selectTheme(S.theme, opts) : selectGap(opts));
 
 async function selectGap({ gap = S.gap, source = S.source, index = 0 } = {}) {
@@ -803,7 +834,7 @@ async function openThemes({ push = true } = {}) {
   S.live?.stop();
   try {
     S.themeIndex ??= await S.data.themeIndex();
-  } catch (err) {
+  } catch {
     empty('The themes could not be loaded.',
       'The theme files are read over http, from the data folder of this site. Serve the site folder (python -m http.server -d site 8000) and open the page from there.',
       [{ label: 'Back to your gaps', primary: true, run: () => openGaps() }]);
@@ -824,6 +855,124 @@ async function openThemes({ push = true } = {}) {
   else history.replaceState(null, '', next);
 }
 
+// ------------------------------------------------------------------ for you
+
+const areaName = (a) => (a.family ? `Opening tactics: ${a.family.name}` : themeInfo(a.theme).name);
+/** The player's flagged positions; the sample report's are somebody else's, so they never count. */
+const flagged = () => (stored.state === 'real' ? stored.results.report.positions : []);
+
+/** The opening family most of the area's mistakes come from, when there are puzzles for it: {id, name}, else null. */
+async function familyOfArea(area) {
+  if (!area.games || !S.themeIndex.openings?.length) return null;
+  try {
+    const names = await import('../openings/names.js'); // a large table, only loaded when an opening is to be named
+    const id = openingRepairId(area.games.positions, stored.results.games || [], names.defaultNamer, names);
+    return S.themeIndex.openings.find((o) => id === `white-${o.id}` || id === `black-${o.id}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the next set is made of, and why. */
+async function openYou({ push = true } = {}) {
+  S.tab = 'you';
+  S.theme = null;
+  const mine = (S.epoch += 1);
+  S.live?.stop();
+  try {
+    S.themeIndex ??= await S.data.themeIndex();
+    const counts = new Map(S.themeIndex.themes.map((e) => [e.id, e.count]));
+    const opts = { positions: flagged(), log: readLog(store.get(LOG_KEY)), base: bandOf({ ...S.tb, climb: 0 }).low, has: (id) => counts.get(id) > 0 };
+    let areas = weakAreas(opts);
+    const starter = !areas.length;
+    if (starter) areas = starterAreas(opts);
+    const lists = await Promise.all(areas.map(async (a) => {
+      if (a.theme === 'opening') a.family = await familyOfArea(a);
+      return (await (a.family ? S.data.opening(a.family.id) : S.data.theme(a.theme))).puzzles;
+    }));
+    if (mine !== S.epoch) return;
+    const set = pickSet(areas, lists, opts.log);
+    S.you = { areas, starter, set, results: [] };
+  } catch {
+    if (mine !== S.epoch) return;
+    empty('The puzzles could not be loaded.', 'Check your connection and try again.',
+      [{ label: 'Try again', primary: true, run: () => openYou({ push: false }) }]);
+    return;
+  }
+  const { areas, starter, set } = S.you;
+  show('you');
+  $('#pz-title').textContent = starter ? 'Find your weak spots' : 'Picked for you';
+  setLead(starter ? `${set.length} puzzles on the common ideas.` : `${set.length} puzzles on what costs you most.`,
+    starter
+      ? 'Nothing is known about your play yet. Analyse your games, or solve a few puzzles, and the next set is matched to what goes wrong.'
+      : 'From the flagged moves in your analysed games and from your puzzle results. Ideas you start to solve get fewer puzzles, ideas you miss get more.');
+  $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('your gap report', 'report.html'));
+  const note = $('#sample-note');
+  note.textContent = S.themeIndex.sample ? S.themeIndex.sampleNote : '';
+  note.hidden = !note.textContent;
+  showCredit();
+  renderLevel();
+  $('#btn-start').textContent = `Start ${set.length} puzzles`;
+  $('#btn-start').disabled = !set.length;
+  $('#you-analyse').hidden = stored.state === 'real';
+  const drawn = new Set(); // one mistake can stand behind two themes: each row draws a different one where it can
+  // A warm-up has no findings to list: the button is the page.
+  $('#areas').replaceChildren(...(starter ? [] : areas.map((a) => areaRow(a, set.filter((x) => x.area === a).length, drawn))));
+  $('#areas').hidden = starter;
+  const next = url();
+  if (push && next !== location.pathname + location.search) history.pushState(null, '', next);
+  else history.replaceState(null, '', next);
+}
+
+/** One theme of the set: a position (the player's own when a game is the reason), its name, why, and how many puzzles. */
+function areaRow(area, n, drawn) {
+  const li = el('li');
+  const card = el('a', 'pz-theme pz-area');
+  card.href = `?theme=${area.theme}`;
+  card.addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); selectTheme(area.theme, { push: true }); });
+  const thumb = el('span', 'pz-theme-thumb');
+  thumb.setAttribute('aria-hidden', 'true');
+  const mistakes = (area.games?.positions || []).map((p) => p.record).sort((a, b) => b.drop - a.drop);
+  const own = mistakes.find((r) => !drawn.has(r.fen)) || mistakes[0];
+  if (own) drawn.add(own.fen);
+  const t = S.themeIndex.themes.find((e) => e.id === area.theme).thumb;
+  thumb.innerHTML = own
+    ? miniBoard(own.fen, { orientation: own.color, arrow: { from: own.move.slice(0, 2), to: own.move.slice(2, 4) } })
+    : miniBoard(t.fen, { orientation: t.side });
+  thumb.classList.toggle('is-mistake', Boolean(own));
+  const text = el('span', 'pz-theme-text');
+  text.append(el('span', 'pz-theme-name', areaName(area)), el('span', 'pz-area-why', reasonFor(area)),
+    el('span', 'pz-theme-n', `${n} ${n === 1 ? 'puzzle' : 'puzzles'} in this set`));
+  card.append(thumb, text);
+  li.append(card);
+  return li;
+}
+
+function startSet() {
+  const { set } = S.you;
+  if (!set.length) return;
+  S.source = 'lichess';
+  S.queue = buildQueue('lichess', set.map((x) => x.puzzle), 0, { keepOrder: true }).map((q, i) => ({ ...q, area: set[i].area }));
+  S.you.results = [];
+  history.pushState(null, '', url()); // so Back returns to the overview
+  setLead('', '');
+  show('stage');
+  startPuzzle(0, { animateSetup: true });
+}
+
+/** The end of a set: how each idea went, and the next set, which has already taken it into account. */
+function showSetDone() {
+  const { results, areas } = S.you;
+  const clean = results.filter(Boolean).length;
+  const missed = areas.filter((a) => S.queue.some((q, i) => q.area === a && !results[i])).map(areaName);
+  const sub = !missed.length ? 'Every one first try. The next set is harder.'
+    : `To work on: ${missed.length > 4 ? `${missed.slice(0, 4).join(', ')} and more` : missed.join(', ')}. The next set takes this into account.`;
+  empty(`${clean} of ${S.queue.length} solved first try.`, sub, [
+    { label: 'Next set', primary: true, run: async () => { await openYou({ push: false }); if (!$('#you').hidden) startSet(); } },
+    { label: 'See what comes next', run: () => openYou({ push: false }) },
+  ]);
+}
+
 function renderLevel() {
   const known = knownRating();
   $('#level').hidden = known !== null;
@@ -842,7 +991,8 @@ function renderLevel() {
         store.set('theme-level', String(l.rating));
         store.set('theme-climb', '0');
         S.tb = newThemeBand({ fresh: true });
-        renderLevel();
+        if (S.tab === 'you') openYou({ push: false }); // the set is chosen again for the new level
+        else renderLevel();
       });
       seg.append(b);
     }
@@ -916,7 +1066,7 @@ function noPuzzles(info, group) {
   note.hidden = !note.textContent;
   showCredit();
   empty(`No ${info.name.toLowerCase()} puzzles in this set yet.`,
-    `${info.blurb} The puzzles here are a small sample, and none of them shows this idea. The full Lichess set will.`,
+    `${info.blurb} None of the puzzles on this site shows this idea yet.`,
     [
       { label: 'All themes', primary: true, run: () => openThemes() },
       ...(related ? [{ label: `Try ${related.name.toLowerCase()}`, run: () => selectTheme(related.id, { push: true }) }] : []),
@@ -937,7 +1087,8 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
     S.themeIndex ??= await S.data.themeIndex();
     const have = new Set(S.themeIndex.themes.filter((e) => e.count > 0).map((e) => e.id));
     const group = groupOf(id);
-    const ids = group ? THEMES.filter((t) => t.group === group && have.has(t.id)).map((t) => t.id) : have.has(id) ? [id] : [];
+    // A mixed queue reads the group's first themes, the common ones: each file is about 60 KB on the way.
+    const ids = group ? THEMES.filter((t) => t.group === group && have.has(t.id)).slice(0, MIXED_THEMES).map((t) => t.id) : have.has(id) ? [id] : [];
     if (!ids.length) {
       if (mine === S.epoch) noPuzzles(info, group);
       return;
@@ -974,7 +1125,7 @@ async function selectTheme(id, { index = 0, push = false } = {}) {
   S.first = false;
 }
 
-/** Back to the first tab. */
+/** The gaps tab. */
 function openGaps() {
   S.tab = 'gaps';
   S.theme = null;
@@ -982,13 +1133,14 @@ function openGaps() {
 }
 
 function openTab(tab) {
-  if (tab === S.tab && !(tab === 'themes' && S.theme)) return;
-  return tab === 'themes' ? openThemes() : openGaps();
+  if (tab === S.tab && !(tab === 'themes' && S.theme) && !(tab === 'you' && $('#you').hidden)) return;
+  return { you: openYou, themes: openThemes, gaps: openGaps }[tab]();
 }
 
 /** The back and forward buttons of the browser: show what the address says. */
 window.addEventListener('popstate', () => {
   const p = readParams(location.search);
+  if (p.tab === 'you') return openYou({ push: false });
   if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1 }) : openThemes({ push: false });
   S.tab = 'gaps';
   S.theme = null;
@@ -1014,6 +1166,7 @@ labelTheme();
 
 $('#btn-hint').addEventListener('click', onHint);
 $('#btn-show').addEventListener('click', onShow);
+$('#btn-start').addEventListener('click', startSet);
 $('#btn-next').addEventListener('click', onNext);
 for (const b of $('#pick-source').children) b.addEventListener('click', () => { if (b.dataset.source !== S.source) select({ source: b.dataset.source }); });
 for (const b of $('#tabs').children) b.addEventListener('click', () => openTab(b.dataset.tab));
@@ -1049,7 +1202,9 @@ S.live = new LiveEval({
   onScore: ({ score }) => S.bar.set(score),
   onUnavailable: engineUnavailable,
 });
-if (params.tab === 'themes') {
+if (params.tab === 'you') {
+  await openYou({ push: false });
+} else if (params.tab === 'themes') {
   if (params.theme) await selectTheme(params.theme, { index: params.n - 1 });
   else await openThemes({ push: false });
 } else {

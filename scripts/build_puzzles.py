@@ -42,7 +42,14 @@ file of *every* listed theme it has; for each theme the ``--theme-per-band`` bes
 band between ``--theme-min-rating`` and ``--theme-max-rating`` are kept (same popularity and plays
 minimums, same order, same legality replay). The files are loaded one at a time, only when a theme
 is opened, and are written without whitespace; together they stay under ``--theme-budget-bytes``.
-``--no-themes`` skips them, ``--sample-note`` marks a build from made-up input as a sample.
+Openings
+--------
+``opening-<family>.json`` holds puzzles that came up in one opening family (the first word of the row's
+``OpeningTags``, for rows with the ``opening`` theme), so a player whose mistakes come from the Sicilian
+gets Sicilian positions. The ``--openings`` families with the most puzzles get a file, with the
+``--opening-per-band`` best of every rating band; ``themes.json`` lists them under ``openings``. The ids are the
+family slugs of ``site/js/openings/names.js``.
+``--no-themes`` skips the theme and opening files, ``--sample-note`` marks a build from made-up input as a sample.
 """
 
 from __future__ import annotations
@@ -53,6 +60,7 @@ import heapq
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import chess
@@ -89,27 +97,30 @@ SAMPLE_CREDIT = ("Puzzle format, theme names and rating scale follow the Lichess
 
 UCI = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
 MIN_RATING, MAX_RATING, BAND_WIDTH = 600, 2800, 200
-PER_BAND, MIN_POPULARITY, MIN_PLAYS = 20, 80, 100
+PER_BAND, MIN_POPULARITY, MIN_PLAYS = 60, 80, 100
 #: The files are shipped with the site, so together they stay small (about 2 MB). One puzzle is
-#: about 300 bytes of JSON, so 6 gaps x 11 bands x 20 puzzles is about 0.4 MB; raise --per-band
-#: to use more of the budget. The script stops with an error when the files exceed --budget-bytes.
+#: about 300 bytes of JSON, so 6 gaps x 11 bands x 60 puzzles is about 1.2 MB. The script stops with an error when the files exceed --budget-bytes.
 BUDGET_BYTES = 2_000_000
 SPARE = 4  # candidates kept per slot beyond --per-band, in case some fail the legality replay
 
 
 #: The Lichess themes the Themes tab offers, in the order of the grid (https://lichess.org/training/themes).
 THEMES: tuple[str, ...] = (
-    "mateIn1", "mateIn2", "mateIn3", "backRankMate", "smotheredMate", "anastasiaMate", "arabianMate",
-    "hookMate", "bodenMate",
-    "fork", "pin", "skewer", "discoveredAttack", "doubleCheck", "xRayAttack", "interference",
+    "mateIn1", "mateIn2", "mateIn3", "mateIn4", "backRankMate", "smotheredMate", "anastasiaMate", "arabianMate",
+    "hookMate", "bodenMate", "doubleBishopMate", "dovetailMate", "epauletteMate", "operaMate",
+    "fork", "pin", "skewer", "discoveredAttack", "discoveredCheck", "doubleCheck", "xRayAttack", "interference",
     "deflection", "attraction", "clearance", "intermezzo", "sacrifice", "capturingDefender",
     "hangingPiece", "trappedPiece", "exposedKing", "quietMove", "zugzwang", "defensiveMove",
-    "promotion", "advancedPawn",
+    "kingsideAttack", "queensideAttack", "attackingF2F7", "opening",
+    "promotion", "advancedPawn", "underPromotion", "enPassant",
     "pawnEndgame", "rookEndgame", "bishopEndgame", "knightEndgame", "queenEndgame", "queenRookEndgame",
 )
-THEME_MIN_RATING, THEME_MAX_RATING, THEME_BAND_WIDTH, THEME_PER_BAND = 800, 2600, 200, 36
-#: All the theme files together (about 36 themes x 9 bands x 36 puzzles x 260 bytes = 3 MB).
-THEME_BUDGET_BYTES = 4_000_000
+THEME_MIN_RATING, THEME_MAX_RATING, THEME_BAND_WIDTH, THEME_PER_BAND = 600, 2800, 200, 100
+#: Opening families that get a file, and how many puzzles each keeps per rating band.
+OPENINGS, OPENING_PER_BAND = 40, 12
+#: All the theme and opening files together. The page reads one theme's file at a time (about 200 KB, a third of
+#: that compressed on the way), so this bounds the repository, not what a visitor downloads.
+THEME_BUDGET_BYTES = 12_000_000
 #: The rating the thumbnail puzzle of a theme is chosen near: short, plain and not a beginner's.
 THUMB_RATING = 1200
 SAMPLE_NOTE = ("Sample data: these puzzles were generated for this repository (not taken from the Lichess database), "
@@ -161,6 +172,7 @@ def parse_row(row: dict[str, str]) -> dict | None:
             "themes": row["Themes"].split(),
             "popularity": int(row["Popularity"]),
             "plays": int(row["NbPlays"]),
+            "family": ((row.get("OpeningTags") or "").split() or [""])[0],
         }
     except (KeyError, ValueError, AttributeError):
         return None
@@ -177,23 +189,26 @@ def select(rows, **kwargs) -> tuple[dict, dict]:
     Returns ``(chosen, stats)``: ``chosen`` maps each gap to a list of puzzle records sorted by
     rating then id, ``stats`` counts the rows read and why rows were left out.
     """
-    chosen, _themed, stats = select_all(rows, themes=(), **kwargs)
+    chosen, _themed, _opened, stats = select_all(rows, themes=(), **kwargs)
     return chosen, stats
 
 
 def select_all(rows, *, themes=THEMES, min_rating=MIN_RATING, max_rating=MAX_RATING, band_width=BAND_WIDTH,
                per_band=PER_BAND, min_popularity=MIN_POPULARITY, min_plays=MIN_PLAYS,
                theme_min_rating=THEME_MIN_RATING, theme_max_rating=THEME_MAX_RATING,
-               theme_band_width=THEME_BAND_WIDTH, theme_per_band=THEME_PER_BAND) -> tuple[dict, dict, dict]:
-    """One pass over ``rows`` for both kinds of file: ``(chosen, themed, stats)``.
+               theme_band_width=THEME_BAND_WIDTH, theme_per_band=THEME_PER_BAND,
+               openings=OPENINGS, opening_per_band=OPENING_PER_BAND) -> tuple[dict, dict, dict, dict]:
+    """One pass over ``rows`` for every kind of file: ``(chosen, themed, opened, stats)``.
 
     ``chosen`` is as in :func:`select`; ``themed`` maps each of ``themes`` to its puzzle records
-    sorted by rating then id. A row is left out only when it fits neither a gap nor a theme.
+    sorted by rating then id, and ``opened`` maps the tags of the ``openings`` families with the most
+    puzzles (most first) to theirs; it is empty when ``themes`` is. A row is left out only when it fits neither a gap nor a theme.
     """
     stats = {"rows": 0, "malformed": 0, "no_theme": 0, "rating": 0, "quality": 0, "illegal": 0}
     wanted = set(themes)
     # (kind, name, band) -> min-heap of (popularity, plays, id, puzzle): the worst kept candidate is on top.
     slots: dict[tuple[str, str, int], list] = {}
+    families: Counter[str] = Counter()
 
     def offer(key, puzzle, keep):
         heap = slots.setdefault(key, [])
@@ -227,24 +242,34 @@ def select_all(rows, *, themes=THEMES, min_rating=MIN_RATING, max_rating=MAX_RAT
             offer(("gap", gap, band_of(puzzle["rating"], band_width)), puzzle, per_band + SPARE)
         for theme in for_themes:
             offer(("theme", theme, band_of(puzzle["rating"], theme_band_width)), puzzle, theme_per_band + SPARE)
+        if wanted and "opening" in names and puzzle["family"] and theme_min_rating <= puzzle["rating"] <= theme_max_rating:
+            families[puzzle["family"]] += 1
+            offer(("opening", puzzle["family"], band_of(puzzle["rating"], theme_band_width)), puzzle,
+                  opening_per_band + SPARE)
 
     chosen: dict[str, list[dict]] = {gap: [] for gap in GAP_THEMES}
     themed: dict[str, list[dict]] = {theme: [] for theme in themes}
-    for (kind, name, _band), heap in sorted(slots.items()):
+    # The most puzzles first; the name breaks a tie, so the row order never matters.
+    top = sorted(families, key=lambda f: (-families[f], f))[:openings]
+    opened: dict[str, list[dict]] = {family: [] for family in top}
+    into = {"gap": (chosen, per_band), "theme": (themed, theme_per_band), "opening": (opened, opening_per_band)}
+    for (kind, name, _band), heap in sorted(slots.items(), key=lambda item: item[0]):
+        group, quota = into[kind]
+        if name not in group:
+            continue
         taken = 0
-        quota = per_band if kind == "gap" else theme_per_band
         for *_, puzzle in sorted(heap, key=lambda e: e[:3], reverse=True):
             if taken == quota:
                 break
             if not legal_line(puzzle["fen"], puzzle["moves"]):
                 stats["illegal"] += 1
                 continue
-            (chosen if kind == "gap" else themed)[name].append(puzzle)
+            group[name].append(puzzle)
             taken += 1
-    for group in (chosen, themed):
+    for group in (chosen, themed, opened):
         for puzzles in group.values():
             puzzles.sort(key=lambda p: (p["rating"], p["id"]))
-    return chosen, themed, stats
+    return chosen, themed, opened, stats
 
 
 def public(puzzle: dict) -> dict:
@@ -273,8 +298,7 @@ def write_files(chosen: dict[str, list[dict]], out: Path, *, band_width: int = B
     paths = []
     for gap, puzzles in chosen.items():
         path = out / f"puzzles-{gap}.json"
-        path.write_text(json.dumps(document(gap, puzzles, band_width=band_width), indent=1) + "\n",
-                        encoding="utf-8")
+        path.write_text(dump(document(gap, puzzles, band_width=band_width)), encoding="utf-8")
         paths.append(path)
     return paths
 
@@ -303,7 +327,26 @@ def theme_document(theme: str, puzzles: list[dict], *, band_width: int = THEME_B
     }
 
 
-def index_document(themed: dict[str, list[dict]], *, sample_note: str = "",
+def hold_out(themed: dict[str, list[dict]], thumbs: dict[str, dict | None], *groups: dict[str, list[dict]]) -> None:
+    """Take the thumbnail puzzles out of every list, in place: their card draws the answer.
+
+    A theme keeps its thumbnail puzzle when it has no other puzzle.
+    """
+    shown = {thumb["id"] for thumb in thumbs.values() if thumb}
+    for group in (themed, *groups):
+        for name, puzzles in group.items():
+            rest = [p for p in puzzles if p["id"] not in shown]
+            if rest:
+                group[name] = rest
+
+
+def family_id(tag: str) -> str:
+    """``Queens_Gambit_Declined`` -> ``queens-gambit-declined``, as ``slug`` in site/js/openings/names.js."""
+    return re.sub(r"[^a-z0-9]+", "-", tag.lower().replace("'", "")).strip("-")
+
+
+def index_document(themed: dict[str, list[dict]], opened: dict[str, list[dict]] | None = None,
+                   thumbs: dict[str, dict | None] | None = None, *, sample_note: str = "",
                    band_width: int = THEME_BAND_WIDTH) -> dict:
     """``themes.json``: what the Themes tab needs before any theme file is loaded."""
     entries = []
@@ -313,7 +356,7 @@ def index_document(themed: dict[str, list[dict]], *, sample_note: str = "",
             "count": len(puzzles),
             "min": puzzles[0]["rating"] if puzzles else None,
             "max": puzzles[-1]["rating"] if puzzles else None,
-            "thumb": thumbnail(puzzles),
+            "thumb": thumbs[theme] if thumbs else thumbnail(puzzles),
         })
     return {
         "format": 1,
@@ -325,6 +368,9 @@ def index_document(themed: dict[str, list[dict]], *, sample_note: str = "",
         "sampleNote": sample_note,
         "bandWidth": band_width,
         "themes": entries,
+        "openings": [{"id": family_id(tag), "name": tag.replace("_", " "), "count": len(puzzles),
+                      "min": puzzles[0]["rating"], "max": puzzles[-1]["rating"]}
+                     for tag, puzzles in (opened or {}).items() if puzzles],
     }
 
 
@@ -333,11 +379,12 @@ def dump(doc: dict) -> str:
     return json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n"
 
 
-def write_theme_files(themed: dict[str, list[dict]], out: Path, *, sample_note: str = "",
+def write_theme_files(themed: dict[str, list[dict]], out: Path, opened: dict[str, list[dict]] | None = None,
+                      thumbs: dict[str, dict | None] | None = None, *, sample_note: str = "",
                       band_width: int = THEME_BAND_WIDTH) -> list[Path]:
-    """Write ``themes.json`` and ``theme-<id>.json`` for every theme (an empty theme has no file)."""
+    """Write ``themes.json``, ``theme-<id>.json`` and ``opening-<id>.json`` (an empty one has no file)."""
     out.mkdir(parents=True, exist_ok=True)
-    for stale in out.glob("theme-*.json"):
+    for stale in [*out.glob("theme-*.json"), *out.glob("opening-*.json")]:
         stale.unlink()
     paths = []
     for theme, puzzles in themed.items():
@@ -346,8 +393,15 @@ def write_theme_files(themed: dict[str, list[dict]], out: Path, *, sample_note: 
         path = out / f"theme-{theme}.json"
         path.write_text(dump(theme_document(theme, puzzles, band_width=band_width)), encoding="utf-8")
         paths.append(path)
+    for tag, puzzles in (opened or {}).items():
+        if not puzzles:
+            continue
+        path = out / f"opening-{family_id(tag)}.json"
+        path.write_text(dump({"format": 1, "opening": family_id(tag), "bandWidth": band_width,
+                              "puzzles": [public(p) for p in puzzles]}), encoding="utf-8")
+        paths.append(path)
     index = out / "themes.json"
-    index.write_text(dump(index_document(themed, sample_note=sample_note, band_width=band_width)), encoding="utf-8")
+    index.write_text(dump(index_document(themed, opened, thumbs, sample_note=sample_note, band_width=band_width)), encoding="utf-8")
     return [index, *paths]
 
 
@@ -368,23 +422,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--theme-max-rating", type=int, default=THEME_MAX_RATING)
     ap.add_argument("--theme-band-width", type=int, default=THEME_BAND_WIDTH)
     ap.add_argument("--theme-per-band", type=int, default=THEME_PER_BAND, help="puzzles per theme and rating band")
+    ap.add_argument("--openings", type=int, default=OPENINGS, help="opening families that get a file (0 for none)")
+    ap.add_argument("--opening-per-band", type=int, default=OPENING_PER_BAND,
+                    help="puzzles per opening family and rating band")
     ap.add_argument("--theme-budget-bytes", type=int, default=THEME_BUDGET_BYTES,
                     help="fail when the theme files (and themes.json) are larger than this in total")
     ap.add_argument("--sample-note", default="",
                     help="say in themes.json that the input is made-up sample data, with this sentence")
     args = ap.parse_args(argv)
-    if min(args.band_width, args.per_band, args.theme_band_width, args.theme_per_band) < 1:
+    if min(args.band_width, args.per_band, args.theme_band_width, args.theme_per_band, args.opening_per_band) < 1:
         ap.error("the band widths and the per-band counts must be at least 1")
 
     handle = sys.stdin if args.input == "-" else open(args.input, newline="", encoding="utf-8")
     with handle:
-        chosen, themed, stats = select_all(
+        chosen, themed, opened, stats = select_all(
             csv.DictReader(handle), themes=() if args.no_themes else THEMES,
             min_rating=args.min_rating, max_rating=args.max_rating,
             band_width=args.band_width, per_band=args.per_band,
             min_popularity=args.min_popularity, min_plays=args.min_plays,
             theme_min_rating=args.theme_min_rating, theme_max_rating=args.theme_max_rating,
-            theme_band_width=args.theme_band_width, theme_per_band=args.theme_per_band)
+            theme_band_width=args.theme_band_width, theme_per_band=args.theme_per_band,
+            openings=args.openings, opening_per_band=args.opening_per_band)
+    thumbs = {theme: thumbnail(puzzles) for theme, puzzles in themed.items()}
+    hold_out(themed, thumbs, chosen, opened)
     paths = write_files(chosen, args.out, band_width=args.band_width)
     print(f"read {stats['rows']} rows; left out: {stats['malformed']} malformed, "
           f"{stats['no_theme']} without a mapped theme, {stats['rating']} outside the rating range, "
@@ -398,12 +458,14 @@ def main(argv: list[str] | None = None) -> int:
         print("over budget: lower --per-band", file=sys.stderr)
         status = 1
     if not args.no_themes:
-        theme_paths = write_theme_files(themed, args.out, sample_note=args.sample_note,
+        theme_paths = write_theme_files(themed, args.out, opened, thumbs, sample_note=args.sample_note,
                                         band_width=args.theme_band_width)
         for theme, puzzles in themed.items():
             print(f"theme {theme}: {len(puzzles)} puzzles")
         theme_total = sum(p.stat().st_size for p in theme_paths)
-        print(f"themes: {sum(map(len, themed.values()))} puzzles in {len(theme_paths) - 1} files, "
+        print(f"openings: {', '.join(f'{family_id(tag)} {len(puzzles)}' for tag, puzzles in opened.items())}")
+        every = {p["id"] for group in (chosen, themed, opened) for puzzles in group.values() for p in puzzles}
+        print(f"{len(every)} different puzzles in all files; {len(theme_paths) - 1} theme and opening files, "
               f"total {theme_total} bytes (budget {args.theme_budget_bytes})")
         if theme_total > args.theme_budget_bytes:
             print("over budget: lower --theme-per-band", file=sys.stderr)

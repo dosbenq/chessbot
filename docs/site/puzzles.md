@@ -1,5 +1,25 @@
 # Puzzles matched to your gaps
 
+## For you
+
+The page opens on a set of 10 database puzzles chosen for the player (`foryou.js`, `log.js`; no engine, no network
+beyond the puzzle files). Two kinds of evidence decide the themes:
+
+* **Games.** Every flagged move in the stored results is typed by `report/mistakes.js`, the same typing as the report's
+  "Your mistakes by type" (not the headline gaps of `gaps/classify.js`, which count differently). Each type points at
+  the themes that train it (`themesFor`) and carries the points it cost. A move of type "other" counts at half its
+  cost, and only for what the board still shows: an ending (its endgame theme) or a quiet better move (`quietMove`).
+  Any other "other" move is left out rather than guessed at. The sample report is never used.
+* **Puzzles.** Each finished database puzzle, from any tab, is logged in `gf-puzzle-log` (the newest 800). Each theme
+  has a level that moves like a rating. From 3 puzzles on, a theme under the player's overall level is added; one
+  solved above their rating loses up to two thirds of the weight its games gave it.
+
+At most 5 themes make a set, in proportion to weight, no theme more than 4 of 10 unless there are too few themes. Puzzles start
+100 under the player's level in the theme. Puzzles already in the log come back only when a theme has nothing new. The idea is named
+only after the puzzle, with the reason it was picked. Opening mistakes use the puzzles of the player's own opening
+family when there is a file for it. With no evidence at all the set is a warm-up over ten common ideas. These numbers
+are first choices, not tuned on real players.
+
 Issue #214 (story CB-21). Finding a gap is not enough; the site turns each one into
 practice. `site/puzzles.html` has two kinds of puzzle for every gap type:
 
@@ -23,6 +43,7 @@ python -m http.server -d site 8000        # ES modules need http, not file://
 
 | Parameter | Meaning |
 |---|---|
+| `tab` | `you` (the default when nothing else is asked for), `gaps` or `themes` |
 | `gap` | `hung_piece`, `missed_tactic`, `king_safety`, `threw_away_win`, `opening_trouble`, `time_trouble` (default `hung_piece`) |
 | `source` | `own` (your flagged moves) or `lichess`; default `own` when the gap has any |
 | `band` | override the rating the band starts at (normally taken from your stored results, else 1450) |
@@ -66,10 +87,9 @@ zstdcat lichess_db_puzzle.csv.zst | uv run python scripts/build_puzzles.py - --o
 
 It writes `puzzles-<gap>.json` for the six gaps into the folder and prints how many rows it left
 out and why. Options: `--min-rating` (600), `--max-rating` (2800), `--band-width` (200),
-`--per-band` (20), `--budget-bytes` (2000000; the script fails when the files are larger), `--min-popularity` (80), `--min-plays` (100). The page then uses the files by default. The same input always gives the same files.
+`--per-band` (60), `--budget-bytes` (2000000; the script fails when the files are larger), `--min-popularity` (80), `--min-plays` (100). The page then uses the files by default. The same input always gives the same files.
 
-`site/data/` is git-ignored (see #256), so commit the built files with `git add -f`,
-as the sample is tracked, or the site keeps serving only the small 800 to 1500 sample:
+`site/data/` is git-ignored (see #256), so commit rebuilt files with `git add -f`:
 
 ```sh
 git add -f site/data/puzzles/*.json

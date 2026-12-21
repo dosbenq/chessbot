@@ -24,6 +24,7 @@ export const DEFAULT_BAND = 1450;
 const SAMPLE_URL = new URL('../../data/puzzles-sample.json', import.meta.url);
 const THEME_INDEX_URL = new URL('../../data/puzzles/themes.json', import.meta.url);
 const THEME_URL = (id) => new URL(`../../data/puzzles/theme-${id}.json`, import.meta.url);
+const OPENING_URL = (id) => new URL(`../../data/puzzles/opening-${id}.json`, import.meta.url);
 const REAL_URL = (gap) => new URL(`../../data/puzzles/puzzles-${gap}.json`, import.meta.url);
 
 /** Query parameters, checked: anything unknown falls back to a default. */
@@ -35,9 +36,11 @@ export function readParams(search) {
   const n = Number.parseInt(q.get('n'), 10);
   // ``theme`` is also the light/dark choice of every page; a Lichess theme id is never one of those two words.
   const theme = isTheme(q.get('theme')) ? q.get('theme') : null;
+  // With nothing asked for, the page opens on the puzzles picked for the player.
+  const gaps = q.get('tab') === 'gaps' || q.has('gap') || q.has('source');
   return {
     theme,
-    tab: theme || q.get('tab') === 'themes' ? 'themes' : 'gaps',
+    tab: theme || q.get('tab') === 'themes' ? 'themes' : gaps ? 'gaps' : 'you',
     gap,
     source,
     band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : null, // null: from the player's results
@@ -73,12 +76,18 @@ export class PuzzleData {
    * The puzzles of one theme, read only when the theme is opened ({puzzles, bandWidth}). The theme files are
    * the committed ones; ``data=sample`` does not change them.
    */
-  theme(id) {
-    if (!this.themeCache) this.themeCache = new Map();
-    if (!this.themeCache.has(id)) {
-      this.themeCache.set(id, getJson(THEME_URL(id)).catch((err) => { this.themeCache.delete(id); throw err; }));
+  theme(id) { return this.file(THEME_URL(id)); }
+
+  /** The puzzles that came up in one opening family (an id of the index's ``openings``), in the same shape. */
+  opening(id) { return this.file(OPENING_URL(id)); }
+
+  /** A file, read once; one that failed is tried again the next time. */
+  file(url) {
+    if (!this.files) this.files = new Map();
+    if (!this.files.has(url.href)) {
+      this.files.set(url.href, getJson(url).catch((err) => { this.files.delete(url.href); throw err; }));
     }
-    return this.themeCache.get(id);
+    return this.files.get(url.href);
   }
 
   /** Positions from the player's own games for ``gap`` (maybe none). */
