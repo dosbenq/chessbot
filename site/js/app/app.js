@@ -19,6 +19,7 @@ import { createLiveView } from '../live/live.js';
 import { LiveFeeder } from './live-feeder.js';
 import { FETCH_SHARE, trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
 import { Picture } from './picture.js';
+import { rankByImpact } from '../report/data.js';
 import { devState, mountDevBar } from './dev.js';
 
 const $ = (s) => document.querySelector(s);
@@ -686,19 +687,55 @@ function costliestMoment(results) {
   };
 }
 
+/** A gap seen in fewer games than this is not called a habit. */
+const HABIT_GAMES = 3;
+
+/**
+ * The gaps of a finished run, in the report page's order: the same ranking (rankByImpact), the
+ * same "seen at least once" filter. The mock keeps no report, so its tally is used as it comes.
+ */
+function gapRows(summary) {
+  const report = summary.results?.report;
+  const rows = report
+    ? rankByImpact(report)
+    : summary.findings.filter((f) => f.type !== 'other').map((f) => ({ ...f, measured: summary.games }));
+  return rows.filter((r) => r.games > 0);
+}
+
+const gapLabel = (row) => GAP_TYPES[row.type]?.label || row.label || row.type;
+
+/** The line over the list. ``top`` is what is listed, ``seen`` every gap that showed up at all. */
+function doneLead(summary, top, seen) {
+  const across = plural(summary.games, 'game');
+  if (!top.length) return `Nothing stood out across ${across}.`;
+  const habit = (r) => r.games >= HABIT_GAMES;
+  if (!seen.some(habit)) {
+    return `Nothing repeated enough to call a habit: no gap showed up in ${HABIT_GAMES} or more of your ${across}.`;
+  }
+  const these = `Across your last ${across}, ${top.length === 1 ? 'this cost' : 'these cost'} you the most.`;
+  if (habit(top[0])) return `${these} Start with the first.`;
+  const first = top.find(habit);
+  // A habit can rank below the three listed; name it, so "nothing repeats" is never implied.
+  if (!first) return `${these} None of them repeated much; ${gapLabel(seen.find(habit)).toLowerCase()} did, see your report.`;
+  return `${these} Start with ${gapLabel(first).toLowerCase()}, which keeps coming back.`;
+}
+
 function showDone(run, summary) {
-  const top = summary.findings.filter((f) => f.type !== 'other').slice(0, 3); // "other" is not a habit to work on
-  const results = top.map((f, i) => {
+  const seen = gapRows(summary);
+  const top = seen.slice(0, 3);
+  const results = top.map((r, i) => {
     const li = el('li', 'result');
+    const blurb = GAP_TYPES[r.type]?.blurb || '';
     li.append(
       el('span', 'result-rank', String(i + 1)),
-      el('span', 'result-name', f.label),
-      el('span', 'result-count', `${f.games} of ${summary.games} games`),
-      el('span', 'result-blurb', GAP_TYPES[f.type]?.blurb || ''),
+      el('span', 'result-name', gapLabel(r)),
+      el('span', 'result-count', `${r.games} of ${r.measured} ${r.type === 'threw_away_win' ? 'winning games' : 'games'}`),
+      el('span', 'result-blurb', r.games < HABIT_GAMES ? `Not a habit yet. ${blurb}` : blurb),
     );
     return li;
   });
   const none = top.length === 0;
+  const habit = top.find((r) => r.games >= HABIT_GAMES);
   if (summary.username) run.username = summary.username;
   const kept = summary.saved ? summary.saved.ok : true; // the mock keeps nothing and says nothing about it
   outcome(run, {
@@ -706,9 +743,7 @@ function showDone(run, summary) {
     tone: 'success',
     icon: 'done',
     title: 'Your report is ready',
-    lead: none
-      ? `Nothing stood out across ${plural(summary.games, 'game')}. That is rare; well played.`
-      : `Across your last ${plural(summary.games, 'game')}, these cost you the most. Start with the first.`,
+    lead: doneLead(summary, top, seen),
     results: none ? null : results,
     meta: `${plural(summary.games, 'game')} · ${fmt.format(summary.moves)} of your moves checked · ${formatDuration(summary.elapsedMs)}${kept ? '' : ' · too large to keep in this browser'}`,
     moment: costliestMoment(summary.results),
@@ -717,11 +752,14 @@ function showDone(run, summary) {
       link('Start fixing them', 'plan.html'),
       link('Review a game', 'review.html'),
       el('p', 't-caption', kept
-        ? 'Kept in this browser only. The report compares you with the next rating band; the plan is built from your own positions.'
+        ? 'Kept in this browser only. The plan is built from your own positions.'
         : 'We could not keep the results in this browser (storage is full or blocked), so the report will show its sample until you run this again.'),
     ],
   });
-  announce(none ? 'Your report is ready. No clear gaps found.' : `Your report is ready. Your biggest gap is ${top[0].label.toLowerCase()}.`);
+  let said = 'No clear gaps found.';
+  if (habit) said = `${habit === top[0] ? 'Your biggest gap' : 'A gap that keeps coming back'} is ${gapLabel(habit).toLowerCase()}.`;
+  else if (!none) said = 'Nothing has repeated enough to call a habit.';
+  announce(`Your report is ready. ${said}`);
 }
 
 function showEmpty(run, err) {
