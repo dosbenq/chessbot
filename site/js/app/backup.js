@@ -1,0 +1,167 @@
+// Back up and restore what the site keeps in this browser (#362, story GF-8).
+//
+// A backup is one JSON file:
+//   { "app": "gapfinder", "kind": "backup", "version": 1, "savedAt": ISO, "keys": { name: text } }
+// ``keys`` holds every localStorage entry whose name starts with one of OWNED_PREFIXES, as the
+// exact text stored, so a key added later under one of these prefixes is backed up with no change
+// here. A new prefix must be added to the list. sessionStorage only holds results worked out from
+// the stored analysis (derived.js), so it is not backed up, and is emptied after a restore.
+//
+// The file is untrusted: parseBackup checks all of it before anything is touched, and restore is
+// all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
+
+import { DERIVED_PREFIX } from './derived.js';
+
+export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', 'sg-'];
+export const VERSION = 1;
+/** results.js's RESULTS_KEY, repeated so that opening Settings does not load the report's code (a test holds them equal). */
+export const RESULTS_KEY = 'gapfinder.results.v1';
+/** A browser keeps about 5 million characters per site, so no real backup comes near this. */
+export const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_KEYS = 5000;
+const MAX_NAME = 300;
+
+export const isOwned = (name) => typeof name === 'string' && OWNED_PREFIXES.some((p) => name.startsWith(p));
+
+/** Every entry of ``storage`` that is the site's, as a Map. Throws when storage cannot be read. */
+export function readAll(storage) {
+  const names = [];
+  for (let i = 0; i < storage.length; i += 1) names.push(storage.key(i));
+  return new Map(names.filter(isOwned).sort().map((k) => [k, storage.getItem(k)]));
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const parse = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
+
+/** The stored analysis in the shape loadResults accepts, or null. */
+function analysisOf(text) {
+  const r = parse(text);
+  return r && r.version === 1 && isObject(r.report) && isObject(r.report.player) && Array.isArray(r.games) ? r : null;
+}
+
+// The plan's route is the one stored value whose text becomes link targets, so only the site's
+// own pages may be in it (never "javascript:" or another site).
+const PAGE_LINK = /^(\.\/|[\w-]+\.html)([?#]|$)/;
+function routeIsSafe(text) {
+  const r = parse(text);
+  if (!isObject(r) || !Array.isArray(r.items)) return true; // the plan ignores it
+  return r.items.every((x) => !isObject(x) || typeof x.href !== 'string' || PAGE_LINK.test(x.href));
+}
+
+const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** {name, text, count} for the file to download; count 0 means there is nothing to back up. */
+export function makeBackup(storage, now = new Date()) {
+  const all = readAll(storage);
+  // A damaged analysis is nothing to the site, and would get the whole file refused.
+  if (all.has(RESULTS_KEY) && !analysisOf(all.get(RESULTS_KEY))) all.delete(RESULTS_KEY);
+  const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: now.toISOString(), keys: Object.fromEntries(all) };
+  return { name: `gapfinder-backup-${day(now)}.json`, text: JSON.stringify(file), count: all.size };
+}
+
+const NOT_OURS = 'That file is not a Gapfinder backup.';
+const DAMAGED = 'That backup is damaged, so it was not used.';
+export const TOO_LARGE = 'That file is too large to be a Gapfinder backup.';
+
+/** Check a whole file: {ok: true, savedAt, keys: Map} or {ok: false, error: one line}. Writes nothing. */
+export function parseBackup(text) {
+  const no = (error) => ({ ok: false, error });
+  if (typeof text !== 'string') return no(NOT_OURS);
+  if (text.length > MAX_BYTES) return no(TOO_LARGE);
+  const file = parse(text.replace(/^\uFEFF/, ''));
+  if (file === undefined) return no(/"app"\s*:\s*"gapfinder"/.test(text.slice(0, 200)) ? DAMAGED : NOT_OURS);
+  if (!isObject(file) || file.app !== 'gapfinder' || file.kind !== 'backup') return no(NOT_OURS);
+  if (Number.isInteger(file.version) && file.version > VERSION) return no('That backup is from a newer Gapfinder. Reload this page and try again.');
+  if (file.version !== VERSION || !isObject(file.keys)) return no(DAMAGED);
+  const entries = Object.entries(file.keys);
+  if (!entries.length || entries.length > MAX_KEYS) return no(DAMAGED);
+  if (!entries.every(([k, v]) => isOwned(k) && k.length <= MAX_NAME && typeof v === 'string')) return no(DAMAGED);
+  const keys = new Map(entries);
+  if (keys.has(RESULTS_KEY) && !analysisOf(keys.get(RESULTS_KEY))) return no(DAMAGED);
+  if (keys.has('gf-plan-route') && !routeIsSafe(keys.get('gf-plan-route'))) return no(DAMAGED);
+  const savedAt = typeof file.savedAt === 'string' && Number.isFinite(Date.parse(file.savedAt)) ? file.savedAt : null;
+  return { ok: true, savedAt, keys };
+}
+
+const size = (v) => (Array.isArray(v) ? v.length : isObject(v) ? Object.keys(v).length : 0);
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+const SETTING = /^(gf-(pieces|board|theme|motion|depth|site|last|play-level|coach-comments|coach-folded)$|analysis\.coach\.hidden$|(bd|lv|sg)-)/;
+
+/**
+ * What a set of entries holds, as plain lines (to be shown as text, never as HTML).
+ * The counts are read leniently: an entry that cannot be read counts as "other".
+ */
+export function describe(keys) {
+  const lines = [];
+  let used = 0;
+  let ticks = 0;
+  let lessons = 0;
+  let endgames = 0;
+  let puzzles = 0;
+  let puzzleKeys = 0;
+  let openings = 0;
+  let prep = 0;
+  let reviews = 0;
+  let settings = 0;
+  for (const [k, v] of keys) {
+    const data = parse(v);
+    if (k === 'gf-plan-route') continue; // the plan page's own list, rebuilt from the report
+    used += 1;
+    if (k === RESULTS_KEY && analysisOf(v)) {
+      const who = typeof data.report.player.username === 'string' ? data.report.player.username.slice(0, 40) : '';
+      lines.push(`Your report: ${many(data.games.length, 'game')}${who ? ` for ${who}` : ''}`);
+    } else if (k.startsWith('gf-path-')) ticks += size(data?.done);
+    else if (k === 'gapfinder.lessons.v1') lessons += size(data?.done);
+    else if (k === 'gapfinder.endgames.v1') endgames += size(data?.solved);
+    else if (k.startsWith('gf-theme-done-')) { puzzles += size(data); puzzleKeys += 1; } else if (k.startsWith('gf-puzzle-') || k.startsWith('gf-theme-')) puzzleKeys += 1;
+    else if (k === 'gapfinder.openings.repair.v1') openings += size(data?.items);
+    else if (k === 'analysis.prep.v1') prep += size(data?.lines);
+    else if (k.startsWith('gapfinder.review.') && !k.startsWith('gapfinder.review.lines.')) reviews += 1;
+    else if (SETTING.test(k)) settings += 1;
+    else used -= 1;
+  }
+  if (ticks) lines.push(`${many(ticks, 'plan step')} ticked off`);
+  if (puzzles) lines.push(`Puzzle progress: ${many(puzzles, 'theme puzzle')} done`);
+  else if (puzzleKeys) lines.push('Puzzle progress');
+  if (lessons) lines.push(`${many(lessons, 'lesson')} done`);
+  if (endgames) lines.push(`${many(endgames, 'endgame')} solved`);
+  if (openings) lines.push(`${many(openings, 'opening position')} in practice`);
+  if (prep) lines.push(many(prep, 'saved opening line'));
+  if (reviews) lines.push(many(reviews, 'game review'));
+  if (settings) lines.push('Your settings');
+  const other = keys.size - used - (keys.has('gf-plan-route') ? 1 : 0);
+  if (other) lines.push(many(other, lines.length ? 'other saved item' : 'saved item'));
+  return lines;
+}
+
+/**
+ * Replace everything the site has in ``storage`` with ``keys`` (from parseBackup).
+ * All or nothing: if any write fails the old entries are put back.
+ * Returns {ok: true}, or {ok: false, intact} where intact says the old data is as it was; when it
+ * is false (the browser would not take the old data back either) ``old`` holds it as a backup file.
+ */
+export function restore(keys, storage, session = null) {
+  let old;
+  try { old = readAll(storage); } catch { return { ok: false, intact: true }; }
+  const clear = () => { for (const k of readAll(storage).keys()) storage.removeItem(k); };
+  try {
+    clear();
+    for (const [k, v] of keys) storage.setItem(k, v);
+  } catch {
+    try {
+      clear();
+      for (const [k, v] of old) storage.setItem(k, v);
+    } catch {
+      const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: new Date().toISOString(), keys: Object.fromEntries(old) };
+      return { ok: false, intact: false, old: JSON.stringify(file) };
+    }
+    return { ok: false, intact: true };
+  }
+  try {
+    const stale = [];
+    for (let i = 0; i < session.length; i += 1) if (session.key(i)?.startsWith(DERIVED_PREFIX)) stale.push(session.key(i));
+    for (const k of stale) session.removeItem(k);
+  } catch { /* no session storage: nothing was kept there */ }
+  return { ok: true };
+}

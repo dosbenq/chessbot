@@ -1,4 +1,5 @@
-// The settings panel (#231, story CB-24): piece style, board colours, theme and motion.
+// The settings panel (#231, story CB-24): piece style, board colours, theme and motion, and the
+// backup and restore of the player's data (#362, data.js).
 // One small dialog, opened from the header's Settings button (js/nav/nav.js).
 //
 //   import { openSettings, applySavedSettings } from '../settings/settings.js';
@@ -10,6 +11,8 @@
 //
 // The panel is a native modal <dialog>: the browser traps focus inside it, closes it on
 // Escape and puts focus back on the button that opened it.
+
+import { dataSection } from './data.js';
 
 export const PIECE_SETS = [
   { id: 'cburnett', name: 'Cburnett', licence: 'GPL 2+', credit: 'Colin M.L. Burnett' },
@@ -169,6 +172,8 @@ function build() {
     group('Board colours', null, 'board', BOARDS, 'board'),
     pair,
   );
+  const data = dataSection();
+  body.append(data.node);
 
   const foot = el('p', 'st-foot', 'Saved in this browser only. Piece sets come from the Lichess open piece library; the licence and credit are in each set\u2019s folder.');
 
@@ -180,7 +185,7 @@ function build() {
     const r = d.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
   });
-  d.addEventListener('close', () => document.documentElement.classList.remove('st-open'));
+  d.addEventListener('close', () => { document.documentElement.classList.remove('st-open'); data.closed(); });
   document.body.append(d);
   return d;
 }
