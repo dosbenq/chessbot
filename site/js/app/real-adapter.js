@@ -9,19 +9,27 @@
 //   {type: 'game', game}      one game finished: {index, total, white, black, color,
 //                             result, records (MoveRecord.public()), flagged}. The live
 //                             view plays these records out.
+//   'analyse' events also carry recheck: {done, total} while a game's flagged moves are
+//                             looked at again (its `game.ply` is then the move in question).
+//
+// Each game is analysed in two steps by the same worker: a quick first pass over every move
+// (NODES_PER_POSITION), then a second look at depth RECHECK_DEPTH at the moves it flagged (recheck.js,
+// #356). A game is announced ('game', 'finding') only after its second look, so a mistake that does
+// not hold up is never shown, counted or stored: nothing has to be taken back.
 //
 // run() options beyond the contract: pgnText (site 'pgn'). The constructor takes
 // injectable parts, for tests: fetch, sleep, engine, storage, timer, nodes.
 //
-// The analysis uses analyseGames from site/js/gaps/ over StockfishEngine (site/js/engine/). The only
-// limit on a search is a node count (NODES_PER_POSITION); the clock is read in
+// The analysis uses analyseGames from site/js/gaps/ over StockfishEngine (site/js/engine/). A search is
+// limited by a node count (NODES_PER_POSITION) or a depth (RECHECK_DEPTH); the clock is read in
 // calibrate() alone, to tell the visitor how long a run will take, never by the search.
 
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { analyseGames, parsePgn } from '../gaps/index.js';
 import { playerColor } from '../gaps/analyse.js';
 import { AdapterError, GAP_TYPES } from './adapter.js';
-import { NODES_PER_POSITION } from './depth.js';
+import { NODES_PER_POSITION, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, SEARCHES_PER_GAME } from './depth.js';
+import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
 import { buildResults, saveResults, tally } from './results.js';
@@ -66,6 +74,13 @@ function summarise(pgn, index) {
 /** A position without its move counters and en passant square: what the engine's answer depends on. */
 const keyOf = (fen) => fen.split(' ').slice(0, 3).join(' ');
 
+/** The position after the move of a record. */
+function positionAfter(m) {
+  const c = new Chess(m.fen);
+  c.move({ from: m.move.slice(0, 2), to: m.move.slice(2, 4), promotion: m.move[4] });
+  return c;
+}
+
 /**
  * The records of a game for the live view: each carries the engine's score for the
  * position after the move (``cp`` or ``mate``, from White's side, which the view
@@ -77,8 +92,7 @@ function forLiveView(g, scores) {
   return g.moves.map((m) => {
     const out = { ...m };
     try {
-      const c = new Chess(m.fen);
-      c.move({ from: m.move.slice(0, 2), to: m.move.slice(2, 4), promotion: m.move[4] });
+      const c = positionAfter(m);
       const r = scores.get(keyOf(c.fen()));
       if (r) {
         const sign = c.turn() === 'w' ? 1 : -1; // the engine scores for the side to move
@@ -96,8 +110,8 @@ const CALIBRATION_FENS = [
   'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 9',
   '8/5pk1/6p1/3R4/5P2/6P1/5K2/3r4 w - - 0 45',
 ];
-/** Engine searches in a typical game: one per move of the player, plus the lines spelled out for mistakes. */
-const SEARCHES_PER_GAME = 55;
+/** The first pass's part of a game's bar; the rest is the second look, in proportion to what each costs. */
+const FIRST_SHARE = FIRST_PASS_SEARCHES / (FIRST_PASS_SEARCHES + RECHECK_SEARCHES);
 
 export class RealAdapter {
   // workers: how many engines search at once. Left out, it is poolSize() for the built engine and 1 for an
@@ -235,7 +249,9 @@ export class RealAdapter {
       progress();
     };
 
-    const stop = new AbortController(); // ends the other workers when one fails
+    const stop = new AbortController(); // ends every search under way, when one worker fails or the visitor cancels
+    const cancel = () => stop.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
     let failure = null;
     const stopped = () => signal?.aborted || stop.signal.aborted;
     let next = 0;
@@ -248,27 +264,44 @@ export class RealAdapter {
       const expected = Math.max(1, Math.ceil(info.moves.length / 2)) + 1;
       let searches = 0;
       const scores = new Map();
+      const show = (frac, ply, extra) => {
+        inflight.set(i, frac);
+        progress({ game: { index: i, white: info.white, black: info.black, ply, plies: info.moves.length, moves: info.moves }, ...extra });
+      };
+      const ask = async (args) => {
+        if (stopped()) throw aborted();
+        try {
+          return await worker.analyse({ ...args, signal: args?.signal ?? stop.signal }); // Cancel ends the search at once
+        } catch (err) {
+          if (stopped()) throw aborted();
+          throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
+        }
+      };
       const watched = {
         engine: worker.engine, // its name, for the report
         analyse: async (args) => {
           if (stopped()) throw aborted();
           searches += 1;
           const frac = Math.min(0.97, searches / expected);
-          inflight.set(i, frac);
-          progress({ game: { index: i, white: info.white, black: info.black, ply: Math.round(frac * info.moves.length), plies: info.moves.length, moves: info.moves } });
-          try {
-            const r = await worker.analyse({ ...args, signal: args?.signal ?? stop.signal }); // Cancel ends the search at once
-            scores.set(keyOf(args.fen), r);
-            return r;
-          } catch (err) {
-            if (stopped()) throw aborted();
-            throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
-          }
+          show(frac * FIRST_SHARE, Math.round(frac * info.moves.length));
+          const r = await ask(args);
+          scores.set(keyOf(args.fen), r);
+          return r;
         },
       };
       let one;
       try {
         one = await analyseGames({ games: [pgns[i]], username: name, engine: watched, nodes: this.nodes, signal: stop.signal });
+        // the second look, before anyone sees the game: flagged moves again at depth 18, those that do not hold up dropped
+        const second = await recheckGame(one, {
+          analyse: ask, signal: stop.signal,
+          onStep: ({ done, total: of, ply }) => show(FIRST_SHARE + (0.99 - FIRST_SHARE) * (done / of), ply + 1, { recheck: { done: Math.floor(done), total: of } }),
+        });
+        one = second.one;
+        for (const m of one.games[0]?.moves ?? []) { // the live view's number after such a move: the deeper one
+          const e = second.evals.get(m.ply); // from the mover's side; the map holds the other side's
+          if (e) scores.set(keyOf(positionAfter(m).fen()), { score: e.mate === null ? -e.score : null, mate: e.mate === null ? null : -e.mate });
+        }
       } catch (err) {
         if (stopped() || err?.name === 'AbortError' || err?.code === 'aborted') throw aborted();
         if (err?.fromEngine) throw err;
@@ -297,7 +330,11 @@ export class RealAdapter {
         flush();
       }
     };
-    await Promise.all(pool.map(lane));
+    try {
+      await Promise.all(pool.map(lane));
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
     if (signal?.aborted) throw aborted();
     if (failure) throw failure.code === 'aborted' ? aborted() : failure;
 

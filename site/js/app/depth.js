@@ -3,6 +3,8 @@
 // calibrate() (a small search, timed); this file turns its answer into words and
 // keeps the radio cards in step. The pure parts are checked in test/units.test.mjs.
 
+import { GRADE_DEPTH } from '../engine/grade.js';
+
 /**
  * Engine (Stockfish, #285) nodes searched per position. The same for every preset on purpose: the
  * estimates on the cards come from one timing, and a preset differs in how many
@@ -12,11 +14,26 @@
 export const NODES_PER_POSITION = 12000;
 
 /**
- * The first pass over many games is a quick look, node-limited on purpose so dozens of games stay cheap. Its
- * findings are marked quick and are never shown as a move's grade: the game review grades a game again, at depth 18
- * and more (engine/grade.js, #347), when it is opened. A page that shows a first-pass number can say so with `label`.
+ * The first pass over many games is a quick look, node-limited on purpose so dozens of games stay cheap. The moves
+ * it flags are looked at again at RECHECK_DEPTH before they count (recheck.js, #356), so every mistake in the report
+ * has held up at that depth; the scores of the other moves are still the quick look's, and are never shown as a
+ * move's grade: the game review grades a game again, at depth 18 and more (engine/grade.js, #347), when it is opened.
+ * A page that shows a first-pass number can say so with `label`.
  */
 export const FIRST_PASS = Object.freeze({ nodes: NODES_PER_POSITION, quick: true, label: 'quick look' });
+
+/** The depth at which a flagged move is looked at again: where every grade of the site starts. A depth, never time. */
+export const RECHECK_DEPTH = GRADE_DEPTH;
+
+/** Searches of the first pass in a typical game: one per move of the player, plus the positions after them. */
+export const FIRST_PASS_SEARCHES = 55;
+/**
+ * What the second look costs in a typical game, counted in first-pass searches: about three flagged moves a game
+ * (73 in 24 games), each about 100 times a first-pass search (1.5 million nodes on average, measured on those 73).
+ */
+export const RECHECK_SEARCHES = 300;
+/** The work of a typical game, in first-pass searches: what the estimates on the cards are made from. */
+export const SEARCHES_PER_GAME = FIRST_PASS_SEARCHES + RECHECK_SEARCHES;
 
 /** Presets. ``limit`` is how many games are read at most; the card shows the range. */
 export const PRESETS = {

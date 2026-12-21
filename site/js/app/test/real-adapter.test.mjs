@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { RealAdapter, poolSize } from '../real-adapter.js';
+import { SEARCHES_PER_GAME, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, RECHECK_DEPTH } from '../depth.js';
 import { importChessCom, importLichess, importPgnText, splitPgn, mostCommonPlayer } from '../importers.js';
 import { RESULTS_KEY, saveResults, loadResults, dateRange } from '../results.js';
 import { SAMPLE } from '../../report/sample.js';
@@ -242,7 +243,8 @@ test('calibrate times a small search and scales it to a game', async () => {
   const engine = { async analyse() { t += 40; return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1 }; } };
   const adapter = new RealAdapter({ engine, timer: () => t, storage: null });
   const { msPerGame } = await adapter.calibrate({});
-  assert.equal(msPerGame, 40 * 55 + 0 * 0);
+  assert.equal(msPerGame, 40 * SEARCHES_PER_GAME);
+  assert.equal(SEARCHES_PER_GAME, FIRST_PASS_SEARCHES + RECHECK_SEARCHES, 'the second look is part of the estimate');
   await assert.rejects(new RealAdapter({ engine: { async analyse() { throw new Error('x'); } } }).calibrate({}), { code: 'unavailable' });
 });
 
@@ -404,4 +406,84 @@ test('calibrate accounts for the pool: the same timing, shared by the workers', 
   const one = await new RealAdapter({ engine, timer: () => t, storage: null }).calibrate({});
   const four = await new RealAdapter({ engine, timer: () => t, storage: null, workers: 4 }).calibrate({});
   assert.equal(four.msPerGame, one.msPerGame / 4);
+});
+
+// ---- the second look at flagged moves (#356)
+
+/** The scripted engine as Stockfish answers: `lines`, `searchmoves`, `until`, and an `AbortSignal` that ends a search. */
+function gradingEngine(log, { hang = null, loss = 400 } = {}) {
+  const inner = scriptedEngine();
+  return {
+    async analyse(req) {
+      log.push(req);
+      if (req.depth === undefined) return inner.analyse(req);
+      if (hang) return hang(req);
+      const line = (move, score, k) => ({ multipv: k, score, mate: null, depth: req.depth, nodes: 1, pv: [move] });
+      const first = (await inner.analyse(req)).bestmove;
+      const lines = req.searchmoves ? [line(req.searchmoves[0], 0, 1), line(req.searchmoves[1], -loss, 2)] : [line(first, 0, 1)];
+      for (const depth of [1, 9, req.depth]) req.until?.({ depth, lines, tops: [] });
+      return { bestmove: first, score: 0, mate: null, depth: req.depth, nodes: 1, pv: lines[0].pv, lines };
+    },
+  };
+}
+const runGraded = async (options, { limit = 2, signal, onEvent = () => {} } = {}) => {
+  const log = [];
+  const events = [];
+  const storage = memoryStorage();
+  const adapter = new RealAdapter({ engine: gradingEngine(log, options), storage });
+  const summary = await adapter.run({ site: 'pgn', username: ME, limit, pgnText: PGN, signal }, (e) => { events.push(e); onEvent(e, log); });
+  return { log, events, storage, summary };
+};
+
+test('the second look: only flagged moves, at depth 18, never a time limit; it shows in the progress', async () => {
+  const { log, events, summary } = await runGraded();
+  const deep = log.filter((r) => r.depth !== undefined);
+  const roots = deep.filter((r) => !r.searchmoves);
+  assert.ok(roots.length > 0 && log.length > deep.length);
+  assert.ok(deep.every((r) => r.depth === RECHECK_DEPTH && r.nodes === undefined && !('movetime' in r)));
+  assert.ok(log.filter((r) => r.depth === undefined).every((r) => r.nodes > 0 && !('movetime' in r)));
+  const flagged = summary.results.games.flatMap((g) => g.records.filter((m) => m.severity).map((m) => m.fen));
+  assert.ok(flagged.length > 0);
+  const asked = new Set(roots.map((r) => r.fen));
+  assert.ok(flagged.every((fen) => asked.has(fen)), 'every stored mistake was looked at again');
+  const steps = events.filter((e) => e.recheck);
+  assert.ok(steps.length >= roots.length * 4, 'progress moves inside a search too');
+  assert.ok(steps.every((e) => e.type === 'analyse' && e.recheck.done <= e.recheck.total && e.game.moves.length));
+  const done = events.filter((e) => e.type === 'analyse').map((e) => e.done);
+  assert.deepEqual(done, [...done].sort((a, b) => a - b), 'the bar never goes back');
+});
+
+test('a mistake that does not hold up is never shown, counted or stored', async () => {
+  const kept = await runGraded();
+  const none = await runGraded({ loss: 20 });
+  assert.ok(kept.events.some((e) => e.type === 'finding'));
+  assert.equal(none.events.some((e) => e.type === 'finding'), false);
+  const games = none.events.filter((e) => e.type === 'game').map((e) => e.game);
+  assert.equal(games.length, 2);
+  assert.ok(games.every((g) => g.flagged === 0 && g.records.every((m) => !m.severity && !m.gap)));
+  const stored = JSON.parse(none.storage.getItem(RESULTS_KEY));
+  assert.deepEqual(stored.report.positions, []);
+  assert.deepEqual(none.summary.findings, []);
+  // what the live view was shown is what is stored
+  for (const { events, storage } of [kept, none]) {
+    const shown = events.filter((e) => e.type === 'game').map((e) => e.game.records.filter((m) => m.severity).map((m) => m.ply));
+    assert.deepEqual(shown, JSON.parse(storage.getItem(RESULTS_KEY)).games.map((g) => g.records.filter((m) => m.severity).map((m) => m.ply)));
+  }
+  // the live view's number after a mistake is the deeper one: 400 centipawns down for the player
+  const g = kept.events.find((e) => e.type === 'game' && e.game.flagged).game;
+  for (const m of g.records.filter((x) => x.severity)) assert.equal(m.cp, m.color === 'white' ? -400 : 400);
+});
+
+test('cancel during the second look ends the search under way and nothing arrives after', async () => {
+  const ctl = new AbortController();
+  let ended = 0;
+  let after = 0;
+  let asked = 0;
+  const hang = (req) => new Promise((_, reject) => { // a deep search that only ends when it is stopped
+    asked += 1;
+    req.signal.addEventListener('abort', () => { ended += 1; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+    setTimeout(() => ctl.abort(), 5);
+  });
+  await assert.rejects(runGraded({ hang }, { signal: ctl.signal, onEvent: () => { if (ctl.signal.aborted) after += 1; } }), { code: 'aborted' });
+  assert.deepEqual([asked, ended, after], [1, 1, 0]);
 });
