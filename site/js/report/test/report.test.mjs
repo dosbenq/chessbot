@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from '../../app/test/server.mjs';
 import { fixture, KEY } from './fixture.mjs';
+import { twoReports } from './since-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -316,3 +317,54 @@ for (const width of [1024, 1280, 1440]) {
     await ctx.close();
   });
 }
+
+// ---- since the last report (#357)
+
+async function openAfter(second, context = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...context });
+  await ctx.addInitScript((items) => { for (const [k, v] of items) localStorage.setItem(k, v); }, second);
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto(`${server.url}report.html`);
+  await page.waitForSelector('.gap');
+  return { ctx, page, problems };
+}
+
+test('the first report, the sample and a damaged history show no comparison', { skip }, async () => {
+  const first = twoReports({ only: 1 });
+  const damaged = twoReports().map(([k, v]) => [k, k === KEY ? v : v.slice(0, -9)]);
+  for (const items of [first, [], damaged]) {
+    const { ctx, page, problems } = await openAfter(items);
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.since, .since-jump').count(), 0);
+    assert.equal(await page.locator('.gap .pos .cb-board').first().isVisible(), true);
+    assert.deepEqual(problems, []);
+    await ctx.close();
+  }
+});
+
+test('the second report shows the change per gap, with shared games counted once', { skip }, async () => {
+  const { ctx, page, problems } = await openAfter(twoReports());
+  await page.waitForSelector('.since');
+  assert.match(await page.textContent('.since-lead'), /^40 new games, next to the 60 in your last report of 1 December\.$/);
+  assert.match(await page.textContent('.since-note'), /^20 games are in both reports and are counted once, in the last one\./);
+  const rows = await page.$$eval('.since tbody tr', (trs) => trs.map((r) => [r.dataset.type, r.dataset.verdict, ...[...r.querySelectorAll('.since-of')].map((x) => x.textContent)]));
+  assert.deepEqual(rows.find((r) => r[0] === 'hung_piece'), ['hung_piece', 'less', '30 of 60', '4 of 40']);
+  assert.equal(await page.textContent('.since tr[data-type="hung_piece"] .since-verdict'), 'Less often');
+  assert.doesNotMatch(await page.textContent('.since'), /improv|better/i);
+  await page.click('.since-jump');
+  assert.equal(await page.evaluate(() => location.hash), '#since');
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('few new games: one early-signal tag, no verdict per gap; nothing overflows at 390 px', { skip }, async () => {
+  const { ctx, page } = await openAfter(twoReports({ fresh: 8 }), { viewport: { width: 390, height: 844 } });
+  await page.waitForSelector('.since');
+  assert.equal(await page.textContent('.since-tag'), 'Early signal');
+  assert.equal(await page.locator('.since-verdict').count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
+  await ctx.close();
+});

@@ -12,6 +12,7 @@
 
 import { SAMPLE } from '../report/sample.js';
 import { bandFor } from '../report/data.js';
+import { flagsOf, rowOf, note, noted, plan, write } from './history.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
 
@@ -101,7 +102,12 @@ export function buildResults({ username, site, pgns, analysis, savedAt = new Dat
     normsSample: true,
     positions,
   };
-  return { version: 1, savedAt, report, games };
+  // Per game, for the comparison with the next report (history.js); not part of what is returned.
+  const rows = analysis.games.map((g, i) => rowOf(games[i], flagsOf(g.gaps.map((x) => x.gap.label), {
+    won: g.moves.some((m) => m.expected_before >= WINNING),
+    clock: g.moves.some((m) => m.clock !== null && m.initial_clock),
+  })));
+  return note({ version: 1, savedAt, report, games }, rows);
 }
 
 /** The per-type counts for the done screen: [{type, label, count, games}], most first. */
@@ -126,9 +132,19 @@ export function tally(analysis) {
  * text, as the contract requires; the report is never slimmed. Returns
  * {ok, level, games} (level 0 full, 1 flagged records only, 2 fewer games,
  * games = how many were stored) or {ok: false, level: -1} when not even the
- * report with one game fits; then nothing is stored.
+ * report with one game fits; then nothing is stored. A summary of the report
+ * that is replaced is kept for the next comparison (history.js), written last so
+ * that it never costs the report any space; it does not change what is returned.
  */
 export function saveResults(results, storage = globalThis.localStorage) {
+  const history = plan(results, storage); // while the old report is still there
+  const saved = store(results, storage);
+  // Games added to a report are only kept when all of them fit (background.js puts the old report back).
+  if (!history?.added || (saved.ok && saved.games === results.games.length)) write(history, storage);
+  return saved;
+}
+
+function store(results, storage) {
   const flagged = (r) => ({ ...r, games: r.games.map((g) => ({ ...g, records: g.records.filter((m) => m.severity) })) });
   const attempts = [[0, results], [1, flagged(results)]];
   for (let n = Math.floor(results.games.length / 2); n >= 1; n = Math.floor(n / 2)) {
@@ -200,5 +216,5 @@ export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toIS
     gaps,
     positions,
   };
-  return { ...stored, savedAt, report, games };
+  return note({ ...stored, savedAt, report, games }, noted(batch).rows, stored.savedAt);
 }
