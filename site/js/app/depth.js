@@ -29,11 +29,11 @@ export const RECHECK_DEPTH = GRADE_DEPTH;
 export const FIRST_PASS_SEARCHES = 55;
 /**
  * What the second look costs in a typical game, counted in first-pass searches as calibrate() times them: about
- * three flagged moves a game, each about 65 such searches long. Measured on real runs in a browser (the added time
- * of 20 and 15 games over the timing of one search: 193 and 218), not worked out from node counts, because a
+ * three flagged moves a game, each about 75 such searches long. Measured on real runs in a browser (the added time
+ * over the timing of one search: 193, 218 and 305 in batches of 20, 15 and 15 games), not worked out from node counts, because a
  * short search spends part of its time on its set-up.
  */
-export const RECHECK_SEARCHES = 200;
+export const RECHECK_SEARCHES = 235;
 /** The work of a typical game, in first-pass searches: what the estimates on the cards are made from. */
 export const SEARCHES_PER_GAME = FIRST_PASS_SEARCHES + RECHECK_SEARCHES;
 
