@@ -505,9 +505,16 @@ export class Board {
     if (!d) return;
     const pos = { x: (x - d.rect.left) / d.S - 0.5, y: (y - d.rect.top) / d.S - 0.5 - d.lift };
     d.pos = pos;
-    const t = at(pos.x, pos.y);
+    // The lift's size comes after the move in one transform. As a CSS scale property it would scale the distance too,
+    // and draw the piece away from the pointer, more the further it is from the top left corner (#376).
+    const t = `${at(pos.x, pos.y)} scale(var(--cb-lift))`;
     d.el.style.transform = t;
     this.shadowEl.style.transform = t;
+  }
+
+  /** The board moved or changed size under a piece in the hand (the page scrolled): keep to where it is now. */
+  _dragRect(rect) {
+    if (this.drag) Object.assign(this.drag, { rect, S: rect.width / 8 });
   }
 
   /** The square under the centre of the piece in the hand, or null off the board. */

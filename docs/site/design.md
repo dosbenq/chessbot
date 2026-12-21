@@ -275,8 +275,11 @@ CSS pixels; geometry tokens without a unit are multiples of S.
 1. **Lift.** On `pointerdown` on a movable piece, in that handler, with no
    transition: the piece moves into the drag layer (`--z-board-drag`), centred
    under the pointer (under a finger: `--touch-lift` = 0.6 S higher, so the finger
-   does not hide it). Read the board's rectangle once, here.
-2. **Lifted look.** The piece keeps its size (no scale). A contact shadow is drawn
+   does not hide it). Read the board's rectangle here; again only when the page scrolls
+   or resizes during the drag, and at the release.
+2. **Lifted look.** The piece is drawn 1.1 times its size (1.5 under a finger), about its
+   own centre: the size goes into the transform after the move, never into the CSS `scale`
+   property, which would move the piece off the pointer. A contact shadow is drawn
    as a separate element under it: an ellipse `--shadow-width` (0.62 S) wide and
    `--shadow-height` (0.16 S) tall, filled with a radial gradient from
    `--piece-shadow` to transparent, its centre 0.08 S below the piece's base, moved
