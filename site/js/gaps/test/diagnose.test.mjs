@@ -25,6 +25,8 @@ const HAND = {
   allowed_promotion: rec('8/1P4k1/8/7K/8/8/8/1r6 b - - 0 60', 'b1a1', ['b1b7', 'h5g5'], ['b7b8q', 'a1a5', 'h5g4'], 0.98, 0.02),
   missed_promotion: rec('8/1P4k1/8/7K/8/8/8/r7 w - - 0 60', 'h5g5', ['b7b8q', 'a1a5', 'h5g4'], ['a1b1', 'g5f5', 'b1b7'], 0.98, 0.02),
   missed_skewer: rec('4k2q/8/8/8/8/8/8/R3K3 w - - 0 40', 'a1a2', ['a1a8', 'e8e7', 'a8h8'], ['h8h1', 'e1d2'], 0.95, 0.05),
+  allowed_skewer: rec('4k2q/8/8/8/8/8/8/R3K3 b - - 0 40', 'e8d8', ['h8a1', 'e1d2'], ['a1a8', 'd8c7', 'a8h8'], 0.98, 0.05),
+  missed_pin: rec('4k3/p7/8/4n3/8/8/3P4/R5K1 w - - 0 40', 'g1h1', ['a1e1', 'a7a6', 'e1e5'], ['e5c6', 'h1g1'], 0.95, 0.7),
   lost_ending: rec('r2qk3/pp3ppp/8/8/8/8/5PPP/R2QK3 w - - 0 25', 'd1d8', ['d1e2', 'd8e7'], ['a8d8', 'a1a7'], 0.45, 0.2),
   passive_piece: rec('4k3/pppp1ppp/8/8/8/2N5/PPPP1PPP/4K3 w - - 0 14', 'c3a4', ['c3d5', 'e8d8'], ['d7d6', 'a4c3'], 0.6, 0.42),
   missed_ending_win: rec('8/8/8/4k3/8/4K3/4P3/7R w - - 0 50', 'h1g1', ['h1h5', 'e5d6'], ['e5d5'], 0.95, 0.5),
