@@ -26,8 +26,8 @@ after(async () => {
 });
 
 /** Open the sample's mate in one (Black: d8h4), or what ``query`` asks for. */
-async function open({ query = 'gap=king_safety&source=lichess&band=850', motion = 'full', saved = {} } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+async function open({ query = 'gap=king_safety&source=lichess&band=850', motion = 'full', saved = {}, width = 1280 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 800 } });
   await ctx.addInitScript((s) => {
     for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
     window.heard = [];
@@ -164,5 +164,42 @@ test('the marks follow the board when it is turned', { skip }, async () => {
   assert.deepEqual(await left(), ['0%', '37.5%']);
   await page.evaluate(() => window.puzzles.S.board.flip());
   assert.deepEqual(await left(), ['87.5%', '50%']);
+  await ctx.close();
+});
+
+test('sparks at the edge of a phone never make the page scroll sideways', { skip }, async () => {
+  const { ctx, page } = await open({ width: 390 });
+  await page.evaluate(() => window.puzzles.S.board.flip()); // d8h4 now ends in the right column
+  await play(page, await solution(page));
+  assert.deepEqual(await page.evaluate(() => window.badges), ['right h4 last']);
+  let widest = 0;
+  for (let i = 0; i < 12; i++) { widest = Math.max(widest, await page.evaluate(() => document.documentElement.scrollWidth)); await page.waitForTimeout(80); }
+  assert.equal(widest, 390);
+  await ctx.close();
+});
+
+test('a line played in one go is one knock', { skip }, async () => {
+  const { ctx, page } = await open({ query: 'theme=fork&band=1500' });
+  while (await page.evaluate(() => !window.puzzles.S.run.done)) { await ready(page); await page.click('#btn-show'); await page.waitForTimeout(50); }
+  await page.waitForFunction(() => window.puzzles.S.free);
+  await page.waitForTimeout(200);
+  const heard = await page.evaluate(() => {
+    window.heard.length = 0;
+    const { board } = window.puzzles.S;
+    for (let i = 0; i < 4; i++) { const m = board.chess.moves({ verbose: true })[0]; board.move(m.from, m.to, m.promotion); }
+    return window.heard.length;
+  });
+  assert.equal(heard, 1);
+  await ctx.close();
+});
+
+test('reduced motion: the cross stays as long as with motion', { skip }, async () => {
+  const { ctx, page } = await open({ motion: 'reduce' });
+  await page.evaluate(() => { window.puzzles.S.engineGone = true; }); // no wait for the bar: the pause alone
+  await play(page, 'a7a6');
+  await page.waitForTimeout(450);
+  assert.deepEqual(await shown(page), { square: 'a6', kind: 'wrong' });
+  await ready(page);
+  assert.equal(await shown(page), null);
   await ctx.close();
 });

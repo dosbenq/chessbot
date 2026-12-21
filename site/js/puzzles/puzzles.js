@@ -149,8 +149,10 @@ function later(ms, fn) {
 
 /** The sound of the verdict comes just after the piece is heard on its square. */
 const VERDICT_AFTER = 70;
-/** How long a tick is seen before the opponent answers. The same with reduced motion: it takes as long to read. */
+/** How long a tick is seen before the opponent answers, and a cross at least before the piece goes back. The same
+    with reduced motion: they take as long to read. */
 const TICK_MS = 620;
+const CROSS_MS = 650;
 
 /** A pause that follows the reduced-motion setting: moves land at once, so the pause is shorter. */
 const beat = (ms) => (durationMs('--dur-move') > 0 ? ms : Math.min(ms, 200));
@@ -351,7 +353,7 @@ function onMove(m, { source, shown = false }) {
     });
     Promise.race([looked, delay(2500)]).then(() => {
       if (epoch !== S.epoch) return;
-      later(beat(650), () => {
+      later(CROSS_MS, () => {
         S.feedback.clear();
         S.board.undo();
         S.busy = false;
@@ -560,6 +562,7 @@ function freeGo(i) {
   if (f.index === from) return;
   S.board.cancelInteraction();
   S.board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1, lastMove: f.lastMove });
+  play('move');
   S.marks.clear({ fade: false });
   S.feedback.clear({ fade: false });
   coach.reset();
@@ -1244,7 +1247,13 @@ S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
 S.feedback = createFeedback(S.board);
 // Every move on the board is heard as its piece arrives: the player's, the opponent's and the ones after the puzzle.
-S.board.el.addEventListener('board:move', ({ detail: { move } }) => play(voiceOf(move), { delay: landing(S.board, move.to) }));
+// A line the coach plays in one go is one knock, not all of them on top of each other.
+let knocked = -Infinity;
+S.board.el.addEventListener('board:move', ({ detail: { move } }) => {
+  const now = performance.now();
+  if (now - knocked > 60) play(voiceOf(move), { delay: landing(S.board, move.to) });
+  knocked = now;
+});
 S.bar = new EvalBar($('#bar'));
 S.live = new LiveEval({
   getEngine,

@@ -20,6 +20,8 @@
   margin: 0 auto;
   /* The left padding holds the evaluation bar (32 px and a gap) beside the board. */
   padding: var(--space-8) var(--space-10) var(--space-16) var(--space-12);
+  /* Sparks and a badge at the board's edge may pass the edge of a phone (#372): cut off there, no sideways scroll. */
+  overflow-x: clip;
 }
 
 .skip {
