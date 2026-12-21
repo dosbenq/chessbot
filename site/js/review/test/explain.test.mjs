@@ -64,7 +64,7 @@ test('a mate that was already there is not said to be allowed by the move', () =
 test('without a cause that can be proven: the change in plain words and the reply line', () => {
   const start = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
   assert.equal(say(start, 'f2f3', cp(20, ['g1f3', 'b8c6']), cp(120, ['f8c5', 'b1c3', 'g8e7'])).played,
-    'White goes from level to clearly worse. The best reply line is 2... Bc5 3. Nc3 Ne7.');
+    'White goes from level to clearly worse. The best reply line is 2...Bc5 3.Nc3 Ne7.');
   assert.match(say(start, 'f2f3', cp(-310, ['g1f3']), cp(700, ['f8c5'])).played, /^White was already losing, and this makes it worse\./);
   assert.match(say(start, 'f2f3', cp(700, ['g1f3']), cp(-310, ['f8c5'])).played, /^White is still winning, but by less\./);
 });

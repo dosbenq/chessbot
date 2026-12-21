@@ -34,14 +34,38 @@ const pending = (line) => { const { end } = line; return Math.abs(settled(end, e
 const atBest = (line, color) => (line.end.turn === color ? settled(line.end, color) : balance(line.end, color));
 const atWorst = (line, color) => (line.end.turn === color ? balance(line.end, color) : settled(line.end, color));
 
+/**
+ * Is `color` ahead of `base` by a point or more at each of the last three positions of the line, once the best
+ * capture open there is played out? A pawn that changes hands on the last move is often won straight back.
+ */
+function held(line, color, base) {
+  const n = line.moves.length;
+  for (let k = Math.max(1, n - 2); k <= n; k += 1) {
+    if (settled(line.boards[k], color) < base + 1) return false;
+  }
+  return n > 0;
+}
+
+/**
+ * Does the score carry most of a change of `pawns` in material for `mover`? Stricter than engineAgrees: a side
+ * with fair play for a pawn or two has not simply lost them.
+ */
+function scoreShows(evaluation, mover, board, pawns) {
+  const surplus = (evalCp(evaluation, mover) - 100 * balance(board, mover)) * Math.sign(pawns);
+  return engineAgrees(evaluation, mover, board, pawns) && surplus >= Math.min(75 * Math.abs(pawns), 500);
+}
+
+/** One point is said only of a pawn taken at once: a pawn's difference further on in a line often comes back. */
+const solid = (pawns, piece) => pawns >= 2 || (pawns === 1 && piece === 'pawn');
+
 /** The first promotion by `color` in a line, in notation, or null. */
 function promotionIn(line, color) {
   const i = line.moves.findIndex((m, k) => m.promotion && line.boards[k].turn === color);
   return i < 0 ? null : sanOf(line.boards[i], line.moves[i]);
 }
 
-/** The start of a line with move numbers. */
-const shown = (board, line, plies = SHOW_PLIES) => lineOf(board, line.moves.slice(0, plies).map(moveUci)).numbered();
+/** The start of a line with move numbers, written like the page's engine lines: "20.Nxd6+ Rxd6 21.exd6". */
+const shown = (board, line, plies = SHOW_PLIES) => lineOf(board, line.moves.slice(0, plies).map(moveUci)).numbered().replace(/(\d\.(?:\.\.)?) /g, '$1');
 
 /** Names for the squares a tactic is about, so a sentence can say "the king and the rook on a1". */
 function named(fact, board) {
@@ -83,11 +107,15 @@ function materialLost(board, move, reply, better, evalAfter) {
   let loss = balance(board, mover) - end;
   if (better.moves.length >= 2) loss = Math.min(loss, atWorst(better, mover) - end);
   const first = firstCaptureOf(reply, mover);
-  if (loss < 1 || !first || !engineAgrees(evalAfter, mover, board, -loss)) return null;
+  if (loss < 1 || !first || !scoreShows(evalAfter, mover, board, -loss)) return null;
+  const open = pending(reply) > 0;
+  if ((open && loss < 2) || !held(reply, !mover, balance(board, !mover))) return null;
   const [index, capture, sq] = first;
   const at = reply.boards[index];
+  const piece = NAME[at.pieceTypeAt(sq)];
+  if (!solid(loss, index === 0 ? piece : null)) return null;
   const data = {
-    piece: NAME[at.pieceTypeAt(sq)], square: squareName(sq), by: sanOf(at, capture), loss, open: pending(reply) > 0,
+    piece, square: squareName(sq), by: sanOf(at, capture), loss, open,
     how: index === 0 ? howLost(board, at, move, capture, sq) : 'line',
   };
   if (index > 0) {
@@ -111,13 +139,16 @@ function passedUp(board, reply, better, evalBefore, evalAfter) {
   const start = balance(board, mover);
   const low = atWorst(better, mover);
   const gain = Math.min(low - start, low - atBest(reply, mover));
-  if (gain < 1 || !reply.moves.length || !engineAgrees(evalBefore, mover, board, low - start)) return [];
-  const data = { gain, open: pending(better) > 0 || pending(reply) > 0 };
+  if (gain < 1 || !reply.moves.length || !scoreShows(evalBefore, mover, board, low - start)) return [];
+  const open = pending(better) > 0 || pending(reply) > 0;
+  if ((open && gain < 2) || !held(better, mover, start)) return [];
+  const data = { gain, open };
   const first = better.moves[0];
   if (board.isCapture(first) && !board.isEnPassant(first)) {
     const taken = reply.moves.some((m, i) => reply.boards[i].turn === mover && m.to === first.to && reply.boards[i].isCapture(m));
     if (!taken) { data.piece = NAME[board.pieceTypeAt(first.to)]; data.square = squareName(first.to); }
   }
+  if (!solid(gain, data.piece)) return [];
   return [{ kind: 'misses_material', side: 'played', data }];
 }
 
