@@ -2,6 +2,7 @@
 //   node --test site/js/app/test/background.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { HISTORY_KEY } from '../history.js';
 import { readFileSync } from 'node:fs';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { RealAdapter } from '../real-adapter.js';
@@ -159,7 +160,7 @@ test('clicking a game analyses just that one at the foreground node count, merge
   assert.deepEqual(after.games.slice(0, 4), before.games, 'stored games untouched');
   assert.equal(after.report.games.analysed, 5);
   assert.ok(after.savedAt > before.savedAt);
-  assert.deepEqual(storage.writes, [RESULTS_KEY], 'one write of the results, nothing else');
+  assert.deepEqual(storage.writes, [RESULTS_KEY, HISTORY_KEY], 'one write of the results and one of their summary, nothing else');
   assert.deepEqual([...engine.nodes], [ANALYSE_NODES]);
   assert.equal(ANALYSE_NODES, NODES_PER_POSITION);
   const total = Number(phases.find((p) => p.startsWith('running')).split('/')[1]);
