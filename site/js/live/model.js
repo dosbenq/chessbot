@@ -75,12 +75,15 @@ export function scoreLabel(score) {
   return `${pawns < 0 ? '\u2212' : '+'}${text}`;
 }
 
-/** The same in a sentence for a screen reader: who is better and by how much. */
+/** Within this many centipawns (0.3 pawns) neither side is called better. */
+export const LEVEL_CP = 30;
+
+/** The same in a sentence for the live view and a screen reader: who is better and by how much. */
 export function scoreSpeech(score) {
   if (score.mate !== null) return `${score.mate > 0 ? 'White' : 'Black'} mates in ${Math.abs(score.mate)}`;
   if (score.decided) return score.white >= 0.5 ? 'White has a winning position' : 'Black has a winning position';
   const pawns = Math.abs(score.cp) / 100;
-  if (Math.round(pawns * 10) === 0) return 'Equal';
+  if (Math.abs(score.cp) <= LEVEL_CP) return 'Level';
   return `${score.cp > 0 ? 'White' : 'Black'} is better by ${pawns >= 10 ? Math.round(pawns) : pawns.toFixed(1)} pawns`;
 }
 

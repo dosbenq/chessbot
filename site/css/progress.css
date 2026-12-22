@@ -1,0 +1,99 @@
+/*
+ * "Since your last report" on the gap report (#357).
+ *
+ * Linked by js/report/report.js, and only when there is an earlier report to compare with.
+ * Uses the tokens in tokens.css, .has-help/.help from app.css and .tag from base.css.
+ */
+
+.since { margin-top: var(--space-16); scroll-margin-top: var(--space-6); }
+.since:focus { outline: none; }
+
+.since-text { max-width: calc(var(--space-16) * 8); }
+.since-tag { margin-top: var(--space-4); }
+
+.since-lead {
+  margin-top: var(--space-3);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.since-note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-subtle);
+  text-wrap: pretty;
+}
+
+/* One row per gap: its name, then the two figures under each other's column. */
+.since-table {
+  width: 100%;
+  margin-top: var(--space-6);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.since-table th, .since-table td {
+  padding: var(--space-3) 0;
+  text-align: right;
+  vertical-align: top;
+  font-weight: var(--weight-regular);
+}
+
+.since-table th:first-child { text-align: left; }
+.since-table td, .since-table thead th:not(:first-child) { width: calc(var(--space-24) + var(--space-2)); }
+
+.since-table thead th {
+  padding-top: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+
+.since-table tbody tr { border-top: var(--border-width) solid var(--divider); }
+.since-table tbody tr:last-child { border-bottom: var(--border-width) solid var(--divider); }
+
+.since-gap, .since-base, .since-verdict, .since-rate, .since-of { display: block; }
+
+.since-gap { font-weight: var(--weight-semibold); }
+
+.since-base, .since-verdict, .since-of {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+}
+
+.since-base, .since-verdict { margin-top: var(--space-1); }
+.since-of { margin-top: var(--space-1); white-space: nowrap; }
+
+.since-rate { font-weight: var(--weight-semibold); color: var(--ink-muted); }
+.since-table td:last-child .since-rate { color: var(--ink); }
+
+/* Only a difference larger than chance gets a colour. */
+[data-verdict="less"] .since-verdict { color: var(--success); font-weight: var(--weight-medium); }
+[data-verdict="more"] .since-verdict { color: var(--danger); font-weight: var(--weight-medium); }
+
+/* The way down to the section, in the line above the title. */
+.since-jump { position: relative; color: var(--accent-ink); white-space: nowrap; }
+.since-jump::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--leading-xs) - var(--target-min)) / 2) 0;
+}
+
+@media (max-width: 600px) {
+  .since-table td, .since-table thead th:not(:first-child) { width: var(--space-20); }
+}
+
+/* Beside each other on a wide screen, like the gaps above: words left, figures right. */
+@media (min-width: 1024px) {
+  .since {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--space-12);
+    align-items: start;
+  }
+  .since-table { margin-top: var(--space-2); }
+  .since-table td, .since-table thead th:not(:first-child) { width: calc(var(--space-20) * 2); }
+}

@@ -8,8 +8,9 @@
 //   2. at most three gaps, ranked on your own rates and costs, each with how
 //      often it happened, ONE example position, a "Practise this" button and
 //      the other examples on demand;
-//   3. the other gap types, briefly;
-//   4. how it was measured.
+//   3. what changed since the last report, when there is one (#357);
+//   4. the other gap types, briefly;
+//   5. how it was measured.
 //
 // There are no figures for other players: no band data exists yet.
 //
@@ -18,11 +19,12 @@
 
 import { PRODUCT_NAME, STORAGE_PREFIX, SITES } from '../app/config.js';
 import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
-import { rankByImpact, bandFor, nowLabel, gamesSpan } from './data.js';
+import { rankByImpact, bandFor, nowLabel, gamesSpan, compareReports } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
 import { groupMistakes, actionsFor, openingRepairId, TYPES, pointsOf } from './mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
+import { lastReport, showed, measurable } from '../app/history.js';
 import { mountNav } from '../nav/nav.js';
 
 const $ = (s) => document.querySelector(s);
@@ -276,6 +278,113 @@ async function renderTypes(report, games) {
   section.hidden = false;
 }
 
+// ------------------------------------------------------------------ since the last report
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "of 9 December", with the year when it is another one; ", from earlier the same day" when it is. */
+function reportDate(iso, now) {
+  const a = new Date(iso);
+  const b = new Date(now);
+  if (Number.isNaN(a.getTime())) return '';
+  if (a.toDateString() === b.toDateString()) return ', from earlier the same day';
+  return ` of ${a.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(a.getFullYear() === b.getFullYear() ? {} : { year: 'numeric' }) })}`;
+}
+
+const VERDICTS = { early: 'Early signal', less: 'Less often', more: 'More often', unclear: 'No clear change' };
+
+function sinceTable(diff, order) {
+  const table = el('table', 'since-table');
+  table.setAttribute('aria-labelledby', 'since-title');
+  const head = el('tr');
+  for (const [text, cls] of [['Gap', 'sr-only'], ['Last report'], ['New games']]) {
+    const th = el('th');
+    th.scope = 'col';
+    th.append(el('span', cls, text));
+    head.append(th);
+  }
+  const thead = el('thead');
+  thead.append(head);
+  const body = el('tbody');
+  const allEarly = diff.gaps.every((g) => g.verdict === 'early');
+  for (const g of [...diff.gaps].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))) {
+    const tr = el('tr');
+    tr.dataset.type = g.type;
+    tr.dataset.verdict = g.verdict;
+    const name = el('th');
+    name.scope = 'row';
+    name.append(el('span', 'since-gap', GAPS[g.type].short));
+    if (GAPS[g.type].unit === 'wins') name.append(el('span', 'since-base', 'of the games you were winning'));
+    // When every row is an early signal the section says so once, above the table.
+    if (!allEarly) name.append(el('span', 'since-verdict', VERDICTS[g.verdict]));
+    tr.append(name);
+    for (const side of [g.then, g.now]) {
+      const td = el('td');
+      td.append(el('span', 'since-rate', `${side.rate}%`), el('span', 'since-of', `${side.games} of ${side.measured}`));
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  table.append(thead, body);
+  return table;
+}
+
+/** The change since the player's last report: nothing at all when there is no earlier one. */
+function renderSince(player, savedAt, order) {
+  const pair = lastReport(player, savedAt);
+  const diff = pair && compareReports(pair, { showed, measurable });
+  if (!diff) return;
+  const { current, last } = pair;
+  const section = el('section', 'since');
+  section.id = 'since';
+  section.tabIndex = -1;
+  section.setAttribute('aria-labelledby', 'since-title');
+
+  const text = el('div', 'since-text');
+  const title = el('div', 'has-help');
+  const h = el('h2', 'r-h2', 'Since your last report');
+  h.id = 'since-title';
+  title.append(h);
+  text.append(title);
+  section.append(text);
+
+  const when = reportDate(last.savedAt, current.savedAt);
+  if (!diff.fresh) {
+    text.append(el('p', 'since-lead', diff.older
+      ? `None of these games is clearly newer than your last report${when}, so there is no change to show yet.`
+      : `All of these games were already in your last report${when}, so there is no change to show yet.`));
+  } else {
+    title.append(helpToggle('How the two reports are compared', [
+      `The first figure is your last report, all ${count(last.games, 'game')} of it. The second is only the ${count(diff.fresh, 'game')} not in it, so no game counts on both sides. The rest of this page is about all the games of this report.`,
+      `With fewer than ${EARLY_GAMES} games on either side a change is an early signal: it can easily be chance. From ${EARLY_GAMES} on, we call it a change only when the difference is larger than chance would usually make it.`,
+      ...(last.nodes !== current.nodes ? ['The two reports were read with different engine settings, so part of a difference may come from that.'] : []),
+    ]));
+    const early = diff.gaps.length > 0 && diff.gaps.every((g) => g.verdict === 'early');
+    if (early) text.append(el('span', 'tag tag--warning since-tag', VERDICTS.early));
+    text.append(el('p', 'since-lead', `${count(diff.fresh, 'new game')}, next to the ${last.games} in your last report${when}.${early ? ' Too few to call anything a change yet.' : ''}`));
+    const notes = [];
+    if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${count(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last report.`);
+    if (diff.older) notes.push(`${count(diff.older, 'game is', 'games are')} not clearly newer than your last report and ${diff.older === 1 ? 'is' : 'are'} left out.`);
+    if (notes.length) text.append(el('p', 'since-note', notes.join(' ')));
+    section.append(diff.gaps.length ? sinceTable(diff, order) : el('p', 'since-lead since-none', 'None of the gaps we look for showed up on either side.'));
+  }
+
+  // The stylesheet comes with the section: only a returning player needs either.
+  const css = el('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('../../css/progress.css', import.meta.url).href;
+  const show = () => {
+    $('#gaps').after(section);
+    if (!diff.fresh) return;
+    const jump = el('a', 'since-jump', `${diff.fresh} new since your last report`);
+    jump.href = '#since';
+    $('.kicker').append(' · ', jump);
+  };
+  css.addEventListener('load', show);
+  css.addEventListener('error', show); // plain, but still readable
+  document.head.append(css);
+}
+
 // ------------------------------------------------------------------ page
 
 // The first board fits the first screen (#331): the height left in the window under the top
@@ -294,7 +403,7 @@ function fitFirstScreen(host, anchor) {
 }
 
 
-function render(report, real, stored = []) {
+function render(report, real, stored = [], savedAt = null) {
   const { games } = report;
   // The band always follows the rating, whatever an older import stored.
   const player = { ...report.player, ...bandFor(report.player.rating) };
@@ -334,6 +443,7 @@ function render(report, real, stored = []) {
   $('#gaps').hidden = !top.length;
 
   renderTypes(report, stored);
+  if (real) renderSince(player, savedAt, rows.map((r) => r.type));
 
   const alsoList = $('#also-list');
   if (rest.length) {
@@ -378,4 +488,4 @@ labelTheme();
 
 const results = loadResults();
 if (results.real) root.dataset.results = 'real';
-render(results.report, results.real, results.games);
+render(results.report, results.real, results.games, results.savedAt);
