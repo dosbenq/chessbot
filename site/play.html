@@ -11,7 +11,7 @@
   `sh scripts/fetch_stockfish.sh`; without it the page says so.
 
   Query parameters:
-    fen=<FEN>              the position (default: a sample)
+    fen=<FEN>              the position (default: your costliest stored mistake, else a sample)
     side=white|black       who you are (default: the side to move)
     goal=keep|convert|hold|try
     level=<id or 1-8>      the opponent's level (beginner ... maximum), see js/play/levels.js
@@ -84,7 +84,7 @@
 
   <div class="panel">
   <section class="card goal" id="goal" aria-labelledby="goal-title">
-    <p class="t-overline" id="goal-title">Play it out</p>
+    <h1 class="goal-title" id="goal-title">Play it out</h1>
     <p class="goal-side" id="goal-side"></p>
     <p class="goal-text" id="goal-text"></p>
     <div class="level" id="level-box">
@@ -114,6 +114,7 @@
         <b id="status">Loading the engine</b>
         <span id="status-note"></span>
       </div>
+      <span class="coach-dock" data-coach-dock></span>
       <button type="button" class="btn btn--ghost icon-btn" id="flip" aria-label="Flip the board" title="Flip the board">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2v11M2 10l3 3 3-3M11 14V3M8 6l3-3 3 3"/></svg>
       </button>
