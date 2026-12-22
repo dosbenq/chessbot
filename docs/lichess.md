@@ -89,6 +89,9 @@ Leave it running. It connects, waits for challenges, and plays accepted games on
 | `--speeds` | `bullet,blitz,rapid` | speeds accepted |
 | `--no-rated`, `--no-casual` | off | decline rated / casual games |
 | `--no-bots`, `--no-humans` | off | decline challenges from bots / from humans |
+| `--clock-search` | off | Lichess mode: the core searches against the real clock instead of a node budget (see below) |
+| `--threads N` | 1 | Lichess mode: search threads, 1 to 16; needs `--clock-search` |
+| `--search-upgrades` | off | turns on the core's `PartialRoot`, `Aspiration` and `Iir` options |
 | `--eval-file` | the shipped network | another network file for the core |
 | `--core` | `core/chessbot-core` | another build of the core |
 
@@ -131,6 +134,15 @@ How time works: the bridge passes Lichess's clock values (both clocks and both i
 timed search, which turns them into a node budget, with the move-overhead allowance above. The search itself
 never reads a clock. Before its first move each game's engine does a short speed measurement
 (a fraction of a second, longer on a busy machine), so the first move can be a little slower than later ones.
+
+**Lichess mode** (`--clock-search`, optionally `--threads N`; both off by default, allowed for online play only,
+never for a measurement or any Elo number in this repository, see `AGENTS.md`): the core is started with
+`ClockSearch true` (and `Threads N`). The bridge still sends only the real clock values; the core then
+searches against the clock with a soft and a hard limit (`core/docs/uci.md`) instead of a node budget, makes no
+speed measurement, and with `Threads` above 1 searches on several threads with a shared table (Lazy SMP). The
+result is no longer reproducible move for move. Because the node budget is the weaker plan on a bullet clock,
+a bridge run without `--clock-search` should decline bullet: `--speeds blitz,rapid`. The default of `--speeds`
+is unchanged.
 
 ## What was not verified before this page was written
 

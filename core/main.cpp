@@ -132,6 +132,13 @@ struct Engine {
     std::int64_t lmr_log = 0, null_dynamic = 0, qs_tt = 0, hash_mb = 0;
     // Endgame scale factor on the static evaluation (core/endgame_scale.hpp): a check option.
     std::int64_t endgame_scale = 0;
+    // Root upgrades (search-upgrades branch): check options (0 or 1).
+    std::int64_t partial_root = 0, aspiration = 0, cont_history2 = 0, improving = 0, iir = 0, singular = 0, cut_node = 0, see_prune = 0, hist_prune = 0;
+    // "Lichess mode" (AGENTS.md): ClockSearch makes a timed `go` read the clock inside the search
+    // instead of turning the time into a node budget in advance. Off by default.
+    std::int64_t clock_search = 0;
+    // Lazy SMP search threads (also "Lichess mode"): 1 is the deterministic single-threaded search.
+    std::int64_t threads = 1;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -165,6 +172,17 @@ struct Engine {
             {Option::Spin, "Hash", &hash_mb, 0, 0, 4096},
             {Option::Check, "QsTt", &qs_tt, 0, 0, 1},
             {Option::Check, "EndgameScale", &endgame_scale, 0, 0, 1},
+            {Option::Check, "PartialRoot", &partial_root, 0, 0, 1},
+            {Option::Check, "Aspiration", &aspiration, 0, 0, 1},
+            {Option::Check, "ContHistory2", &cont_history2, 0, 0, 1},
+            {Option::Check, "Improving", &improving, 0, 0, 1},
+            {Option::Check, "Iir", &iir, 0, 0, 1},
+            {Option::Check, "Singular", &singular, 0, 0, 1},
+            {Option::Check, "CutNode", &cut_node, 0, 0, 1},
+            {Option::Check, "SeePrune", &see_prune, 0, 0, 1},
+            {Option::Check, "HistPrune", &hist_prune, 0, 0, 1},
+            {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
+            {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
         };
     }
@@ -182,7 +200,7 @@ struct Engine {
         options.check_ext = check_ext != 0;
         options.history_malus = history_malus != 0;
         options.counter_move = counter_move != 0;
-        options.cont_history = cont_history != 0 ? 1 : 0;
+        options.cont_history = cont_history2 != 0 ? 2 : cont_history != 0 ? 1 : 0;
         options.see_order = see_order != 0;
         options.threat_order = threat_order != 0;
         options.pvs = pvs != 0;
@@ -191,6 +209,15 @@ struct Engine {
         options.hash_mb = static_cast<int>(hash_mb);
         options.qs_tt = qs_tt != 0;
         options.endgame_scale = endgame_scale != 0;
+        options.partial_root = partial_root != 0;
+        options.aspiration = aspiration != 0;
+        options.improving = improving != 0;
+        options.iir = iir != 0;
+        options.singular = singular != 0;
+        options.cut_node = cut_node != 0;
+        options.see_prune = see_prune != 0;
+        options.hist_prune = hist_prune != 0;
+        options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
         return options;
     }
@@ -242,7 +269,7 @@ struct Engine {
             *o.value = v;
             if (o.value == &nps) measured_nps = static_cast<std::uint64_t>(nps);  // 0 forces a new measurement
             // The speed depends on the search being run, so it is measured again.
-            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes) measured_nps = static_cast<std::uint64_t>(nps);
+            if (o.value != &nps && o.value != &overhead_ms && o.value != &speed_percent && o.value != &infinite_nodes && o.value != &clock_search && o.value != &threads) measured_nps = static_cast<std::uint64_t>(nps);
             return;
         }
         throw std::invalid_argument("unknown option " + name);
@@ -357,12 +384,36 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     std::uint64_t nodes = lim.nodes;
     const bool hold = lim.infinite;  // `go infinite` / `go ponder`: announce the move only on `stop`
 
-    if (timed) {
+    SearchOptions search_options = engine.search_options();
+    if (timed && engine.clock_search) {
+        // ClockSearch: no benchmark and no node budget. The search reads the clock itself and
+        // stops at the hard limit; the limits count from the moment `go` arrived. An explicit
+        // `nodes` or `depth` still applies.
+        const std::int64_t spent =
+            std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - received).count();
+        const int overhead = static_cast<int>(engine.overhead_ms);
+        TimeLimits limits;
+        if (lim.movetime) {
+            limits = movetime_limits(*lim.movetime - spent, overhead);
+        } else {
+            ClockState clock;
+            clock.time_ms = *own_time - spent;
+            clock.inc_ms = white ? lim.winc : lim.binc;
+            clock.moves_to_go = lim.movestogo;
+            limits = clock_limits(clock, overhead);
+        }
+        search_options.timed = true;
+        search_options.soft_ms = limits.soft_ms;
+        search_options.hard_ms = limits.hard_ms;
+    } else if (timed) {
+        // A node budget is planned from a single thread's speed, and the search of a budget stays the
+        // deterministic one: Threads applies to ClockSearch and to `go depth` / `go nodes` only.
+        search_options.threads = 1;
         // Speed first, from the fixed benchmark if no option gave it. The
         // benchmark runs here, once, and only for a timed search; the time it
         // takes is already off the clock and is subtracted below.
         if (!engine.measured_nps) {
-            const Bench b = benchmark(engine.search_options());
+            const Bench b = benchmark(search_options);
             engine.measured_nps = std::max<std::uint64_t>(nps_of(b.nodes, b.ns), 1000);
             std::cout << "info string benchmark nodes " << b.nodes << " nps " << engine.measured_nps << '\n';
         }
@@ -387,7 +438,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     }
 
     const auto begin = Steady::now();
-    const auto result = search(pos.board, pos.history, depth, nodes, engine.search_options());
+    const auto result = search(pos.board, pos.history, depth, nodes, search_options);
     const std::int64_t ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - begin).count();
     print_info(result, timed ? std::optional<std::int64_t>(ms) : std::nullopt);
@@ -399,7 +450,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
 
     // Keep the speed estimate honest when the machine gets busy: fall quickly,
     // rise slowly. Only a user-set Nps is never revised.
-    if (timed && !engine.nps && ms >= 5 && result.nodes >= 2000) {
+    if (timed && !engine.clock_search && !engine.nps && ms >= 5 && result.nodes >= 2000) {
         const std::uint64_t seen = nps_of(result.nodes, ms * 1'000'000);
         std::uint64_t& est = engine.measured_nps;
         est = seen < est ? (est + seen) / 2 : est + (seen - est) / 8;
@@ -409,6 +460,24 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
     const std::string best = "bestmove " + result.move.uci();
     if (hold) engine.held_bestmove = best;
     else std::cout << best << '\n';
+}
+
+// Debug: the ClockSearch limits on their own. `limits time T [inc I] [togo M] [overhead O]` or
+// `limits movetime T [overhead O]` prints the soft and hard limits in milliseconds.
+void limits_command(const Engine& engine, std::istream& args) {
+    ClockState clock;
+    std::optional<std::int64_t> movetime;
+    int overhead = static_cast<int>(engine.overhead_ms);
+    for (std::string option; args >> option;) {
+        if (option == "time") clock.time_ms = signed_number(args);
+        else if (option == "inc") clock.inc_ms = signed_number(args);
+        else if (option == "togo") clock.moves_to_go = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 0, 1000));
+        else if (option == "movetime") movetime = signed_number(args);
+        else if (option == "overhead") overhead = static_cast<int>(std::clamp<std::int64_t>(signed_number(args), 0, 1'000'000));
+        else throw std::invalid_argument("unknown limits argument " + option);
+    }
+    const TimeLimits l = movetime ? movetime_limits(*movetime, overhead) : clock_limits(clock, overhead);
+    std::cout << "limits soft_ms " << l.soft_ms << " hard_ms " << l.hard_ms << '\n';
 }
 
 // Debug: the pure time layer on its own. `budget time T [inc I] [togo M] [nps N] [overhead O]
@@ -491,6 +560,7 @@ int main() {
                 std::cout << "bench nodes " << b.nodes << " time_ms " << b.ns / 1'000'000 << " nps "
                           << nps_of(b.nodes, b.ns) << '\n';
             } else if (cmd == "budget") budget(engine, args);
+            else if (cmd == "limits") limits_command(engine, args);
             // Anything else, including `ponderhit` and `debug`, is ignored.
         } catch (const std::exception& e) {
             std::cout << "info string error " << e.what() << '\n';

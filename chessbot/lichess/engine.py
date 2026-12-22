@@ -7,6 +7,10 @@
 * The bridge sends ``position startpos moves ...`` and a timed ``go`` with all four clock
   values, and returns exactly the engine's ``bestmove`` text. Choosing a move is the
   engine's business alone.
+* "Lichess mode" (AGENTS.md): ``clock_search`` and ``threads`` are off by default. With
+  ``clock_search`` the core is told ``ClockSearch true`` and reads the clock itself; the bridge
+  still sends only the real clock (wtime/btime/winc/binc), never a node budget. ``threads`` above
+  one needs ``clock_search`` and sets the core's ``Threads`` option.
 * Startup checks: every ``setoption`` is followed by ``isready`` and any ``info string
   error`` line is a failure, so a bad ``EvalFile`` can never silently mean "classic".
 """
@@ -40,6 +44,10 @@ BASELINE_OPTIONS: dict[str, object] = {
     # Endgame scale factor: draws and hard-to-win endgames scored towards 0.
     "EndgameScale": True,
 }
+#: The search changes that won their timed matches (off by default; ``--search-upgrades``).
+UPGRADE_OPTIONS: dict[str, object] = {"PartialRoot": True, "Aspiration": True, "Iir": True}
+#: The core's own limit for its ``Threads`` option.
+MAX_THREADS = 16
 START_TIMEOUT_S = 60.0
 _EOF = object()
 
@@ -257,9 +265,23 @@ class EngineSetup:
     ``cleanup`` (also registered for exit) removes.
     """
 
-    def __init__(self, *, binary: str | None = None, eval_file: str | None = None, move_overhead_ms: int = 300) -> None:
+    def __init__(
+        self,
+        *,
+        binary: str | None = None,
+        eval_file: str | None = None,
+        move_overhead_ms: int = 300,
+        clock_search: bool = False,
+        threads: int = 1,
+        search_upgrades: bool = False,
+    ) -> None:
+        if threads < 1 or threads > MAX_THREADS:
+            raise EngineError(f"--threads must be between 1 and {MAX_THREADS}")
+        if threads > 1 and not clock_search:
+            raise EngineError("--threads above 1 needs --clock-search (a node budget is searched on one thread)")
         self.argv = core_command(binary)
         self.move_overhead_ms = move_overhead_ms
+        self.clock_search = clock_search
         self._folder: str | None = None
         if eval_file:
             if not Path(eval_file).is_file():
@@ -274,9 +296,16 @@ class EngineSetup:
                 self.cleanup()
                 raise EngineError(f"the shipped network could not be exported ({type(exc).__name__})") from None
         self.options: dict[str, object] = {"EvalFile": str(network), **BASELINE_OPTIONS}
+        if search_upgrades:
+            self.options.update(UPGRADE_OPTIONS)
+        if clock_search:
+            self.options["ClockSearch"] = True
+        if threads > 1:
+            self.options["Threads"] = threads
 
     def new_engine(self) -> CoreProcess:
-        return CoreProcess(self.argv, self.options, move_overhead_ms=self.move_overhead_ms)
+        # With ClockSearch there is no speed to measure, so no warm-up search either.
+        return CoreProcess(self.argv, self.options, move_overhead_ms=self.move_overhead_ms, warm_up=not self.clock_search)
 
     def cleanup(self) -> None:
         if self._folder is not None:

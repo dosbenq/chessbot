@@ -1,6 +1,7 @@
 #include "network_evaluator.hpp"
 
 #include "nnue_int.hpp"
+#include "nnue_kb2.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -70,6 +71,7 @@ std::unique_ptr<EvalState> NetworkEvaluator::start(const Board& root) const {
 std::unique_ptr<Evaluator> load_network_evaluator(const std::string& path) {
     // The file's first four bytes select the kind; anything else goes to the exact loader,
     // which refuses it with its own message.
+    if (nnue_kb2::is_kb2_network_file(path)) return nnue_kb2::load_evaluator(path);
     if (nnue_int::is_integer_network_file(path)) return nnue_int::load_evaluator(path);
     return std::make_unique<NetworkEvaluator>(nnue::Network::load(path));
 }

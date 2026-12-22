@@ -14,5 +14,5 @@ for f in "$src"/*.cpp; do
     set -- "$@" "$f"
 done
 # shellcheck disable=SC2086
-exec "${CXX:-c++}" -std=c++17 ${SELFPLAY_FLAGS:--O3 -DNDEBUG} -ffp-contract=off -Wall -Wextra -Wpedantic \
+exec "${CXX:-c++}" -std=c++17 -pthread ${SELFPLAY_FLAGS:--O3 -DNDEBUG} -ffp-contract=off -Wall -Wextra -Wpedantic \
     "$@" "$src/tools/selfplay.cpp" -o "$out"

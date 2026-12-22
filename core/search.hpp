@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include "board.hpp"
@@ -129,6 +130,58 @@ struct SearchOptions {
     // EndgameScale: the static evaluation is scaled towards 0 where the side it favours cannot or
     // can hardly win (core/endgame_scale.hpp). Off by default; with it off nothing changes.
     bool endgame_scale = false;
+    // ClockSearch ("Lichess mode", see AGENTS.md): the only place where the search reads a clock.
+    // Off by default; with it off the search is exactly what it was before it existed. When on, a
+    // steady clock is read every 1,024 nodes: the iteration that is running is abandoned at hard_ms
+    // after the search starts (the result is the best move of the last completed iteration; the
+    // first iteration always completes), and no iteration is started once soft_ms (adjusted by how
+    // stable the best move has been, see timeman.hpp) has passed. A node or depth limit still applies.
+    bool timed = false;
+    std::int64_t soft_ms = 0, hard_ms = 0;
+    // Lazy SMP ("Lichess mode", see AGENTS.md): the number of search threads. 1 (the default) is exactly the
+    // single-threaded search. Above 1 the search is not deterministic: the helper threads share one fixed
+    // table (Hash; 64 MB when Hash is 0) with the main thread, which alone chooses the move, and the
+    // result depends on timing. A node limit applies to the main thread; Result::nodes counts all threads.
+    int threads = 1;
+    // Root search upgrades (search-upgrades branch). All off by default; with all off the search is exactly
+    // what it was before they existed.
+    // partial_root: when the node budget (or the clock) ends an iteration, the best move the unfinished
+    // iteration had already proved better than the first root move (its score above the window, found
+    // by a full-window search at the iteration's depth) is the result, instead of the last completed
+    // iteration's move.
+    bool partial_root = false;
+    // aspiration: from iteration 5 the root is searched with the window (score - 16, score + 16) around
+    // the previous iteration's score, widened by half again after each fail low or fail high.
+    bool aspiration = false;
+    // improving: a node is "improving" when its static evaluation is higher than that of the same side two plies
+    // earlier (never when in check or when that node was in check). Reverse futility uses (depth - 1) * 200 as
+    // its margin at an improving node, late-move pruning keeps half the quiet moves at a node that is not
+    // improving, and late-move reductions (LmrLog) are one ply deeper there.
+    bool improving = false;
+    // iir (needs hash_mb > 0): internal iterative reduction: a node of depth 4 or more with no table move
+    // (no entry, or an entry without a move) is searched one ply less.
+    bool iir = false;
+    // singular (needs hash_mb > 0): singular extensions. At a node of depth 7 or more whose table entry holds
+    // a move, a lower or exact bound at depth - 3 or more and a score that is not a mate, every other move
+    // is searched to (depth - 1) / 2 with the window (s - 1, s), s = table score - 2 * depth. If all fail low
+    // the table move is searched one ply deeper; if the other moves reach beta, the node returns s (a
+    // multi-cut); otherwise, when the table score itself is at least beta, the table move is searched one
+    // ply less. Not at the root, and not inside such a verification search.
+    bool singular = false;
+    // cut_node (needs lmr_log): nodes are typed as in Stockfish: the root's later moves, and the later moves of a
+    // principal node, lead to expected cut nodes; the children of a cut node are expected all nodes and the
+    // children of an all node cut nodes (the reduced probe of a late move is always searched as a cut
+    // node). A late quiet move at an expected cut node is reduced one ply more.
+    bool cut_node = false;
+    // see_prune: at a node that is not principal and not in check, at depth 6 or less, a move after the
+    // first whose static exchange value is below -100 * depth (a capture) or -16 * depth^2 (a quiet move that
+    // does not give check) is skipped; never the table move, a promotion, or when the best score is a mated one.
+    bool see_prune = false;
+    // hist_prune (acts only with history_malus, which lets a history go negative): at a node that is not
+    // principal and not in check, at depth 3 or less, a quiet move after the first, not the table move, a
+    // killer, the counter move or a threat escape, that gives no check and whose ordering score (history,
+    // plus the continuation history) is below -2,500 * depth is skipped.
+    bool hist_prune = false;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
