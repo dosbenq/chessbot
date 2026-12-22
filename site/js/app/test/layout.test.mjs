@@ -17,7 +17,7 @@ const PAGES = {
   analysis: { path: 'analysis.html', ready: '.cb-board', bar: true, fits: true, min: 680 },
   board: { path: 'board.html', ready: '.cb-board', fits: true, min: 720 },
   openings: { path: 'openings.html', ready: '.op-name-h', fits: true, min: 560, results: true },
-  lesson: { path: 'lessons.html', ready: '[data-open]', open: '[data-open]', fits: true, min: 600 },
+  lesson: { path: 'lessons.html', ready: '.ls-card [data-open]', open: '.ls-card [data-open]', fits: true, min: 600 },
   endgames: { path: 'endgames.html', ready: '.cb-board', fits: true, min: 560 },
   report: { path: 'report.html?open=none', ready: '.gap .pos .cb-board', min: 480 },
   home: { path: 'index.html', ready: '.picture .cb-board', fits: true, min: 600 },
@@ -43,7 +43,7 @@ async function measure(name, viewport, mobile = false) {
   const sep = pg.path.includes('?') ? '&' : '?';
   await page.goto(`${server.url}${pg.path}${sep}motion=reduce`);
   await page.waitForSelector(pg.ready, { timeout: 20000 });
-  if (pg.open) { await page.click(pg.open); await page.waitForSelector('.cb-board', { timeout: 20000 }); }
+  if (pg.open) { await page.click(pg.open); await page.waitForSelector('.cb-board:visible', { timeout: 20000 }); }
   await page.waitForTimeout(300);
   const m = await page.evaluate(() => {
     const boards = [...document.querySelectorAll('.cb-board')].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0);

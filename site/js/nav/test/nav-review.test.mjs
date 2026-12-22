@@ -47,7 +47,7 @@ test('phone: a tap on the board does not follow a hidden Practice link (#305)', 
   // The state that stole taps: Practice opened inside the menu, then the menu closed again.
   await p.getByRole('button', { name: 'Menu' }).click();
   await p.getByRole('button', { name: 'Practice' }).click();
-  assert.ok(await p.getByRole('link', { name: /^Lessons/ }).isVisible(), 'opened, the Practice links work');
+  assert.ok(await p.getByRole('link', { name: /^Openings/ }).isVisible(), 'opened, the Practice links work');
   await p.getByRole('button', { name: 'Menu' }).click();
   await p.waitForTimeout(400);
   // Closed menu: none of the links in it can be hit.
