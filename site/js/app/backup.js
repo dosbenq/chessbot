@@ -7,10 +7,11 @@
 // here. A new prefix must be added to the list. sessionStorage only holds results worked out from
 // the stored analysis (derived.js), so it is not backed up, and is emptied after a restore.
 //
-// The file is untrusted: parseBackup checks all of it before anything is touched, and restore is
-// all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
+// The file is untrusted: parseBackup checks all of it (../settings/check.js) before anything is
+// touched, and restore is all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
 
 import { DERIVED_PREFIX } from './derived.js';
+import { entryIsSafe } from '../settings/check.js';
 
 export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', 'sg-'];
 export const VERSION = 1;
@@ -39,24 +40,19 @@ function analysisOf(text) {
   return r && r.version === 1 && isObject(r.report) && isObject(r.report.player) && Array.isArray(r.games) ? r : null;
 }
 
-// The plan's route is the one stored value whose text becomes link targets, so only the site's
-// own pages may be in it (never "javascript:" or another site).
-const PAGE_LINK = /^(\.\/|[\w-]+\.html)([?#]|$)/;
-function routeIsSafe(text) {
-  const r = parse(text);
-  if (!isObject(r) || !Array.isArray(r.items)) return true; // the plan ignores it
-  return r.items.every((x) => !isObject(x) || typeof x.href !== 'string' || PAGE_LINK.test(x.href));
-}
-
 const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** {name, text, count} for the file to download; count 0 means there is nothing to back up. */
+/** Leaves out what parseBackup would refuse, so that one damaged entry does not spoil the whole file. */
+function usable(all) {
+  return new Map([...all].filter(([k, v]) => entryIsSafe(k, v) && (k !== RESULTS_KEY || analysisOf(v))));
+}
+
+/** {name, text, count, skipped} for the file to download; count 0 means there is nothing to back up. */
 export function makeBackup(storage, now = new Date()) {
-  const all = readAll(storage);
-  // A damaged analysis is nothing to the site, and would get the whole file refused.
-  if (all.has(RESULTS_KEY) && !analysisOf(all.get(RESULTS_KEY))) all.delete(RESULTS_KEY);
+  const stored = readAll(storage);
+  const all = usable(stored);
   const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: now.toISOString(), keys: Object.fromEntries(all) };
-  return { name: `gapfinder-backup-${day(now)}.json`, text: JSON.stringify(file), count: all.size };
+  return { name: `gapfinder-backup-${day(now)}.json`, text: JSON.stringify(file), count: all.size, skipped: stored.size - all.size };
 }
 
 const NOT_OURS = 'That file is not a Gapfinder backup.';
@@ -77,8 +73,7 @@ export function parseBackup(text) {
   if (!entries.length || entries.length > MAX_KEYS) return no(DAMAGED);
   if (!entries.every(([k, v]) => isOwned(k) && k.length <= MAX_NAME && typeof v === 'string')) return no(DAMAGED);
   const keys = new Map(entries);
-  if (keys.has(RESULTS_KEY) && !analysisOf(keys.get(RESULTS_KEY))) return no(DAMAGED);
-  if (keys.has('gf-plan-route') && !routeIsSafe(keys.get('gf-plan-route'))) return no(DAMAGED);
+  if (usable(keys).size !== keys.size) return no(DAMAGED);
   const savedAt = typeof file.savedAt === 'string' && Number.isFinite(Date.parse(file.savedAt)) ? file.savedAt : null;
   return { ok: true, savedAt, keys };
 }
@@ -153,7 +148,7 @@ export function restore(keys, storage, session = null) {
       clear();
       for (const [k, v] of old) storage.setItem(k, v);
     } catch {
-      const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: new Date().toISOString(), keys: Object.fromEntries(old) };
+      const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: new Date().toISOString(), keys: Object.fromEntries(usable(old)) };
       return { ok: false, intact: false, old: JSON.stringify(file) };
     }
     return { ok: false, intact: true };

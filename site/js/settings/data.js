@@ -64,6 +64,8 @@ export function dataSection() {
 
   let turn = 0; // a file still being read when the panel closes or another is picked is dropped
   let restored = false;
+  let rescue = false; // the panel holds the only copy of the old data: closing it must not drop that
+  const warnOnLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
 
   function say(text, bad = false) {
     message.textContent = text;
@@ -92,7 +94,8 @@ export function dataSection() {
     try { made = makeBackup(storage); } catch { say(BLOCKED, true); return; }
     if (!made.count) { say('There is nothing saved in this browser yet.'); return; }
     download(made.name, made.text);
-    say(`Saved ${made.name} to your downloads. It holds your games, so keep it private.`);
+    const left = made.skipped ? ` ${made.skipped === 1 ? '1 damaged item was' : `${made.skipped} damaged items were`} left out.` : '';
+    say(`Saved ${made.name} to your downloads. It holds your games, so keep it private.${left}`);
   }
 
   file.addEventListener('change', async () => {
@@ -144,11 +147,16 @@ export function dataSection() {
       return;
     }
     say('The browser could not store that backup, or take your old data back. Download the old data now, before leaving this page.', true);
-    const keep = button('Download my old data', 'btn--primary', () => download('gapfinder-backup-old-data.json', done.old));
+    rescue = true;
+    addEventListener('beforeunload', warnOnLeave);
+    const keep = button('Download my old data', 'btn--primary', () => {
+      download('gapfinder-backup-old-data.json', done.old);
+      removeEventListener('beforeunload', warnOnLeave);
+    });
     show(keep);
     keep.focus({ preventScroll: true });
   }
 
   // After a restore the page still holds the old data in memory and could write it back, so closing reloads.
-  return { node, closed: () => { if (restored) location.reload(); else reset(); } };
+  return { node, closed: () => { if (restored) location.reload(); else if (!rescue) reset(); } };
 }

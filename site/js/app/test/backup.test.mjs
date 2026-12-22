@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { MAX_BYTES, OWNED_PREFIXES, RESULTS_KEY, makeBackup, parseBackup, readAll, describe, restore } from '../backup.js';
 import { RESULTS_KEY as STORED_KEY } from '../results.js';
 import { DERIVED_PREFIX } from '../derived.js';
+import { GAP_LABELS, MOVE_CLASSES, entryIsSafe } from '../../settings/check.js';
+import { REPORT_TYPES } from '../results.js';
+import { CLASSES } from '../../review/classify.js';
 
 function fake(entries = {}, capacity = Infinity) {
   const m = new Map(Object.entries(entries));
@@ -31,7 +34,7 @@ const MINE = {
   'gf-puzzle-best': '7',
   'gf-puzzle-log': '[]',
   'gf-theme': 'dark',
-  'gapfinder.lessons.v1': JSON.stringify({ v: 1, done: { x: 1 } }),
+  'gapfinder.lessons.v1': JSON.stringify({ v: 1, done: { x: '2026-12-01T10:00:00.000Z' } }),
   'gapfinder.review.v3.sf.d18.1l.g1': '{}',
   'gapfinder.review.lines.v1.g1': '{}',
   'analysis.prep.v1': JSON.stringify({ version: 1, lines: [{}] }),
@@ -132,4 +135,68 @@ test('the summary says what the file holds', () => {
     '1 other saved item',
   ]);
   assert.deepEqual(describe(new Map([['gf-new', '{']])), ['1 saved item']);
+});
+
+test('the known gap and move classes are the site\'s own', () => {
+  assert.deepEqual(GAP_LABELS, [...REPORT_TYPES, 'other']);
+  assert.deepEqual(MOVE_CLASSES, CLASSES.map((c) => c.id));
+});
+
+const RUNS = '<img src=x onerror=alert(1)>';
+const RECORD = {
+  ply: 8, move_number: 5, color: 'white', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', move: 'e2e4', san: 'e4',
+  best: 'd2d4', best_line: ['d2d4'], reply_line: [], expected_before: 0.5, expected_after: 0.4, drop: 0.1, severity: null,
+  endgame_guard: false, clock: null, initial_clock: null, result: 'loss',
+};
+const analysis = (record, player = 'testplayer', headers = {}) => JSON.stringify({
+  version: 1, savedAt: '2026-12-01T10:00:00.000Z', report: { player: { username: player, site: 'pgn' }, positions: [] },
+  games: [{ index: 0, color: 'white', pgn: `[White "${player}"]\n\n1. e4 *`, headers: { White: player, ...headers }, records: [record] }],
+});
+const REVIEW = 'gapfinder.review.v3.stockfish-19.0.2-lite.d18-22.3l.0';
+const reviewOf = (cls) => JSON.stringify({ v: 3, moves: 'e2e4', positions: [null, null], grades: [{ class: cls, loss: 0, depth: 18 }] });
+
+test('the three crafted files of the review are refused', () => {
+  const badNumber = analysis({ ...RECORD, move_number: RUNS }); // ran on middlegame.html and openings.html
+  const badClass = reviewOf(`"><img src=x onerror=alert(1)>`); // ran on review.html
+  assert.equal(parseBackup(wrap({ [RESULTS_KEY]: analysis(RECORD), [REVIEW]: reviewOf('blunder') })).ok, true);
+  assert.equal(parseBackup(wrap({ [RESULTS_KEY]: badNumber })).ok, false);
+  assert.equal(parseBackup(wrap({ [RESULTS_KEY]: analysis({ ...RECORD, ply: '8' }) })).ok, false);
+  assert.equal(parseBackup(wrap({ [REVIEW]: badClass })).ok, false);
+});
+
+test('markup and prototype keys are refused in every stored value', () => {
+  const cases = {
+    'gf-theme': RUNS,
+    'gf-new': RUNS,
+    'gapfinder.new': JSON.stringify({ a: [{ b: RUNS }] }),
+    'gapfinder.lessons.v1': JSON.stringify({ v: 1, done: { x: RUNS } }),
+    'gapfinder.openings.repair.v1': JSON.stringify({ v: 1, items: { k: { box: RUNS } } }),
+    'analysis.prep.v1': JSON.stringify({ version: 1, lines: [{ name: RUNS }] }),
+    'gf-puzzle-log': JSON.stringify([['a', RUNS, 1, []]]),
+    'gf-theme-done-fork': JSON.stringify([RUNS]),
+    'gapfinder.review.lines.v1.0': JSON.stringify({ lines: [{ id: RUNS }] }),
+    'gf-path-pgn-x': '{"v":2,"done":[],"__proto__":{"a":1}}',
+    'gapfinder.more.v1': '{"version":1,"pgns":[],"constructor":{}}',
+    'gf-new-deep': `${'['.repeat(100000)}${']'.repeat(100000)}`,
+  };
+  for (const [k, v] of Object.entries(cases)) assert.equal(entryIsSafe(k, v), false, k);
+  const report = { ...RECORD, fen: RUNS };
+  assert.equal(entryIsSafe(RESULTS_KEY, analysis(report)), false);
+});
+
+test('names from the player\'s own games may hold anything', () => {
+  const odd = '<b>"O\'Neil" & co</b>';
+  const keys = {
+    [RESULTS_KEY]: analysis(RECORD, odd, { Black: odd }),
+    'gf-last': JSON.stringify({ site: 'pgn', username: odd }),
+    'gapfinder.more.v1': JSON.stringify({ version: 1, site: 'lichess', username: odd, fetchedAt: 1, pgns: [`[Black "${odd}"]`] }),
+  };
+  const made = makeBackup(fake(keys));
+  assert.equal(made.skipped, 0);
+  assert.deepEqual(Object.fromEntries(parseBackup(made.text).keys), keys);
+});
+
+test('a damaged entry is left out of the download and counted', () => {
+  const made = makeBackup(fake({ 'gf-theme': 'dark', 'gf-puzzle-log': '[[1]]' }));
+  assert.deepEqual([made.count, made.skipped], [1, 1]);
 });
