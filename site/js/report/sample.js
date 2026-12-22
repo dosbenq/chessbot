@@ -21,12 +21,14 @@
 //   player     username, site, rating, band (now) and nextBand
 //   games      analysed: how many games were read; from, to: their dates
 //   engine     nodes per position and the flagging threshold (expected score)
-//   gaps       per gap type: measured (games the type could be measured on;
+//   gaps       per group of names.js: measured (games the type could be measured on;
 //              for threw_away_win, games in which the player was winning) and
 //              games (how many of those it showed up in)
 //   norms      per band, per gap type: games in 100 (of measured games) in
 //              which players of that band show the gap
 //   positions  [{game: {index}, previous: UCI of the move before, record, gap}]
+//              (``gap`` is what the classifier said; the pages work out the cause
+//              themselves, causes.js, as they do for a player's own report)
 
 export const SAMPLE = {
   sample: true,
@@ -38,10 +40,13 @@ export const SAMPLE = {
 
   gaps: {
     hung_piece: { measured: 100, games: 41 },
-    missed_tactic: { measured: 100, games: 35 },
+    missed_tactic: { measured: 100, games: 26 },
+    bad_trade: { measured: 100, games: 22 },
+    missed_defence: { measured: 100, games: 14 },
     king_safety: { measured: 100, games: 12 },
-    threw_away_win: { measured: 21, games: 9 },
-    opening_trouble: { measured: 100, games: 12 },
+    threw_away_win: { measured: 21, games: 5 },
+    pawn_play: { measured: 100, games: 11 },
+    piece_activity: { measured: 100, games: 6 },
     time_trouble: { measured: 100, games: 9 },
   },
 

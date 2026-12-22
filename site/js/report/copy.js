@@ -5,13 +5,15 @@
 //   * never promise a rating ("fix this and you will reach 1900" is out);
 //   * a figure measured on fewer than EARLY_GAMES games is an "early signal".
 
-import { GROUPS } from './names.js';
+import { GROUPS, NO_CAUSE } from './names.js';
 
 /** Fewer games than this behind a figure, and it is labelled "early signal". */
 export const EARLY_GAMES = 30;
 
 /** Every gap the report can rank: {short, name, unit, headline, fix, means, blurb}. The moves without a proven cause are not one. */
-export const GAPS = GROUPS;
+export const GAPS = { ...GROUPS };
+// The replay page looks up the name of any move's gap here. Not enumerable, so no list or ranking can pick it up.
+Object.defineProperty(GAPS, 'other', { value: NO_CAUSE });
 
 /**
  * How a figure is counted, by unit. ``yours`` says what the player's count was taken from, ``tile``

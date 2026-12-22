@@ -78,7 +78,7 @@ export async function loadSummaries(results, importers) {
       // progress in localStorage, which the cache key does not cover: always compute.
       out[c] = c === 'endgames'
         ? cleanSummary(mod.courseSummary(results), c)
-        : derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
+        : derived(`plan.summary.v2.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
     } catch {
       out[c] = null;
     }

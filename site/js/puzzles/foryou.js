@@ -2,8 +2,8 @@
 // no fetch, so Node can test it.
 //
 // Two kinds of evidence, and nothing else:
-//   games    the flagged moves of the report, with the causes of the report (report/causes.js, typed by report/mistakes.js). Each typed move points at the themes that
-//            train it (themesFor), and carries what it cost. A move with no proven cause ("other") only counts for what
+//   games    the flagged moves of the report, by their cause (report/causes.js, report/mistakes.js). Each points at the themes
+//            that train it (themesFor), and carries what it cost. A move with no cause, or one no theme trains, only counts for what
 //            is still known of it: that it was played in the opening, or, at half its cost, that it was an ending or that
 //            the better move was a quiet one.
 //   puzzles  the player's own results (log.js): a theme solved less often than expected counts for it, and a theme
@@ -12,7 +12,7 @@
 // With neither, there is nothing to match, and the set is a mix of the common ideas (STARTER) that finds out.
 
 import { mistakeOf, endgameTheme, TYPES, THEMES_TAB, pointsOf } from '../report/mistakes.js';
-import { PHASES, UNNAMED } from '../report/names.js';
+import { PHASES } from '../report/names.js';
 import { causeOf } from '../report/causes.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { themeInfo } from './themes.js';
@@ -48,7 +48,7 @@ function afterTrade(record) {
   return Position.fromFen(record.fen).pushed(moveFromUci(record.move)).pushed(moveFromUci(record.reply_line[0])).fen();
 }
 
-/** What is still known of a move without a proven cause, as {theme, type, share of its cost}, or null. */
+/** What is still known of a move whose cause no theme trains, as {theme, type, share of its cost}, or null. */
 function plainFacts({ record, gap }) {
   try {
     const phase = gap?.phase ?? causeOf(record).phase;
@@ -93,7 +93,7 @@ export function gameEvidence(positions) {
   for (const p of positions || []) {
     let { type, theme } = mistakeOf(p);
     let links = themesFor({ type, theme }, p.record);
-    const plain = type === UNNAMED ? plainFacts(p) : null;
+    const plain = links.length ? null : plainFacts(p);
     if (plain) { type = plain.type; links = [[plain.theme, plain.share]]; }
     for (const [id, share] of links) {
       if (!out.has(id)) out.set(id, { times: 0, points: 0, types: new Map(), positions: [] });

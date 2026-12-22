@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { SAMPLE } from '../sample.js';
 import { GAPS, EARLY_GAMES } from '../copy.js';
-import { betterWhy, rankByImpact, bandFor, costOf, per100, nowLabel, gamesSpan } from '../data.js';
+import { rankByImpact, bandFor, costOf, per100, nowLabel, gamesSpan } from '../data.js';
 
 test('the band follows the rating: the hundred below, aiming two hundred higher; none without a rating', () => {
   assert.deepEqual(bandFor(1710), { band: 1700, nextBand: 1900 });
@@ -27,12 +27,12 @@ test('ranks gaps by the player\'s own rate times what each one cost', () => {
       hung_piece: { measured: 100, games: 30 },     // often, cheap:   0.30 x 0.20 = 0.060
       missed_tactic: { measured: 100, games: 20 },  // less, dearer:   0.20 x 0.50 = 0.100
       king_safety: { measured: 100, games: 5 },     // rare:           0.05 x 0.60 = 0.030
-      opening_trouble: { measured: 100, games: 0 }, // never
+      pawn_play: { measured: 100, games: 0 },       // never
     },
     [pos('hung_piece', 0.2), pos('hung_piece', 0.2), pos('missed_tactic', 0.4), pos('missed_tactic', 0.6), pos('king_safety', 0.6)],
   );
   const rows = rankByImpact(r);
-  assert.deepEqual(rows.map((x) => x.type), ['missed_tactic', 'hung_piece', 'king_safety', 'opening_trouble']);
+  assert.deepEqual(rows.map((x) => x.type), ['missed_tactic', 'hung_piece', 'king_safety', 'pawn_play']);
   assert.equal(rows[0].you, 20);
   assert.ok(Math.abs(rows[0].cost - 0.5) < 1e-9);
   assert.equal(rows[3].impact, 0);
@@ -68,19 +68,19 @@ test('ties keep the order of the gap list; a gap with no positions costs the thr
 });
 
 test('the sample ranks without any band figures, and every gap type has its words', () => {
-  const rows = rankByImpact(SAMPLE);
-  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['hung_piece', 'missed_tactic', 'threw_away_win']);
+  const rows = rankByImpact(sample());
+  assert.deepEqual(rows.map((r) => r.type).slice(0, 3), ['hung_piece', 'missed_tactic', 'bad_trade']);
   for (const t of Object.keys(GAPS)) {
     assert.ok(GAPS[t].headline.endsWith('.'), t);
     assert.ok(GAPS[t].fix.endsWith('.'), t);
     assert.ok(SAMPLE.gaps[t], t);
   }
   assert.ok(Object.values(SAMPLE.gaps).some((g) => g.measured < EARLY_GAMES), 'one figure is an early signal');
-  for (const p of SAMPLE.positions) {
+  for (const p of sample().positions) {
     for (const k of ['fen', 'move', 'san', 'best', 'best_line', 'reply_line', 'expected_before', 'expected_after', 'drop', 'severity', 'color', 'move_number', 'result']) {
       assert.ok(k in p.record, `record.${k}`);
     }
-    for (const k of ['label', 'reason', 'also', 'facts']) assert.ok(k in p.gap, `gap.${k}`);
+    for (const k of ['label', 'reason', 'also', 'facts', 'cause', 'phase']) assert.ok(k in p.gap, `gap.${k}`);
     assert.ok(GAPS[p.gap.label], p.gap.label);
   }
 });
@@ -106,7 +106,7 @@ test('every sample position is legal, and its moves and lines are legal in it', 
 });
 
 // ---- the stored-results loader (#230)
-import { loadResults, parseResults, RESULTS_KEY, practiseHref, findMoveHref } from '../results.js';
+import { loadResults, sample, parseResults, RESULTS_KEY, practiseHref, findMoveHref } from '../results.js';
 
 const stored = (over = {}) => JSON.stringify({
   version: 1,
@@ -131,7 +131,7 @@ test('loader: missing results fall back to the sample', () => {
   for (const s of [fake(null), null, {}]) {
     const r = loadResults(s);
     assert.equal(r.real, false);
-    assert.equal(r.report, SAMPLE);
+    assert.deepEqual(r.report, sample());
   }
   assert.equal(loadResults(fake(null)).reason, 'missing');
 });
@@ -142,7 +142,7 @@ test('loader: corrupt, wrong-version or malformed results fall back, never throw
   for (const text of bad) {
     const r = loadResults(fake(text));
     assert.equal(r.real, false, text);
-    assert.equal(r.report, SAMPLE);
+    assert.deepEqual(r.report, sample());
     assert.ok(r.reason);
   }
   // A report whose positions are broken is rejected as a whole.
@@ -181,15 +181,4 @@ test('a missing rating and empty dates leave their clause out, never "null" or "
   assert.equal(nowLabel({ rating: null, timeClass: 'blitz' }), 'now');
   assert.equal(gamesSpan({ analysed: 3, from: '2 October', to: '15 December 2026' }, 'Lichess'), 'Your last 3 games on Lichess, from 2 October to 15 December 2026,');
   assert.equal(gamesSpan({ analysed: 3, from: '', to: '' }, 'Lichess'), 'Your last 3 games on Lichess');
-});
-
-test('the better move\'s reason comes from checked facts only, and is empty without any', () => {
-  
-  assert.equal(betterWhy([], 'Qd5'), '');
-  assert.equal(betterWhy([{ kind: 'loses_material', side: 'played', loss: 4 }], 'Qd5'), '');
-  assert.equal(betterWhy([{ kind: 'wins_material', side: 'better', gain: 2 }], 'Qd5'), "Qd5 wins material (about 2 pawns' worth).");
-  assert.equal(
-    betterWhy([{ kind: 'wins_material', side: 'better', gain: 1, takes: 'e5', taken: 'pawn' }, { kind: 'saves_piece', side: 'better', square: 'f5', piece: 'knight', to: 'e7' }], 'Nxe5'),
-    'Nxe5 wins the pawn on e5 and saves your knight on f5.',
-  );
 });

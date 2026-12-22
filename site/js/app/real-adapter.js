@@ -35,6 +35,7 @@ import { Chess } from '../../vendor/chess.js/chess.js';
 import { analyseGames, parsePgn } from '../gaps/index.js';
 import { playerColor } from '../gaps/analyse.js';
 import { AdapterError, GAP_TYPES } from './adapter.js';
+import { causeOf, gapOf, withCauses } from '../report/causes.js';
 import { NODES_PER_POSITION, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, SEARCHES_PER_GAME } from './depth.js';
 import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
@@ -103,11 +104,12 @@ function positionAfter(m) {
 /**
  * The records of a game for the live view: each carries the engine's score for the
  * position after the move (``cp`` or ``mate``, from White's side, which the view
- * shows as a number rather than a bare win) and, when flagged, its gap {label, reason}.
+ * shows as a number rather than a bare win) and, when flagged, its gap {label, reason}:
+ * the shared name of its group (names.js), which the view prints as it is, and what the board shows.
  * ``scores`` maps keyOf(fen) to the engine's answer for the side to move there.
  */
 function forLiveView(g, scores) {
-  const byPly = new Map(g.gaps.map((x) => [x.record.ply, x.gap]));
+  const byPly = new Map(g.gaps.map((x) => [x.record.ply, x]));
   return g.moves.map((m) => {
     const out = { ...m };
     try {
@@ -118,7 +120,10 @@ function forLiveView(g, scores) {
         if (r.mate !== null && r.mate !== undefined) out.mate = sign * r.mate; else out.cp = sign * r.score;
       }
     } catch { /* the view recovers the score from expected_after */ }
-    if (byPly.has(m.ply)) out.gap = { label: byPly.get(m.ply).label, reason: byPly.get(m.ply).reason };
+    if (byPly.has(m.ply)) {
+      const { label, reason } = gapOf(byPly.get(m.ply).record);
+      out.gap = { label: GAP_TYPES[label].label, reason };
+    }
     return out;
   });
 }
@@ -239,7 +244,6 @@ export class RealAdapter {
     const pool = [engine, ...extras];
     const analysis = { username: name, engine: '', nodes: this.nodes, games: [], positions: [] };
     let skipped = 0;
-    const counts = new Map();
     const total = pgns.length;
     const shown = new Array(total); // by game index, after its first pass: the 'game' event's game, or {skip}
     const finals = new Array(total); // by game index, after its second look: {one, g}, or {skip}
@@ -265,9 +269,9 @@ export class RealAdapter {
         analysis.engine = one.engine;
         analysis.games.push(g);
         for (const p of one.positions) analysis.positions.push({ ...p, game: { index: i } });
-        for (const { gap, record } of g.gaps) {
-          counts.set(gap.label, (counts.get(gap.label) || 0) + 1);
-          emit({ type: 'finding', finding: { type: gap.label, label: GAP_TYPES[gap.label]?.label || gap.label, game: i, ply: record.ply, san: record.san } });
+        for (const { record } of g.gaps) {
+          const type = causeOf(record).parent;
+          emit({ type: 'finding', finding: { type, label: GAP_TYPES[type].label, game: i, ply: record.ply, san: record.san } });
         }
       }
     };
@@ -439,12 +443,12 @@ export class RealAdapter {
     const results = buildResults({ username: name, site, pgns, analysis, filter: timeClass });
     const saved = this.storage ? saveResults(results, this.storage) : { ok: false, level: -1 };
     const findings = tally(analysis)
-      .map((t) => ({ ...t, label: GAP_TYPES[t.type]?.label || t.type }))
+      .map((t) => ({ ...t, label: GAP_TYPES[t.type].label }))
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     return {
       site, username: name, games: analysis.games.length, skipped,
       moves: analysis.games.reduce((n, g) => n + g.moves.length, 0),
-      findings, elapsedMs: this.timer() - started, results, saved,
+      findings, elapsedMs: this.timer() - started, results: withCauses(results), saved,
       level: levelFrom(analysis.games, { site, filter: timeClass }),
       timeClass, found: pgns.length, wanted: limit, capped, interrupted,
     };

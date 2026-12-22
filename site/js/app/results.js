@@ -12,20 +12,26 @@
 // ``player.filter`` is the time control chosen before the import ('all', 'bullet',
 // 'blitz' or 'rapid') and ``player.timeClass`` the one ``player.rating`` comes
 // from (null when the games do not say). Results stored before #367 have neither.
+// ``report.gaps`` counts the groups of ../report/names.js, by the cause of each move (../report/causes.js, #366);
+// results stored before that count the classifier's labels instead. ``gap`` in ``positions`` still holds the
+// classifier's label and reason, the shape backups are checked against: every page that reads the results asks
+// causes.js, never that label.
 
 import { SAMPLE } from '../report/sample.js';
-import { bandFor } from '../report/data.js';
+import { bandFor, costOf } from '../report/data.js';
+import { causeOf, withCauses } from '../report/causes.js';
+import { WON } from '../gaps/diagnose.js';
+import { GROUPS, UNNAMED } from '../report/names.js';
 import { flagsOf, rowOf, note, noted, plan, write } from './history.js';
 import { timeClassOf } from './importers.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
 
-/** The gap types the report knows (the classifier's names); anything else is not reported as a gap. */
+/** The labels the classifier stores with a position, but for its "other". The pages show the groups of names.js instead. */
 export const REPORT_TYPES = ['hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble'];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const POSITIONS_PER_TYPE = 12;
-const WINNING = 0.85; // as classify.js: a position this good counts as "winning"
+const POSITIONS_PER_GROUP = 12;
 
 /** "2026.12.12" -> Date parts, or null when the tag is missing or partial. */
 function parseDate(tag) {
@@ -116,51 +122,44 @@ export function buildResults({ username, site, pgns, analysis, filter = 'all', s
   const bands = bandFor(rating);
   const n = games.length;
 
-  const gaps = {};
-  for (const t of REPORT_TYPES) {
-    const inGames = new Set(analysis.games.filter((g) => g.gaps.some((x) => x.gap.label === t)).map((g) => g.index));
-    let measured = n;
-    if (t === 'threw_away_win') {
-      measured = analysis.games.filter((g) => inGames.has(g.index) || g.moves.some((m) => m.expected_before >= WINNING)).length;
-    } else if (t === 'time_trouble') {
-      measured = analysis.games.filter((g) => g.moves.some((m) => m.clock !== null && m.initial_clock)).length;
-      if (!measured) continue; // no clocks in these games: nothing to say about time trouble
-    }
-    gaps[t] = { measured, games: inGames.size };
-  }
-
-  const positions = [];
-  for (const t of REPORT_TYPES) {
-    positions.push(...analysis.positions.filter((p) => p.gap.label === t).sort((a, b) => b.record.drop - a.record.drop).slice(0, POSITIONS_PER_TYPE));
-  }
-  positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
-
   const report = {
     player: { username, site, rating, timeClass, filter, ...bands },
     games: { analysed: n, ...(({ from, to }) => ({ from, to }))(dateRange(analysis.games.map((g) => g.headers))) },
     engine: { nodes: analysis.nodes, threshold: 0.15 },
-    gaps,
+    gaps: {}, // counted below
     norms: SAMPLE.norms,
     normsSample: true,
-    positions,
+    positions: costliest(analysis.positions),
   };
   // Per game, for the comparison with the next report (history.js); not part of what is returned.
-  const rows = analysis.games.map((g, i) => rowOf(games[i], flagsOf(g.gaps.map((x) => x.gap.label), {
-    won: g.moves.some((m) => m.expected_before >= WINNING),
+  const rows = analysis.games.map((g, i) => rowOf(games[i], flagsOf(g.gaps.map((x) => causeOf(x.record).parent), {
+    won: g.moves.some((m) => m.expected_before >= WON),
     clock: g.moves.some((m) => m.clock !== null && m.initial_clock),
   })));
-  return note({ version: 1, savedAt, report, games }, rows);
+  return note(counted({ version: 1, savedAt, report, games }), rows);
 }
 
-/** The per-type counts for the done screen: [{type, label, count, games}], most first. */
+/** The costliest flagged positions of each group, by game and ply; all of them for the games in ``whole``. */
+function costliest(positions, whole = []) {
+  const all = new Set(whole.map((g) => g.index));
+  const kept = [...Object.keys(GROUPS), UNNAMED].flatMap((group) => positions.filter((p) => causeOf(p.record).parent === group)
+    .sort((a, b) => b.record.drop - a.record.drop).filter((p, i) => i < POSITIONS_PER_GROUP || all.has(p.game.index)));
+  return kept.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
+}
+
+/** The results with their gaps counted as every page counts them. */
+const counted = (results) => ({ ...results, report: { ...results.report, gaps: withCauses(results).report.gaps } });
+
+/** The counts for the done screen: [{type, count, games}], where type is a group of names.js or "other". */
 export function tally(analysis) {
   const by = new Map();
   for (const g of analysis.games) {
-    for (const { gap } of g.gaps) {
-      const t = by.get(gap.label) || { type: gap.label, count: 0, games: new Set() };
+    for (const { record } of g.gaps) {
+      const type = causeOf(record).parent;
+      const t = by.get(type) || { type, count: 0, games: new Set() };
       t.count += 1;
       t.games.add(g.index);
-      by.set(gap.label, t);
+      by.set(type, t);
     }
   }
   return [...by.values()].map((t) => ({ type: t.type, count: t.count, games: t.games.size }));
@@ -179,11 +178,35 @@ export function tally(analysis) {
  * that it never costs the report any space; it does not change what is returned.
  */
 export function saveResults(results, storage = globalThis.localStorage) {
-  const history = plan(results, storage); // while the old report is still there
+  const history = remember(results, storage); // while the old report is still there
   const saved = store(results, storage);
   // Games added to a report are only kept when all of them fit (background.js puts the old report back).
   if (!history?.added || (saved.ok && saved.games === results.games.length)) write(history, storage);
   return saved;
+}
+
+/**
+ * The history with these results added (history.js). It keeps counts by cause, for the new report and for the one it
+ * replaces, so the next comparison is of like with like even when the old report was counted by the rules before #366.
+ */
+function remember(results, storage) {
+  try {
+    const seen = withCauses(results);
+    const facts = noted(results);
+    const old = loadResults(storage);
+    const planned = plan(facts ? note(seen, facts.rows, facts.base) : seen, storage);
+    const last = planned?.players[planned.key].past[0];
+    if (last && old && last.savedAt === old.savedAt) {
+      const { gaps, positions } = withCauses(old).report;
+      last.gaps = Object.fromEntries(Object.entries(gaps).map(([type, g]) => {
+        const moves = positions.filter((p) => p.gap.label === type);
+        return [type, { ...g, cost: moves.length ? Math.round(costOf(moves, 0) * 1e4) / 1e4 : null }];
+      }));
+    }
+    return planned;
+  } catch {
+    return null; // a comparison is never worth the report itself
+  }
 }
 
 function store(results, storage) {
@@ -215,8 +238,8 @@ export function loadResults(storage = globalThis.localStorage) {
  * Add more analysed games to stored results and rebuild the report (CB-34, #245).
  * ``analysis`` is the output of analyseGames over ``pgns`` (indices local to this batch);
  * its games get the next free indices after the stored ones. The batch's report is built
- * by buildResults, then folded into the stored one: counts add up, the flagged positions
- * are chosen again from both (the biggest drops per type), the date range and the game
+ * by buildResults, then folded into the stored one: the gaps are counted again over all the games, the flagged
+ * positions are chosen again from both (the biggest drops per group), the date range and the game
  * count follow the merged games. The shape stays the one in the header of this file;
  * ``engine.backgroundNodes`` is the one extra field (the budget the added games were read at).
  */
@@ -234,19 +257,6 @@ export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toIS
   const batch = buildResults({ username: player.username, site: player.site, pgns: sparse, analysis: moved, savedAt });
 
   const games = [...stored.games, ...batch.games];
-  const gaps = {};
-  for (const t of REPORT_TYPES) {
-    const a = stored.report.gaps?.[t];
-    const b = batch.report.gaps[t];
-    if (a || b) gaps[t] = { measured: (a?.measured || 0) + (b?.measured || 0), games: (a?.games || 0) + (b?.games || 0) };
-  }
-  const all = [...(stored.report.positions || []), ...batch.report.positions];
-  const positions = [];
-  for (const t of REPORT_TYPES) {
-    positions.push(...all.filter((p) => p.gap.label === t).sort((x, y) => y.record.drop - x.record.drop).slice(0, POSITIONS_PER_TYPE));
-  }
-  positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
-
   const { from, to } = dateRange(games.map((g) => g.headers));
   // The level stays the one the import chose; an added game only fills a missing rating, and never
   // from another time control than the one asked for.
@@ -261,8 +271,8 @@ export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toIS
     player: { ...player, rating, ...(timeClass !== undefined && { timeClass }), ...bands },
     games: { analysed: games.length, from, to },
     engine: { ...stored.report.engine, backgroundNodes: analysis.nodes },
-    gaps,
-    positions,
+    // Every flagged move of the added games is kept: the replay page asks here what a game just added holds.
+    positions: costliest([...(stored.report.positions || []), ...moved.positions], batch.games),
   };
-  return note({ ...stored, savedAt, report, games }, noted(batch).rows, stored.savedAt);
+  return note(counted({ ...stored, savedAt, report, games }), noted(batch).rows, stored.savedAt);
 }

@@ -4,13 +4,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAMPLE } from '../../report/sample.js';
+import { sample } from '../../report/results.js';
+import { withCauses } from '../../report/causes.js';
 import { buildPath, cleanSummary } from '../path.js';
 import { planSteps, nextExercise, gapContents } from '../steps.js';
 import { opponentOf } from '../names.js';
-import { storedResults } from './fixture.mjs';
+import { storedResults as raw } from './fixture.mjs';
 import { SAMPLE_GAMES } from '../../replay/sample.js';
 import { chooseFromQuery, listMoments } from '../../replay/session.js';
+
+const SAMPLE = sample();
+const storedResults = () => withCauses(raw());
 
 const stub = (stage, n) => cleanSummary({
   stage, title: `Your ${stage}`, headline: `Headline for ${stage}.`,
@@ -30,10 +34,10 @@ test('one step per gap, then the courses, then the check, numbered from 1', () =
 test('a gap step says what to do and counts what it contains', () => {
   const [first] = planSteps(path(), new Set());
   assert.equal(first.id, 'hung_piece');
-  assert.equal(first.title, 'Stop leaving pieces undefended');
-  assert.equal(first.contents, '2 positions · 1 puzzle set · 1 game to play');
-  assert.deepEqual(first.items.map((i) => i.kind), ['replay', 'replay', 'puzzles', 'play']);
-  assert.equal(first.total, 4);
+  assert.equal(first.title, 'See every capture, theirs and yours');
+  assert.equal(first.contents, '1 position · 1 puzzle set · 1 game to play');
+  assert.deepEqual(first.items.map((i) => i.kind), ['replay', 'puzzles', 'play']);
+  assert.equal(first.total, 3);
   assert.equal(first.done, 0);
   assert.equal(first.state, 'todo');
 });
@@ -90,7 +94,7 @@ test('the next exercise is the first one not done, with its board', () => {
   assert.match(first.fen, /^[\w/]+ [wb] /);
   assert.equal(first.orientation, first.item.position.color);
   assert.equal(first.item.title, `${first.item.lesson}, ${first.item.game}`);
-  assert.equal(first.why, 'Check what each piece can be taken by before you move.');
+  assert.equal(first.why, 'Look at every capture on the board before you move, theirs and yours.');
   assert.match(first.item.href, /^replay\.html\?gap=hung_piece&game=\d+&ply=\d+$/);
 
   const second = nextExercise(planSteps(p, new Set([first.item.id])));
@@ -121,7 +125,7 @@ test('with the sample report the board is the position the replay link opens, no
   assert.ok(replays.length >= 3);
   for (const it of replays) {
     // The sample set has no game with this gap, so the replay page opens nothing: no board is drawn for it.
-    if (/gap=threw_away_win/.test(it.href)) { assert.equal(it.position, null); assert.match(it.title, /^Hold on to your win(, another position)?$/); assert.equal(it.detail, ''); continue; }
+    if (/gap=bad_trade/.test(it.href)) { assert.equal(it.position, null); assert.match(it.title, /^Get the trade right(, another position)?$/); assert.equal(it.detail, ''); continue; }
     const c = chooseFromQuery(SAMPLE_GAMES, it.href.slice(it.href.indexOf('?')));
     const m = listMoments(c.game, c.gap)[c.start];
     assert.equal(it.position.fen, m.record.fen, it.href);

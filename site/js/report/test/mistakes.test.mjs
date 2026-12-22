@@ -6,11 +6,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAMPLE } from '../sample.js';
+import { sample } from '../results.js';
+import { gapOf } from '../causes.js';
 import {
-  classifyMistake, groupMistakes, actionsFor, openingRepairId, isEnding, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
+  classifyMistake, groupMistakes, groupPhases, actionsFor, openingRepairId, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
 } from '../mistakes.js';
 
+const SAMPLE = sample();
 const rec = (fen, move, extra = {}) => ({
   fen, ply: 40, move_number: 30, color: fen.split(' ')[1] === 'w' ? 'white' : 'black', move, san: 'x', best: 'a1a1',
   best_line: [], reply_line: [], expected_before: 0.5, expected_after: 0.3, drop: 0.2, ...extra,
@@ -128,7 +130,7 @@ test('puzzle themes name ids the puzzle page has: mateIn1..4, the endgame by its
 
 test('pieces hanging and walked-into tactics on the report sample (its "pin" no longer wins what it names)', () => {
   const got = SAMPLE.positions.map((p) => classifyMistake(p.record).type);
-  assert.equal(got.filter((t) => t === 'hanging_piece').length, 2);
+  assert.equal(got.filter((t) => t === 'hanging_piece').length, 1);
   assert.ok(!got.includes('missed_pin'));
   assert.ok(got.includes('allowed_fork'));
   assert.ok(got.includes('allowed_discovered'));
@@ -137,22 +139,22 @@ test('pieces hanging and walked-into tactics on the report sample (its "pin" no 
 });
 
 test('endings: a trade into a lost ending; a win let slip in an ending; not outside an ending', () => {
-  assert.equal(isEnding(require0(QUEENS)), false);
   const trade = rec(QUEENS, 'd1d8', { best_line: ['d1e1'], reply_line: ['f8d8'], expected_before: 0.5, expected_after: 0.2, drop: 0.3, move_number: 25 });
   assert.equal(typeOf(trade), 'lost_ending');
   assert.notEqual(typeOf({ ...trade, expected_after: 0.45, drop: 0.05 }), 'lost_ending');
   // A trade needs both sides to capture: the reply does not recapture here.
   assert.notEqual(typeOf({ ...trade, reply_line: ['f8e8'] }), 'lost_ending');
-  const slip = rec(PAWNS, 'd4c4', { best_line: ['d4e4'], reply_line: ['f7e6'], expected_before: 0.95, expected_after: 0.4, drop: 0.55, move_number: 50 });
+  const slip = rec('8/8/8/4k3/8/4K3/4P3/7R w - - 0 50', 'h1g1', { best_line: ['h1h5', 'e5d6'], reply_line: ['e5d5'], expected_before: 0.95, expected_after: 0.5, drop: 0.45, move_number: 50 });
   assert.equal(typeOf(slip), 'missed_ending_win');
   assert.notEqual(typeOf({ ...slip, expected_before: 0.6 }), 'missed_ending_win');
   assert.notEqual(typeOf({ ...slip, fen: QUEENS, move: 'd1d2', reply_line: [] }), 'missed_ending_win');
 });
 
-test('opening mistake: before move 13 with nothing more specific; the same move later is "other"', () => {
+test('an early move with no proven cause is "other": the opening is a phase, counted on its own', () => {
   const r = rec(START, 'a2a4', { best_line: ['e2e4'], reply_line: ['e7e5'], move_number: 1, ply: 0, drop: 0.2 });
-  assert.equal(typeOf(r), 'opening');
-  assert.equal(typeOf({ ...r, move_number: 13 }), 'other');
+  assert.equal(typeOf(r), 'other');
+  assert.equal(gapOf(r).phase, 'opening');
+  assert.equal(gapOf({ ...r, move_number: 13 }).phase, 'middlegame');
   assert.equal(classifyMistake(r).theme, null);
 });
 
@@ -172,7 +174,7 @@ test('every type has a name, an explanation and a known theme shape', () => {
 test('groups sort by points, "other" last, and the typical position is the median cost', () => {
   const p = (type, drop, ply) => ({ game: { index: ply }, gap: { label: 'missed_tactic' }, record: { ...rec(START, 'a2a4'), drop, ply }, _type: type });
   const rows = groupMistakes(SAMPLE.positions);
-  assert.deepEqual(rows.map((r) => r.type).slice(0, 2), ['hanging_piece', 'allowed_discovered']);
+  assert.deepEqual(rows.map((r) => r.type).slice(0, 2), ['missed_trap', 'missed_defence']);
   assert.equal(rows.at(-1).type, 'other');
   assert.equal(rows[0].points, SAMPLE.positions.filter((x) => rows[0].positions.some((y) => y.record.ply === x.record.ply && y.game.index === x.game.index)).reduce((s, x) => s + pointsOf(x.record), 0));
   assert.equal(rows.at(-1).type, 'other');
@@ -180,18 +182,25 @@ test('groups sort by points, "other" last, and the typical position is the media
   assert.equal(three[0].typical.record.drop, 0.3);
 });
 
-test('actions fit the type: positions always; puzzles by theme; repair for openings; endgames for endings', () => {
+test('actions fit the type: positions always; puzzles by theme; endgames for endings', () => {
   const row = (type, theme) => ({ type, theme, typical: { gap: { label: 'hung_piece' } } });
-  const ids = (r, o) => actionsFor(r, o).map((a) => a.id);
+  const ids = (r) => actionsFor(r).map((a) => a.id);
   assert.deepEqual(ids(row('missed_fork', 'fork')), ['positions', 'puzzles']);
   assert.equal(actionsFor(row('missed_fork', 'fork'))[1].href, 'puzzles.html?theme=fork');
   assert.equal(actionsFor(row('missed_fork', 'fork'))[0].href, 'replay.html?type=missed_fork&gap=hung_piece');
-  assert.deepEqual(ids(row('opening', null), { repair: 'white-italian-game' }), ['positions', 'repair']);
-  assert.equal(actionsFor(row('opening', null), { repair: 'white-italian-game' })[1].href, 'openings.html?repair=white-italian-game');
   assert.deepEqual(ids(row('lost_ending', 'rookEndgame')), ['positions', 'puzzles', 'endgames']);
   assert.equal(actionsFor(row('lost_ending', THEMES_TAB))[1].href, 'puzzles.html?tab=themes');
   assert.deepEqual(ids(row('other', null)), ['positions']);
   assert.equal(actionsFor(row('other', null))[0].href, 'replay.html');
+});
+
+test('the phases are counted over every move, whatever its cause, and the opening leads to its repair', () => {
+  const at = (phase, label) => ({ gap: { phase, label } });
+  const list = [at('opening', 'hung_piece'), at('opening', 'other'), at('ending', 'other')];
+  const rows = groupPhases(list, { repair: 'white-italian-game' });
+  assert.deepEqual(rows.map((r) => [r.phase, r.count]), [['opening', 2], ['middlegame', 0], ['ending', 1]]);
+  assert.deepEqual(rows[0].action, { label: 'Opening repair', href: 'openings.html?repair=white-italian-game' });
+  assert.equal(groupPhases(list)[0].action.href, 'openings.html');
 });
 
 test('the opening to repair is the family most opening mistakes come from, by colour', () => {

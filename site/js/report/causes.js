@@ -7,8 +7,9 @@
 //
 // Nothing new is stored. The causes are worked out when the results are read, so results saved by an older version of the
 // site, games added later and restored backups get them too. What it changes in ``report``:
-//   positions  every flagged move of the stored games (the stored list holds only the costliest dozen of each kind), plus
-//              the stored ones of games that no longer fit in the browser; by game and ply. ``gap`` is now
+//   positions  every flagged move of the stored games (the stored list holds only the costliest dozen of each kind), by
+//              game and ply. When the browser had no room for all the games, the moves and the counts are those of the games
+//              that are left, so they still agree. ``gap`` is now
 //              {label, cause, reason, phase, facts, also}: label is the group (names.js, GROUPS or "other").
 //   gaps       {group: {measured, games}} counted from those, for every group; time_trouble only where games have clocks
 //   unnamed    {moves, total}: how many of the flagged moves have no proven cause ("other"), and of how many
@@ -60,7 +61,8 @@ function flaggedMoves(results) {
   for (const g of results.games || []) {
     for (const record of recordsOf(g)) if (usable(record)) all.set(keyOf(g.index, record), { game: { index: g.index }, record });
   }
-  for (const p of results.report.positions || []) all.set(keyOf(p.game.index, p.record), { ...p, previous: p.previous ?? null });
+  const kept = new Set((results.games || []).map((g) => g?.index));
+  for (const p of results.report.positions || []) if (!kept.size || kept.has(p.game.index)) all.set(keyOf(p.game.index, p.record), { ...p, previous: p.previous ?? null });
   return [...all.values()].sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
 }
 

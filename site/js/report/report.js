@@ -20,14 +20,13 @@
 
 import { PRODUCT_NAME, STORAGE_PREFIX, SITES } from '../app/config.js';
 import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
-import { rankByImpact, bandFor, nowLabel, gamesSpan, compareReports } from './data.js';
+import { rankByImpact, bandFor, nowLabel, gamesSpan } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
 import { groupMistakes, groupPhases, actionsFor, openingRepairId, TYPES } from './mistakes.js';
 import { UNNAMED } from './names.js';
-import { countedByCause, groupsByGame } from './causes.js';
+import { sinceLast } from './since.js';
 import { miniBoard } from '../review/miniboard.js';
-import { dayOf, gameId, lastReport } from '../app/history.js';
 import { mountNav } from '../nav/nav.js';
 
 const $ = (s) => document.querySelector(s);
@@ -367,24 +366,11 @@ function sinceTable(diff, order) {
   return table;
 }
 
-// Whether a game shows a group, and whether the group could be seen in it: read from the causes of the games on show, not
-// from the flags of the stored summary, which only know the groups of before #366.
-const FLAGS = {
-  showed: ({ groups }, type) => groups.has(type),
-  measurable: ({ won, clock }, type) => (type === 'threw_away_win' ? won : type === 'time_trouble' ? clock : true),
-};
-
 /** The change since the player's last report: nothing at all when there is no earlier one. */
-function renderSince(report, games, savedAt, order) {
-  const pair = lastReport(report.player, savedAt);
-  if (!pair) return;
-  const shown = groupsByGame({ report, games });
-  pair.current = { ...pair.current, rows: games.map((g) => [gameId(g), dayOf(g.headers?.Date), shown.get(g.index)]) };
-  // Counts made by other rules say nothing about a change (#366).
-  const same = countedByCause(pair.last.gaps);
-  const diff = compareReports(pair, FLAGS);
-  if (!diff) return;
-  const { current, last } = pair;
+function renderSince(results, order) {
+  const since = sinceLast(results);
+  if (!since) return;
+  const { current, last, same, diff } = since;
   const section = el('section', 'since');
   section.id = 'since';
   section.tabIndex = -1;
@@ -498,7 +484,7 @@ function render(report, real, stored = [], savedAt = null) {
   $('#gaps').hidden = !top.length;
 
   renderTypes(report, stored);
-  if (real) renderSince(report, stored, savedAt, rows.map((r) => r.type));
+  if (real) renderSince({ report, games: stored, savedAt }, rows.map((r) => r.type));
 
   const alsoList = $('#also-list');
   if (rest.length) {

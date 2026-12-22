@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readParams, buildQueue, levelOf, GAP_ORDER } from '../data.js';
+import { readParams, buildQueue, levelOf, setInfo, FROM_THEMES, GAP_ORDER } from '../data.js';
+import { UNNAMED } from '../../report/names.js';
 
 const sample = JSON.parse(readFileSync(new URL('../../../data/puzzles-sample.json', import.meta.url)));
 
@@ -14,8 +15,16 @@ test('parameters are checked and defaulted', () => {
   assert.equal(readParams('?band=12').band, null);
 });
 
-test('the sample has puzzles for every gap and own positions that match their moves', () => {
-  for (const gap of GAP_ORDER) assert.ok(sample.lichess[gap].length > 0, gap);
+test('every set has a name, and every group has puzzles behind it, in the sample file or in the files of its themes', async () => {
+  const built = JSON.parse(readFileSync(new URL('../../../data/puzzles/themes.json', import.meta.url))).themes.map((t) => t.id);
+  for (const gap of GAP_ORDER) {
+    assert.ok(setInfo(gap).short && setInfo(gap).name, gap);
+    assert.ok(gap === UNNAMED || sample.lichess[gap]?.length || (FROM_THEMES[gap].length && FROM_THEMES[gap].every((t) => built.includes(t))), gap);
+  }
+  assert.deepEqual(FROM_THEMES[UNNAMED], [], 'nothing says what trains a move with no clear cause');
+});
+
+test('the sample file\'s own positions match their moves', () => {
   assert.ok(sample.credit.includes('CC0'));
   for (const items of Object.values(sample.own)) for (const o of items) assert.notEqual(o.best, o.played);
 });

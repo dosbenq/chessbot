@@ -26,7 +26,7 @@ export const GAP_ORDER = [...Object.keys(GROUPS), OPENING_SET, UNNAMED];
 export const setInfo = (gap) => (gap === OPENING_SET ? { short: PHASES.opening.costly, name: 'Moves that cost you a lot in the first twelve' } : groupInfo(gap));
 
 /** The puzzle themes that stand for a group with no puzzle file of its own. The moves without a clear cause have none: nothing says what to train. */
-const FROM_THEMES = {
+export const FROM_THEMES = {
   bad_trade: ['capturingDefender', 'intermezzo'],
   missed_defence: ['defensiveMove'],
   piece_activity: ['trappedPiece'],
