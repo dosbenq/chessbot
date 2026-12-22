@@ -75,3 +75,22 @@ test('the coach grades a move by the shared rule, from the same search as its vi
   assert.equal(second.class, 'excellent');
   assert.equal(asked.length, 1, 'the view\'s search grades both');
 });
+
+test('keepTo stops the searches of positions the player has left, and asking for one again searches it again', async () => {
+  const asked = [];
+  const ce = createCoachEngine((req) => new Promise((resolve, reject) => {
+    asked.push(req.fen);
+    if (asked.length > 3) { resolve({ lines: [{ score: 0, mate: null, pv: ['e2e4'] }] }); return; }
+    req.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  }));
+  const left = ce.view(START);
+  const threat = ce.threat(START);
+  let settled = false;
+  ce.view(BLACK).finally(() => { settled = true; }).catch(() => {});
+  ce.keepTo([BLACK]);
+  await assert.rejects(left, { name: 'AbortError' });
+  await assert.rejects(threat, { name: 'AbortError' });
+  assert.equal(settled, false, 'the one that is kept goes on');
+  assert.equal((await ce.view(START)).lines.length, 1);
+  assert.equal(asked.length, 4);
+});

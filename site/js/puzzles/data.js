@@ -47,6 +47,7 @@ export function readParams(search) {
     source,
     band: Number.isFinite(band) && band >= 400 && band <= 3200 ? band : null, // null: from the player's results
     n: Number.isFinite(n) && n >= 1 ? n : 1,
+    ...(q.get('again') === '1' ? { again: true } : {}), // the puzzles done before are gone through again
     real: q.get('data') !== 'sample',
   };
 }

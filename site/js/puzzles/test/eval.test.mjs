@@ -95,6 +95,8 @@ test('after a puzzle both sides move freely, the bar follows, and Back, Forward 
   await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
   await page.waitForSelector('#free:not([hidden])');
   assert.equal(await page.locator('#btn-restore').isDisabled(), true, 'already at the puzzle');
+  const line = await page.locator('#free-line .pz-mv').allTextContents(); // the puzzle's own moves are part of the line
+  assert.ok(line.length >= 1);
   const end = await fenOf(page);
   const black = (await page.locator('#turn-chip').getAttribute('data-side')) === 'black';
   assert.equal(black, end.split(' ')[1] === 'w', 'the board is oriented to the solver, who has just moved');
@@ -106,11 +108,11 @@ test('after a puzzle both sides move freely, the bar follows, and Back, Forward 
     await click(page, m.from, black); await click(page, m.to, black);
     chess.move(m.san);
     played.push(m.san);
-    await page.waitForFunction((n) => document.querySelectorAll('#free-line .pz-mv').length === n, i + 1);
+    await page.waitForFunction((n) => document.querySelectorAll('#free-line .pz-mv').length === n, line.length + i + 1);
     assert.equal(await fenOf(page), chess.fen(), 'the board and the line agree');
     await page.waitForFunction(() => !document.querySelector('#bar').classList.contains('is-idle'));
   }
-  assert.deepEqual(await page.locator('#free-line .pz-mv').allTextContents(), played);
+  assert.deepEqual(await page.locator('#free-line .pz-mv').allTextContents(), [...line, ...played]);
   assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[1]);
   assert.equal(await page.locator('#turn-text').textContent(), `${chess.turn() === 'w' ? 'White' : 'Black'} to move`);
 
@@ -118,14 +120,17 @@ test('after a puzzle both sides move freely, the bar follows, and Back, Forward 
   assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[0]);
   await page.keyboard.press('ArrowLeft');
   assert.equal(await fenOf(page), end, 'two steps back is the puzzle position');
+  for (let i = 0; i < line.length; i += 1) await page.keyboard.press('ArrowLeft'); // and on, to the question
   assert.equal(await page.locator('#free-back').isDisabled(), true);
+  assert.equal((await fenOf(page)).split(' ')[1], black ? 'b' : 'w', 'the solver is to move again');
+  for (let i = 0; i < line.length; i += 1) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.click('#free-fwd');
   assert.equal(await page.locator('#free-line .pz-mv[aria-current="true"]').textContent(), played[1]);
   await page.click('#btn-restore');
   assert.equal(await fenOf(page), end);
   assert.equal(await page.locator('#turn-text').textContent(), 'Solution shown');
-  assert.equal(await page.locator('#free-line .pz-mv').count(), 2, 'the moves are kept: Forward still works');
+  assert.equal(await page.locator('#free-line .pz-mv').count(), line.length + 2, 'the moves are kept: Forward still works');
   await page.waitForFunction(() => !document.querySelector('#bar').classList.contains('is-idle'));
   assert.match(await page.locator('#link-analyse').getAttribute('href'), /^analysis\.html\?fen=/);
   await ctx.close();
@@ -143,7 +148,7 @@ test('on a phone the bar is a strip under the board and nothing scrolls sideways
   await ctx.close();
 });
 
-test('on a phone nothing jumps when the strip appears, and a puzzle that ends in mate has no free-play section', { skip }, async () => {
+test('on a phone nothing jumps when the strip appears, and a puzzle that ends in mate can be analysed from its first position', { skip }, async () => {
   const { ctx, page } = await open('gap=king_safety&source=lichess&band=850', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const panel = (await page.locator('.pz-panel').boundingBox()).y;
   await click(page, 'a7', true); await click(page, 'a6', true);
@@ -152,7 +157,20 @@ test('on a phone nothing jumps when the strip appears, and a puzzle that ends in
   await page.waitForTimeout(1500);
   await page.click('#btn-show');
   await page.waitForFunction(() => /That was the move/.test(document.querySelector('#status-head').textContent));
-  assert.equal(await page.locator('#free').isVisible(), false, 'the line ended in mate: nothing to move');
+  await page.waitForSelector('#free:not([hidden])');
+  assert.match(await page.locator('#free-note').textContent(), /^Checkmate\. (White|Black) wins\.$/);
+  const ask = await fenOf(page);
+  assert.equal(new Chess(ask).isGameOver(), false, 'the link opens the position before the mate');
+  await page.click('#free-back');
+  await page.waitForFunction(() => document.querySelectorAll('#free-lines:not(.is-early) .rp-eline-mv:not([disabled])').length > 0, null, { timeout: 60000 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await click(page, 'a7', true); await click(page, 'a6', true); // another move from there: a branch of the player's own
+  await page.waitForFunction(() => document.querySelector('#free-line .pz-mv[aria-current=true]')?.textContent === 'a6');
+  assert.equal(await page.locator('#btn-restore').isDisabled(), false);
+  await page.click('#btn-restore');
+  assert.equal(await page.locator('#turn-text').textContent(), 'Solution shown');
+  assert.equal(await page.locator('#btn-restore').isDisabled(), true, 'the solution is back');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await ctx.close();
 });
 

@@ -85,7 +85,9 @@ under the limit.
 
 `site/js/engine/pool.js` puts two or three workers behind one `analyse()`. Searches with
 `priority: 'low'` are made ahead of the player: they never take the last free worker, and one is
-stopped (and run again later) when every worker is busy and somebody waits. Which worker runs a
+stopped (and run again later) when every worker is busy and somebody waits. `priority: 'first'` is for the
+position on the board where the coach also speaks about the last move: it goes before the rest, so the numbers
+keep up when moves are played quickly, and the coach drops its searches of positions the player has left. Which worker runs a
 search never changes its answer.
 
 * **Find the move** lets the player move at once; the depth 18 search of the position runs while they
@@ -94,7 +96,8 @@ search never changes its answer.
   that is accepted); its numbers follow when the grade is finished.
 * **Analysis board**: one search of the position to 8 million nodes, shown from depth 10 on as it
   deepens. The threat and the "why" run beside it on the other workers.
-* **Puzzles**: one search of a million nodes for the bar, shown from depth 10 on; the coach has the
+* **Puzzles**: while solving, one search of a million nodes for the bar, shown from depth 10 on; after it, the
+  same search as the find-the-move explorer (three lines, depth 18 deepening to 22). The coach has the
   other worker.
 * **Play**: the opponent has a worker of its own, so its reply never waits for the coach or a score.
 * Lines under depth 18 are shown greyed in the explorer and cannot be played from, because a move the

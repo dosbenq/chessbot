@@ -12,7 +12,8 @@
 //   s.hint()                      the next hint (or null when all three are used)
 //   await s.submit('e2e4')        {verdict, accepted, ...}: judges a move
 //   s.giveUp()                    reveal the answer; counts as missed
-//   s.next()                      go to the next moment, or finish
+//   s.next()                      go to the next moment that is still open, or finish
+//   s.last                        nothing is open after this moment
 //   s.summary()                   {found, hinted, missed, total, items}
 
 import { Chess } from '../../vendor/chess.js/chess.js';
@@ -123,6 +124,9 @@ export function createSession({ game, gap = null, judge = recordedJudge, moments
     get tries() { return state.tries; },
     get outcomes() { return state.outcomes.slice(); },
     get finished() { return state.phase === 'done'; },
+    /** The next moment with no answer yet, or -1. After a jump back, the ones answered before are not asked again. */
+    get following() { return moments.findIndex((_, i) => i > state.index && !state.outcomes[i]); },
+    get last() { return api.following < 0; },
 
     /** Reveal the next hint; null when all three have been shown or the moment is answered. */
     hint() {
@@ -174,10 +178,11 @@ export function createSession({ game, gap = null, judge = recordedJudge, moments
     /** Leave the review: on to the next moment, or the end. Returns the new phase. */
     next() {
       if (state.phase !== 'review') return state.phase;
-      if (state.index + 1 >= moments.length) {
+      const to = api.following;
+      if (to < 0) {
         state.phase = 'done';
       } else {
-        state.index += 1;
+        state.index = to;
         state.hints = 0;
         state.tries = 0;
         state.phase = 'ask';
@@ -185,10 +190,11 @@ export function createSession({ game, gap = null, judge = recordedJudge, moments
       return state.phase;
     },
 
-    /** Go straight to moment ``i`` (the earlier ones stay open, not answered). */
+    /** Go straight to moment ``i`` (the earlier ones stay open, not answered) and ask it anew. */
     jump(i) {
       if (!moments.length) return;
       state.index = Math.max(0, Math.min(moments.length - 1, i));
+      delete state.outcomes[state.index];
       state.hints = 0;
       state.tries = 0;
       state.phase = 'ask';
@@ -235,10 +241,12 @@ export function nearestMoment(moments, ply) {
  *   type=<id>   only the moments of this mistake type (the report's cards link with it, #326). It needs
  *               ``classify``; without one the parameter is ignored. If no moment has the type, the
  *               ``gap`` set is used and ``typeNote`` says so.
+ * ``isDone(record)`` says whether a position was practised before: with no game named, the first game that still has
+ * one to do is chosen, and only when none has, the first with any.
  * Returns {game, gap, type, filter, typeNote, start, problem}; ``problem`` is a short message or null.
  * ``type`` is the type applied (null when none), ``filter`` is what to hand to ``listMoments``.
  */
-export function chooseFromQuery(games, search, { own = false, classify = null } = {}) {
+export function chooseFromQuery(games, search, { own = false, classify = null, isDone = () => false } = {}) {
   const q = new URLSearchParams(search);
   const gap = q.get('gap') || null;
   const wanted = classify ? q.get('type') || null : null;
@@ -272,7 +280,9 @@ export function chooseFromQuery(games, search, { own = false, classify = null } 
       problem = `There is no game called ${id} in this set.`;
     }
   }
-  if (!game && !problem) game = games.find((g) => momentsOf(g, gap).length) || null;
+  if (!game && !problem) {
+    game = games.find((g) => momentsOf(g, gap).some((m) => !isDone(m.record))) || games.find((g) => momentsOf(g, gap).length) || null;
+  }
   if (game && !momentsOf(game, gap).length) problem = gap ? `This game has no flagged moment of that kind.` : 'This game has no flagged moments.';
   let start = 0;
   if (game && !problem) {

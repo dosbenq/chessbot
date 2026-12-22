@@ -170,26 +170,31 @@ export function shares(areas, size = SET_SIZE) {
 }
 
 /**
- * The puzzles of one set: [{puzzle, area}]. ``lists`` are the areas' puzzles, in the order of ``areas``. A puzzle that is
- * in the log is only used again when its theme has nothing new, and never twice in a set. The areas take turns, and within
- * an area the puzzles get harder.
+ * The puzzles of one set: [{puzzle, area}]. ``lists`` are the areas' puzzles, in the order of ``areas``. A puzzle that was
+ * practised before (``isDone(id)``) is left out, and none comes twice in a set: when an area runs out the others fill its
+ * places, and a set is shorter when they all do. The areas take turns, and within an area the puzzles get harder.
  */
-export function pickSet(areas, lists, log = [], size = SET_SIZE) {
-  const seen = new Set(log.map((e) => e[0]));
+export function pickSet(areas, lists, isDone = () => false, size = SET_SIZE) {
   const used = new Set();
   const counts = shares(areas, size);
-  const taken = areas.map((area, i) => {
+  const orders = areas.map((area, i) => {
     const near = (a, b) => Math.abs(a.rating - area.level) - Math.abs(b.rating - area.level) || a.rating - b.rating || (a.id < b.id ? -1 : 1);
-    const order = [...lists[i].filter((p) => !seen.has(p.id)).sort(near), ...lists[i].filter((p) => seen.has(p.id)).sort(near)];
-    const mine = [];
-    for (const p of order) {
-      if (mine.length === counts[i]) break;
+    return lists[i].filter((p) => !isDone(p.id)).sort(near);
+  });
+  const taken = areas.map(() => []);
+  const take = (i, n) => {
+    for (const p of orders[i]) {
+      if (n <= 0) break;
       if (used.has(p.id)) continue;
       used.add(p.id);
-      mine.push(p);
+      taken[i].push(p);
+      n -= 1;
     }
-    return mine.sort((a, b) => a.rating - b.rating);
-  });
+  };
+  areas.forEach((_, i) => take(i, counts[i]));
+  const missing = () => size - used.size;
+  areas.forEach((_, i) => take(i, missing()));
+  for (const t of taken) t.sort((a, b) => a.rating - b.rating);
   const out = [];
   for (let round = 0; taken.some((t) => round < t.length); round += 1) {
     taken.forEach((t, i) => { if (round < t.length) out.push({ puzzle: t[round], area: areas[i] }); });

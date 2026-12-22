@@ -151,7 +151,7 @@
 .rp-text .t-mono { color: var(--ink); }
 .rp-reason { color: var(--ink); }
 
-.rp-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
+.rp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
 .rp-keys { margin-top: auto; }
 
 kbd {
@@ -675,55 +675,6 @@ kbd {
 .rp-ex-mv:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
 .rp-ex-mv[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 
-.rp-ex-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-1); }
-.rp-ex-depth { color: var(--ink-subtle); }
-
-.rp-elines { list-style: none; margin: 0; padding: 0; display: grid; border: var(--border-width) solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); overflow: hidden; }
-.rp-eline { display: grid; grid-template-columns: calc(var(--space-8) + var(--space-3)) minmax(0, 1fr); align-items: start; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2); }
-.rp-eline + .rp-eline { border-top: var(--border-width) solid var(--divider); }
-.rp-eline-ev {
-  height: var(--space-8);
-  display: flex;
-  align-items: center;
-  font: var(--weight-semibold) var(--text-sm) / 1 var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.rp-eline-ev::before {
-  content: "";
-  flex: none;
-  box-sizing: border-box;
-  width: var(--space-2);
-  height: var(--space-2);
-  margin-right: var(--space-2);
-  border-radius: var(--radius-pill);
-  border: var(--border-width) solid var(--border-strong);
-  background: var(--bar-white);
-}
-.rp-eline-ev.is-black::before { background: var(--bar-black); }
-.rp-eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); font-family: var(--font-sans); font-size: var(--text-sm); }
-.rp-eline-mv {
-  position: relative;
-  height: var(--space-8);
-  padding: 0 var(--space-1);
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.rp-eline-mv::after { content: ""; position: absolute; inset: calc((var(--space-8) - var(--target-min)) / 2) 0; }
-.rp-eline-mv:hover { background: var(--surface-hover); }
-.rp-eline-mv:active { background: var(--surface-pressed); }
-.rp-eline-mv:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-/* Shallow lines while the grading depth is on its way: to look at, not to play from. */
-.rp-elines.is-early .rp-eline-moves { opacity: .6; }
-.rp-elines.is-early .rp-eline-mv { pointer-events: none; }
-.rp-eline.is-wait { color: var(--ink-subtle); }
-.rp-eline.is-wait .rp-eline-moves { height: var(--space-8); align-items: center; color: var(--ink-subtle); }
-.rp-ex-note { color: var(--ink-subtle); margin: 0; }
-
 @media (max-width: 900px) {
   .rp-board-wrap { grid-template-columns: minmax(0, 1fr); }
   .rp-board-wrap > .rp-board { grid-column: 1; }
@@ -749,8 +700,3 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .pz-bar, .pz-bar-white, .pz-bar-label { transition: none; }
 }
-
-/* A hovered engine move (#325): the arrow is a preview, fainter than one the player drew, and it goes
-   without the fade when the pointer moves to the next move. */
-.rp-board-wrap.is-hover .cb-mark { opacity: var(--arrow-preview-opacity) !important; }
-.rp-board-wrap.is-hover .cb-marks-out { display: none; }
