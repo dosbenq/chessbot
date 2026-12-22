@@ -169,7 +169,7 @@ export function branchReasons({ fen, played, best }) {
   const out = [];
   out.push({
     text: `The engine prefers ${B}: it rates it ${moverEval(best.score, mover)} for ${you}, and your ${P} ${moverEval(played.score, mover)}.`,
-    marks: [arrow(best.uci, 'green'), arrow(played.uci, 'blue')], tone: 'neutral', deep: false,
+    marks: [arrow(best.uci, 'green'), arrow(played.uci, 'amber')], tone: 'neutral', deep: false,
   });
 
   // A piece left attacked more often than it is defended, after the engine's reply to the usual move, and not after the better one.
@@ -206,7 +206,7 @@ export function branchReasons({ fen, played, best }) {
   const said = new Set(out.map((r) => r.kind).filter(Boolean));
   const sameAs = (text) => (said.has('develops') && /^It develops /.test(text)) || (said.has('castles') && /^It castles/.test(text)) || (said.has('centre') && /^It takes the centre/.test(text));
   fb.good = fb.good.filter((t) => !sameAs(t));
-  for (const text of fp.bad.slice(0, 2)) out.push({ text: lead(P, text), marks: [arrow(played.uci, 'blue'), ...marksFor(fen, text, { line: played.pv, tone: 'bad' })].slice(0, 4), tone: 'bad', deep: false });
+  for (const text of fp.bad.slice(0, 2)) out.push({ text: lead(P, text), marks: [arrow(played.uci, 'amber'), ...marksFor(fen, text, { line: played.pv, tone: 'bad' })].slice(0, 4), tone: 'bad', deep: false });
   for (const text of fb.good.slice(0, 2)) out.push({ text: lead(B, text), marks: [arrow(best.uci, 'green'), ...marksFor(fen, text, { line: best.pv, tone: 'good' })].slice(0, 4), tone: 'good', deep: false });
 
   // At most two board facts at the first level, the most concrete first; the rest go one level down.
@@ -215,7 +215,7 @@ export function branchReasons({ fen, played, best }) {
 
   // The lines themselves, for the deepest level ("Show me" plays them).
   out.push({ text: `The engine's line: ${numbered(board, best.pv)}.`, marks: [arrow(best.uci, 'green')], tone: 'neutral', deep: true, show: best.pv });
-  if (played.pv.length > 1) out.push({ text: `Your line: ${numbered(board, played.pv)}.`, marks: [arrow(played.uci, 'blue')], tone: 'neutral', deep: true, show: played.pv });
+  if (played.pv.length > 1) out.push({ text: `Your line: ${numbered(board, played.pv)}.`, marks: [arrow(played.uci, 'amber')], tone: 'neutral', deep: true, show: played.pv });
   return out;
 }
 

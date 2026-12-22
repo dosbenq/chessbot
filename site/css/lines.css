@@ -43,16 +43,12 @@
 .rp-eline-mv:hover { background: var(--surface-hover); }
 .rp-eline-mv:active { background: var(--surface-pressed); }
 .rp-eline-mv:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-/* Shallow lines while the grading depth is on its way: to look at, not to play from. */
-.rp-elines.is-early .rp-eline-moves { opacity: .6; }
-.rp-elines.is-early .rp-eline-mv { pointer-events: none; }
 .rp-eline.is-wait { color: var(--ink-subtle); }
 .rp-eline.is-wait .rp-eline-moves { height: var(--space-8); align-items: center; color: var(--ink-subtle); }
 .rp-ex-note { color: var(--ink-subtle); margin: 0; }
 
-/* A hovered engine move (#325): the arrow is a preview, fainter than one the player drew, and it goes
-   without the fade when the pointer moves to the next move. */
-.is-hover > .rp-board .cb-mark,
-.is-hover > .pz-board .cb-mark { opacity: var(--arrow-preview-opacity) !important; }
-.is-hover > .rp-board .cb-marks-out,
-.is-hover > .pz-board .cb-marks-out { display: none; }
+/* Beside a board every line keeps to one row, so all of them are on the screen with the position (#418). The moves that
+   do not fit are cut off whole; reaching one with the keyboard scrolls its row to it. */
+@media (min-width: 881px) {
+  .rp-eline-moves { height: var(--space-8); overflow: hidden; }
+}

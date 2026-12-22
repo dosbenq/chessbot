@@ -11,14 +11,15 @@
  * body meets the head (or a knight arrow bends) nothing shows twice.
  */
 
-/* #338: arrows sit at 0.8 so the piece under a head still reads; the preview is lighter. */
-.cb-board { --arrow-opacity: 0.8; --arrow-preview-opacity: 0.45; }
+/* #419: arrows are close to solid; the piece under a head still reads. The one being drawn is lighter. */
+.cb-board { --arrow-opacity: 0.92; --arrow-preview-opacity: 0.45; }
 
 .cb-mark { opacity: var(--arrow-opacity); }
 .cb-mark.is-preview { opacity: var(--arrow-preview-opacity); }
 
 .cb-mark--green { color: var(--mark-green); }
 .cb-mark--red { color: var(--mark-red); }
+.cb-mark--amber { color: var(--mark-amber); }
 .cb-mark--blue { color: var(--mark-blue); }
 .cb-mark--violet { color: var(--mark-violet); }
 

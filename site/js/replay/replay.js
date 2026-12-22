@@ -4,6 +4,7 @@
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
+import { createLinePreview } from '../board/linepreview.js';
 import { PRODUCT_NAME } from '../app/config.js';
 import { GAPS } from '../report/copy.js';
 import { SAMPLE_GAMES } from './sample.js';
@@ -924,11 +925,11 @@ const exSearch = useEngine ? new ExploreSearch({
   onUnavailable: () => { exInfo = { ...exInfo, failed: true, waiting: false }; renderLines(); },
 }) : null;
 
-// The scores are off unless the player asks for them (#405): the page is about why a move works, not what it is worth.
-// The choice is kept in this browser.
+// Nothing of the engine is shown while the move is being looked for (#405). Once it is answered the bar and the lines are
+// there, so a variation is never tried blind (#417); they can be hidden, and the choice is kept in this browser.
 const SCORES_KEY = 'gf-replay-scores';
-let showScores = false;
-try { showScores = localStorage.getItem(SCORES_KEY) === 'on'; } catch { /* private mode */ }
+let showScores = true;
+try { showScores = localStorage.getItem(SCORES_KEY) !== 'off'; } catch { /* private mode */ }
 const scoresButton = $('#ex-scores');
 scoresButton.hidden = !useEngine;
 
@@ -963,6 +964,13 @@ function enterExplore(v) {
   renderExplore();
 }
 
+/** The explorer sits in the panel right under the verdict (#418); its home is under the board, hidden. */
+const exHome = exEl.nextElementSibling;
+function dockExplore(slot) {
+  if (slot) slot.append(exEl);
+  else if (exEl.nextElementSibling !== exHome) exHome.before(exEl);
+}
+
 function exitExplore() {
   if (!ex.on) return;
   ex.on = false;
@@ -970,6 +978,7 @@ function exitExplore() {
   coach.reset();
   coach.clearComment();
   exEl.hidden = true;
+  dockExplore(null); // the panel is about to be written again
   $('#transport').hidden = false;
   bar.setVisible(false); // no spoilers: it comes back with the next verdict
   board.cancelInteraction();
@@ -1039,18 +1048,16 @@ function playEngineTo(l, j) {
   exPositionChanged();
 }
 
-/** A faint arrow for the moves of an engine line up to the hovered one. */
-function hoverLine(l, j) {
-  clearTimeout(hoverTimer);
-  boardWrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (lines.css)
-  marks.set(l.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
+/** A move of an engine line: the next one as an arrow on the board, a later one as a small board of where it leads. */
+function hoverLine(l, j, mv) {
+  const s = l.steps[j];
+  if (j === 0) marks.set([{ from: s.from, to: s.to, color: 'amber' }]);
+  else preview.show(mv, { fen: s.fen, uci: s.uci, orientation: board.orientation });
 }
-let hoverTimer = 0;
-const boardWrap = document.querySelector('.rp-board-wrap');
+const preview = createLinePreview();
 function hoverClear() {
+  preview.hide();
   marks.set([]);
-  clearTimeout(hoverTimer);
-  hoverTimer = setTimeout(() => boardWrap.classList.remove('is-hover'), 300); // after the fade-out is hidden
 }
 
 function renderExplore() {
@@ -1059,7 +1066,7 @@ function renderExplore() {
   $('#ex-fwd').disabled = !f.canForward;
   $('#ex-restore').disabled = f.atPuzzle;
   const { last } = session;
-  $('#ex-next').textContent = ex.back ? 'Back to the summary' : last ? 'See the summary' : 'Next position';
+  $('#ex-next').textContent = ex.back ? 'Back to the summary' : last ? 'Summary' : 'Next position';
   const list = $('#ex-moves');
   list.hidden = !ex.free || f.length === 0;
   list.replaceChildren(...f.items().map((it) => {
@@ -1328,6 +1335,7 @@ async function openReview(v) {
   stopView();
   const { moment } = v;
   const { record, gap: g } = moment;
+  dockExplore(null);
   if (useEngine && !deepOf.has(moment.ply)) {
     panel.innerHTML = '<p class="rp-text rp-wait" role="status"><span class="rp-spin" aria-hidden="true"></span>Looking closely at this position.</p>';
     await deepFor(moment);
@@ -1339,6 +1347,7 @@ async function openReview(v) {
   panel.innerHTML = `
     <p class="t-overline rp-over">Moment ${moment.index + 1} of ${session.moments.length} · ${esc(GAPS[g.label]?.short || g.label.replace(/_/g, ' '))}</p>
     ${resultHtml(v, rows)}
+    <div id="ex-slot"></div>
     <h3 class="rp-h3">Look at it on the board</h3>
     <ul class="rp-rows" id="rows" role="list"></ul>
     <div id="viewer"></div>
@@ -1348,6 +1357,7 @@ async function openReview(v) {
   view = { fen0: record.fen, ply0: record.ply, rows, row: null, steps: [], k: 0, timer: null, badge: fresh && answerBadge?.ply === moment.ply ? { rowId: primary.id, square: answerBadge.square } : null };
   panel.querySelector('[data-act=next]')?.addEventListener('click', onNext);
   panel.querySelector('[data-act=summary]')?.addEventListener('click', enterDone);
+  dockExplore($('#ex-slot'));
   enterExplore(v);
   if (fresh) selectRow(primary.id, { k: 1, settle: true });
   else if (prefersReduced()) selectRow(primary.id, { k: 1 });

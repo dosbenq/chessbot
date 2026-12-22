@@ -37,18 +37,21 @@
 .rp {
   max-width: calc(var(--space-16) * 30);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-10) var(--space-10);
+  padding: var(--space-4) var(--space-10) var(--space-10);
 }
 
-.rp-head { display: grid; gap: var(--space-2); margin-bottom: var(--space-6); }
+/* One line, so the board, the verdict and the engine's lines fit the window without scrolling (#418). */
+.rp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); margin-bottom: var(--space-4); }
+.rp-head .rp-title { order: -1; }
+.rp-head .rp-sample { margin-left: auto; }
 
 .rp-kicker { color: var(--ink-muted); }
 .rp-names { text-transform: none; letter-spacing: 0; }
 
 .rp-title {
-  font-size: var(--text-3xl);
-  line-height: var(--leading-3xl);
-  letter-spacing: var(--tracking-display);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  letter-spacing: var(--tracking-tight);
 }
 
 .rp-sample { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); max-width: var(--prose-max); }
@@ -58,7 +61,7 @@
      side column grows a little with the window, so a wide screen is used. */
   --side: clamp(calc(var(--space-16) * 6), 30vw, calc(var(--space-16) * 8));
   --bar-col: calc(var(--space-8) + var(--space-2)); /* the evaluation bar's own column beside the board (#325) */
-  --pic: min(calc(100dvh - var(--space-16) * 3.5), calc(100vw - var(--side) - var(--bar-col) - var(--space-10) * 3));
+  --pic: min(calc(100dvh - var(--space-16) * 3.25), calc(100vw - var(--side) - var(--bar-col) - var(--space-10) * 3));
   display: grid;
   grid-template-columns: minmax(0, calc(var(--pic) + var(--bar-col))) minmax(0, var(--side));
   justify-content: center;
@@ -121,7 +124,7 @@
 /* ----------------------------------------------------------------- panel */
 
 .rp-panel {
-  padding: var(--space-6);
+  padding: var(--space-5);
   min-height: calc(var(--space-16) * 6);
   display: flex;
   flex-direction: column;
@@ -277,8 +280,6 @@ kbd {
 @media (max-width: 900px) {
   .rp-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); --pic: 100%; --bar-col: 0px; }
   .rp, .rp-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
-  .rp { padding-top: var(--space-5); }
-  .rp-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
   .rp-panel { padding: var(--space-4); min-height: 0; }
   .rp-actions .btn--lg { width: 100%; }
   .rp-skip { padding: 0 var(--space-2); }
@@ -570,13 +571,15 @@ kbd {
 
 /* ------------------------------------------------------------------ the explorer (#325) */
 
-.rp-explore { display: grid; gap: var(--space-3); min-width: 0; }
+.rp-explore { display: grid; gap: var(--space-2); min-width: 0; }
+#ex-slot:empty { display: none; }
 
 .rp-ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .rp-ex-nav { display: flex; gap: var(--space-2); }
 .rp-ex-nav .rp-icon { color: var(--ink); }
 .rp-ex-nav .rp-icon:disabled { color: var(--ink-subtle); }
 .rp-ex-next { margin-left: auto; }
+.rp-ex-row .btn:not(.rp-icon) { padding: 0 var(--space-3); }
 .rp-ex-scores { justify-self: start; }
 .rp-ingame { display: grid; gap: var(--space-2); }
 .rp-ingame:empty { display: none; }

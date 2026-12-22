@@ -1,6 +1,6 @@
 // Lesson 2: the Queen's Gambit Declined, as White (#290).
 // 1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 O-O 6.Nf3 h6 7.Bh4 b6.
-import { green, red, blue, ring } from '../marks.js';
+import { green, red, amber, ring } from '../marks.js';
 
 export default {
   id: 'queens-gambit',
@@ -36,7 +36,7 @@ export default {
     {
       moves: [],
       say: 'Black has three common replies. 2...e6 defends the pawn and is the main move. 2...dxc4 takes it, and White regains it with moves like e3 and Bxc4. 2...c6, the Slav, defends with a pawn as well. Use the buttons below to see the two side lines on the board, then come back to the lesson.',
-      marks: [green('e7', 'e6', 'b'), blue('d5', 'c4', 'b'), blue('c7', 'c6', 'b')],
+      marks: [green('e7', 'e6', 'b'), amber('d5', 'c4', 'b'), amber('c7', 'c6', 'b')],
       previews: [
         {
           label: 'See 2...dxc4',

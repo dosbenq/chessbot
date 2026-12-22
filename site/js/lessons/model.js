@@ -139,7 +139,7 @@ export function markProblems(fen, marks = []) {
   const bad = [];
   for (const m of marks) {
     const label = m.square ? `ring ${m.square}` : `arrow ${m.from}-${m.to}`;
-    if (!['green', 'red', 'blue'].includes(m.color)) bad.push(`${label}: colour ${m.color} is not green, red or blue`);
+    if (!['green', 'red', 'amber'].includes(m.color)) bad.push(`${label}: colour ${m.color} is not green, red or amber`);
     if (m.side !== 'w' && m.side !== 'b') bad.push(`${label}: no side`);
     if (m.square) {
       if (!isSquare(m.square)) { bad.push(`${label}: not a square`); continue; }

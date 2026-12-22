@@ -45,6 +45,8 @@ export const CLOSE_DEPTH = 20;
  */
 export const FAR_OFF = 0.15;
 export const FAR_DEPTH = 12;
+/** Depth of a first look (#416): there in a fraction of a second, right most of the time, and replaced by the grade. */
+export const LOOK_DEPTH = 12;
 /** "Was the engine's first choice a little shallower": at one of this many depths before the last. */
 export const RECENT = 4;
 
@@ -304,6 +306,12 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
 
   return { root, grade, farOff, offer, known: (fen) => deepest(keyOf(fen)), quick, multipv };
 }
+
+/**
+ * A grader for the first look at a move (#416): the same rule at LOOK_DEPTH, no deepening. A page shows its answer at
+ * once and puts the grade in its place when that is done; it is never kept as a grade.
+ */
+export const createLook = (analyse, { multipv = GRADE_MULTIPV } = {}) => createGrader(analyse, { multipv, limit: { depth: LOOK_DEPTH, maxDepth: LOOK_DEPTH } });
 
 /** The part of a grade a page keeps (in its cache, say): small, and enough to show and explain it. */
 export function compactGrade(g, plies = 8) {

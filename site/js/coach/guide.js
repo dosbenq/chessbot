@@ -335,42 +335,42 @@ export function thinkStep({ fen, view = null, threat = null, showEval = true, so
 
   // King safety, yours then theirs.
   if (kf && !kf.inCheck) {
-    if (kf.centre && kf.canCastle && board.fullmoveNumber >= 8) add(`Your king is still in the centre on ${kf.square}, and you can still castle.`, [{ square: kf.square, color: 'blue' }]);
-    else if (kf.centre && !kf.canCastle && kf.enemyQueen && board.fullmoveNumber >= 8) add(`Your king is in the centre on ${kf.square} and can no longer castle.`, [{ square: kf.square, color: 'blue' }]);
-    else if (kf.bare) add(`Your king on ${kf.square} has no pawn in front of it.`, [{ square: kf.square, color: 'blue' }]);
+    if (kf.centre && kf.canCastle && board.fullmoveNumber >= 8) add(`Your king is still in the centre on ${kf.square}, and you can still castle.`, [{ square: kf.square, color: 'amber' }]);
+    else if (kf.centre && !kf.canCastle && kf.enemyQueen && board.fullmoveNumber >= 8) add(`Your king is in the centre on ${kf.square} and can no longer castle.`, [{ square: kf.square, color: 'amber' }]);
+    else if (kf.bare) add(`Your king on ${kf.square} has no pawn in front of it.`, [{ square: kf.square, color: 'amber' }]);
   }
   const theirKing = kingFacts(board, !me);
   if (theirKing) {
-    if (theirKing.centre && !theirKing.canCastle && theirKing.enemyQueen && board.fullmoveNumber >= 8) add(`${them}'s king is in the centre on ${theirKing.square} and can no longer castle.`, [{ square: theirKing.square, color: 'blue' }]);
-    else if (theirKing.bare) add(`${them}'s king on ${theirKing.square} has no pawn in front of it.`, [{ square: theirKing.square, color: 'blue' }]);
+    if (theirKing.centre && !theirKing.canCastle && theirKing.enemyQueen && board.fullmoveNumber >= 8) add(`${them}'s king is in the centre on ${theirKing.square} and can no longer castle.`, [{ square: theirKing.square, color: 'amber' }]);
+    else if (theirKing.bare) add(`${them}'s king on ${theirKing.square} has no pawn in front of it.`, [{ square: theirKing.square, color: 'amber' }]);
   }
 
   // Their loose pieces.
   const theirLoose = loosePieces(board, !me).filter(worth(!me));
   if (theirLoose.length) {
     const l = theirLoose.slice(0, 2);
-    add(`${them}'s ${listOf(l.map((x) => `${pieceName(x.type)} on ${squareName(x.sq)}`))} ${l.length === 1 ? 'has' : 'have'} no defender.`, l.map((x) => ({ square: squareName(x.sq), color: 'blue' })));
+    add(`${them}'s ${listOf(l.map((x) => `${pieceName(x.type)} on ${squareName(x.sq)}`))} ${l.length === 1 ? 'has' : 'have'} no defender.`, l.map((x) => ({ square: squareName(x.sq), color: 'amber' })));
   }
 
   // Their pieces you attack with something cheaper.
   const named = new Set(theirLoose.slice(0, 2).map((x) => x.sq));
   const hit = chasedPieces(board, !me).find((c) => !named.has(c.sq));
-  if (hit) add(`${them}'s ${pieceName(hit.type)} on ${squareName(hit.sq)} is attacked by your ${pieceName(hit.byType)}.`, [{ square: squareName(hit.sq), color: 'blue' }]);
+  if (hit) add(`${them}'s ${pieceName(hit.type)} on ${squareName(hit.sq)} is attacked by your ${pieceName(hit.byType)}.`, [{ square: squareName(hit.sq), color: 'amber' }]);
 
   // Pawns left hanging (attacked, no defender), theirs then yours.
   for (const color of [!me, me]) {
     const p = hangingPawns(board, color)[0];
-    if (p !== undefined) add(`${color === me ? 'Your' : `${sideName(color)}'s`} pawn on ${squareName(p)} is attacked and has no defender.`, [{ square: squareName(p), color: color === me ? 'red' : 'blue' }]);
+    if (p !== undefined) add(`${color === me ? 'Your' : `${sideName(color)}'s`} pawn on ${squareName(p)} is attacked and has no defender.`, [{ square: squareName(p), color: color === me ? 'red' : 'amber' }]);
   }
 
   // Pieces doing little.
   const cramped = shortOfSquares(board);
   if (cramped.length) {
     const c = cramped[0];
-    add(c.moves === 0 ? `Your ${pieceName(c.type)} on ${squareName(c.sq)} has no square to go to.` : `Your ${pieceName(c.type)} on ${squareName(c.sq)} has only one square to go to.`, [{ square: squareName(c.sq), color: 'blue' }]);
+    add(c.moves === 0 ? `Your ${pieceName(c.type)} on ${squareName(c.sq)} has no square to go to.` : `Your ${pieceName(c.type)} on ${squareName(c.sq)} has only one square to go to.`, [{ square: squareName(c.sq), color: 'amber' }]);
   }
   const home = board.fullmoveNumber >= 10 ? undeveloped(board, me) : [];
-  if (home.length) add(`Still on ${home.length === 1 ? 'its starting square' : 'their starting squares'}: ${listOf(home.map((h) => at(h.type, h.sq)))}.`, home.map((h) => ({ square: squareName(h.sq), color: 'blue' })));
+  if (home.length) add(`Still on ${home.length === 1 ? 'its starting square' : 'their starting squares'}: ${listOf(home.map((h) => at(h.type, h.sq)))}.`, home.map((h) => ({ square: squareName(h.sq), color: 'amber' })));
 
   if (showEval && view?.lines?.[0]?.score) {
     const s = view.lines[0].score;
@@ -398,7 +398,7 @@ export function planStep({ fen, view = null, threat = null, solving = false }) {
   if (!legal.length) return { ...base, items: [{ text: 'There is no move to make here.', marks: [] }], marks: [] };
   if (legal.length === 1) {
     const only = legal[0];
-    return { ...base, items: [{ text: `There is only one legal move: the ${pieceName(board.pieceTypeAt(only.from))} on ${squareName(only.from)} has to move.`, marks: [{ square: squareName(only.from), color: 'blue' }] }], marks: [{ square: squareName(only.from), color: 'blue' }] };
+    return { ...base, items: [{ text: `There is only one legal move: the ${pieceName(board.pieceTypeAt(only.from))} on ${squareName(only.from)} has to move.`, marks: [{ square: squareName(only.from), color: 'amber' }] }], marks: [{ square: squareName(only.from), color: 'amber' }] };
   }
   if (!line?.ucis?.length) return { ...base, items: [{ text: 'The plan needs the engine, which is not available here.', marks: [] }], marks: [] };
   const best = moveFromUci(line.ucis[0]);
@@ -408,7 +408,7 @@ export function planStep({ fen, view = null, threat = null, solving = false }) {
   const facts = bestFacts(fen, view);
   const find = (k) => facts.find((f) => f.kind === k);
   const items = [];
-  const ring = (sq, color = 'blue') => ({ square: sq, color });
+  const ring = (sq, color = 'amber') => ({ square: sq, color });
   const tactic = ['fork', 'pin', 'skewer', 'discovered'].map(find).find(Boolean);
   // What stands on a square, as a word: "the rook", "the king".
   const onSq = (sq) => { const p = board.pieceAt(parseSquare(sq)); return p ? `the ${pieceName(p.type)}` : sq; };

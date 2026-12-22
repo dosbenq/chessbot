@@ -315,7 +315,7 @@
 
 .eg-status[data-tone="solved"] .eg-headline::before { background: var(--success); }
 .eg-status[data-tone="wrong"] .eg-headline::before { background: var(--warning); }
-.eg-status[data-tone="hint"] .eg-headline::before { background: var(--mark-blue); }
+.eg-status[data-tone="hint"] .eg-headline::before { background: var(--mark-amber); }
 
 .eg-sub {
   margin-top: var(--space-1);

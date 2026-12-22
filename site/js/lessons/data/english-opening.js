@@ -1,6 +1,6 @@
 // Lesson 3: the English Opening, as White (#290).
 // 1.c4 e5 2.Nc3 Nf6 3.Nf3 Nc6 4.g3 d5 5.cxd5 Nxd5 6.Bg2 Nb6 7.O-O Be7 8.d3 O-O.
-import { green, red, blue, ring } from '../marks.js';
+import { green, red, amber, ring } from '../marks.js';
 
 export default {
   id: 'english-opening',
@@ -53,7 +53,7 @@ export default {
     {
       moves: [],
       say: 'Black can answer three ways. 3...Nc6 is the main move: it defends with a developing move. 3...e4 kicks the knight, but the pawn can become a target. 3...d6 also defends. Use the buttons below to see the two side lines on the board, then come back to the lesson.',
-      marks: [green('b8', 'c6', 'b'), blue('e5', 'e4', 'b'), blue('d7', 'd6', 'b')],
+      marks: [green('b8', 'c6', 'b'), amber('e5', 'e4', 'b'), amber('d7', 'd6', 'b')],
       previews: [
         {
           label: 'See 3...d6',
@@ -91,7 +91,7 @@ export default {
     {
       moves: ['cxd5', 'Nxd5'],
       say: 'White takes, and Black recaptures with the knight. The knight on d5 stands in the centre, and Black may take on c3 at some point.',
-      marks: [ring('d5', 'blue', 'b'), blue('d5', 'c3', 'b')],
+      marks: [ring('d5', 'amber', 'b'), amber('d5', 'c3', 'b')],
     },
     {
       moves: [],
@@ -105,7 +105,7 @@ export default {
     {
       moves: ['Nb6', 'O-O'],
       say: 'Black retreats the knight to b6. It keeps the pieces on the board, and from b6 it eyes c4 and d5 instead of allowing an exchange on d5. White castles: the king is safe and the rook is ready.',
-      marks: [ring('g1', 'green', 'w'), blue('b6', 'c4', 'b')],
+      marks: [ring('g1', 'green', 'w'), amber('b6', 'c4', 'b')],
     },
     {
       moves: ['Be7'],

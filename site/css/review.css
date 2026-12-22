@@ -298,7 +298,7 @@
   animation: rv-pop var(--dur-fade-in) var(--ease-standard);
 }
 .rv-badge .cls { width: 100%; height: 100%; display: block; box-shadow: 0 0 0 2px var(--surface-raised); border-radius: var(--radius-pill); }
-@keyframes rv-pop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rv-pop { from { transform: translate(calc(-100% - 1px), 1px) scale(0.7); } } /* never see-through (#419) */
 
 /* --------------------------------------------------------------- transport */
 /* Under the board: the score (phones), the five steps in the middle, flip and settings at the right. */
@@ -353,8 +353,6 @@
   pointer-events: none;
 }
 .rv-graph.is-provisional .rv-graph-art { background: var(--surface-sunken); }
-.rv-graph.is-provisional .eg-svg { opacity: 0.6; }
-.rv-dot.is-provisional { opacity: 0.6; }
 .rv-graph-now {
   position: absolute;
   top: 0;
@@ -474,7 +472,6 @@
 }
 /* from the quick look: the mark faded as in the move list, a dashed edge, the same size */
 .tp.is-provisional { border-style: dashed; border-color: var(--border-strong); }
-.tp.is-provisional .cls { opacity: 0.5; filter: saturate(0.6); }
 .tp.is-wait { cursor: default; }
 .tp-ghost { aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
 .tp-bar { height: var(--space-3); border-radius: var(--radius-pill); background: var(--surface-sunken); }
@@ -590,8 +587,6 @@
 .ml-m .cls, .ml-v .cls { width: calc(var(--space-3) + 2px); height: calc(var(--space-3) + 2px); }
 /* A quick look (depth 12) before the grade: the same mark, faded, in the same place, so the grade replaces it
    without moving anything. */
-.ml-m.is-provisional .cls, .rv-badge.is-provisional .cls { opacity: 0.5; filter: saturate(0.6); }
-.rv-badge.is-provisional { animation: none; }
 .ml-empty { height: var(--row); }
 
 /* ----------------------------------------------------------- side lines */
