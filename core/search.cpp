@@ -73,6 +73,12 @@ constexpr int futility_per_depth = 150;
 // ordering after hash move, captures and killers is only the history table.
 constexpr int lmp_max_depth = 4;
 constexpr int lmp_base = 3;
+// DeepPrune: the limits and margins of the three rules above when the option is on.
+constexpr int deep_rfp_max_depth = 8;
+constexpr int deep_rfp_margin_per_depth = 85;
+constexpr int deep_futility_max_depth = 6;
+constexpr int deep_futility_per_depth = 100;
+constexpr int deep_lmp_max_depth = 8;
 // CheckExt: one extra ply at a node whose side to move is in check, while ply < 2 * (depth of
 // this iteration) and ply + depth stays below ext_sum_cap. An extension adds one to ply + depth
 // and every other step leaves it unchanged, so no line is longer than ext_sum_cap plies,
@@ -208,7 +214,8 @@ struct TtEntry {
     std::int16_t eval; // tt_no_eval when unknown
     std::uint16_t move; // from | to << 6 | promotion << 12; 0 for none
     std::int8_t depth;
-    std::uint8_t bound; // 0 empty, 1 exact, 2 lower, 3 upper
+    std::uint8_t bound : 2; // 0 empty, 1 exact, 2 lower, 3 upper
+    std::uint8_t generation : 6; // KeepHash: the search that wrote it (counted modulo 64); 0 without KeepHash
 };
 static_assert(sizeof(TtEntry) == 8, "a table entry's data is 8 bytes");
 // As stored: two 64-bit words, `key` = hash ^ data. A reader accepts an entry only if key ^ data
@@ -232,7 +239,8 @@ inline std::uint64_t tt_pack(const TtEntry& e) {
         | static_cast<std::uint64_t>(static_cast<std::uint16_t>(e.eval)) << 16
         | static_cast<std::uint64_t>(e.move) << 32
         | static_cast<std::uint64_t>(static_cast<std::uint8_t>(e.depth)) << 48
-        | static_cast<std::uint64_t>(e.bound) << 56;
+        | static_cast<std::uint64_t>(e.bound) << 56
+        | static_cast<std::uint64_t>(e.generation) << 58;
 }
 inline TtEntry tt_unpack(std::uint64_t d) {
     TtEntry e;
@@ -240,7 +248,8 @@ inline TtEntry tt_unpack(std::uint64_t d) {
     e.eval = static_cast<std::int16_t>((d >> 16) & 0xffff);
     e.move = static_cast<std::uint16_t>((d >> 32) & 0xffff);
     e.depth = static_cast<std::int8_t>((d >> 48) & 0xff);
-    e.bound = static_cast<std::uint8_t>(d >> 56);
+    e.bound = static_cast<std::uint8_t>((d >> 56) & 3);
+    e.generation = static_cast<std::uint8_t>(d >> 58);
     return e;
 }
 inline std::uint64_t tt_load(const std::uint64_t& word) { return __atomic_load_n(&word, __ATOMIC_RELAXED); }
@@ -257,6 +266,9 @@ public:
             throw std::bad_alloc();
         }
     }
+
+    // KeepHash: called between searches. An entry counts as age_plies shallower for each search since it was written.
+    void next_search() { generation_ = (generation_ + 1) & 63; }
 
     // The entry for `hash`, if there is one: copied into `out`.
     bool probe(std::uint64_t hash, TtEntry& out) const {
@@ -294,6 +306,12 @@ public:
             // A capture-search result never replaces a main-search one; otherwise the old entry
             // stays only when it is deeper by more than two plies and the new result is a bound.
             if ((depth == 0 && old.depth > 0) || (bound != Bound::exact && old.depth > depth + 2)) {
+                if (old.generation != generation_) { // KeepHash: still in use, so it is no longer an old entry
+                    old.generation = generation_;
+                    const std::uint64_t data = tt_pack(old);
+                    tt_save(target->data, data);
+                    tt_save(target->key, hash ^ data);
+                }
                 return;
             }
             if (move == Move{} && old.move) {
@@ -310,9 +328,10 @@ public:
                     target = &slot;
                     break;
                 }
-                if (!target || entry.depth < target_depth) {
+                const int kept_depth = entry.depth - age_plies * ((generation_ - entry.generation) & 63);
+                if (!target || kept_depth < target_depth) {
                     target = &slot;
-                    target_depth = entry.depth;
+                    target_depth = kept_depth;
                 }
             }
         }
@@ -322,6 +341,7 @@ public:
         entry.move = encode(move);
         entry.depth = static_cast<std::int8_t>(std::min(depth, 127));
         entry.bound = static_cast<std::uint8_t>(bound == Bound::exact ? 1 : bound == Bound::lower ? 2 : 3);
+        entry.generation = generation_;
         const std::uint64_t data = tt_pack(entry);
         tt_save(target->data, data);
         tt_save(target->key, hash ^ data);
@@ -357,6 +377,8 @@ private:
     };
     std::unique_ptr<TtBucket[], Free> buckets_;
     std::size_t count_;
+    static constexpr int age_plies = 8;
+    std::uint8_t generation_ = 0;
 
     std::size_t index(std::uint64_t hash) const {
         __extension__ typedef unsigned __int128 wide;
@@ -448,6 +470,7 @@ public:
           cutnode_(options.selective && options.lmr_log && options.cut_node),
           see_prune_(options.see_prune),
           hist_prune_(options.hist_prune && options.history_malus),
+          deep_prune_(options.deep_prune),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -543,6 +566,7 @@ private:
     bool improving_, iir_, singular_;
     bool cutnode_, see_prune_;
     bool hist_prune_;
+    bool deep_prune_;
     std::array<bool, max_ply + 4> cut_{}; // CutNode: the node at each ply is searched as an expected cut node
     std::array<Move, max_ply + 4> excluded_{}; // Singular: the move left out of the verification search running at each ply
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
@@ -1196,10 +1220,10 @@ private:
             }
         }
         // Shallow pruning: not on the principal line, not in check, no mate-score bounds.
-        const bool prunable = (rfp_ || futility_ || lmp_) && !pv && !board.in_check()
+        const bool prunable = (rfp_ || futility_ || lmp_ || deep_prune_) && !pv && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
-        if (rfp_ && prunable && excluded == no_move && depth <= rfp_max_depth && -mate_bound < beta && beta < mate_bound) {
-            const int margin = rfp_margin_per_depth * (depth - (improving ? 1 : 0));
+        if (rfp_ && prunable && excluded == no_move && depth <= (deep_prune_ ? deep_rfp_max_depth : rfp_max_depth) && -mate_bound < beta && beta < mate_bound) {
+            const int margin = (deep_prune_ ? deep_rfp_margin_per_depth : rfp_margin_per_depth) * (depth - (improving ? 1 : 0));
             if (node_eval() - margin >= beta) {
                 return eval - margin;
             }
@@ -1270,13 +1294,13 @@ private:
         keys_.push_back(key);
         const bool use_lmr = selective_ && depth >= lmr_min_depth && !in_check;
         std::size_t index = 0;
-        const bool futile = futility_ && prunable && depth <= futility_max_depth
+        const bool futile = futility_ && prunable && depth <= (deep_prune_ ? deep_futility_max_depth : futility_max_depth)
             && -mate_bound < alpha && alpha < mate_bound
-            && node_eval() + futility_base + futility_per_depth * depth <= alpha;
-        const bool late = lmp_ && prunable && depth <= lmp_max_depth;
+            && node_eval() + futility_base + (deep_prune_ ? deep_futility_per_depth : futility_per_depth) * depth <= alpha;
+        const bool late = (lmp_ || deep_prune_) && prunable && depth <= (deep_prune_ ? deep_lmp_max_depth : lmp_max_depth);
         const bool hist_prunable = hist_prune_ && !pv && depth <= hp_max_depth && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
-        const bool see_prunable = see_prune_ && !pv && depth <= sp_max_depth && !board.in_check()
+        const bool see_prunable = (see_prune_ || deep_prune_) && !pv && depth <= sp_max_depth && !board.in_check()
             && not_mate_bound(alpha) && not_mate_bound(beta);
         const int quiet_limit = (lmp_base + depth * depth) / (improving_ && !improving ? 2 : 1);
         int quiet_seen = 0;
@@ -1573,6 +1597,18 @@ private:
     }
 };
 
+} // namespace
+
+struct SearchMemory::Impl {
+    std::shared_ptr<FixedTable> table;
+    int megabytes = 0;
+};
+SearchMemory::SearchMemory() : impl(std::make_unique<Impl>()) {}
+SearchMemory::~SearchMemory() = default;
+void SearchMemory::clear() { impl->table.reset(); }
+
+namespace {
+
 constexpr int max_threads = 64;
 constexpr int smp_default_hash_mb = 64;
 
@@ -1607,7 +1643,17 @@ Result search_impl(const Board& board, const std::vector<Key>& history, int dept
         options.hash_mb = smp_default_hash_mb; // helpers can only cooperate through a fixed table
     }
     std::shared_ptr<FixedTable> table;
-    if (options.hash_mb > 0) {
+    if (options.hash_mb > 0 && options.memory) {
+        SearchMemory::Impl& kept = *options.memory->impl;
+        if (!kept.table || kept.megabytes != options.hash_mb) {
+            kept.table.reset(); // free the old table before the new one is allocated
+            kept.table = std::make_shared<FixedTable>(options.hash_mb);
+            kept.megabytes = options.hash_mb;
+        } else {
+            kept.table->next_search();
+        }
+        table = kept.table;
+    } else if (options.hash_mb > 0) {
         table = std::make_shared<FixedTable>(options.hash_mb);
     }
     if (threads == 1) {

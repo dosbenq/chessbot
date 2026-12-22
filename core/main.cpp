@@ -139,6 +139,10 @@ struct Engine {
     std::int64_t clock_search = 0;
     // Lazy SMP search threads (also "Lichess mode"): 1 is the deterministic single-threaded search.
     std::int64_t threads = 1;
+    // DeepPrune: wider shallow pruning, a check option. KeepHash (also "Lichess mode"): the fixed table is kept
+    // from one `go` to the next, and emptied by `ucinewgame` and by every setoption.
+    std::int64_t deep_prune = 0, keep_hash = 0;
+    SearchMemory memory;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -181,6 +185,8 @@ struct Engine {
             {Option::Check, "CutNode", &cut_node, 0, 0, 1},
             {Option::Check, "SeePrune", &see_prune, 0, 0, 1},
             {Option::Check, "HistPrune", &hist_prune, 0, 0, 1},
+            {Option::Check, "DeepPrune", &deep_prune, 0, 0, 1},
+            {Option::Check, "KeepHash", &keep_hash, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
@@ -217,6 +223,7 @@ struct Engine {
         options.cut_node = cut_node != 0;
         options.see_prune = see_prune != 0;
         options.hist_prune = hist_prune != 0;
+        options.deep_prune = deep_prune != 0;
         options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
         return options;
@@ -247,6 +254,7 @@ struct Engine {
             if (!dest.empty()) dest += ' ';
             dest += word;
         }
+        memory.clear(); // KeepHash: stored scores belong to the options they were computed with
         for (const Option& o : options()) {
             if (!same_name(o.name, name)) continue;
             if (o.kind == Option::String) {
@@ -437,6 +445,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         nodes = static_cast<std::uint64_t>(engine.infinite_nodes);
     }
 
+    if (engine.keep_hash) search_options.memory = &engine.memory; // set here, so the benchmark never uses it
     const auto begin = Steady::now();
     const auto result = search(pos.board, pos.history, depth, nodes, search_options);
     const std::int64_t ms =
@@ -536,6 +545,7 @@ int main() {
             else if (cmd == "setoption") engine.set_option(args);
             else if (cmd == "ucinewgame") {
                 current.emplace(start_fen);
+                engine.memory.clear();
                 engine.held_bestmove.reset();
             }
             else if (cmd == "position") current.emplace(position(args));

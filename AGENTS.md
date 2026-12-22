@@ -210,14 +210,15 @@ uv run pytest -q
   into a node budget; the search itself still never reads a clock.
 - **Lichess mode** is the one exception to the rules above about wall-clock
   time, node-count limits and determinism. The compiled core's `ClockSearch`
-  option (the search reads the clock) and `Threads` above 1 (several search
-  threads) may be used for games on a real clock, such as the Lichess bridge.
-  Both are off by default, and with both off the core is bit for bit what it was
-  before. They are never used for a measurement that needs determinism, and
-  never for any reported Elo, parity, golden or conformance number: those stay
-  on depth or node counts with `ClockSearch` off and `Threads` 1. Every other
-  fair-play rule (no book, no tablebase, legal moves, no external engine)
-  applies in Lichess mode unchanged.
+  option (the search reads the clock), `Threads` above 1 (several search
+  threads) and `KeepHash` (the search memory is kept between moves) may be used
+  for games on a real clock, such as the Lichess bridge. All are off by default,
+  and with all off the core is bit for bit what it was before. They are never
+  used for a measurement that needs determinism, and never for any reported Elo,
+  parity, golden or conformance number: those stay on depth or node counts with
+  `ClockSearch` and `KeepHash` off and `Threads` 1. Every other fair-play rule
+  (no book, no tablebase, legal moves, no external engine) applies in Lichess
+  mode unchanged.
 - The compiled core is the engine. The Python engine is its frozen reference
   for the features both have (the full-width search, selective search, the
   classic evaluation and the first network's arithmetic): for those, the same

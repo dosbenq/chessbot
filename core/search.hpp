@@ -62,6 +62,21 @@ public:
 // The hand-written evaluation, used whenever no evaluator is given.
 const Evaluator& classic_evaluator();
 
+// KeepHash ("Lichess mode", see AGENTS.md): the fixed table (Hash > 0) of earlier searches, kept for the next
+// one. The owner clears it at a new game and whenever an option that changes scores changes; it must not be
+// used by two searches at once.
+class SearchMemory {
+public:
+    SearchMemory();
+    ~SearchMemory();
+    SearchMemory(const SearchMemory&) = delete;
+    SearchMemory& operator=(const SearchMemory&) = delete;
+    void clear();
+
+    struct Impl; // defined in search.cpp
+    std::unique_ptr<Impl> impl;
+};
+
 struct SearchOptions {
     // Null-move pruning and late-move reductions, ported exactly from
     // chessbot/engine/search.py (Searcher(selective=True)). Off by default.
@@ -182,6 +197,13 @@ struct SearchOptions {
     // killer, the counter move or a threat escape, that gives no check and whose ordering score (history,
     // plus the continuation history) is below -2,500 * depth is skipped.
     bool hist_prune = false;
+    // deep_prune: the shallow pruning rules reach further, with smaller margins: reverse futility to depth 8 at 85 per
+    // ply (rfp, needs Rfp), futility to depth 6 at 50 + 100 per ply (needs Futility), late-move pruning to depth 8
+    // (even without Lmp) and the static exchange pruning of SeePrune (even without SeePrune).
+    bool deep_prune = false;
+    // KeepHash ("Lichess mode"): when set and hash_mb > 0, the search uses this memory's table instead of an empty one,
+    // so its result depends on the searches before it. Entries of older searches are replaced first. Null: off.
+    SearchMemory* memory = nullptr;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };
