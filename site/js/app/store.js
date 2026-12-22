@@ -315,6 +315,9 @@ export function createStore({
     /** True when there is a saved analysis that this page could not get at: nothing to show, which is not the same as nothing saved. */
     get unread() { return silent && off && inLocal(HISTORY_KEY) !== null; },
 
+    /** Start opening the database, so that load() has less to wait for. Reads nothing. */
+    warm() { open(); },
+
     /**
      * Bring these keys (a name ending in "." is a prefix) up to date in this page's memory. Resolves in every case, within
      * ``patience`` when the database does not answer. Asked again it is quick: only what changed is read.
