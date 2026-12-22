@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { RealAdapter, poolSize } from '../real-adapter.js';
+import { LiveFeeder } from '../live-feeder.js';
 import { SEARCHES_PER_GAME, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, RECHECK_DEPTH } from '../depth.js';
 import { importChessCom, importLichess, importPgnText, splitPgn, mostCommonPlayer } from '../importers.js';
 import { RESULTS_KEY, saveResults, loadResults, dateRange } from '../results.js';
@@ -534,4 +535,25 @@ test('cancel during the second look ends the search under way and nothing arrive
   });
   await assert.rejects(runGraded({ hang }, { signal: ctl.signal, onEvent: () => { if (ctl.signal.aborted) after += 1; } }), { code: 'aborted' });
   assert.deepEqual([asked, ended, after], [1, 1, 0]);
+});
+
+test('the live feeder over a real run: every game it ends has a card for each mistake of its count', async () => {
+  const ends = [];
+  let fed = [];
+  let cards = new Set();
+  let late = 0;
+  const card = (r) => { if (r.severity) { assert.ok(r.gap, 'a card has its label'); cards.add(r.ply); } };
+  const view = {
+    setAnalysed() {},
+    startGame() { fed = []; cards = new Set(); },
+    move(r) { fed.push(r); card(r); },
+    refresh() { late += 1; fed.forEach(card); },
+    finishGame: (s) => ends.push([s.flagged, cards.size]),
+  };
+  const feeder = new LiveFeeder(view, { scale: 0 });
+  await runGraded({ slow: 2 }, { limit: 3, onEvent: (e) => { if (e.type === 'game') feeder.push(e.game); } });
+  feeder.flush();
+  assert.ok(late > 0, 'marks came while a game was on the board');
+  assert.ok(ends.some(([n]) => n > 0));
+  for (const [count, shown] of ends) assert.equal(shown, count);
 });

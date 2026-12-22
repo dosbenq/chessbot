@@ -8,8 +8,15 @@
 // the newest one; the counter still counts every analysed game, the moment it
 // is analysed. Nothing here waits for the display: push() returns at once,
 // flush() ends the show at once, and nothing in the analysis reads these timers.
+//
+// A game may be pushed before its mistakes are confirmed (`confirmed: false`, #356):
+// its marks are written into the same records later, and game.onConfirmed() says so.
+// Until then the view plays the middle of the game, and goes on from there rather than
+// end it. When the marks arrive, moves already on the board get theirs in place, and
+// the mistakes still ahead are played as in any other game. So a game never ends with
+// a count that its cards do not show.
 
-import { planGame, END_MS } from '../live/pace.js';
+import { planGame, END_MS, HOLD_MS, MOVE_MS, REPLY_MS } from '../live/pace.js';
 
 export class LiveFeeder {
   /**
@@ -29,13 +36,18 @@ export class LiveFeeder {
     this.stopped = false;
   }
 
-  /** A game was analysed: {index, total, white, black, color, result, records, flagged}. */
+  /**
+   * A game was analysed: {index, total, white, black, color, result, records, flagged, confirmed}.
+   * With `confirmed: false` the owner calls game.onConfirmed() once, when the marks are in the
+   * records (or, with `confirmed` still false, when there will be none).
+   */
   push(game) {
     if (this.stopped) return;
     this.analysed += 1;
     if (Number.isFinite(game.total)) this.total = game.total;
     this.view.setAnalysed(this.analysed);
     this.queue.push(game);
+    if (game.confirmed === false) game.onConfirmed = () => this._confirmed(game);
     if (!this.current && this.timer === null) this._schedule(0);
   }
 
@@ -56,8 +68,31 @@ export class LiveFeeder {
     const rec = first && game.records[first.i];
     const from = rec && Number.isFinite(rec.ply) ? Math.ceil(rec.ply / 2) : 0; // the move number the board starts at
     this.view.startGame({ id: game.index + 1, total: game.total, white: game.white, black: game.black, color: game.color, from, skipped });
-    this.current = { game, steps, next: 0, replied: false };
+    this.current = { game, steps, next: 0, replied: false, open: game.confirmed === false && !game.settled };
     return true;
+  }
+
+  /** The marks of `game` are in. Nothing to do unless it is on screen: a game not begun yet is planned with them. */
+  _confirmed(game) {
+    game.settled = true;
+    const cur = this.current;
+    if (this.stopped || cur?.game !== game || !cur.open) return;
+    cur.open = false;
+    const { records } = game;
+    this.view.refresh?.();
+    // Steps run through the records in order from the first, so the same place in a new plan is the same move.
+    if (records.some((r, i) => i >= cur.next && r.severity)) cur.steps = planGame(records);
+    const held = this.timer === null; // out of moves, waiting for this
+    if (records[cur.next - 1]?.severity && !cur.replied) { // the move on the board is a mistake: time to read it
+      this.timers.clearTimeout(this.timer);
+      this._schedule(HOLD_MS);
+    } else if (held) this._schedule(0);
+  }
+
+  /** While the marks are open the plan does not run out before the game does. */
+  _extend(cur) {
+    const n = cur.steps.length;
+    if (cur.open && cur.next >= n - 1 && n < cur.game.records.length) cur.steps.push({ i: n, reply: REPLY_MS, wait: MOVE_MS - REPLY_MS });
   }
 
   _finish() {
@@ -70,7 +105,7 @@ export class LiveFeeder {
     if (this.stopped) return;
     if (!this.current && !this._begin()) return;
     const cur = this.current;
-    while (cur.next < cur.steps.length) {
+    for (this._extend(cur); cur.next < cur.steps.length; this._extend(cur)) {
       const step = cur.steps[cur.next];
       const record = cur.game.records[step.i];
       let wait = step.wait;
@@ -89,6 +124,7 @@ export class LiveFeeder {
       this.view.move(record);
       if (wait > 0) { this._schedule(wait); return; }
     }
+    if (cur.open) return; // every move is on the board; _confirmed() goes on from here
     this._finish();
     if (this.queue.length) this._schedule(END_MS);
   }

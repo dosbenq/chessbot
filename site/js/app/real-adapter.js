@@ -10,8 +10,8 @@
 //                             result, records (MoveRecord.public()), flagged, confirmed}. The live
 //                             view plays these records out. While `confirmed` is false the moves in doubt
 //                             carry no mark and `flagged` is null; when the second look is done the same
-//                             object gets its marks and its count (a view reads them when it reaches the
-//                             move, and at the end of the game).
+//                             object gets its marks and its count, and its onConfirmed(), which the view may
+//                             set, is called (also, still unconfirmed, for a game that is left out after all).
 //   'analyse' events also carry recheck: {done, total} while a game's flagged moves are
 //                             looked at again (its `game.ply` is then the move in question).
 //
@@ -363,7 +363,7 @@ export class RealAdapter {
         });
       } catch (err) {
         if (stopped()) return;
-        if (err?.fromEngine) fail(err); else settle(i, { skip: true });
+        if (err?.fromEngine) fail(err); else { settle(i, { skip: true }); shown[i].onConfirmed?.(); }
         return;
       }
       if (stopped()) return;
@@ -375,9 +375,14 @@ export class RealAdapter {
         if (e) scores.set(keyOf(positionAfter(m).fen()), { score: e.mate === null ? -e.score : null, mate: e.mate === null ? null : -e.mate });
       }
       const marked = forLiveView(g, scores);
-      shown[i].records.forEach((m, k) => Object.assign(m, marked[k]));
+      shown[i].records.forEach((m, k) => {
+        delete m.cp; // the deeper answer may be a mate where the first was a score, or the other way round
+        delete m.mate;
+        Object.assign(m, marked[k]);
+      });
       Object.assign(shown[i], { flagged: g.gaps.length, confirmed: true });
       settle(i, { one, g });
+      shown[i].onConfirmed?.();
     };
 
     let next = 0;
