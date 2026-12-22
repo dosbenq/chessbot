@@ -73,8 +73,14 @@ test('every page has the header, which starts the counting without depending on 
   assert.match(nav, /import\('\.\.\/app\/measure\.js'\)\.then\(\(m\) => m\.startMeasuring\(\)\)\.catch\(/);
   assert.doesNotMatch(nav, /from '[^']*measure\.js'/);
   const viaScript = { 'index.html': 'js/app/app.js', 'report.html': 'js/report/report.js' };
+  const forwards = { 'lessons.html': /location\.replace\(/ };
   for (const page of readdirSync(site).filter((f) => f.endsWith('.html'))) {
     const src = readFileSync(new URL(viaScript[page] ?? page, site), 'utf8');
+    // An old address that only forwards has no header: the visit is counted on the page it forwards to.
+    if (page in forwards) {
+      assert.match(src, forwards[page], page);
+      continue;
+    }
     assert.match(src, /mountNav\(/, page);
   }
 });
