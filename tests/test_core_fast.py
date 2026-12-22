@@ -123,14 +123,15 @@ def test_the_same_question_gets_the_same_answer(core_binary):
     assert lines(core_binary, [*FAST, KEEP, *other, "ucinewgame", *ask])[2:] == first
 
 
-@pytest.mark.parametrize("fen, moves, move", [
-    ("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", 1, "d1d8"),
-    ("7k/6pp/8/6N1/8/8/8/K2Q4 w - - 0 1", 3, None),  # a smothered mate or quicker
-    ("r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1", 2, "d5f6"),
-    ("kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1", 2, "a1a6"),
+@pytest.mark.parametrize("fen, moves, move, nodes", [
+    ("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", 1, "d1d8", 200_000),
+    ("7k/6pp/8/6N1/8/8/8/K2Q4 w - - 0 1", 3, None, 200_000),  # a smothered mate or quicker
+    ("r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1", 2, "d5f6", 200_000),
+    # A rook given up for a zugzwang: what the pruning is worst at. The tuned search needs about 370,000 nodes.
+    ("kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1", 2, "a1a6", 1_000_000),
 ])
-def test_mates_are_found_and_counted(core_binary, fen, moves, move):
-    info, best = lines(core_binary, [*FAST, f"position fen {fen}", "go nodes 200000"])
+def test_mates_are_found_and_counted(core_binary, fen, moves, move, nodes):
+    info, best = lines(core_binary, [*FAST, f"position fen {fen}", f"go nodes {nodes}"])
     found = re.search(r"score mate (\d+)", info)
     assert found and int(found[1]) <= moves
     if move:

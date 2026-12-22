@@ -761,7 +761,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         if (table_score >= beta && table_move) {
             pos.prepare();
             if (pos.legal(table_move) && !pos.noisy(table_move)) learn_quiet(pos, ply, table_move, bonus(depth) / 2);
-            if (p.x_early && last.move && !last.noisy && last.move_count <= 3) {
+            if (p.early_malus && last.move && !last.noisy && last.move_count <= 3) {
                 learn_after(ply - 1, slot_of(last.piece, to_of(last.move)), -malus(depth + 1));
             }
         }

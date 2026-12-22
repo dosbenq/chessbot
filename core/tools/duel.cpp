@@ -5,7 +5,7 @@
 //        [--seconds S] [--a SPEC] [--b SPEC] [--tune ITERATIONS]
 //
 // SPEC is a comma-separated list: `old` (the search of search.hpp with the Lichess options; `old+` with DeepPrune too)
-// or `fast` (the default), then NAME=VALUE for parameters of fast_search.hpp, `nodes=B` or `ms=M`. Each opening (a line
+// or `fast` (the default), then NAME=VALUE for parameters of fast_search.hpp, `nodes=B`, `ms=M` or `threads=T`. Each opening (a line
 // of UCI moves) is played twice with colours changed. Games end by the rules, or when both sides agree: 6 plies beyond
 // 800 centipawns, or 16 plies within 8 after move 40. `--tune` runs SPSA over all parameters, starting from side A's.
 // Build: sh core/tools/build_duel.sh [output]
@@ -35,7 +35,7 @@ struct Setting {
     bool old = false, deep = false;
     fast::Params params;
     std::uint64_t nodes = 0;
-    int ms = 0;
+    int ms = 0, threads = 1;
 };
 
 struct Field {
@@ -69,6 +69,7 @@ Result think(const Setting& setting, Side& side, const Board& board, const std::
     o.hash_mb = job.hash;
     o.evaluator = job.evaluator;
     o.endgame_scale = true;
+    o.threads = setting.threads;
     if (setting.ms) {
         o.timed = true;
         o.soft_ms = o.hard_ms = setting.ms;
@@ -165,6 +166,8 @@ void parse(const std::string& spec, Setting& setting) {
         } else if (name == "ms") {
             setting.ms = value;
             setting.nodes = 0;
+        } else if (name == "threads") {
+            setting.threads = value;
         } else if (name != "fast" && !name.empty()) {
             const auto found = std::find_if(fields().begin(), fields().end(), [&](const Field& f) { return name == f.name; });
             if (found == fields().end()) {
@@ -233,7 +236,7 @@ int main(int argc, char** argv) {
                     std::lock_guard<std::mutex> lock(mutex);
                     for (std::size_t i = 0; i < fields().size(); ++i) {
                         const Field& f = fields()[i];
-                        if (f.name[0] == 'x') continue; // switches of an experiment
+                        if (f.name[0] == 'x' || f.high - f.low == 1) continue; // switches
                         const double c = std::max(0.5, (f.high - f.low) / 12.0) * anneal;
                         step[i] = local() & 1 ? c : -c;
                         const auto rounded = [&](double v) {

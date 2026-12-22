@@ -53,6 +53,25 @@ and the numbers, are this repository's own.
 * It never opens a file, and reads the clock only under `ClockSearch`.
 * `go nodes N` stops at exactly N nodes; a node is a move made, as in the first search.
 
+## What it was measured to be worth
+
+Quick games from `core/tools/duel.cpp`, one thread, each opening played with both colours. They are for steering the work.
+They are not the arena's sequential test, which has to come before any default changes.
+
+| What | Network | Nodes a move | Games | Elo and 95% interval |
+|---|---|---|---|---|
+| first version against the first search (bot settings and `DeepPrune`) | 256 neurons | 10,000 | not noted | +230 [187, 281] |
+| first tuning (6,000 pairs of games) against the version before | 256 neurons | 10,000 | 1,600 | +80 [66, 95] |
+| second tuning, with eleven new numbers, against the first | 256 neurons | 10,000 | 1,600 | +42 [28, 55] |
+| the same | 256 neurons | 60,000 | 500 | +29 [9, 50] |
+| the evaluator's unit (scores divided by about 1.9) against none | kb2, 1,024 neurons | 10,000 | 300 | +124 [94, 157] |
+| first tuning and unit against the first search (bot settings) | kb2, 1,024 neurons | 10,000 | 300 | +234 [197, 275] |
+| four threads against one, 30 ms a move | 256 neurons | | 90 | +207 [151, 274] |
+
+Parts tried and left out, because 1,000 games showed no gain: null move in all-nodes (-16 [-32, +1]), a probcut depth that
+falls with the margin (+1 [-15, +17]), less depth when the table entry is shallow (-6 [-23, +11]), a cutoff by a
+shallower table score far above beta (+1 [-15, +16]).
+
 ## Changing it
 
 Every number is in `CORE_FAST_PARAMS` with a range. To try a value against the current one:
