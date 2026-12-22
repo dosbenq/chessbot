@@ -14,9 +14,9 @@ function fakeWindow({ hostname = 'gapfinder-murex.vercel.app', navigator = {} } 
     location: { hostname },
     navigator,
     document: {
-      querySelector: () => added[0] ?? null,
+      querySelector: () => added.find((n) => n.src) ?? null,
       createElement: () => ({}),
-      head: { append: (s) => added.push(s) },
+      head: { append: (...n) => added.push(...n) },
     },
   };
 }
@@ -47,14 +47,15 @@ test('anything but a page view is dropped', () => {
   assert.equal(createBeforeSend()({ type: 'event', url: 'https://gapfinderchess.com/' }), null);
 });
 
-test('the script is added once, with the filter in place first', () => {
+test('the script is added once, with the filter and the referrer rule in place first', () => {
   const win = fakeWindow();
   assert.equal(startMeasuring(win), true);
-  assert.equal(win.added.length, 1);
-  assert.equal(win.added[0].src, SCRIPT);
-  assert.equal(win.vaq[0][0], 'beforeSend');
+  assert.deepEqual(win.added.map((n) => n.src ?? `${n.name}=${n.content}`), ['referrer=strict-origin', SCRIPT]);
+  const [name, filter] = win.vaq[0];
+  assert.equal(name, 'beforeSend');
+  assert.equal(filter({ type: 'pageview', url: 'https://gapfinderchess.com/review.html?game=3' }).url, 'https://gapfinderchess.com/review.html');
   assert.equal(startMeasuring(win), false);
-  assert.equal(win.added.length, 1);
+  assert.equal(win.added.length, 2);
 });
 
 test('nothing is loaded elsewhere, or when the browser asks not to be counted', () => {
@@ -67,8 +68,10 @@ test('nothing is loaded elsewhere, or when the browser asks not to be counted', 
   }
 });
 
-test('every page has the header, which starts the counting', () => {
-  assert.match(readFileSync(new URL('js/nav/nav.js', site), 'utf8'), /startMeasuring\(\)/);
+test('every page has the header, which starts the counting without depending on it', () => {
+  const nav = readFileSync(new URL('js/nav/nav.js', site), 'utf8');
+  assert.match(nav, /import\('\.\.\/app\/measure\.js'\)\.then\(\(m\) => m\.startMeasuring\(\)\)\.catch\(/);
+  assert.doesNotMatch(nav, /from '[^']*measure\.js'/);
   const viaScript = { 'index.html': 'js/app/app.js', 'report.html': 'js/report/report.js' };
   for (const page of readdirSync(site).filter((f) => f.endsWith('.html'))) {
     const src = readFileSync(new URL(viaScript[page] ?? page, site), 'utf8');

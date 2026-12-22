@@ -40,9 +40,13 @@ export function startMeasuring(win = window) {
   if (win.document.querySelector(`script[src="${SCRIPT}"]`)) return false;
   win.va = win.va || function va(...args) { (win.vaq = win.vaq || []).push(args); };
   win.va('beforeSend', createBeforeSend());
+  // Browsers also put the page's address in a header of every request. Send only the site's name there.
+  const referrer = win.document.createElement('meta');
+  referrer.name = 'referrer';
+  referrer.content = 'strict-origin';
   const script = win.document.createElement('script');
   script.src = SCRIPT;
   script.defer = true;
-  win.document.head.append(script);
+  win.document.head.append(referrer, script);
   return true;
 }
