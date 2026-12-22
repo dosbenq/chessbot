@@ -111,7 +111,7 @@ function renderLibrary() {
       tick.append(icon('<path d="M4.5 10.5l3.5 3.5 7.5-8"/>'), 'Done');
       top.append(tick);
     }
-    const title = el('h3', 'ls-card-title', l.title);
+    const title = el('h2', 'ls-card-title', l.title);
     title.id = `card-${l.id}`;
     // The opening on a small board says what a paragraph used to; the words stay for screen readers.
     const thumb = el('div', 'ls-thumb');
