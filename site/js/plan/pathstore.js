@@ -7,9 +7,17 @@
 // then gives the defaults, writing is skipped, and ``saved`` says whether
 // anything will still be there next time.
 
+import { OLD_THEMES } from '../report/names.js';
 import { DEFAULT_PACE, normalizePace } from './path.js';
 
 const VERSION = 2;
+
+/**
+ * Exercises whose id changed with the gap names (#366), as they were stored before: a tick on one is a tick on what took its
+ * place. A step that has no successor keeps its tick in the store and is simply not shown.
+ */
+const MOVED = new Map(Object.entries(OLD_THEMES).map(([was, now]) => [`middlegame:middlegame-${was}`, `middlegame:middlegame-${now}`]));
+export const currentId = (id) => MOVED.get(id) ?? id;
 const MAX_IDS = 500;
 
 /** What was stored, keeping only what is valid. */
@@ -24,7 +32,7 @@ export function parse(raw) {
   const note = o.note && Number.isFinite(o.note.games) ? { games: o.note.games } : null;
   return {
     pace: normalizePace(o.pace),
-    done: Array.isArray(o.done) ? [...new Set(o.done.filter((x) => typeof x === 'string' && x.length < 120))].slice(0, MAX_IDS) : [],
+    done: Array.isArray(o.done) ? [...new Set(o.done.filter((x) => typeof x === 'string' && x.length < 120).map(currentId))].slice(0, MAX_IDS) : [],
     snapshot: snap,
     note,
   };

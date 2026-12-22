@@ -51,7 +51,7 @@ test('renders without console errors: at most three gaps, ranked on the player\'
   const { ctx, page, problems } = await open('?open=all');
   await page.waitForSelector('.pos .cb-board');
   const gaps = await page.$$eval('.gap', (els) => els.map((e) => e.dataset.type));
-  assert.deepEqual(gaps, ['hung_piece', 'missed_tactic', 'threw_away_win']);
+  assert.deepEqual(gaps, ['hung_piece', 'missed_tactic', 'bad_trade']);
   // The sample player is rated 1462: band 1400, aiming at 1600.
   assert.equal(await page.getAttribute('#band', 'aria-label'), '1400 now, aiming at 1600.');
   assert.deepEqual(problems, []);
@@ -60,8 +60,8 @@ test('renders without console errors: at most three gaps, ranked on the player\'
 
 test('the top says what holds you back and what to do; each gap has one example, the rest are collapsed', { skip }, async () => {
   const { ctx, page } = await open();
-  assert.equal(await page.textContent('#report-title'), 'Pieces left where they can be taken cost you the most.');
-  assert.equal(await page.textContent('#report-lead'), 'Before each move, check what your opponent could take afterwards.');
+  assert.equal(await page.textContent('#report-title'), 'Pieces left to be taken, yours or theirs, cost you the most.');
+  assert.equal(await page.textContent('#report-lead'), 'Before each move, look at every capture: first theirs, then yours.');
   assert.equal(await page.locator('.gap').count(), 3);
   for (const gap of await page.locator('.gap').all()) {
     assert.equal(await gap.locator('.example .pos').count(), 1);
@@ -69,6 +69,7 @@ test('the top says what holds you back and what to do; each gap has one example,
     assert.equal(await gap.locator('.practise').count(), 1);
     assert.equal(await gap.locator('.practise').textContent(), 'Practise this');
     const toggle = gap.locator('.toggle');
+    if (await gap.getAttribute('data-type') === 'hung_piece') { assert.equal(await toggle.count(), 0, 'the sample has one example of it'); continue; }
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await toggle.locator('.toggle-text').textContent(), 'Show 2 more');
     assert.equal(await gap.locator('.gallery').isVisible(), false);
@@ -78,7 +79,7 @@ test('the top says what holds you back and what to do; each gap has one example,
 
 test('"Show more" opens the other examples and "Show fewer" closes them', { skip }, async () => {
   const { ctx, page } = await open();
-  const gap = page.locator('.gap').first();
+  const gap = page.locator('.gap').nth(1);
   await gap.locator('.toggle').click();
   await page.waitForSelector('.gap .gallery .pos .cb-board');
   assert.equal(await gap.locator('.gallery .pos').count(), 2);
@@ -100,13 +101,11 @@ test('no made-up comparisons: no band figures anywhere, no promise', { skip }, a
   }
 });
 
-test('the first gap measured on fewer than 30 games is marked as an early signal', { skip }, async () => {
-  // Hung pieces measured on 25 games only: the first gap is the early one.
-  const stored = fixture();
-  stored.report.gaps.hung_piece = { measured: 25, games: 15 };
-  const { ctx, page } = await open('', {}, stored);
+test('a gap measured on fewer than 30 games is marked as an early signal', { skip }, async () => {
+  // The player was winning in only 25 of the 64 games: wins let slip is the early one.
+  const { ctx, page } = await open('', {}, fixture());
   const early = await page.$$eval('.gap', (els) => els.map((e) => !!e.querySelector('.gap-why .tag--warning')));
-  assert.deepEqual(early, [true, false, false]);
+  assert.deepEqual(early, [false, false, true]);
   await ctx.close();
 });
 
@@ -121,7 +120,7 @@ test('each position shows the move played; the better move, its arrow and the re
     inert: e.querySelector('.cb-board').inert,
     label: e.querySelector('.pos-board').getAttribute('aria-label'),
   })));
-  assert.ok(items.length >= 8);
+  assert.ok(items.length >= 7);
   for (const it of items) {
     assert.equal(it.red, 1);
     assert.equal(it.green, 0, 'the answer is not given away beside "Find the move"');
@@ -203,7 +202,7 @@ test('wide screen: the positions list is not a tab stop', { skip }, async () => 
 
 test('reduced motion: opening the positions lands at once', { skip }, async () => {
   const { ctx, page } = await open('', { reducedMotion: 'reduce' });
-  await page.locator('.gap').first().locator('.toggle').click();
+  await page.locator('.gap').nth(1).locator('.toggle').click();
   const dur = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dur-panel').trim());
   assert.equal(dur, '0ms');
   const running = await page.evaluate(() => document.querySelector('.gallery').getAnimations()
@@ -213,7 +212,7 @@ test('reduced motion: opening the positions lands at once', { skip }, async () =
 });
 
 test('nothing animates on first load, even with the other examples open', { skip }, async () => {
-  const { ctx, page } = await open('?open=1');
+  const { ctx, page } = await open('?open=all');
   await page.waitForSelector('.gallery .pos .cb-board');
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   assert.equal(running, 0);
@@ -237,7 +236,7 @@ test('sample fallback: note, a link to analyse your games, links lead somewhere'
   assert.equal(await page.locator('#start-link').isVisible(), true);
   assert.equal(await page.locator('.soon').count(), 0);
   const practise = await page.$$eval('.practise', (as) => as.map((a) => a.getAttribute('href')));
-  assert.deepEqual(practise, ['plan.html#hung_piece', 'plan.html#missed_tactic', 'plan.html#threw_away_win']);
+  assert.deepEqual(practise, ['plan.html#hung_piece', 'plan.html#missed_tactic', 'plan.html#bad_trade']);
   assert.equal(await page.locator('button.practise').count(), 0);
   await ctx.close();
 });
@@ -324,6 +323,35 @@ for (const width of [1024, 1280, 1440]) {
     await ctx.close();
   });
 }
+
+// ---- by type, by phase, and the share without a clear cause (#366)
+
+test('every flagged move is counted by type and by phase, and the share without a clear cause is said in the open', { skip }, async () => {
+  const { ctx, page, problems } = await open('', {}, fixture());
+  await page.waitForSelector('#types:not([hidden])');
+  assert.equal(await page.textContent('.types-unnamed'), '68 of 118 costly moves have a clear cause. For the other 50 the board shows none, so we do not guess.');
+  assert.equal(await page.locator('.gap[data-type="other"]').count(), 0);
+  const phases = await page.$$eval('#phases .also-item', (els) => els.map((e) => [e.dataset.phase, Number(/^\d+/.exec(e.querySelector('.also-text').textContent)[0]), e.querySelector('a').getAttribute('href').split('?')[0]]));
+  assert.deepEqual(phases.map(([id, , href]) => [id, href]), [['opening', 'openings.html'], ['middlegame', 'middlegame.html'], ['ending', 'endgames.html']]);
+  assert.equal(phases.reduce((n, [, count]) => n + count, 0), 118);
+  assert.equal(await page.locator('#gaps + #phases').count(), 1, 'directly under the ranked gaps');
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('only moves without a clear cause: no gap is made up, and the page says what it found', { skip }, async () => {
+  const stored = fixture();
+  for (const g of stored.games) g.records = g.records.filter((r) => !r.severity || r.ply === 20);
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(stored)]);
+  const page = await ctx.newPage();
+  await page.goto(`${server.url}report.html`);
+  await page.waitForSelector('#types:not([hidden])');
+  assert.equal(await page.textContent('#report-title'), 'No clear gap in these games.');
+  assert.match(await page.textContent('#report-lead'), /any of the 50 costly moves/);
+  assert.equal(await page.locator('.gap').count(), 0);
+  await ctx.close();
+});
 
 // ---- since the last report (#357)
 

@@ -1,26 +1,22 @@
 // Two imports in a row (#357), saved by the site's own code: the localStorage items a browser
-// would hold afterwards. The games are bare; the flagged positions are the sample's.
+// would hold afterwards. The games are bare; the flagged moves are checked examples of their cause.
 
-import { SAMPLE } from '../sample.js';
+import { recordOf } from './records.mjs';
 import { buildResults, saveResults } from '../../app/results.js';
 
 const dayTag = (n) => new Date(Date.UTC(2026, 9, 2 + n)).toISOString().slice(0, 10).replace(/-/g, '.');
 
-/** Games `from`..`to`, newest first; `rates` gives, per gap, "one game in N" before and after game 60. */
+/** Games `from`..`to`, newest first; `rates` gives, per cause, "one game in N" before and after game 60. */
 function report(from, to, savedAt, rating) {
-  const all = { hung_piece: [2, 10], missed_tactic: [3, 4], king_safety: [8, 5], threw_away_win: [9, 11], opening_trouble: [5, 6] };
-  const has = (type) => SAMPLE.positions.some((p) => p.gap.label === type);
-  const rates = Object.fromEntries(Object.entries(all).filter(([type]) => has(type)));
+  const rates = { hung_piece: [2, 10], missed_fork: [3, 4], exposed_king: [8, 5], missed_quiet_win: [9, 11], bad_trade: [5, 6] };
   const games = [];
   for (let n = to; n >= from; n -= 1) {
-    const gaps = Object.entries(rates).filter(([, [a, b]]) => (n <= 60 ? n % a === 0 : n % b === 0)).map(([type]) => {
-      const options = SAMPLE.positions.filter((p) => p.gap.label === type);
-      return options[n % options.length];
-    });
+    const gaps = Object.entries(rates).filter(([, [a, b]]) => (n <= 60 ? n % a === 0 : n % b === 0)).map(([cause]) => (
+      { gap: { label: 'other', reason: '', also: [], facts: [] }, previous: null, record: recordOf(cause) }));
     games.push({
       index: games.length, color: 'white', result: 'win', gaps,
       headers: { White: 'knight_errant', Black: 'opponent', Result: '1-0', Date: dayTag(n), WhiteElo: String(rating), Link: `https://lichess.org/${String(n).padStart(8, 'g')}` },
-      moves: [{ expected_before: n % 2 ? 0.9 : 0.6, severity: null, clock: null, initial_clock: null }],
+      moves: [{ expected_before: n % 2 ? 0.9 : 0.6, severity: null, clock: null, initial_clock: null }, ...gaps.map((p) => p.record)],
     });
   }
   const positions = games.flatMap((g) => g.gaps.map((p) => ({ ...p, game: { index: g.index } })));

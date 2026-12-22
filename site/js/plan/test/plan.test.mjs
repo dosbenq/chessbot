@@ -31,7 +31,7 @@ async function stubs(ctx, which = {}) {
 }
 const withNoise = (page, errors) => page.on('pageerror', (e) => errors.push(e.message));
 
-const GAPIDS = ['hung_piece', 'missed_tactic', 'threw_away_win'].flatMap((g) => [1, 2, 3, 4].map((n) => `gaps:${g}-${n}`));
+const GAPIDS = ['hung_piece', 'missed_tactic', 'bad_trade'].flatMap((g) => [1, 2, 3, 4].map((n) => `gaps:${g}-${n}`));
 const seed = (ctx, done, extra = {}) => ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, ['gf-path-chesscom-sample_player', JSON.stringify({ v: 2, pace: { perWeek: 5, minutes: 25 }, done, snapshot: null, note: null, ...extra })]);
 
 test('the first screen is the next exercise: a board, why, one button, no time question', { skip }, async () => {
@@ -49,7 +49,7 @@ test('the first screen is the next exercise: a board, why, one button, no time q
   assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
   assert.equal(await page.locator('#next .btn--primary').count(), 1);
   assert.match(await page.locator('#next .btn--primary').getAttribute('href'), /^replay\.html\?gap=hung_piece&game=[\w-]+&ply=\d+&from=plan&step=hung_piece&item=gaps%3Ahung_piece-1$/);
-  assert.match(await page.locator('.next-why').innerText(), /^Check what each piece/);
+  assert.match(await page.locator('.next-why').innerText(), /^Look at every capture/);
   assert.equal(await page.locator('#next select').count(), 0);
   assert.doesNotMatch(await page.locator('#next').innerText(), /\bgame \d|minutes a session/i);
   assert.deepEqual(errors, []);
@@ -63,10 +63,10 @@ test('the plan lists ordered steps with contents and progress; missing courses a
   await page.goto(URL_());
   await page.waitForSelector('.pstep');
   assert.deepEqual(await page.locator('.pstep-title').allInnerTexts(), [
-    'Stop leaving pieces undefended', 'Spot the forks, pins and short mates', 'Convert the positions you are winning',
+    'See every capture, theirs and yours', 'Spot the forks, pins and short mates', 'Count every trade before you start it',
     'Learn the openings that cost you points', 'Work on what loses you middlegames', 'Practise the endgames', 'Check your progress']);
-  assert.match(await page.locator('#hung_piece .pstep-contents .sr-only').textContent(), /^2 positions · 1 puzzle set · 1 game to play$/);
-  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '0 of 4');
+  assert.match(await page.locator('#hung_piece .pstep-contents .sr-only').textContent(), /^1 position · 1 puzzle set · 1 game to play$/);
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '0 of 3');
   assert.equal(await page.locator('.pstep--soon').count(), 2);
   assert.equal(await page.locator('#hung_piece > details').evaluate((d) => d.open), true, 'the current step is open');
   assert.equal(await page.locator('#missed_tactic > details').evaluate((d) => d.open), false);
@@ -87,7 +87,7 @@ test('ticking moves the next exercise on, keeps focus, survives a reload and a r
   await page.keyboard.press('Space');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.fid), 'gaps:hung_piece-1');
   assert.equal(await page.locator('#progress-done').innerText(), '1');
-  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 4');
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 3');
   assert.notEqual(await page.locator('#next .btn--primary').getAttribute('href'), first);
   await page.reload();
   await page.waitForSelector('.pstep');
@@ -165,14 +165,14 @@ test('an exercise page that marks its exercise done and leads on: the plan shows
     return { ok, back: planReturn(params) };
   }, first.slice(first.indexOf('?')));
   assert.equal(res.ok, true);
-  assert.match(res.back.label, /^Next: .+, against \S+$/);
+  assert.equal(res.back.label, 'Next: Puzzles: loose pieces');
   assert.match(res.back.nextHref, /item=gaps%3Ahung_piece-2$/);
   assert.equal(q.get('from'), 'plan');
   // Back on the plan, by the link the exercise page gave.
   await page.goto(URL_());
   await page.waitForSelector('.pstep');
   assert.equal(await page.locator('#progress-done').innerText(), '1');
-  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 4');
+  assert.equal(await page.locator('#hung_piece .pstep-count').innerText(), '1 of 3');
   assert.equal(await page.locator('#next .btn--primary').getAttribute('href'), res.back.nextHref);
   await ctx.close();
 });

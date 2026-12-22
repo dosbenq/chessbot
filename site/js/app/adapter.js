@@ -48,20 +48,15 @@
 // ``done`` values never go backwards. Counts are honest: nothing is invented to
 // make progress look faster than it is.
 
-/** Gap types, as the classifier (#179 stage 4) names them, with the words we show. */
-export const GAP_TYPES = {
-  hung_piece: { label: 'Hung pieces', blurb: 'A piece left where it could be taken for free, or a free capture missed.' },
-  missed_tactic: { label: 'Missed tactics', blurb: 'A fork, pin or short mate that was there and went unplayed.' },
-  king_safety: { label: 'King safety', blurb: 'Moves that opened your king to an attack.' },
-  threw_win: { label: 'Wins let slip', blurb: 'A winning position that turned into a draw or a loss.' },
-  opening: { label: 'Opening trouble', blurb: 'Points lost in the first moves, before the game got going.' },
-  other: { label: 'Other mistakes', blurb: 'Costly moves that fit none of the habits above.' },
-  time_trouble: { label: 'Time trouble', blurb: 'Good positions spoiled while the clock ran down.' },
-};
+import { GROUPS, NO_CAUSE, PHASES, UNNAMED } from '../report/names.js';
 
-// The classifier (site/js/gaps/classify.js) names two of these differently; same words.
-GAP_TYPES.threw_away_win = GAP_TYPES.threw_win;
-GAP_TYPES.opening_trouble = GAP_TYPES.opening;
+/** What a finding can be, by its group, with the words every page uses (../report/names.js). */
+export const GAP_TYPES = {};
+for (const [type, { short, blurb }] of [...Object.entries(GROUPS), [UNNAMED, NO_CAUSE]]) GAP_TYPES[type] = { label: short, blurb };
+
+// The made-up games of the mock use two older names, and count costly opening moves, which are a phase and not a cause.
+GAP_TYPES.threw_win = GAP_TYPES.threw_away_win;
+GAP_TYPES.opening = { label: PHASES.opening.costly, blurb: 'Points lost in the first moves, before the game got going.' };
 
 export class AdapterError extends Error {
   /**

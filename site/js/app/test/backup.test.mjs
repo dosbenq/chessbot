@@ -2,9 +2,10 @@
 // browser that will not store it changes nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_BYTES, OWNED_PREFIXES, RESULTS_KEY, makeBackup, parseBackup, readAll, describe, restore } from '../backup.js';
+import { CAUSES_KEY, MAX_BYTES, OWNED_PREFIXES, RESULTS_KEY, makeBackup, parseBackup, readAll, describe, restore } from '../backup.js';
 import { RESULTS_KEY as STORED_KEY } from '../results.js';
 import { DERIVED_PREFIX } from '../derived.js';
+import { CAUSES_KEY as KEPT_KEY } from '../../report/causes.js';
 import { GAP_LABELS, MOVE_CLASSES, entryIsSafe } from '../../settings/check.js';
 import { REPORT_TYPES } from '../results.js';
 import { CLASSES, terminalEvaluation } from '../../review/classify.js';
@@ -65,6 +66,16 @@ const MINE = {
 const wrap = (keys, more = {}) => JSON.stringify({ app: 'gapfinder', kind: 'backup', version: 1, savedAt: '2026-12-21T09:00:00Z', keys, ...more });
 
 test('the analysis key is the one results.js writes', () => assert.equal(RESULTS_KEY, STORED_KEY));
+
+test('the causes worked out from the analysis are not in a backup, not taken from one, and gone after a restore (#366)', () => {
+  assert.equal(CAUSES_KEY, KEPT_KEY);
+  const s = fake({ 'gf-theme': 'dark', [CAUSES_KEY]: '{"rules":1}' });
+  const made = makeBackup(s);
+  assert.deepEqual([made.count, made.skipped, made.text.includes(CAUSES_KEY)], [1, 0, false]);
+  assert.equal(parseBackup(made.text.replace('"gf-theme":"dark"', `"gf-theme":"dark","${CAUSES_KEY}":"{}"`)).ok, false);
+  assert.equal(restore(parseBackup(made.text).keys, s).ok, true);
+  assert.equal(s.getItem(CAUSES_KEY), null);
+});
 
 test('export, clear, restore gives back every entry, and only the site\'s', () => {
   const storage = fake({ ...MINE, 'someone-else': 'x' });
@@ -294,7 +305,7 @@ test('what the site\'s own writers store is all backed up, however long or oddly
   assert.deepEqual([...storage.m].filter(([k, v]) => !entryIsSafe(k, v)).map(([k]) => k.slice(0, 60)), []);
   const made = makeBackup(storage);
   assert.equal(made.skipped, 0);
-  assert.deepEqual(Object.fromEntries(parseBackup(made.text).keys), Object.fromEntries(storage.m));
+  assert.deepEqual(Object.fromEntries(parseBackup(made.text).keys), Object.fromEntries([...storage.m].filter(([k]) => k !== CAUSES_KEY)));
 });
 
 test('crafted line ids and history entries are still refused', () => {

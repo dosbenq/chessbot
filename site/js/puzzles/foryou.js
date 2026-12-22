@@ -2,16 +2,18 @@
 // no fetch, so Node can test it.
 //
 // Two kinds of evidence, and nothing else:
-//   games    the flagged moves of the report, typed by report/mistakes.js. Each typed move points at the themes that
-//            train it (themesFor), and carries what it cost. A move with no proven type ("other") only counts for what
-//            the board still shows: that it was an ending, or that the better move was a quiet one, at half its cost.
-//            This follows the report's "Your mistakes by type", not the headline gaps, which sort differently.
+//   games    the flagged moves of the report, by their cause (report/causes.js, report/mistakes.js). Each points at the themes
+//            that train it (themesFor), and carries what it cost. A move with no cause, or one no theme trains, only counts for what
+//            is still known of it: that it was played in the opening, or, at half its cost, that it was an ending or that
+//            the better move was a quiet one.
 //   puzzles  the player's own results (log.js): a theme solved less often than expected counts for it, and a theme
 //            solved more often than their rating suggests counts against it, so it fades as they improve.
 //
 // With neither, there is nothing to match, and the set is a mix of the common ideas (STARTER) that finds out.
 
-import { classifyMistake, isEnding, endgameTheme, TYPES, THEMES_TAB, pointsOf } from '../report/mistakes.js';
+import { mistakeOf, endgameTheme, TYPES, THEMES_TAB, pointsOf } from '../report/mistakes.js';
+import { PHASES } from '../report/names.js';
+import { causeOf } from '../report/causes.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { themeInfo } from './themes.js';
 import { skillsFrom, expected, ENOUGH } from './log.js';
@@ -46,24 +48,26 @@ function afterTrade(record) {
   return Position.fromFen(record.fen).pushed(moveFromUci(record.move)).pushed(moveFromUci(record.reply_line[0])).fen();
 }
 
-/** What a move without a proven type still shows on the board, as {theme, type}, or null. */
-function plainFacts(record) {
+/** What is still known of a move whose cause no theme trains, as {theme, type, share of its cost}, or null. */
+function plainFacts({ record, gap }) {
   try {
+    const phase = gap?.phase ?? causeOf(record).phase;
+    if (phase === 'opening') return { type: 'opening', theme: 'opening', share: 1 };
     const board = Position.fromFen(record.fen);
-    if (isEnding(board)) {
+    if (phase === 'ending') {
       const theme = endgameTheme(board);
-      return { type: 'ending', theme: theme === THEMES_TAB ? mixedEndgame(record.fen) : theme };
+      return { type: 'ending', theme: theme === THEMES_TAB ? mixedEndgame(record.fen) : theme, share: 0.5 };
     }
     const best = moveFromUci(record.best);
     if (!board.isLegal(best) || board.isCapture(best) || board.pushed(best).isCheck() || best.promotion) return null;
-    return { type: 'quiet', theme: 'quietMove' };
+    return { type: 'quiet', theme: 'quietMove', share: 0.5 };
   } catch {
     return null;
   }
 }
 
 /** The names of what plainFacts found, beside the report's own type names. */
-const PLAIN_NAMES = { ending: 'Costly moves in endings', quiet: 'Missed quiet moves' };
+const PLAIN_NAMES = { opening: PHASES.opening.costly, ending: PHASES.ending.costly, quiet: 'Missed quiet moves' };
 const nameOf = (type) => PLAIN_NAMES[type] || TYPES[type].name;
 
 /** The themes that train one typed mistake, as [[theme id, share of its cost]]; empty when nothing was proven. */
@@ -79,7 +83,6 @@ export function themesFor({ type, theme }, record) {
     case 'allowed_discovered': return [[one, 0.7], ['defensiveMove', 0.3]];
     case 'lost_ending': return [[one || mixedEndgame(afterTrade(record)), 1]];
     case 'missed_ending_win': return [[one || mixedEndgame(record.fen), 1]];
-    case 'opening': return [['opening', 1]];
     default: return one ? [[one, 1]] : [];
   }
 }
@@ -88,10 +91,10 @@ export function themesFor({ type, theme }, record) {
 export function gameEvidence(positions) {
   const out = new Map();
   for (const p of positions || []) {
-    let { type, theme } = classifyMistake(p.record);
+    let { type, theme } = mistakeOf(p);
     let links = themesFor({ type, theme }, p.record);
-    const plain = type === 'other' ? plainFacts(p.record) : null;
-    if (plain) { type = plain.type; links = [[plain.theme, 0.5]]; }
+    const plain = links.length ? null : plainFacts(p);
+    if (plain) { type = plain.type; links = [[plain.theme, plain.share]]; }
     for (const [id, share] of links) {
       if (!out.has(id)) out.set(id, { times: 0, points: 0, types: new Map(), positions: [] });
       const e = out.get(id);

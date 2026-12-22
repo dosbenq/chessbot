@@ -57,10 +57,10 @@ test('each state says whose games these are', () => {
 });
 
 test('the plan is built from the stored report, linking to stored game indexes', () => {
-  const { report } = storedResults();
+  const { report } = parseStored(storedText()).results;
   const plan = buildPlan(report, { start: '2026-12-17', gameBase: 1 });
   assert.equal(plan.gaps.length, 3);
-  assert.deepEqual(plan.gaps.map((g) => g.type).sort(), ['hung_piece', 'missed_tactic', 'opening_trouble']);
+  assert.deepEqual(plan.gaps.map((g) => g.type).sort(), ['hung_piece', 'missed_tactic', 'pawn_play']);
   const replays = plan.sessions.filter((s) => s.kind === 'replay');
   assert.ok(replays.length >= 3);
   for (const s of replays) {

@@ -3,8 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildResults, mergeResults, saveResults, loadResults, RESULTS_KEY } from '../results.js';
-import { HISTORY_KEY, gameId, lastReport, showed, measurable } from '../history.js';
+import { HISTORY_KEY, flagsOf, gameId, lastReport, rowOf, showed, measurable } from '../history.js';
 import { compareReports, clearlyDiffers } from '../../report/data.js';
+import { sinceLast } from '../../report/since.js';
+import { withCauses } from '../../report/causes.js';
+import { recordOf } from '../../report/test/records.mjs';
+import { entryIsSafe } from '../../settings/check.js';
 
 function memory({ fail = () => false } = {}) {
   const m = new Map();
@@ -18,9 +22,9 @@ function memory({ fail = () => false } = {}) {
 
 // Game number n is played on day n of a long calendar; `hung` says whether a piece hung in it.
 const day = (n) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10).replace(/-/g, '.');
-const play = (n, index, hung, { won = false } = {}) => {
-  const gap = { label: 'hung_piece' };
-  const record = { ply: 10, drop: 0.3, severity: 'mistake', expected_before: won ? 0.9 : 0.5, clock: null, initial_clock: null };
+const play = (n, index, hung) => {
+  const gap = { label: 'opening_trouble', reason: '' }; // the classifier's own label: the counts do not come from it
+  const record = hung ? recordOf('hung_piece', { drop: 0.3 }) : { ply: 10, drop: 0, severity: null, expected_before: 0.5, clock: null, initial_clock: null };
   return {
     index, headers: { White: 'Me', Black: 'them', Result: '1-0', Date: day(n), Link: `https://www.chess.com/game/live/${100000 + n}`, WhiteElo: '1500' },
     color: 'white', moves: [record], gaps: hung ? [{ gap, record }] : [],
@@ -33,10 +37,7 @@ function results(from, to, hung, { username = 'Me', site = 'chesscom', at = to }
   const positions = games.flatMap((g) => g.gaps.map((x) => ({ game: { index: g.index }, ...x })));
   return buildResults({ username, site, pgns: games.map(() => '1. e4 *'), analysis: { nodes: 1000, games, positions }, savedAt: new Date(Date.UTC(2026, 0, 1 + at, 12)).toISOString() });
 }
-const compared = (r, storage) => {
-  const pair = lastReport(r.report.player, r.savedAt, storage);
-  return pair && compareReports(pair, { showed, measurable });
-};
+const compared = (r, storage) => sinceLast({ ...withCauses(r), savedAt: r.savedAt }, storage)?.diff ?? null;
 const half = (n) => n % 2 === 0;
 
 test('the first report has nothing to compare with; the second is compared with the first', () => {
@@ -135,6 +136,69 @@ test('a report saved before there was a history is kept too', () => {
   saveResults(two, s);
   const d = compared(two, s);
   assert.deepEqual([d.fresh, d.shared, d.gaps[0].then.games], [40, 10, 20]);
+});
+
+/** What the site before #366 left in the browser: counts and flags by the classifier's labels. */
+function before366(r, storage) {
+  const old = structuredClone(r);
+  old.report.gaps = { hung_piece: { measured: 40, games: 3 }, opening_trouble: { measured: 40, games: 20 } };
+  storage.setItem(RESULTS_KEY, JSON.stringify(old));
+  const rows = old.games.map((g) => rowOf(g, flagsOf([])));
+  const { savedAt, report } = old;
+  storage.setItem(HISTORY_KEY, JSON.stringify({ version: 1, players: { 'chesscom:me': {
+    current: { savedAt, games: 40, from: '', to: '', rating: 1500, nodes: 1000, newest: rows[0][1], partial: false, gaps: report.gaps, rows }, past: [],
+  } } }));
+}
+
+test('the first import after the change of rules compares like with like: the old report is counted again by cause (#366)', () => {
+  const s = memory();
+  before366(results(1, 40, half), s);
+  const two = results(41, 80, (n) => n % 10 === 0);
+  saveResults(two, s);
+  const since = sinceLast({ ...withCauses(two), savedAt: two.savedAt }, s);
+  assert.equal(since.same, true);
+  assert.deepEqual(since.last.gaps.hung_piece, { measured: 40, games: 20, cost: 0.3 });
+  assert.equal(since.last.gaps.opening_trouble, undefined);
+  assert.deepEqual(since.diff.gaps.map((g) => [g.type, g.verdict]), [['hung_piece', 'less']]);
+});
+
+test('when the browser had kept only a part of the old games, the new count is of that part and says so', () => {
+  const s = memory();
+  const one = results(1, 40, half);
+  before366(one, s);
+  const old = JSON.parse(s.getItem(RESULTS_KEY));
+  old.games = old.games.slice(0, 10);
+  s.setItem(RESULTS_KEY, JSON.stringify(old));
+  const two = results(41, 80, (n) => n % 10 === 0);
+  saveResults(two, s);
+  const { last } = lastReport(two.report.player, two.savedAt, s);
+  assert.deepEqual([last.games, last.counted, last.gaps.hung_piece.measured], [40, 10, 10]);
+  assert.equal(entryIsSafe(HISTORY_KEY, s.getItem(HISTORY_KEY)), true, 'a backup takes it');
+  // A report that was counted by cause when it was made keeps its own counts, whatever was dropped since.
+  const whole = memory();
+  saveResults(one, whole);
+  const less = JSON.parse(whole.getItem(RESULTS_KEY));
+  less.games = less.games.slice(0, 10);
+  whole.setItem(RESULTS_KEY, JSON.stringify(less));
+  saveResults(two, whole);
+  const kept = lastReport(two.report.player, two.savedAt, whole).last;
+  assert.deepEqual([kept.counted, kept.gaps.hung_piece.measured], [undefined, 40]);
+});
+
+test('two reports that were both saved before the change are not compared by the new causes', () => {
+  const s = memory();
+  before366(results(1, 40, half), s);
+  const history = JSON.parse(s.getItem(HISTORY_KEY));
+  const entry = history.players['chesscom:me'];
+  const two = results(41, 80, half);
+  const { rows, ...last } = entry.current;
+  entry.past = [{ ...last, ids: rows.map((r) => r[0]) }];
+  entry.current = { ...entry.current, savedAt: two.savedAt, rows: two.games.map((g) => rowOf(g, 1)) };
+  s.setItem(HISTORY_KEY, JSON.stringify(history));
+  const since = sinceLast({ ...withCauses(two), savedAt: two.savedAt }, s);
+  assert.equal(since.same, false);
+  assert.equal(since.diff.fresh, 40);
+  assert.deepEqual(since.diff.gaps, []);
 });
 
 test('games added to a report do not make a new one, and count in the comparison', () => {

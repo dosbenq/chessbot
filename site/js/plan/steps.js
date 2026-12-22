@@ -13,6 +13,7 @@ import { GAPS } from '../report/copy.js';
 import { chooseFromQuery, listMoments } from '../replay/session.js';
 import { ACTIONS, COURSE_ACTIONS, FOCUS, OPEN_LABEL } from './copy.js';
 import { lessonFor, goalLesson, opponentOf } from './names.js';
+import { tryHref } from '../report/samplelinks.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -24,6 +25,7 @@ export function gapContents(sessions) {
   if (n('replay')) parts.push(plural(n('replay'), 'position', 'positions'));
   if (n('puzzles')) parts.push(plural(n('puzzles'), 'puzzle set', 'puzzle sets'));
   if (n('play')) parts.push(plural(n('play'), 'game to play', 'games to play'));
+  if (n('repair')) parts.push(plural(n('repair'), 'opening to repair', 'openings to repair'));
   return parts.join(' · ');
 }
 
@@ -57,11 +59,11 @@ function withGamePly(href, game, ply) {
  * or "in game N" when no name is stored, or '' for puzzles and for a replay that opens nothing.
  */
 function nameParts(s, position, { sampleGames, games, positions }) {
-  if (s.kind === 'puzzles') return { lesson: s.title, game: '' };
+  if (s.kind === 'puzzles' || s.kind === 'repair') return { lesson: s.title, game: '' };
   // A replay that opens nothing has no game to name; the second one says it is another.
   if (!position) return { lesson: lessonFor(null, null, s.gap), game: s.title === 'Find another move' ? 'another position' : '' };
   // The sample page opens a sample game for a replay link; everything else is the report's own game.
-  const sample = sampleGames && s.kind === 'replay';
+  const sample = sampleGames && s.kind === 'replay' && sampleGames.some((g) => g.id === position.game);
   const from = sample ? sampleGames.find((g) => g.id === position.game) : games.find((g) => String(g.index) === String(position.game));
   const moment = sample
     ? from?.moments.find((m) => m.record.ply === position.ply)
@@ -94,16 +96,16 @@ function gapStep(g, path, doneSet, from) {
     // With the sample report the replay link opens one of the sample games: draw that position, not the report's.
     if (sampleGames && s.kind === 'replay' && position) {
       const at = sampleReplayPosition(s.href, sampleGames);
-      position = at;
-      // Name that exact game and ply, so the replay page opens the position the card shows.
-      if (at) href = withGamePly(href, at.game, at.ply);
+      // Name that exact game and ply, so the replay page opens the position the card shows. With no such game the
+      // exercise is the report's own position, on the play page.
+      if (at) { position = at; href = withGamePly(href, at.game, at.ply); } else href = tryHref(s.position);
     }
     return {
       id: s.id, kind: s.kind, ...nameParts(s, position, from), detail, href, position,
       done: doneSet.has(s.id), open: OPEN_LABEL[s.kind], minutes: s.minutes,
     };
   });
-  return { id: g.type, kind: 'gap', title: ACTIONS[g.type] || GAPS[g.type].name, contents: gapContents(sessions), because: GAPS[g.type].name, focus: FOCUS[g.type], items };
+  return { id: g.type, kind: 'gap', title: ACTIONS[g.type] || g.name, contents: gapContents(sessions), because: g.name, focus: FOCUS[g.type], items };
 }
 
 function courseStep(stage, doneSet) {

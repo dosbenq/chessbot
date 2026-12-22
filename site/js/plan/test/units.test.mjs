@@ -5,21 +5,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
-import { SAMPLE } from '../../report/sample.js';
-import { rankGaps } from '../../report/data.js';
+import { sample } from '../../report/results.js';
+import { rankByImpact } from '../../report/data.js';
 import { buildPlan, todaySession, tally, goalFor, isIsoDate, addDays, replayHref, puzzlesHref, playHref, sessionsForGap } from '../build.js';
 import { KINDS, RESCAN } from '../copy.js';
 import { GAPS, UNITS } from '../../report/copy.js';
 import { createProgress, memoryStorage, parse } from '../progress.js';
 
+const SAMPLE = sample();
 const START = '2026-12-17';
 const plan = () => buildPlan(SAMPLE, { start: START });
 
 test('the plan is built from the report top three gaps, in the report order', () => {
   const p = plan();
-  assert.deepEqual(p.gaps.map((g) => g.type), rankGaps(SAMPLE).slice(0, 3).map((r) => r.type));
-  assert.deepEqual(p.gaps.map((g) => g.type), ['hung_piece', 'missed_tactic', 'threw_away_win']);
-  assert.deepEqual(p.gaps.map((g) => [g.you, g.next]), [[41, 24], [35, 20], [43, 29]]);
+  assert.deepEqual(p.gaps.map((g) => g.type), rankByImpact(SAMPLE).slice(0, 3).map((r) => r.type));
+  assert.deepEqual(p.gaps.map((g) => g.type), ['hung_piece', 'missed_tactic', 'bad_trade']);
+  assert.deepEqual(p.gaps.map((g) => g.you), [41, 26, 22]);
 });
 
 test('the plan is deterministic: the same report gives the same plan, byte for byte', () => {
@@ -45,8 +46,8 @@ test('every gap mixes the three exercise types, easiest first', () => {
 
 test('ids and numbering are unique and in order; one session a day inside the window', () => {
   const p = plan();
-  assert.equal(p.sessions.length, 12);
-  assert.equal(new Set(p.sessions.map((s) => s.id)).size, 12);
+  assert.equal(p.sessions.length, 11);
+  assert.equal(new Set(p.sessions.map((s) => s.id)).size, 11);
   p.sessions.forEach((s, i) => { assert.equal(s.seq, i + 1); assert.equal(s.day, i + 1); });
   assert.ok(p.sessions.at(-1).day <= p.days);
   for (const g of p.gaps) g.sessions.forEach((s, i) => { assert.equal(s.n, i + 1); assert.equal(s.of, g.sessions.length); assert.equal(s.rank, g.rank); });
@@ -93,13 +94,13 @@ test('the goal follows how the position stood before the mistake', () => {
 });
 
 test('the easiest position is the one with the biggest drop; fewer positions give a shorter series', () => {
-  const hung = SAMPLE.positions.filter((p) => p.gap.label === 'hung_piece');
-  const best = [...hung].sort((a, b) => b.record.drop - a.record.drop)[0];
-  const first = plan().gaps[0].sessions[0];
+  const missed = SAMPLE.positions.filter((p) => p.gap.label === 'missed_tactic');
+  const best = [...missed].sort((a, b) => b.record.drop - a.record.drop)[0];
+  const first = plan().gaps[1].sessions[0];
   assert.equal(first.position.game, String(best.game.index));
-  assert.equal(sessionsForGap('hung_piece', hung.slice(0, 1)).map((s) => s.kind).join(), 'replay,puzzles,play');
-  assert.equal(sessionsForGap('hung_piece', []).map((s) => s.kind).join(), 'puzzles');
-  assert.equal(sessionsForGap('hung_piece', hung.slice(0, 2)).length, 4);
+  assert.equal(sessionsForGap('missed_tactic', missed.slice(0, 1)).map((s) => s.kind).join(), 'replay,puzzles,play');
+  assert.equal(sessionsForGap('missed_tactic', []).map((s) => s.kind).join(), 'puzzles');
+  assert.equal(sessionsForGap('missed_tactic', missed.slice(0, 2)).length, 4);
 });
 
 test('today is the first session not yet done; none when all are', () => {
@@ -110,8 +111,8 @@ test('today is the first session not yet done; none when all are', () => {
   assert.equal(todaySession(p, [p.sessions[5].id]).id, p.sessions[0].id);
   assert.equal(todaySession(p, p.sessions.map((s) => s.id)), null);
   const t = tally(p, [p.sessions[0].id, p.sessions[1].id, p.sessions[4].id]);
-  assert.deepEqual(t.all, { done: 3, total: 12 });
-  assert.deepEqual(t.byGap.hung_piece, { done: 2, total: 4 });
+  assert.deepEqual(t.all, { done: 3, total: 11 });
+  assert.deepEqual(t.byGap.hung_piece, { done: 2, total: 3 });
   assert.deepEqual(t.byGap.missed_tactic, { done: 1, total: 4 });
 });
 
@@ -198,8 +199,11 @@ test('ids that are not in the plan are refused', () => {
 });
 
 test('the plan counts each gap as the report does: wins let slip per won position, not per game', () => {
-  const [hung, , threw] = plan().gaps;
-  assert.equal(threw.type, 'threw_away_win');
-  assert.equal(UNITS[GAPS[threw.type].unit].yours(threw.games, threw.measured), 'Showed up in 9 of the 21 games in which you were winning');
+  const report = structuredClone(SAMPLE);
+  report.gaps.threw_away_win.games = 20;
+  for (const other of ['bad_trade', 'missed_defence']) report.gaps[other].games = 0;
+  const { gaps } = buildPlan(report, { start: START });
+  const [hung, threw] = ['hung_piece', 'threw_away_win'].map((type) => gaps.find((g) => g.type === type));
+  assert.equal(UNITS[GAPS[threw.type].unit].yours(threw.games, threw.measured), 'Showed up in 20 of the 21 games in which you were winning');
   assert.equal(UNITS[GAPS[hung.type].unit].yours(hung.games, hung.measured), 'Showed up in 41 of your 100 games');
 });

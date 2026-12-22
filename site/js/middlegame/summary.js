@@ -1,7 +1,7 @@
 // The middlegame stage of the learning path (#242, story CB-31). Pure: no DOM, no storage.
 
 import { buildMiddlegame } from './data.js';
-import { THEMES } from './copy.js';
+import { GROUPS } from '../report/names.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -19,8 +19,8 @@ export function courseSummary(results) {
       : `${plural(t.moves, 'move', 'moves')} in ${plural(t.games, 'game', 'games')}`;
     return {
       id: `middlegame-${t.id}`,
-      title: THEMES[t.id].name,
-      why: `${sample ? 'In the sample games: ' : ''}${costs}. ${THEMES[t.id].short}.`,
+      title: GROUPS[t.id].short,
+      why: `${sample ? 'In the sample games: ' : ''}${costs}. ${GROUPS[t.id].name}.`,
       href: `middlegame.html#theme-${t.id}`,
       minutes: Math.min(15, 4 + 3 * Math.min(t.examples.length, 3)),
       priority: i + 1,
@@ -28,10 +28,10 @@ export function courseSummary(results) {
   });
   let headline;
   if (!steps.length) {
-    headline = sample ? 'Sample games: no middlegame theme found' : 'No middlegame theme found in your analysed games';
+    headline = sample ? 'Sample games: no cause found' : 'No cause found in your analysed games';
   } else {
     const top = data.themes[0];
-    const name = THEMES[top.id].name.toLowerCase();
+    const name = GROUPS[top.id].short.toLowerCase();
     const lead = sample ? 'In the sample games, ' : '';
     const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
     headline = top.lostGames > 0

@@ -21,7 +21,7 @@
 // is the browser's localStorage, and both are safe when it is blocked.
 
 import { browserStorage } from './progress.js';
-import { createPathStore } from './pathstore.js';
+import { createPathStore, currentId } from './pathstore.js';
 import { readRoute, writeRoute } from './route.js';
 
 const BACK = { nextHref: 'plan.html', label: 'Back to your plan' };
@@ -35,7 +35,7 @@ export function planReturn(params, storage = browserStorage()) {
   const { items } = route;
 
   const step = params.get('step');
-  const id = params.get('item');
+  const id = currentId(params.get('item'));
   let at = items.findIndex((x) => x.id === id && (!step || x.step === step));
   if (at < 0 && step) {
     // Only the step is known: carry on from its first open exercise, else from its end.
@@ -50,9 +50,10 @@ export function planReturn(params, storage = browserStorage()) {
 
 export function markDone(stepId, itemId, storage = browserStorage()) {
   const route = readRoute(storage);
-  const item = route && route.items.find((x) => x.id === itemId && x.step === stepId);
+  const id = currentId(itemId);
+  const item = route && route.items.find((x) => x.id === id && x.step === stepId);
   if (!item) return false;
-  createPathStore(storage, route.key).setDone([itemId], true);
+  createPathStore(storage, route.key).setDone([id], true);
   item.done = true;
   writeRoute(storage, route);
   return true;

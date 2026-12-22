@@ -144,6 +144,7 @@ test('an opening row opens that opening, and the address and the back button kee
 test('analysed games with nothing typed: a warm-up that does not claim to know nothing', { skip }, async () => {
   const results = storedResults();
   results.report.positions = [];
+  for (const g of results.games) g.records = [];
   const { ctx, page } = await open('', { results });
   assert.equal(await page.locator('#pz-title').textContent(), 'No weak spot stands out');
   assert.doesNotMatch(await page.locator('#pz-lead-more').textContent(), /Analyse your games/);

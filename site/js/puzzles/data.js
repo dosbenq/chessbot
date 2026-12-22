@@ -1,6 +1,7 @@
 // Reading the puzzle data and choosing what to show (#214, story CB-21).
 //
-// Two sources for each gap type:
+// The sets are the groups of the report (../report/names.js), then the costly opening moves (a phase, not a group:
+// OPENING_SET) and the moves without a clear cause. Two sources for each:
 //   own      positions from the player's flagged moves: the position before
 //            the move, the engine's move as the answer. Today these come from
 //            the sample in data/puzzles-sample.json (copied from the report's
@@ -8,17 +9,30 @@
 //   lichess  puzzles from the Lichess puzzle database, built per gap by
 //            scripts/build_puzzles.py into data/puzzles/puzzles-<gap>.json.
 //            Used by default when present; until the build has been run (or
-//            with ?data=sample) the sample file's puzzles are used.
+//            with ?data=sample) the sample file's puzzles are used. The groups that are
+//            newer than those files (#366) take the puzzles of their themes (FROM_THEMES).
 //
 // Nothing here is used by the engine to choose a move.
 
 import { stepsFromLichess, stepsFromOwn } from './solver.js';
 import { rankOwn } from './rank.js';
 import { isTheme } from './themes.js';
+import { GROUPS, OPENING_SET, PHASES, UNNAMED, groupInfo } from '../report/names.js';
 
-export const GAP_ORDER = [
-  'hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble',
-];
+/** The sets to practise, in the order of the picker. */
+export const GAP_ORDER = [...Object.keys(GROUPS), OPENING_SET, UNNAMED];
+
+/** The words of a set: {short, name}. */
+export const setInfo = (gap) => (gap === OPENING_SET ? { short: PHASES.opening.costly, name: 'Moves that cost you a lot in the first twelve' } : groupInfo(gap));
+
+/** The puzzle themes that stand for a group with no puzzle file of its own. The moves without a clear cause have none: nothing says what to train. */
+export const FROM_THEMES = {
+  bad_trade: ['capturingDefender', 'intermezzo'],
+  missed_defence: ['defensiveMove'],
+  piece_activity: ['trappedPiece'],
+  pawn_play: ['advancedPawn', 'promotion'],
+  [UNNAMED]: [],
+};
 
 export const DEFAULT_BAND = 1450;
 const SAMPLE_URL = new URL('../../data/puzzles-sample.json', import.meta.url);
@@ -60,7 +74,7 @@ async function getJson(url) {
 
 /** The data for the page: the sample file, and the built files when asked for. */
 export class PuzzleData {
-  /** ``real``: try the built files first. ``mine`` is {gap: [item]} from the player's stored results (see own.js), or null for the sample's. */
+  /** ``real``: try the built files first. ``mine`` is {gap: [item]} from the player's stored results (see own.js), or null for the ones of the sample file. */
   constructor(sample, real, mine = null) {
     this.sample = sample;
     this.real = real;
@@ -103,6 +117,7 @@ export class PuzzleData {
    */
   async lichess(gap) {
     if (this.cache.has(gap)) return this.cache.get(gap);
+    if (FROM_THEMES[gap]) return this.fromThemes(gap);
     let out = {
       puzzles: this.sample.lichess[gap] || [], sample: true,
       credit: this.sample.credit, note: this.sample.sampleNote, bandWidth: this.sample.bandWidth,
@@ -116,6 +131,16 @@ export class PuzzleData {
       }
     }
     this.cache.set(gap, out);
+    return out;
+  }
+
+  /** The same for a group that is trained by themes. A theme file that cannot be read is left out. */
+  async fromThemes(gap) {
+    const docs = await Promise.all(FROM_THEMES[gap].map((id) => this.theme(id).catch(() => null)));
+    const index = docs.some(Boolean) ? await this.themeIndex().catch(() => null) : null;
+    const puzzles = new Map(docs.flatMap((d) => d?.puzzles ?? []).map((p) => [p.id, p]));
+    const out = { puzzles: [...puzzles.values()], sample: false, credit: index?.credit ?? '', note: '', bandWidth: docs.find(Boolean)?.bandWidth };
+    if (docs.every(Boolean)) this.cache.set(gap, out);
     return out;
   }
 

@@ -6,7 +6,10 @@
 //   * plain counts, "in N of 100 games", never a forecast;
 //   * the three exercise types keep the names the practice pages use.
 
-import { GAPS, UNITS } from '../report/copy.js';
+import { OPENING_SET, PHASES as WHEN } from '../report/names.js';
+
+/** The opening step: it says when the moves were played, never why they were wrong. */
+export const OPENING = { short: WHEN.opening.costly, name: `Costly moves ${WHEN.opening.where}, whatever their cause` };
 
 export const PLAN_DAYS = 14;
 
@@ -36,6 +39,15 @@ export const KINDS = {
     minutes: 10,
     how: 'Start from a position in your own game and play on against the engine.',
   },
+  // Only in the opening step (build.js, openingStep).
+  repair: {
+    level: 0,
+    name: 'Repair an opening',
+    short: 'Repair',
+    page: 'openings.html',
+    minutes: 10,
+    how: 'Go through the opening where your games went wrong most often, and practise the better moves.',
+  },
 };
 
 export const GOALS = {
@@ -46,12 +58,16 @@ export const GOALS = {
 
 /** What the puzzles are about, per gap type (the gap's own name stays the report's). */
 export const FOCUS = {
-  hung_piece: 'Check what each piece can be taken by before you move.',
+  hung_piece: 'Look at every capture on the board before you move, theirs and yours.',
   missed_tactic: 'Look for checks, captures and double attacks first, for both sides.',
   king_safety: 'Ask what a move does to the squares around your king.',
-  threw_away_win: 'When you are winning, trade down and take the safe move.',
-  opening_trouble: 'Develop, castle, and do not move a piece twice without a reason.',
+  threw_away_win: 'When you are winning, look for the simple, quiet move.',
+  bad_trade: 'Count an exchange to its last capture before you start it.',
+  missed_defence: 'Ask what the other side threatens before you go on.',
+  piece_activity: 'Look at the squares each piece can still go to.',
+  pawn_play: 'Look at the pawns first: which can run, and which are weak.',
   time_trouble: 'Choose a plan quickly and keep it simple.',
+  [OPENING_SET]: 'Develop, castle, and do not move a piece twice without a reason.',
 };
 
 export const RESCAN = {
@@ -65,28 +81,25 @@ export const RESCAN = {
   caution: 'Practice helps, but how many rating points it is worth cannot be known in advance, and games vary a lot from one fortnight to the next. We will tell you what changed, nothing more.',
 };
 
-/**
- * The three courses as the path names them. A lost game counts towards the
- * phase of its single biggest drop in expected score: the opening up to a
- * move number, the endgame at or below a number of pieces other than kings and
- * pawns, the middlegame otherwise.
- */
+/** The three courses as the path names them. Which one a lost game counts towards: lossesByPhase in path.js. */
 export const PHASES = {
-  openings: { title: 'Openings', short: 'Openings', untilMove: 10 },
+  openings: { title: 'Openings', short: 'Openings' },
   middlegame: { title: 'Middlegame', short: 'Middlegame' },
-  endgames: { title: 'Endgames', short: 'Endgames', maxPieces: 6 },
+  endgames: { title: 'Endgames', short: 'Endgames' },
 };
-
-export const PHASE_NOTE = 'A lost game counts towards the phase of its biggest single drop in expected score: the opening up to move 10, the endgame with six or fewer pieces besides kings and pawns, the middlegame between.';
 
 /** What to do about each gap, as the step's title. Imperative, about the board, never about a game. */
 export const ACTIONS = {
-  hung_piece: 'Stop leaving pieces undefended',
+  hung_piece: 'See every capture, theirs and yours',
   missed_tactic: 'Spot the forks, pins and short mates',
   king_safety: 'Keep your king safe',
   threw_away_win: 'Convert the positions you are winning',
-  opening_trouble: 'Get through the first twelve moves intact',
+  bad_trade: 'Count every trade before you start it',
+  missed_defence: 'Answer the threats first',
+  piece_activity: 'Give every piece a good square',
+  pawn_play: 'Look after your pawns',
   time_trouble: 'Choose quickly when the clock is low',
+  [OPENING_SET]: 'Repair your openings',
 };
 
 /** An exercise's lesson when its move has no fact to name it by (names.js). */
@@ -95,7 +108,10 @@ export const LESSONS = {
   missed_tactic: 'Find the tactic',
   king_safety: 'Keep your king safe',
   threw_away_win: 'Hold on to your win',
-  opening_trouble: 'Get through the opening',
+  bad_trade: 'Get the trade right',
+  missed_defence: 'Deal with the threat',
+  piece_activity: 'Find a better square',
+  pawn_play: 'Get the pawns right',
   time_trouble: 'Choose well on low time',
   other: 'Find a better move',
 };
@@ -116,6 +132,7 @@ export const OPEN_LABEL = {
   replay: 'Find the move',
   puzzles: 'Start the puzzles',
   play: 'Play it out',
+  repair: 'Open the repair',
   openings: 'Open the line',
   middlegame: 'Open the lesson',
   endgames: 'Open the lesson',

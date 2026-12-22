@@ -2,12 +2,15 @@
 //
 // buildMiddlegame(results) takes the parsed stored results (see ../plan/stored.js) or null
 // for the sample, and returns the player's lost games with their decisive mistake, and the
-// four middlegame themes ranked by the games they cost. Only checked facts: every reason
-// comes from tagMove (../gaps/themes.js).
+// causes ranked by the games they cost. The causes are the groups of the report
+// (../report/causes.js), over the same moves, so a group has the same games and moves here as
+// there; only the order is this page's own. Moves without a proven cause are in no group.
 
-import { tagMove, THEME_IDS, MIN_DROP } from '../gaps/themes.js';
+import { gapOf } from '../report/causes.js';
+import { GROUPS, UNNAMED } from '../report/names.js';
 import { SAMPLE_GAMES } from '../replay/sample.js';
-import { derived } from '../app/derived.js';
+
+const GROUP_IDS = Object.keys(GROUPS);
 
 /** Below this expected score (0 to 1) a game is lost for practical purposes. */
 export const LOST = 0.35;
@@ -45,24 +48,24 @@ const ownResult = (color, result) => {
   return 'unknown';
 };
 
-/** Normalise stored results or the sample into games: {id, label, color, lost, records, flagged}. */
+/** Normalise stored results or the sample into games: {id, label, color, lost, records, flagged: [{record, gap}]}. */
 function gamesOf(results) {
   if (!results) {
     return SAMPLE_GAMES.map((g) => ({
       id: g.id, label: g.id.replace('sample-', 'Sample game '), color: g.player, lost: true,
       opponent: g.player === 'white' ? g.black.name : g.white.name,
-      flagged: g.moments.map((m) => m.record), records: g.moments.map((m) => m.record),
+      flagged: g.moments.map(({ record }) => ({ record, gap: gapOf(record) })), records: g.moments.map((m) => m.record),
     }));
   }
   const byGame = new Map();
   for (const p of results.report.positions) {
     if (!byGame.has(p.game.index)) byGame.set(p.game.index, []);
-    byGame.get(p.game.index).push(p.record);
+    byGame.get(p.game.index).push(p);
   }
   return results.games.map((g) => {
     const h = g.headers || {};
     const flagged = byGame.get(g.index) || [];
-    const all = Array.isArray(g.records) && g.records.length ? g.records : flagged;
+    const all = Array.isArray(g.records) && g.records.length ? g.records : flagged.map((p) => p.record);
     return {
       id: String(g.index), label: `Game ${g.index + 1}`, color: g.color,
       lost: ownResult(g.color, h.Result) === 'loss',
@@ -75,44 +78,22 @@ function gamesOf(results) {
 /**
  * The page's data. results: the parsed stored results, or null for the sample.
  * Returns {sample, games, lost, themes}; themes is ranked, most costly first, only those
- * with at least one tagged move. Each theme: {id, lostGames, games, moves, examples}.
+ * with at least one move. Each theme: {id, lostGames, games, moves, examples}; ``id`` is a group of names.js.
+ * A game's ``decisive`` is {record, clear, gap}: gap is null when the move was not flagged or has no proven cause.
  */
 export function buildMiddlegame(results) {
-  const found = gamesOf(results).map((g) => ({ g, found: g.lost ? decisiveMistake(g.records) : null }));
-  // tagMove reads the position of every flagged move, which is the slow part and only changes with
-  // the analysis: the tags are kept (see ../app/derived.js) as {game id: {ply: tags}}.
-  const table = derived('middlegame.tags', results, () => {
-    const out = {};
-    for (const { g, found: f } of found) {
-      const mine = {};
-      for (const record of [...(f ? [f.record] : []), ...g.flagged]) if (!(record.ply in mine)) mine[record.ply] = tagMove(record);
-      out[g.id] = mine;
-    }
-    return out;
+  const games = gamesOf(results).map((g) => {
+    const d = g.lost ? decisiveMistake(g.records) : null;
+    const gap = d && g.flagged.find((p) => p.record.ply === d.record.ply)?.gap;
+    return { ...g, decisive: d && { ...d, gap: gap && gap.label !== UNNAMED ? gap : null } };
   });
-  const tagsOf = (g, record) => (table[g.id] && table[g.id][record.ply]) || tagMove(record);
-  const games = found.map(({ g, found: f }) => {
-    const decisive = f && { ...f, tags: tagsOf(g, f.record) };
-    const tagged = g.flagged.map((record) => ({ record, tags: tagsOf(g, record) })).filter((t) => t.tags.length);
-    return { ...g, decisive, tagged };
-  });
-  const themes = THEME_IDS.map((id) => {
-    const lostGames = games.filter((g) => g.decisive && g.decisive.tags.some((t) => t.theme === id));
-    const examples = [];
-    const seen = new Set();
-    const add = (g, record, tags, decisive) => {
-      const tag = tags.find((t) => t.theme === id);
-      const key = `${g.id}:${record.ply}`;
-      if (!tag || seen.has(key)) return;
-      seen.add(key);
-      examples.push({ gameId: g.id, label: g.label, record, tag, decisive, replay: replayHref(g.id, record.ply), play: playHref(record.fen) });
-    };
-    for (const g of games) if (g.decisive) add(g, g.decisive.record, g.decisive.tags, true);
-    for (const g of games) for (const t of g.tagged) add(g, t.record, t.tags, false);
+  const themes = GROUP_IDS.map((id, order) => {
+    const examples = games.flatMap((g) => g.flagged.filter((p) => p.gap.label === id).map(({ record, gap }) => ({
+      gameId: g.id, label: g.label, record, gap, decisive: g.decisive?.record.ply === record.ply, replay: replayHref(g.id, record.ply), play: playHref(record.fen),
+    })));
     examples.sort((a, b) => (b.decisive - a.decisive) || (b.record.drop - a.record.drop) || (a.record.ply - b.record.ply));
-    const withTheme = new Set(examples.map((e) => e.gameId));
-    return { id, lostGames: lostGames.length, games: withTheme.size, moves: examples.length, examples, firstSeen: THEME_IDS.indexOf(id) };
+    return { id, lostGames: examples.filter((e) => e.decisive).length, games: new Set(examples.map((e) => e.gameId)).size, moves: examples.length, examples, order };
   }).filter((t) => t.moves > 0)
-    .sort((a, b) => (b.lostGames - a.lostGames) || (b.games - a.games) || (b.moves - a.moves) || (a.firstSeen - b.firstSeen));
-  return { sample: !results, games, lost: games.filter((g) => g.lost), themes, MIN_DROP };
+    .sort((a, b) => (b.lostGames - a.lostGames) || (b.games - a.games) || (b.moves - a.moves) || (a.order - b.order));
+  return { sample: !results, games, lost: games.filter((g) => g.lost), themes };
 }

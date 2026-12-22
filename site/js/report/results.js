@@ -5,10 +5,12 @@
 //   { version: 1, savedAt, report: <shape of SAMPLE>, games: [...] }
 // The report page does not read ``norms`` (there are no band figures to show, #287)
 // and works out the band from ``player.rating`` itself (bandFor in data.js).
+// The causes and the counts are worked out here, on reading, by withCauses (causes.js): what an older
+// version stored under ``gaps`` and ``gap`` is only checked for its shape.
 // Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so
 // every failure falls back to the sample report and says why in ``reason``.
 
-import { GAPS } from './copy.js';
+import { prepareCauses, storedCauses, withCauses } from './causes.js';
 import { SAMPLE } from './sample.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
@@ -23,13 +25,13 @@ export function problemWith(report) {
   if (!isObj(player) || typeof player.username !== 'string' || !(player.band === null || isNum(player.band)) || !(player.nextBand === null || isNum(player.nextBand))) return 'player';
   if (!isObj(games) || !isNum(games.analysed) || games.analysed < 1) return 'games';
   if (!isObj(engine) || !isNum(engine.nodes) || !isNum(engine.threshold)) return 'engine';
-  if (!isObj(gaps) || !Object.keys(gaps).some((t) => GAPS[t])) return 'gaps';
+  if (!isObj(gaps)) return 'gaps';
   for (const t of Object.keys(gaps)) {
-    if (GAPS[t] && !(isObj(gaps[t]) && isNum(gaps[t].measured) && isNum(gaps[t].games))) return `gap ${t}`;
+    if (!(isObj(gaps[t]) && isNum(gaps[t].measured) && isNum(gaps[t].games))) return `gap ${t}`;
   }
   if (!Array.isArray(positions)) return 'positions';
   for (const p of positions) {
-    if (!isObj(p) || !isObj(p.game) || !isNum(p.game.index) || !isObj(p.record) || !isObj(p.gap) || !GAPS[p.gap.label]) return 'position';
+    if (!isObj(p) || !isObj(p.game) || !isNum(p.game.index) || !isObj(p.record) || !isObj(p.gap) || typeof p.gap.label !== 'string') return 'position';
     const r = p.record;
     if (typeof r.fen !== 'string' || typeof r.move !== 'string' || typeof r.best !== 'string' || typeof r.san !== 'string'
       || !isNum(r.ply) || !isNum(r.move_number) || (r.color !== 'white' && r.color !== 'black') || typeof p.gap.reason !== 'string') return 'position record';
@@ -37,23 +39,45 @@ export function problemWith(report) {
   return null;
 }
 
-/**
- * Parse stored text. Returns ``{report, games, savedAt}`` or ``{error}``.
- * Never throws.
- */
-export function parseResults(text) {
+/** Stored text as a results object whose shape was checked: {data}, or {error}. */
+function read(text) {
   if (text === null || text === undefined || text === '') return { error: 'missing' };
   let data;
   try { data = JSON.parse(text); } catch { return { error: 'corrupt' }; }
   if (!isObj(data) || data.version !== 1) return { error: 'version' };
   const bad = problemWith(data.report);
   if (bad) return { error: `invalid: ${bad}` };
+  return { data: { ...data, games: Array.isArray(data.games) ? data.games : [] } };
+}
+
+function shown(data, storage) {
+  const { report, games } = storedCauses(data, storage);
   return {
-    report: { ...data.report, sample: false },
-    games: Array.isArray(data.games) ? data.games : [],
+    report: { ...report, sample: false },
+    games,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : null,
   };
 }
+
+/**
+ * Parse stored text. Returns ``{report, games, savedAt}`` or ``{error}``.
+ * Never throws. ``storage`` is where the causes are kept (causes.js; default: localStorage).
+ */
+export function parseResults(text, storage) {
+  const { data, error } = read(text);
+  return error ? { error } : shown(data, storage);
+}
+
+/** The same without holding the page up when the causes still have to be worked out (results of an older version, a restored backup). */
+export async function parseResultsSoon(text, storage) {
+  const { data, error } = read(text);
+  if (error) return { error };
+  await prepareCauses(data, storage);
+  return shown(data, storage);
+}
+
+/** The sample report, its positions with their causes. */
+export const sample = () => withCauses({ report: SAMPLE, games: [] }).report;
 
 /**
  * The report to show: the player's own when stored and usable, the sample
@@ -61,15 +85,27 @@ export function parseResults(text) {
  * @returns {{real: boolean, report: object, games: object[], savedAt: string|null, reason: string|null}}
  */
 export function loadResults(storage) {
-  let text = null;
+  const { text, blocked } = textIn(storage);
+  return toShow(blocked ? { error: 'blocked' } : parseResults(text, storage));
+}
+
+/** loadResults() without holding the page up (parseResultsSoon). */
+export async function loadResultsSoon(storage) {
+  const { text, blocked } = textIn(storage);
+  return toShow(blocked ? { error: 'blocked' } : await parseResultsSoon(text, storage));
+}
+
+function textIn(storage) {
   try {
     const s = storage === undefined ? globalThis.localStorage : storage;
-    text = s ? s.getItem(RESULTS_KEY) : null;
+    return { text: s ? s.getItem(RESULTS_KEY) : null };
   } catch {
-    return { real: false, report: SAMPLE, games: [], savedAt: null, reason: 'blocked' };
+    return { blocked: true };
   }
-  const got = parseResults(text);
-  if (got.error) return { real: false, report: SAMPLE, games: [], savedAt: null, reason: got.error };
+}
+
+function toShow(got) {
+  if (got.error) return { real: false, report: sample(), games: [], savedAt: null, reason: got.error };
   return { real: true, report: got.report, games: got.games, savedAt: got.savedAt, reason: null };
 }
 

@@ -7,6 +7,7 @@
 // No DOM.
 
 import { GAP_ORDER } from './data.js';
+import { OPENING_SET } from '../report/names.js';
 
 /** One report position as an own puzzle item. */
 export function ownItem(p) {
@@ -28,10 +29,13 @@ export function ownItem(p) {
   };
 }
 
-/** {gap: [item]} for every gap type, from stored results. A position whose gap is unknown is left out. */
+/** {gap: [item]} for every set of the picker, from stored results. A costly opening move is in the set of its cause and in the opening set. */
 export function ownFromStored(results) {
   const out = Object.fromEntries(GAP_ORDER.map((g) => [g, []]));
-  for (const p of results.report.positions) if (out[p.gap.label]) out[p.gap.label].push(ownItem(p));
+  for (const p of results.report.positions) {
+    out[p.gap.label]?.push(ownItem(p));
+    if (p.gap.phase === 'opening') out[OPENING_SET].push(ownItem(p));
+  }
   for (const list of Object.values(out)) list.sort((a, b) => b.drop - a.drop || a.game - b.game || a.id.localeCompare(b.id, 'en', { numeric: true }));
   return out;
 }

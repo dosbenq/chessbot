@@ -5,7 +5,8 @@
 // ``keys`` holds every localStorage entry whose name starts with one of OWNED_PREFIXES, as the
 // exact text stored, so a key added later under one of these prefixes is backed up with no change
 // here. A new prefix must be added to the list. sessionStorage only holds results worked out from
-// the stored analysis (derived.js), so it is not backed up, and is emptied after a restore.
+// the stored analysis (derived.js), so it is not backed up, and is emptied after a restore. CAUSES_KEY
+// holds the same kind of thing in localStorage: it is left out of the file, refused in one, and removed by a restore.
 //
 // The file is untrusted: parseBackup checks all of it (../settings/check.js) before anything is
 // touched, and restore is all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
@@ -17,6 +18,8 @@ export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', '
 export const VERSION = 1;
 /** results.js's RESULTS_KEY, repeated so that opening Settings does not load the report's code (a test holds them equal). */
 export const RESULTS_KEY = 'gapfinder.results.v1';
+/** The key of ../report/causes.js, repeated for the same reason (and held equal by a test). */
+export const CAUSES_KEY = 'gapfinder.causes.v1';
 /** A browser keeps about 5 million characters per site, so no real backup comes near this. */
 export const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_KEYS = 5000;
@@ -43,12 +46,13 @@ const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 
 /** Leaves out what parseBackup would refuse, so that one damaged entry does not spoil the whole file. */
 function usable(all) {
-  return new Map([...all].filter(([k, v]) => entryIsSafe(k, v) && (k !== RESULTS_KEY || analysisOf(v))));
+  return new Map([...all].filter(([k, v]) => k !== CAUSES_KEY && entryIsSafe(k, v) && (k !== RESULTS_KEY || analysisOf(v))));
 }
 
 /** {name, text, count, skipped} for the file to download; count 0 means there is nothing to back up. */
 export function makeBackup(storage, now = new Date()) {
   const stored = readAll(storage);
+  stored.delete(CAUSES_KEY); // worked out again from the analysis
   const all = usable(stored);
   const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: now.toISOString(), keys: Object.fromEntries(all) };
   return { name: `gapfinder-backup-${day(now)}.json`, text: JSON.stringify(file), count: all.size, skipped: stored.size - all.size };

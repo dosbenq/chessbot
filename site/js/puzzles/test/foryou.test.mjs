@@ -7,7 +7,7 @@ import { storedResults } from '../../plan/test/fixture.mjs';
 import { isTheme } from '../themes.js';
 import { readLog, addLog, skillsFrom, KEEP_LOG } from '../log.js';
 import { gameEvidence, themesFor, weakAreas, starterAreas, puzzleSignal, shares, pickSet, reasonFor, SET_SIZE, MAX_PER_AREA, MAX_AREAS, STARTER, EASE } from '../foryou.js';
-import { TYPE_IDS, TYPES } from '../../report/mistakes.js';
+import { TYPE_IDS, TYPES, THEMES_TAB } from '../../report/mistakes.js';
 
 const positions = storedResults().report.positions;
 const puzzle = (id, rating, themes = ['fork']) => ({ id, rating, themes, fen: '', moves: [] });
@@ -30,13 +30,14 @@ test('a level rises with clean solves and falls with misses, more for an easy pu
   assert.ok(at(many(1, 'fork', 0, 1000)) < at(many(1, 'fork', 0, 2000)));
 });
 
-test('every type leads to themes the page has, sharing one whole cost; an unproven move leads nowhere', () => {
+test('every type leads to themes the page has, sharing one whole cost; a type no theme trains leads nowhere', () => {
   const rec = { fen: '8/8/4k3/8/8/4K3/4R3/8 w - - 0 1', move: 'e3d3', reply_line: ['e6d6'] };
   for (const type of TYPE_IDS) {
     const got = themesFor({ type, theme: TYPES[type].theme }, rec);
     for (const [id] of got) assert.ok(isTheme(id), `${type}: ${id}`);
     if (type === 'other') assert.deepEqual(got, []);
-    else assert.ok(Math.abs(got.reduce((s, [, x]) => s + x, 0) - 1) < 1e-9, type);
+    else if (got.length) assert.ok(Math.abs(got.reduce((s, [, x]) => s + x, 0) - 1) < 1e-9, type);
+    else assert.ok([null, THEMES_TAB].includes(TYPES[type].theme), `${type} has a theme but leads nowhere`);
   }
 });
 

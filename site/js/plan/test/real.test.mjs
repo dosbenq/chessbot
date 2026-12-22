@@ -51,7 +51,7 @@ test('plan: missing and corrupt results fall back to the sample with a note', { 
     await page.waitForSelector('.sess');
     assert.match(await page.locator('#sample-note').textContent(), want);
     assert.equal(await page.locator('[data-out=user]').first().textContent(), 'sample_player');
-    assert.equal(await page.locator('#hung_piece .sess, #missed_tactic .sess, #threw_away_win .sess').count(), 12);
+    assert.equal(await page.locator('#hung_piece .sess, #missed_tactic .sess, #bad_trade .sess').count(), 11);
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -60,11 +60,12 @@ test('plan: missing and corrupt results fall back to the sample with a note', { 
 test('plan: #<gap> scrolls to that step and marks it, also when the hash changes', { skip }, async () => {
   const { page, ctx } = await open(storedText(), 'plan.html#opening_trouble');
   await page.waitForSelector('.sess');
-  await page.waitForFunction(() => document.querySelector('#opening_trouble.is-target'));
-  const top = await page.locator('#opening_trouble').evaluate((e) => e.getBoundingClientRect().top);
+  // A link from before #366: the opening is a phase now, trained by the openings step.
+  await page.waitForFunction(() => document.querySelector('#openings.is-target'));
+  const top = await page.locator('#openings').evaluate((e) => e.getBoundingClientRect().top);
   assert.ok(top >= -2 && top < 450, `series scrolled near the top, at ${top}`);
   await page.evaluate(() => { location.hash = '#hung_piece'; });
-  await page.waitForFunction(() => document.querySelector('#hung_piece.is-target') && !document.querySelector('#opening_trouble.is-target'));
+  await page.waitForFunction(() => document.querySelector('#hung_piece.is-target') && !document.querySelector('#openings.is-target'));
   assert.equal(await page.locator('.is-target').count(), 1);
   // A hash that is not a gap in the plan marks nothing.
   await page.evaluate(() => { location.hash = '#rescan'; });
@@ -108,7 +109,7 @@ test('puzzles: "From your games" uses the stored positions; corrupt falls back t
   assert.equal(await real.page.locator('.pz-count').innerText(), '1 of 2');
   assert.match(await real.page.locator('#tags').innerText(), /From your games/);
   assert.match(await real.page.locator('#tags').innerText(), /Game [1-4] · move \d+/);
-  assert.equal(await real.page.locator('.pz-gap[data-gap=hung_piece] .pz-gap-n').innerText(), '2');
+  assert.equal(await real.page.locator('.pz-gap[data-gap=hung_piece] .pz-gap-n').innerText(), '1');
   assert.equal(await real.page.locator('.pz-gap[data-gap=king_safety] .pz-gap-n').innerText(), '0');
   assert.deepEqual(real.errors, []);
   await real.ctx.close();

@@ -49,9 +49,9 @@ const RESULTS_KEY = 'gapfinder.results.v1';
 export async function practiceLead(stored) {
   const none = { kicker: 'Start here', title: 'Find your biggest gap', href: 'index.html' };
   if (!stored) return none;
-  const [{ parseResults, practiseHref }, { rankByImpact }, { GAPS }] = await Promise.all([
+  const [{ parseResultsSoon, practiseHref }, { rankByImpact }, { GAPS }] = await Promise.all([
     import('../report/results.js'), import('../report/data.js'), import('../report/copy.js')]);
-  const got = parseResults(stored);
+  const got = await parseResultsSoon(stored);
   if (got.error) return none;
   const top = rankByImpact(got.report).find((row) => row.games > 0);
   if (!top) return { kicker: 'No gap stands out yet', title: 'Analyse more games', href: 'index.html' };

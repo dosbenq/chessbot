@@ -12,6 +12,7 @@
 
 import { buildPlan } from './build.js';
 import { KINDS, PHASES } from './copy.js';
+import { causeOf } from '../report/causes.js';
 import { derived } from '../app/derived.js';
 
 export const COURSES = ['openings', 'middlegame', 'endgames'];
@@ -77,7 +78,7 @@ export async function loadSummaries(results, importers) {
       // progress in localStorage, which the cache key does not cover: always compute.
       out[c] = c === 'endgames'
         ? cleanSummary(mod.courseSummary(results), c)
-        : derived(`plan.summary.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
+        : derived(`plan.summary.v2.${c}`, results, (r) => cleanSummary(mod.courseSummary(r), c));
     } catch {
       out[c] = null;
     }
@@ -98,17 +99,10 @@ export function resultFor(game) {
   return won ? 'win' : 'loss';
 }
 
-/** Pieces other than kings and pawns on the board, both sides, from a FEN. */
-export function piecesOnBoard(fen) {
-  return (String(fen).split(' ')[0].match(/[qrbnQRBN]/g) || []).length;
-}
+const COURSE_OF = { opening: 'openings', middlegame: 'middlegame', ending: 'endgames' };
 
-/** The phase of one flagged move: 'openings', 'endgames' or 'middlegame'. */
-export function phaseOf(record) {
-  if (record.move_number <= PHASES.openings.untilMove) return 'openings';
-  if (piecesOnBoard(record.fen) <= PHASES.endgames.maxPieces) return 'endgames';
-  return 'middlegame';
-}
+/** The course for the phase a flagged position was played in, as diagnose.js recorded it beside the cause. */
+export const phaseOf = ({ record, gap }) => COURSE_OF[gap?.phase ?? causeOf(record).phase] ?? 'middlegame';
 
 /**
  * Where the player's lost games turned: for each lost game, the phase of its
@@ -122,15 +116,15 @@ export function lossesByPhase(results) {
   for (const p of results.report.positions) {
     const i = p.game.index;
     const cur = worst.get(i);
-    if (!cur || p.record.drop > cur.drop || (p.record.drop === cur.drop && p.record.ply < cur.ply)) worst.set(i, p.record);
+    if (!cur || p.record.drop > cur.record.drop || (p.record.drop === cur.record.drop && p.record.ply < cur.record.ply)) worst.set(i, p);
   }
   for (const g of results.games) {
     if (resultFor(g) !== 'loss') continue;
     out.lost += 1;
-    const rec = worst.get(g.index);
-    if (!rec) continue;
+    const p = worst.get(g.index);
+    if (!p) continue;
     out.counted += 1;
-    out[phaseOf(rec)] += 1;
+    out[phaseOf(p)] += 1;
   }
   return out;
 }
@@ -153,14 +147,15 @@ const CHECK_STEPS = [
  * @param o.summaries  {openings, middlegame, endgames}: cleaned summaries or null
  * @param o.pace       {perWeek, minutes}
  * @param o.gameBase   1 when the report is a stored one (see buildPlan)
+ * @param o.repair     the opening to repair, {id, name}, or null (see buildPlan)
  * @returns {{stages, steps, sessions, weeks, losses, pace}}
  *   stages:   [{id, n, title, state: 'ready'|'soon', headline, order, steps, gaps?}] in path order
  *   sessions: [{n, week, slot, stage, steps, minutes}] one chunk of steps each
  *   weeks:    [{week, sessions}]
  */
-export function buildPath({ report, results = null, summaries = {}, pace = DEFAULT_PACE, gameBase = 0 }) {
+export function buildPath({ report, results = null, summaries = {}, pace = DEFAULT_PACE, gameBase = 0, repair = null }) {
   pace = normalizePace(pace);
-  const gapPlan = buildPlan(report, { start: '2000-01-01', gameBase });
+  const gapPlan = buildPlan(report, { start: '2000-01-01', gameBase, repair });
   const gapSteps = gapPlan.sessions.map((s) => ({
     id: `gaps:${s.id}`, stage: 'gaps', title: s.title, why: s.detail, href: s.href, minutes: s.minutes,
     priority: s.seq, meta: KINDS[s.kind].short, kind: s.kind, gap: s.gap, position: s.position || null, goal: s.goal, doneKey: null,

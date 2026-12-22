@@ -4,14 +4,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAMPLE } from '../../report/sample.js';
-import { storedResults } from './fixture.mjs';
+import { sample } from '../../report/results.js';
+import { withCauses } from '../../report/causes.js';
+import { storedResults as raw } from './fixture.mjs';
 import {
-  buildPath, loadSummaries, cleanSummary, lossesByPhase, orderCourses, resultFor, phaseOf, piecesOnBoard,
+  buildPath, loadSummaries, cleanSummary, lossesByPhase, orderCourses, resultFor, phaseOf,
   normalizePace, doneSet, todayOf, count, newerResults, externallyDone, DEFAULT_PACE,
 } from '../path.js';
 import { createPathStore, parse } from '../pathstore.js';
 import { memoryStorage } from '../progress.js';
+
+const SAMPLE = sample();
+const storedResults = () => withCauses(raw());
 
 // Stub course summaries, shaped like the contract in issue #244.
 const stub = (stage, n, minutes = 10) => ({
@@ -27,7 +31,7 @@ test('five stages: gaps first, progress last, the courses between', () => {
   assert.equal(p.stages[0].id, 'gaps');
   assert.equal(p.stages[4].id, 'progress');
   assert.deepEqual(p.stages.slice(1, 4).map((s) => s.id).sort(), ['endgames', 'middlegame', 'openings']);
-  assert.equal(p.stages[0].steps.length, 12);
+  assert.equal(p.stages[0].steps.length, 11);
   assert.equal(new Set(p.steps.map((s) => s.id)).size, p.steps.length, 'ids are unique');
 });
 
@@ -77,7 +81,6 @@ test('cleanSummary drops steps without id, title or page, and repeated ids', () 
 });
 
 test('games lost are counted by the phase of their biggest drop', () => {
-  assert.equal(piecesOnBoard('4k3/8/8/8/8/8/4P3/R3K2R w - - 0 1'), 2);
   const r = lostGames(storedResults(), [0, 1, 3]);
   assert.deepEqual(lossesByPhase(r), { lost: 3, counted: 3, openings: 1, middlegame: 1, endgames: 1 });
   assert.equal(resultFor({ color: 'black', headers: { Result: '1-0' } }), 'loss');
@@ -85,13 +88,16 @@ test('games lost are counted by the phase of their biggest drop', () => {
   assert.equal(resultFor({ color: 'white', headers: { Result: '1/2-1/2' } }), 'draw');
   assert.equal(resultFor({ color: 'white', headers: {} }), null);
   assert.equal(lossesByPhase(null).lost, 0);
-  assert.equal(phaseOf({ move_number: 10, fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' }), 'openings');
+  // The phase is the one of the shared causes: move 10 of a bare board is an ending, not an opening.
+  const at = (move_number, fen, move) => phaseOf({ record: { move_number, fen, move, best: move, best_line: [], reply_line: [], expected_before: 0.5, expected_after: 0.3, drop: 0.2 } });
+  assert.equal(at(10, '4k3/8/8/8/8/8/4P3/4K3 w - - 0 10', 'e2e4'), 'endgames');
+  assert.equal(at(3, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'e2e4'), 'openings');
 });
 
 test('stages 2 to 4 follow the games lost; stage 1 stays first; ties keep the usual order', () => {
   const order = (r) => buildPath({ report: r.report, results: r, summaries: ALL, gameBase: 1 }).stages.map((s) => s.id);
   assert.deepEqual(order(lostGames(storedResults(), [0])), ['gaps', 'endgames', 'openings', 'middlegame', 'progress']);
-  assert.deepEqual(order(lostGames(storedResults(), [1, 2, 0])), ['gaps', 'middlegame', 'endgames', 'openings', 'progress']);
+  assert.deepEqual(order(lostGames(storedResults(), [1])), ['gaps', 'middlegame', 'openings', 'endgames', 'progress']);
   assert.deepEqual(order(storedResults()), ['gaps', 'openings', 'middlegame', 'endgames', 'progress'], 'no losses: usual order');
   assert.deepEqual(orderCourses({ openings: 1, middlegame: 1, endgames: 2 }), ['endgames', 'openings', 'middlegame']);
   const p = buildPath({ report: SAMPLE, summaries: ALL });
@@ -122,7 +128,7 @@ test('today is the first session with a step not done; progress counts per stage
   assert.equal(todayOf(p, new Set(first.slice(1))).n, 1, 'one step left keeps the session as today');
   const all = doneSet(p, new Set(p.steps.map((s) => s.id)));
   assert.equal(todayOf(p, all), null);
-  assert.deepEqual(count(p.stages[0].steps, new Set(first)), { done: first.length, total: 12 });
+  assert.deepEqual(count(p.stages[0].steps, new Set(first)), { done: first.length, total: 11 });
 });
 
 test('a step is also done when its own page says so (doneKey), otherwise by tick', () => {

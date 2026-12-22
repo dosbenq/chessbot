@@ -621,3 +621,11 @@
 @media (min-width: 1024px) {
   .types { grid-column: 1 / -1; }
 }
+
+/* When the moves were played (#366): a line under the heading, and three columns side by side on a wide screen. */
+.phases-lead { margin-top: var(--space-2); color: var(--ink-muted); }
+
+@media (min-width: 1024px) {
+  #phases { grid-column: 1 / -1; }
+  #phases .also-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--space-8); }
+}
