@@ -11,10 +11,11 @@
 
 import { analyseGame, playerColor, EngineAnalyzer } from './analyse.js';
 import { classifyGame, GAP_TYPES } from './classify.js';
+import { CAUSES, PARENTS, diagnose } from './diagnose.js';
 import { parsePgn } from './pgn.js';
 import { moveUci } from './board.js';
 
-export { EngineAnalyzer, GAP_TYPES, analyseGame, classifyGame, parsePgn };
+export { CAUSES, EngineAnalyzer, GAP_TYPES, PARENTS, analyseGame, classifyGame, diagnose, parsePgn };
 
 /**
  * analyseGames({games, username, engine, nodes, lineNodes, onGame, signal})

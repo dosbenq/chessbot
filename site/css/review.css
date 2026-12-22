@@ -103,7 +103,9 @@
 }
 .rv-pacc--white { background: var(--rv-white); color: var(--rv-black); box-shadow: inset 0 0 0 var(--border-width) var(--border); }
 .rv-pacc--black { background: var(--rv-black); color: var(--rv-white); box-shadow: inset 0 0 0 var(--border-width) var(--border); }
-.rv-pacc.is-wait { background: var(--surface-sunken); box-shadow: none; height: var(--leading-sm); padding-block: 2px; box-sizing: content-box; }
+.rv-pacc.is-wait { background: var(--surface-sunken); box-shadow: none; height: calc(var(--leading-sm) + 4px); box-sizing: border-box; }
+/* from the quick look: an outline instead of the side's colour, in the same box, until every move is checked */
+.rv-pacc.is-provisional { background: transparent; color: var(--ink-muted); box-shadow: none; outline: var(--border-width) dashed var(--border-strong); outline-offset: calc(var(--border-width) * -1); }
 .rv-res { flex: none; color: var(--ink-muted); font-weight: var(--weight-semibold); }
 .rv-open {
   flex: 1 1 0;
@@ -350,6 +352,9 @@
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+.rv-graph.is-provisional .rv-graph-art { background: var(--surface-sunken); }
+.rv-graph.is-provisional .eg-svg { opacity: 0.6; }
+.rv-dot.is-provisional { opacity: 0.6; }
 .rv-graph-now {
   position: absolute;
   top: 0;
@@ -405,7 +410,11 @@
   box-shadow: var(--shadow-1);
   min-width: 0;
 }
-.rv-tabs { justify-self: start; align-self: flex-start; flex: none; }
+.rv-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: none; min-width: 0; }
+.rv-tabs { flex: none; }
+/* how far the review is, beside the tabs: it comes and goes without moving anything */
+.rv-status { display: grid; gap: var(--space-1); min-width: 0; flex: 0 1 calc(var(--space-16) * 2.5); }
+.rv-status-text { font-size: var(--text-xs); line-height: var(--leading-xs); font-weight: var(--weight-medium); color: var(--ink-muted); text-align: right; white-space: nowrap; }
 .rv-view { display: grid; gap: var(--space-5); min-width: 0; align-content: start; }
 
 .rv-h2 { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: var(--tracking-tight); }
@@ -439,6 +448,10 @@
 .sm-table td b { font-weight: var(--weight-semibold); color: var(--cls); }
 .sm-table .is-zero b { color: var(--ink-subtle); font-weight: var(--weight-regular); }
 
+.sm-body { display: grid; gap: var(--space-5); }
+.sm-table.is-provisional td b { color: var(--ink-muted); font-weight: var(--weight-medium); }
+.sm-table.is-provisional .is-zero b { color: var(--ink-subtle); font-weight: var(--weight-regular); }
+
 .tp-wrap { display: grid; gap: var(--space-3); }
 .tp-list { display: grid; gap: var(--space-3); }
 .tp-class { color: var(--cls); }
@@ -459,8 +472,15 @@
   cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-standard);
 }
-.tp:hover { background: var(--surface-hover); }
-.tp:active { transform: translateY(1px); }
+/* from the quick look: the mark faded as in the move list, a dashed edge, the same size */
+.tp.is-provisional { border-style: dashed; border-color: var(--border-strong); }
+.tp.is-provisional .cls { opacity: 0.5; filter: saturate(0.6); }
+.tp.is-wait { cursor: default; }
+.tp-ghost { aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
+.tp-bar { height: var(--space-3); border-radius: var(--radius-pill); background: var(--surface-sunken); }
+.tp-bar:first-child { width: 50%; }
+.tp:not(.is-wait):hover { background: var(--surface-hover); }
+.tp:not(.is-wait):active { transform: translateY(1px); }
 .tp-body { display: grid; gap: var(--space-1); min-width: 0; }
 .tp-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-2); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
 .tp-best { color: var(--ink-muted); font-weight: var(--weight-regular); }
@@ -838,6 +858,7 @@
   .rv-pl-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: var(--leading-xs); font-size: var(--text-xs); }
   .rv-pl .rv-disc { display: none; }
   .rv-pacc { min-width: 0; padding: 2px var(--space-1); }
+  .rv-pacc.is-wait { min-width: var(--space-10); }
   /* the engine's provenance waits behind "About the engine" */
   .rv-foot .rv-foot-more:not([hidden]) {
     display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min); padding: 0;

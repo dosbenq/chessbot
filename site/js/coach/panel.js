@@ -16,6 +16,9 @@
 //     onLevel: (level, step) => {},                  // a level was shown (a puzzle counts level 3 as "shown")
 //     takeBack: () => {},  canTakeBack: () => bool,  // "Take back and try again" after a mistake (optional)
 //   });
+// A page with an element marked `data-coach-dock` gets a phone's copy of the button there; without one the
+// copy floats over the page's corner.
+//
 //   coach.guide()                 one level deeper (a new position starts at level 1)
 //   coach.reset(fen?)             the position changed: the guidance goes, the marks with it
 //   coach.comment({ fen, uci })   the word after a move (does nothing when comments are off)
@@ -75,6 +78,7 @@ const saveComments = (on) => { try { localStorage.setItem(COMMENTS_KEY, on ? 'on
 
 export function createCoach(root, opts) {
   const o = { engine: () => null, context: () => null, setMarks: () => {}, onPlay: null, onLevel: null, takeBack: null, canTakeBack: () => true, ...opts };
+  const dock = document.querySelector('[data-coach-dock]');
   const state = { fen: null, level: 0, seq: 0, cseq: 0, enabled: true, comments: readComments(), steps: [], hadMarks: false, busy: false, at: 0, piece: null, asking: null, folded: readFolded() };
 
   root.classList.add('gc');
@@ -117,20 +121,26 @@ export function createCoach(root, opts) {
   toggle.checked = state.comments;
   const toggleLabel = el('label', 'gc-switch', toggle, el('span', null, 'A word after each move'));
 
-  // On a phone the card can sit below the fold. While its button is below the screen, a copy of it floats
-  // at the bottom corner (coach.css shows it only on narrow screens); pressing it guides and brings the
-  // coach's words into view.
-  const fab = el('button', 'btn btn--primary gc-fab');
+  // On a phone the card can sit below the fold. While its button is not on the screen, a copy of it shows
+  // (narrow screens only, coach.css): in the page's `dock`, where it covers nothing, else floating at the
+  // bottom corner. Pressing it guides and brings the coach's words into view.
+  const fab = el('button', dock ? 'btn gc-fab is-docked' : 'btn btn--primary gc-fab');
   fab.type = 'button';
-  fab.setAttribute('aria-hidden', 'true'); // the card's own button is the one in the reading order
-  fab.tabIndex = -1;
+  if (!dock) {
+    fab.setAttribute('aria-hidden', 'true'); // the card's own button is the one in the reading order
+    fab.tabIndex = -1;
+  }
   const more = el('div', 'gc-more', ladder, talk, cmt, toggleLabel);
   more.id = `${root.id || 'coach'}-more`;
-  root.replaceChildren(head, more, fab);
+  root.replaceChildren(head, more);
+  (dock ?? root).append(fab);
   if (typeof IntersectionObserver === 'function') {
+    // A docked copy keeps its place and stands in until the card's button is wholly on the screen.
+    const whole = dock ? 1 : 0;
     new IntersectionObserver(([e]) => {
-      root.classList.toggle('is-below', !e.isIntersecting && e.boundingClientRect.top > 0);
-    }).observe(ask);
+      const seen = e.isIntersecting && e.intersectionRatio >= whole * 0.99;
+      (dock ? fab : root).classList.toggle('is-below', !seen && e.boundingClientRect.top > 0);
+    }, { threshold: [0, whole] }).observe(ask);
   }
 
   function paintLadder() {
@@ -436,9 +446,12 @@ export function createCoach(root, opts) {
   ask.addEventListener('click', guide);
   fab.addEventListener('click', async () => {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
+    // From a dock under the board, scroll no further than it takes, so the board stays in sight.
+    const show = () => root.scrollIntoView({ block: dock ? 'nearest' : 'start', behavior: reduce ? 'auto' : 'smooth' });
     const p = guide();
-    root.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    show();
     await p;
+    if (dock) show(); // the card has grown with the words
   });
   toggle.addEventListener('change', () => {
     state.comments = toggle.checked;

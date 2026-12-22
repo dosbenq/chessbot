@@ -3,7 +3,7 @@
 // A report is shaped like site/js/report/sample.js. Gaps are ranked on the
 // player's own rates and costs only: there is no band data to compare with.
 
-import { GAPS } from './copy.js';
+import { GAPS, EARLY_GAMES } from './copy.js';
 
 /** Rate per 100 measured games, rounded to a whole number for display. */
 export const per100 = (n, of) => (of ? Math.round((n / of) * 100) : 0);
@@ -100,4 +100,54 @@ export function betterWhy(facts, bestSan) {
   if (trades) parts.push(`trades your ${trades.piece} for their ${trades.for}`);
   if (!parts.length) return '';
   return `${bestSan ? `${bestSan} ` : 'The better move '}${parts.join(' and ')}.`;
+}
+
+/**
+ * Whether two rates differ by more than chance: the 95% interval of the difference (Agresti and
+ * Caffo: one success and one failure added to each side) leaves out zero.
+ */
+export function clearlyDiffers(a, b) {
+  const pa = (a.games + 1) / (a.measured + 2);
+  const pb = (b.games + 1) / (b.measured + 2);
+  const se = Math.sqrt((pa * (1 - pa)) / (a.measured + 2) + (pb * (1 - pb)) / (b.measured + 2));
+  return Math.abs(pa - pb) > 1.96 * se;
+}
+
+/**
+ * This report against the last one (#357), from the summaries of js/app/history.js. Each game counts
+ * once: a game in both reports belongs to the last one, so ``now`` is only the games that are new
+ * since. Games older than the last report are not "since" it and are left out. Dates are whole days, so
+ * for a game of the last report's newest day, or without a date, the order decides: imports list the
+ * newest game first, so it is new only when it comes before every game of the last report. When the
+ * games are not in that order it is left out, because nothing shows that it is new.
+ *
+ * ``verdict`` of a gap: 'early' when either side has fewer than EARLY_GAMES games, else 'less' or
+ * 'more' when the rates differ by more than chance, else 'unclear'.
+ *
+ * @param {{current: object, last: object}} pair
+ * @param {{showed: Function, measurable: Function}} flags  the readers of a row's flags (history.js)
+ * @returns {{fresh: number, shared: number, older: number, gaps: object[]}|null}  null when it cannot be told which games are new
+ */
+export function compareReports({ current, last }, { showed, measurable }) {
+  const had = new Set(last.ids);
+  const games = [...new Map(current.rows.map((r) => [r[0], r])).values()];
+  // Some of the last report's games are unknown: only the dates can tell, so every game needs one.
+  if (last.partial && (!last.newest || games.some((r) => !r[1]))) return null;
+  const unseen = games.filter((r) => !had.has(r[0]));
+  const days = games.map((r) => r[1]).filter(Boolean);
+  const newestFirst = days.every((d, i) => i === 0 || d <= days[i - 1]);
+  const firstShared = games.findIndex((r) => had.has(r[0]));
+  const leads = new Set(firstShared < 0 ? games : newestFirst ? games.slice(0, firstShared) : []);
+  const fresh = unseen.filter((r) => (r[1] && last.newest && r[1] !== last.newest ? r[1] > last.newest : leads.has(r)));
+  const gaps = [];
+  for (const type of Object.keys(GAPS)) {
+    const then = last.gaps[type];
+    const base = fresh.filter((r) => measurable(r[2], type));
+    const now = { measured: base.length, games: base.filter((r) => showed(r[2], type)).length };
+    if (!then?.measured || !now.measured || !(then.games || now.games)) continue;
+    const early = Math.min(then.measured, now.measured) < EARLY_GAMES;
+    const verdict = early ? 'early' : !clearlyDiffers(then, now) ? 'unclear' : now.games / now.measured < then.games / then.measured ? 'less' : 'more';
+    gaps.push({ type, then: { ...then, rate: per100(then.games, then.measured) }, now: { ...now, rate: per100(now.games, now.measured) }, verdict });
+  }
+  return { fresh: fresh.length, shared: games.length - unseen.length, older: unseen.length - fresh.length, gaps };
 }

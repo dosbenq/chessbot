@@ -42,7 +42,9 @@ test('the first screen is the next exercise: a board, why, one button, no time q
   withNoise(page, errors);
   await page.goto(URL_());
   await page.waitForSelector('.pstep');
-  assert.match(await page.locator('#next-title').innerText(), /^Find the best move for (White|Black), move \d+$/);
+  // The name is the lesson, with the game under it: never a side and a move number (#360).
+  assert.doesNotMatch(await page.locator('#next-title').innerText(), /(White|Black), move \d+/);
+  assert.match(await page.locator('#next .next-game').innerText(), /^against \S+$/);
   assert.equal(await page.locator('#next .cb-board').count(), 1);
   assert.equal(await page.locator('#next .cb-piece, #next .cb-board img').count() > 0, true);
   assert.equal(await page.locator('#next .btn--primary').count(), 1);
@@ -163,7 +165,7 @@ test('an exercise page that marks its exercise done and leads on: the plan shows
     return { ok, back: planReturn(params) };
   }, first.slice(first.indexOf('?')));
   assert.equal(res.ok, true);
-  assert.match(res.back.label, /^Next: Find the best move for (White|Black), move \d+$/);
+  assert.match(res.back.label, /^Next: .+, against \S+$/);
   assert.match(res.back.nextHref, /item=gaps%3Ahung_piece-2$/);
   assert.equal(q.get('from'), 'plan');
   // Back on the plan, by the link the exercise page gave.

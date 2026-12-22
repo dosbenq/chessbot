@@ -87,7 +87,10 @@ test('speech and label side', () => {
   assert.equal(scoreSpeech(s), 'Black is better by 2.5 pawns');
   assert.equal(labelSide(s), 'black');
   assert.equal(scoreSpeech(recordScore({ color: 'white', mate: 1 })), 'White mates in 1');
-  assert.equal(scoreSpeech(recordScore({ color: 'white', cp: 2 })), 'Equal');
+  const say = (cp) => scoreSpeech(recordScore({ color: 'white', cp }));
+  for (const cp of [0, 2, -10, 30, -30]) assert.equal(say(cp), 'Level', `${cp}`);
+  assert.equal(say(31), 'White is better by 0.3 pawns');
+  assert.equal(say(-40), 'Black is better by 0.4 pawns');
 });
 
 test('graph points: scaled by ply, White at the top, path data', () => {
