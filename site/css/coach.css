@@ -222,6 +222,9 @@
    the screen, and not once all three levels are shown. */
 .gc-fab { display: none; }
 @media (max-width: 520px) {
+  /* Docked in the page (panel.js "dock"): in the flow, so it covers nothing; it keeps its place when unused. */
+  .gc-fab.is-docked { display: inline-flex; visibility: hidden; height: var(--control-height-lg); white-space: nowrap; }
+  .gc-fab.is-docked.is-below { visibility: visible; }
   .gc.is-below .gc-fab:not(:disabled) {
     display: inline-flex;
     position: fixed;

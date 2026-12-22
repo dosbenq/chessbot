@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reviewGame, readCache, cacheKey, walk, MULTIPV, GRADE_DEPTH, MAX_DEPTH, QUICK_DEPTH, dropOld } from '../analyse.js';
+import { gradingOrder, engineCount, SWING, reviewGame, readCache, cacheKey, walk, MULTIPV, GRADE_DEPTH, MAX_DEPTH, QUICK_DEPTH, dropOld } from '../analyse.js';
 
 const memory = () => {
   const m = new Map();
@@ -73,13 +73,16 @@ test('a review left halfway goes on from where it stopped', async () => {
   const e = fake(best);
   const slow = { engine: 'Fake', analyse: async (req) => { if (e.calls.length >= 5) stop.abort(); return e.analyse(req); } };
   await assert.rejects(reviewGame({ gameId: 'h', moves: six, engines: slow, storage: store, signal: stop.signal, quick: false }));
-  assert.equal(readCache('h', six, store).done, false, 'the first four positions are kept');
+  const kept = readCache('h', six, store);
+  assert.equal(kept.done, false);
+  const left = kept.positions.map((p, k) => (p ? null : k)).filter((k) => k !== null);
+  assert.ok(left.length >= 1 && left.length <= 2, 'every finished position is kept, not only some of them');
   const b = fake(best);
   const quickSeen = [];
   const r = await reviewGame({ gameId: 'h', moves: six, engines: b, storage: store, onPosition: (k, p, g, o) => { if (o?.provisional) quickSeen.push(k); } });
   assert.ok(r.positions.every(Boolean));
-  assert.equal(b.calls.filter((c) => c.depth !== QUICK_DEPTH).length, 3, 'only the positions not kept are searched');
-  assert.deepEqual(quickSeen, [4, 5, 6], 'and only they get a quick look');
+  assert.equal(b.calls.filter((c) => c.depth !== QUICK_DEPTH).length, left.length, 'only the positions not kept are searched');
+  assert.deepEqual(quickSeen, left, 'and only they get a quick look');
 });
 
 test('a mated position is not searched', async () => {
@@ -158,4 +161,54 @@ test('a review kept whole opens at once, with no quick look', async () => {
   assert.equal(b.calls.length, 0);
   assert.equal(quickDone, false);
   assert.ok(marks.every((x) => x === false));
+});
+
+// ---- the biggest swings first (#358)
+
+test('the grading order: the biggest losses first with the positions their mark needs, then the rest in game order', () => {
+  const losses = [0, 0.01, 0.06, 0, 0, 0.3, 0, SWING - 0.001];
+  assert.deepEqual(gradingOrder(9, losses), [5, 6, 4, 2, 3, 1, 0, 7, 8]);
+  assert.deepEqual(gradingOrder(4, [0.2, null, null]), [0, 1, 2, 3], 'nothing before the first move');
+  assert.deepEqual(gradingOrder(3), [0, 1, 2], 'without a quick look: game order');
+});
+
+test('the engines: more on a machine with cores to spare, never none, never more than before on a phone', () => {
+  assert.deepEqual([undefined, 1, 2, 3, 4, 6, 8, 10, 32].map((c) => engineCount(c)), [1, 1, 1, 2, 3, 4, 6, 6, 6]);
+  assert.deepEqual([4, 6, 8].map((c) => engineCount(c, { touch: true })), [3, 3, 3]);
+});
+
+test('the order and the number of engines never change an answer', async () => {
+  // the last move is a swing for the quick look, so it is graded first; a plain run goes in game order
+  const swing = MOVES.length - 1;
+  const at = (fen) => walk(MOVES).findIndex((p) => p.fen === fen);
+  const make = () => ({ engine: 'Fake', analyse: async (req) => {
+    const depth = Math.min(req.depth, GRADE_DEPTH);
+    const k = at(req.fen);
+    const moves = req.searchmoves ?? [k === swing ? 'd2d4' : MOVES[k] ?? 'a2a3', 'h2h3'];
+    const lines = moves.map((m, i) => ({ score: 50 - i * 150 + k, mate: null, depth, pv: [m] }));
+    req.until?.({ depth, lines, tops: [] });
+    return { score: lines[0].score, mate: null, bestmove: moves[0], depth, pv: lines[0].pv, lines };
+  } });
+  const run = async (n, quick) => {
+    const order = [];
+    const r = await reviewGame({ gameId: 'o', moves: MOVES, engines: Array.from({ length: n }, make), storage: memory(), quick, onPosition: (k, p, g, o) => { if (!o.provisional) order.push(k); } });
+    return { r, order };
+  };
+  const plain = await run(1, false);
+  const swings = await run(1, true);
+  const many = await run(3, true);
+  assert.deepEqual(plain.order, [0, 1, 2, 3]);
+  assert.deepEqual(swings.order, [swing, swing + 1, swing - 1, 0]);
+  for (const x of [swings, many]) {
+    assert.deepEqual(x.r.positions, plain.r.positions);
+    assert.deepEqual(x.r.grades, plain.r.grades);
+  }
+});
+
+test('a mated end is known at once, so the quick look covers every move', async () => {
+  const mated = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
+  const seen = new Set();
+  let atQuickDone = null;
+  await reviewGame({ gameId: 'm2', moves: mated, engines: fake((fen) => mated[walk(mated).findIndex((p) => p.fen === fen)] ?? 'a2a3'), storage: memory(), onPosition: (k) => seen.add(k), onQuickDone: () => { atQuickDone = [...seen].sort(); } });
+  assert.deepEqual(atQuickDone, [0, 1, 2, 3, 4]);
 });

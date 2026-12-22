@@ -37,7 +37,7 @@ for (const theme of ['light', 'dark']) {
     await shot('0-list');
 
     await page.goto(`${server.url}review.html?game=sample-1&theme=${theme}`);
-    await page.waitForSelector('.sm-table', { timeout: 180000 });
+    await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 180000 });
     await shot('1-summary');
     assert.equal(await page.locator('.cb-mark').count(), 0, 'no arrows by default');
 
@@ -87,7 +87,7 @@ for (const theme of ['light', 'dark']) {
     // second open: from the kept results, no engine
     const t1 = Date.now();
     await page.goto(`${server.url}review.html?game=sample-1&theme=${theme}`);
-    await page.waitForSelector('.sm-table');
+    await page.waitForSelector('.sm-table:not(.is-provisional)');
     console.log(theme, device, 'second open', Date.now() - t1, 'ms');
     assert.deepEqual(problems, [], 'no page errors');
     await ctx.close();
