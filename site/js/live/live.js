@@ -6,6 +6,7 @@
 //   const view = createLiveView(container, { total: 100, orientation: 'white' });
 //   view.startGame({ id, total, white, black, color, result })
 //   view.move(record)             // once per analysed move, in play order
+//   view.refresh()                // the records already moved have changed: marks, scores
 //   view.finishGame({ result, flagged, moves, error })
 //   view.setAnalysed(n)           // games analysed so far, when the owner shows only some of them
 //   view.reset()                  // back to the empty state
@@ -32,6 +33,10 @@
 //                   card. `fen` is the position before the move, `move` is UCI.
 //                   The record carries only the analysed player's moves; the
 //                   moves between them are shown by jumping to `fen`.
+// refresh()         a mistake can be confirmed after its move was shown: the owner
+//                   writes the mark (and better scores) into the same record and
+//                   calls this. Its card, its dot and its label appear; the board
+//                   and the move being looked at stay as they are.
 // setAnalysed(n)    the counter then follows n (every analysed game), and the
 //                   view says it skips games; without it, each finishGame is one.
 // finishGame(s)     counts the game as done. s.flagged, s.moves, s.result and
@@ -268,6 +273,7 @@ export function createLiveView(container, options = {}) {
 
   function addCard(entry, index) {
     const r = entry.record;
+    entry.carded = true;
     const name = r.gap && r.gap.label ? gapName(r.gap.label) : '';
     const li = document.createElement('li');
     li.innerHTML = `
@@ -300,6 +306,15 @@ export function createLiveView(container, options = {}) {
 
   // ------------------------------------------------------------ API
 
+  /** The engine's better move in words, for a flagged record. */
+  function bestSanOf(record) {
+    if (!record.severity || !record.best || record.best === String(record.move)) return '';
+    try {
+      const b = new Chess(record.fen).move({ from: record.best.slice(0, 2), to: record.best.slice(2, 4), promotion: record.best[4] });
+      return b ? b.san : '';
+    } catch { return ''; /* a best move that does not fit the position is left out */ }
+  }
+
   function entryFor(record) {
     const chess = new Chess(record.fen);
     const uci = String(record.move);
@@ -307,14 +322,7 @@ export function createLiveView(container, options = {}) {
     const to = uci.slice(2, 4);
     const m = chess.move({ from, to, promotion: uci[4] });
     if (!m) throw new Error(`live view: illegal move ${uci} in ${record.fen}`);
-    let bestSan = '';
-    if (record.severity && record.best && record.best !== uci) {
-      try {
-        const b = new Chess(record.fen).move({ from: record.best.slice(0, 2), to: record.best.slice(2, 4), promotion: record.best[4] });
-        bestSan = b ? b.san : '';
-      } catch { /* a best move that does not fit the position is left out */ }
-    }
-    return { record, from, to, after: chess.fen(), score: recordScore(record), bestSan };
+    return { record, from, to, after: chess.fen(), score: recordScore(record), bestSan: bestSanOf(record) };
   }
 
   function startGame(meta = {}) {
@@ -343,6 +351,22 @@ export function createLiveView(container, options = {}) {
     if (record.severity) addCard(entry, index);
     if (state.follow) show(index, { animate: true });
     else { drawGraph(); drawNow(); }
+  }
+
+  /** Marks and scores were written into records already moved: show them without touching the board. */
+  function refresh() {
+    let added = 0;
+    state.entries.forEach((entry, index) => {
+      entry.score = recordScore(entry.record);
+      if (!entry.record.severity || entry.carded) return;
+      entry.bestSan = bestSanOf(entry.record);
+      addCard(entry, index);
+      added += 1;
+    });
+    if (added > 1) ref.announce.textContent = `${added} mistakes found in the moves so far.`;
+    drawBar();
+    drawGraph();
+    drawNow();
   }
 
   /**
@@ -471,5 +495,5 @@ export function createLiveView(container, options = {}) {
   show(-1, { animate: false });
   drawCount();
 
-  return { startGame, move, reply, finishGame, setAnalysed, reset, destroy, board, element: root };
+  return { startGame, move, reply, refresh, finishGame, setAnalysed, reset, destroy, board, element: root };
 }

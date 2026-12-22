@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { RealAdapter, poolSize } from '../real-adapter.js';
+import { LiveFeeder } from '../live-feeder.js';
+import { SEARCHES_PER_GAME, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, RECHECK_DEPTH } from '../depth.js';
 import { importChessCom, importLichess, importPgnText, splitPgn, mostCommonPlayer } from '../importers.js';
 import { RESULTS_KEY, saveResults, loadResults, dateRange } from '../results.js';
 import { SAMPLE } from '../../report/sample.js';
@@ -242,7 +244,8 @@ test('calibrate times a small search and scales it to a game', async () => {
   const engine = { async analyse() { t += 40; return { bestmove: 'e2e4', score: 0, mate: null, nodes: 1 }; } };
   const adapter = new RealAdapter({ engine, timer: () => t, storage: null });
   const { msPerGame } = await adapter.calibrate({});
-  assert.equal(msPerGame, 40 * 55 + 0 * 0);
+  assert.equal(msPerGame, 40 * SEARCHES_PER_GAME);
+  assert.equal(SEARCHES_PER_GAME, FIRST_PASS_SEARCHES + RECHECK_SEARCHES, 'the second look is part of the estimate');
   await assert.rejects(new RealAdapter({ engine: { async analyse() { throw new Error('x'); } } }).calibrate({}), { code: 'unavailable' });
 });
 
@@ -320,14 +323,12 @@ const runPool = async (workers, { limit = 5, signal, primary = slowEngine(1), ma
 const pooled = new Map(); // the runs several tests look at, made once
 const poolRun = (workers) => { if (!pooled.has(workers)) pooled.set(workers, runPool(workers)); return pooled.get(workers); };
 
-test('pool size: one core is left to the page, at most four, two when unknown', () => {
+test('pool size: cores less two, at most six, never fewer than cores less one up to four; two when unknown', () => {
   assert.equal(poolSize(undefined), 2);
   assert.equal(poolSize(NaN), 2);
-  assert.equal(poolSize(1), 1);
-  assert.equal(poolSize(2), 1);
-  assert.equal(poolSize(4), 3);
-  assert.equal(poolSize(5), 4);
-  assert.equal(poolSize(64), 4);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 12, 64].map((c) => poolSize(c)), [1, 1, 2, 3, 4, 4, 5, 6, 6, 6]);
+  assert.deepEqual([1, 2, 4, 5, 8, 64].map((c) => poolSize(c, { touch: true })), [1, 1, 3, 4, 4, 4], 'a phone or tablet stays at four');
+  for (let c = 1; c <= 64; c += 1) assert.ok(poolSize(c) >= Math.min(4, Math.max(1, c - 1)), `${c} cores: no fewer than before`);
 });
 
 test('a pool of four gives the same results as one engine, in game order', async () => {
@@ -404,4 +405,155 @@ test('calibrate accounts for the pool: the same timing, shared by the workers', 
   const one = await new RealAdapter({ engine, timer: () => t, storage: null }).calibrate({});
   const four = await new RealAdapter({ engine, timer: () => t, storage: null, workers: 4 }).calibrate({});
   assert.equal(four.msPerGame, one.msPerGame / 4);
+});
+
+// ---- the second look at flagged moves (#356)
+
+/** The scripted engine as Stockfish answers: `lines`, `searchmoves`, `until`, and an `AbortSignal` that ends a search. */
+function gradingEngine(log, { hang = null, loss = 400, slow = 0 } = {}) {
+  const inner = scriptedEngine();
+  return {
+    async analyse(req) {
+      log.push(req);
+      if (req.depth === undefined) return inner.analyse(req);
+      if (hang) return hang(req);
+      const line = (move, score, k) => ({ multipv: k, score, mate: null, depth: req.depth, nodes: 1, pv: [move] });
+      const first = (await inner.analyse(req)).bestmove;
+      const lines = req.searchmoves ? [line(req.searchmoves[0], 0, 1), line(req.searchmoves[1], -loss, 2)] : [line(first, 0, 1)];
+      if (slow) await new Promise((r) => setTimeout(r, slow));
+      for (const depth of [1, 9, req.depth]) req.until?.({ depth, lines, tops: [] });
+      return { bestmove: first, score: 0, mate: null, depth: req.depth, nodes: 1, pv: lines[0].pv, lines };
+    },
+  };
+}
+const runGraded = async (options, { limit = 2, signal, onEvent = () => {} } = {}) => {
+  const log = [];
+  const events = [];
+  const storage = memoryStorage();
+  const adapter = new RealAdapter({ engine: gradingEngine(log, options), storage });
+  const summary = await adapter.run({ site: 'pgn', username: ME, limit, pgnText: PGN, signal }, (e) => { events.push(e); onEvent(e, log); });
+  return { log, events, storage, summary };
+};
+
+test('the second look: only flagged moves, at depth 18, never a time limit; it shows in the progress', async () => {
+  const { log, events, summary } = await runGraded();
+  const deep = log.filter((r) => r.depth !== undefined);
+  assert.ok(deep.length > 0 && log.length > deep.length);
+  assert.ok(deep.every((r) => r.depth === RECHECK_DEPTH && r.searchmoves.length === 2 && r.nodes === undefined && !('movetime' in r)));
+  assert.ok(log.filter((r) => r.depth === undefined).every((r) => r.nodes > 0 && !('movetime' in r)));
+  const flagged = summary.results.games.flatMap((g) => g.records.filter((m) => m.severity).map((m) => m.fen));
+  assert.ok(flagged.length > 0);
+  const asked = new Set(deep.map((r) => r.fen));
+  assert.equal(asked.size, deep.length, 'one search a move when the mistake is clear');
+  assert.ok(flagged.every((fen) => asked.has(fen)), 'every stored mistake was looked at again');
+  const steps = events.filter((e) => e.recheck);
+  assert.ok(steps.length >= deep.length * 4, 'progress moves inside a search too');
+  assert.ok(steps.every((e) => e.type === 'analyse' && e.recheck.done <= e.recheck.total && e.game.moves.length));
+  const done = events.filter((e) => e.type === 'analyse').map((e) => e.done);
+  assert.deepEqual(done, [...done].sort((a, b) => a - b), 'the bar never goes back');
+});
+
+test('a mistake that does not hold up is never shown, counted or stored', async () => {
+  const kept = await runGraded();
+  const none = await runGraded({ loss: 20 });
+  assert.ok(kept.events.some((e) => e.type === 'finding'));
+  assert.equal(none.events.some((e) => e.type === 'finding'), false);
+  const games = none.events.filter((e) => e.type === 'game').map((e) => e.game);
+  assert.equal(games.length, 2);
+  assert.ok(games.every((g) => g.flagged === 0 && g.records.every((m) => !m.severity && !m.gap)));
+  const stored = JSON.parse(none.storage.getItem(RESULTS_KEY));
+  assert.deepEqual(stored.report.positions, []);
+  assert.deepEqual(none.summary.findings, []);
+  // what the live view was shown is what is stored
+  for (const { events, storage } of [kept, none]) {
+    const shown = events.filter((e) => e.type === 'game').map((e) => e.game.records.filter((m) => m.severity).map((m) => m.ply));
+    assert.deepEqual(shown, JSON.parse(storage.getItem(RESULTS_KEY)).games.map((g) => g.records.filter((m) => m.severity).map((m) => m.ply)));
+  }
+  // the live view's number after a mistake is the deeper one: 400 centipawns down for the player
+  const g = kept.events.find((e) => e.type === 'game' && e.game.flagged).game;
+  for (const m of g.records.filter((x) => x.severity)) assert.equal(m.cp, m.color === 'white' ? -400 : 400);
+});
+
+test('a game is shown after its first pass, unmarked and without a count; the second look fills both in', async () => {
+  const at = []; // each game as it was when it was announced
+  let findingsBefore = 0;
+  const { events, storage } = await runGraded({ slow: 2 }, { limit: 3, onEvent: (e) => {
+    if (e.type === 'finding') findingsBefore += 1;
+    if (e.type === 'game') at.push({ index: e.game.index, confirmed: e.game.confirmed, flagged: e.game.flagged, marks: e.game.records.filter((m) => m.severity || m.gap).length, findingsBefore });
+  } });
+  assert.deepEqual([at[0].confirmed, at[0].flagged, at[0].marks, at[0].findingsBefore], [false, null, 0, 0]);
+  assert.ok(at.every((g) => g.confirmed || (g.flagged === null && g.marks === 0)), 'nothing in doubt is shown as a mistake');
+  const games = events.filter((e) => e.type === 'game').map((e) => e.game);
+  const stored = JSON.parse(storage.getItem(RESULTS_KEY)).games;
+  assert.ok(games.some((g) => g.flagged > 0));
+  games.forEach((g, k) => {
+    assert.equal(g.confirmed, true);
+    assert.equal(g.flagged, stored[k].records.filter((m) => m.severity).length, 'the final count is the stored one');
+    assert.equal(g.flagged, events.filter((e) => e.type === 'finding' && e.finding.game === g.index).length);
+    assert.ok(g.records.every((m) => !!m.severity === !!m.gap));
+  });
+});
+
+test('the flagged moves of a game are shared between the workers', async () => {
+  const logs = [];
+  const make = () => { const log = []; logs.push(log); return gradingEngine(log, { slow: 3 }); };
+  const adapter = new RealAdapter({ engine: make(), storage: memoryStorage(), workers: 3, createEngine: async () => make() });
+  const { results } = await adapter.run({ site: 'pgn', username: ME, limit: 1, pgnText: GAMES[1] }, () => {});
+  assert.ok(results.games[0].records.filter((m) => m.severity).length > 1, 'a game with several mistakes');
+  assert.equal(logs.length, 3);
+  assert.equal(logs.filter((log) => log.some((r) => r.depth === undefined)).length, 1, 'one worker did the first pass');
+  assert.ok(logs.filter((log) => log.some((r) => r.depth !== undefined)).length > 1, 'several did the second look');
+});
+
+test('stopped after a game was shown, before its mistakes were confirmed: nothing is stored', async () => {
+  const ctl = new AbortController();
+  const storage = memoryStorage();
+  const hang = (req) => new Promise((_, reject) => { req.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+  const adapter = new RealAdapter({ engine: gradingEngine([], { hang }), storage });
+  const events = [];
+  const run = adapter.run({ site: 'pgn', username: ME, limit: 2, pgnText: PGN, signal: ctl.signal }, (e) => { events.push(e); if (e.type === 'game') setTimeout(() => ctl.abort(), 10); });
+  await assert.rejects(run, { code: 'aborted' });
+  const game = events.find((e) => e.type === 'game').game;
+  assert.deepEqual([game.confirmed, game.flagged], [false, null]);
+  assert.equal(events.some((e) => e.type === 'finding'), false);
+  assert.equal(storage.getItem(RESULTS_KEY) ?? null, null);
+});
+
+test('an engine that fails in the second look stops the run with an engine error', async () => {
+  await assert.rejects(runGraded({ hang: async () => { throw new Error('boom'); } }), { code: 'engine' });
+});
+
+test('cancel during the second look ends the search under way and nothing arrives after', async () => {
+  const ctl = new AbortController();
+  let ended = 0;
+  let after = 0;
+  let asked = 0;
+  const hang = (req) => new Promise((_, reject) => { // a deep search that only ends when it is stopped
+    asked += 1;
+    req.signal.addEventListener('abort', () => { ended += 1; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+    setTimeout(() => ctl.abort(), 5);
+  });
+  await assert.rejects(runGraded({ hang }, { signal: ctl.signal, onEvent: () => { if (ctl.signal.aborted) after += 1; } }), { code: 'aborted' });
+  assert.deepEqual([asked, ended, after], [1, 1, 0]);
+});
+
+test('the live feeder over a real run: every game it ends has a card for each mistake of its count', async () => {
+  const ends = [];
+  let fed = [];
+  let cards = new Set();
+  let late = 0;
+  const card = (r) => { if (r.severity) { assert.ok(r.gap, 'a card has its label'); cards.add(r.ply); } };
+  const view = {
+    setAnalysed() {},
+    startGame() { fed = []; cards = new Set(); },
+    move(r) { fed.push(r); card(r); },
+    refresh() { late += 1; fed.forEach(card); },
+    finishGame: (s) => ends.push([s.flagged, cards.size]),
+  };
+  const feeder = new LiveFeeder(view, { scale: 0 });
+  await runGraded({ slow: 2 }, { limit: 3, onEvent: (e) => { if (e.type === 'game') feeder.push(e.game); } });
+  feeder.flush();
+  assert.ok(late > 0, 'marks came while a game was on the board');
+  assert.ok(ends.some(([n]) => n > 0));
+  for (const [count, shown] of ends) assert.equal(shown, count);
 });
