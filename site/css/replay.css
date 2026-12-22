@@ -496,10 +496,6 @@ kbd {
 .rp-evs b { color: var(--ink); font-weight: var(--weight-semibold); }
 
 .rp-wait { display: flex; align-items: center; }
-.rp-prog { display: grid; gap: var(--space-2); }
-.rp-prog-text { margin: 0; color: var(--ink-muted); }
-.rp-bar { display: block; height: var(--space-2); border-radius: var(--radius-pill); background: var(--surface-sunken); border: var(--border-width) solid var(--border); overflow: hidden; }
-.rp-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width var(--dur-panel) var(--ease-enter); }
 .rp-spin {
   flex: none;
   width: var(--space-4);
@@ -710,6 +706,9 @@ kbd {
 .rp-eline-mv:hover { background: var(--surface-hover); }
 .rp-eline-mv:active { background: var(--surface-pressed); }
 .rp-eline-mv:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+/* Shallow lines while the grading depth is on its way: to look at, not to play from. */
+.rp-elines.is-early .rp-eline-moves { opacity: .6; }
+.rp-elines.is-early .rp-eline-mv { pointer-events: none; }
 .rp-eline.is-wait { color: var(--ink-subtle); }
 .rp-eline.is-wait .rp-eline-moves { height: var(--space-8); align-items: center; color: var(--ink-subtle); }
 .rp-ex-note { color: var(--ink-subtle); margin: 0; }

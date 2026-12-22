@@ -2,6 +2,10 @@
 <!--
   Puzzles matched to your gaps, story CB-21 (#214).
 
+  It opens on "For you" (js/puzzles/foryou.js): a short set of database puzzles
+  matched to what went wrong in the player's games and to their own puzzle results.
+  The other tabs are there to choose by hand.
+
   Two kinds of puzzle for each gap type: the positions from your own games
   (the engine's move is the answer) and puzzles from the Lichess puzzle
   database. Solve on the board; the opponent replies by itself.
@@ -10,9 +14,9 @@
   Serve the site folder over HTTP and open the page from there, for example:
 
       python -m http.server -d site 8000
-      then open http://localhost:8000/puzzles.html?gap=hung_piece
+      then open http://localhost:8000/puzzles.html
 
-  Query parameters:
+  Query parameters (none: the puzzles picked for the player):
 
       gap=hung_piece|missed_tactic|king_safety|threw_away_win|opening_trouble|time_trouble
       source=own|lichess   whose positions (default: your own where there are some)
@@ -49,6 +53,7 @@
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/feedback.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="stylesheet" href="css/coach.css">
 <link rel="stylesheet" href="css/puzzles.css">
@@ -94,7 +99,8 @@
     <div class="pz-lead has-help"><p class="t-lead" id="pz-lead"></p>
       <details class="help" id="pz-lead-help" hidden><summary aria-label="About these puzzles" title="About these puzzles">?</summary><p class="help-body" id="pz-lead-more"></p></details></div>
     <div class="seg pz-tabs" id="tabs" role="group" aria-label="Kind of practice">
-      <button type="button" data-tab="gaps" aria-pressed="true">Your gaps</button>
+      <button type="button" data-tab="you" aria-pressed="true">For you</button>
+      <button type="button" data-tab="gaps" aria-pressed="false">Your gaps</button>
       <button type="button" data-tab="themes" aria-pressed="false">Themes</button>
     </div>
   </section>
@@ -122,14 +128,27 @@
     </div>
   </div>
 
-  <!-- The Themes tab: a grid of ideas, each with a small position, the move that works and a count. -->
-  <section class="pz-themes" id="themes" aria-labelledby="pz-title" hidden>
+  <!-- The player's level, on "For you" and the Themes tab. -->
+  <div class="pz-levels" id="levels" hidden>
     <div class="pz-level" id="level" hidden>
       <p class="t-overline" id="lbl-level">Your level</p>
       <div class="seg" id="level-seg" role="group" aria-labelledby="lbl-level"></div>
       <p class="pz-level-note t-caption" id="level-note"></p>
     </div>
     <p class="pz-level-known t-caption" id="level-known" hidden></p>
+  </div>
+
+  <!-- "For you": what the set is made of and why, and one button to start it. -->
+  <section class="pz-you" id="you" aria-labelledby="pz-title" hidden>
+    <div class="pz-you-go">
+      <button type="button" class="btn btn--primary" id="btn-start"></button>
+      <a class="btn" id="you-analyse" href="index.html" hidden>Analyse your games</a>
+    </div>
+    <ol class="pz-areas" id="areas" role="list"></ol>
+  </section>
+
+  <!-- The Themes tab: a grid of ideas, each with a small position, the move that works and a count. -->
+  <section class="pz-themes" id="themes" aria-labelledby="pz-title" hidden>
     <div class="pz-grid-groups" id="theme-grid"></div>
   </section>
 
@@ -143,7 +162,8 @@
         </div>
         <div class="pz-board" id="board" aria-label="Puzzle board"></div>
       </div>
-      <p class="pz-turn" id="turn"><span class="pz-chip" id="turn-chip" aria-hidden="true"></span><span id="turn-text"></span></p>
+      <p class="pz-turn" id="turn"><span class="pz-chip" id="turn-chip" aria-hidden="true"></span><span id="turn-text"></span>
+        <button type="button" class="btn btn--icon btn--sm btn--ghost pz-sound" id="btn-sound" aria-label="Sound" aria-pressed="true" title="Sound"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="pz-sound-on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g><g class="pz-sound-off"><path d="m22 9-6 6"/><path d="m16 9 6 6"/></g></svg></button></p>
       <p class="pz-engine-note t-caption" id="engine-note" hidden></p>
 
       <!-- After the puzzle is over: move both sides freely and step through the moves. -->

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   gradeFromLines, gradeFromPair, settled, settledPair, nearBoundary, createGrader, compactGrade, depthLabel,
-  GRADE_DEPTH, MAX_DEPTH, NOISE,
+  GRADE_DEPTH, MAX_DEPTH, NOISE, FAR_OFF,
 } from '../grade.js';
 import { classifyMove } from '../score.js';
 import { StockfishEngine } from '../stockfish.js';
@@ -214,5 +214,34 @@ test('Stockfish: the engine\'s first choice is never graded below best, and a ti
     assert.deepEqual(problems, []);
   } finally {
     engine.terminate();
+  }
+});
+
+test('farOff speaks up at two clear depths in a row, before the grade is finished, and never for a move that is close', async () => {
+  const run = (losses) => {
+    let finish;
+    const analyse = async (req) => {
+      const at = (depth, cp) => [{ score: 0, mate: null, depth, pv: ['e2e4'] }, { score: cp, mate: null, depth, pv: [req.searchmoves?.[1] ?? 'd2d4'] }];
+      if (!req.searchmoves) return { depth: 18, lines: at(18, -10) };
+      losses.forEach((cp, i) => req.until({ depth: 11 + i, lines: at(11 + i, cp) }));
+      await new Promise((resolve) => { finish = resolve; });
+      return { depth: 18, lines: at(18, losses.at(-1)) };
+    };
+    const g = createGrader(analyse);
+    const grade = g.grade(START, 'a2a3');
+    return { g, grade, end: () => finish(), early: () => Promise.race([g.farOff(START, 'a2a3'), new Promise((r) => { setTimeout(r, 10, null); })]) };
+  };
+  const clear = run([-600, -600, -600]); // depths 11, 12, 13
+  const told = await clear.early();
+  assert.equal(told.farOff, true);
+  assert.ok(told.loss >= FAR_OFF);
+  assert.deepEqual(await clear.early(), told, 'and says so again to who asks later');
+  clear.end();
+  assert.equal((await clear.grade).class, 'blunder');
+  for (const losses of [[-600, -600], [-600, -20, -600, -20, -600], [-60, -60, -60, -60]]) {
+    const r = run(losses);
+    assert.equal(await r.early(), null, losses.join());
+    r.end();
+    await r.grade;
   }
 });

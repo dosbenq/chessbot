@@ -90,20 +90,22 @@ test('ExploreSearch: node steps, quick look then deeper, reports each, and a new
   assert.ok(seen.length > 0 && seen.every((u) => u.fen === AFTER_E4));
 });
 
-test('ExploreSearch: by default one grading search, shown from depth 18 as each iteration finishes, to 22 (#347)', async () => {
+test('ExploreSearch: by default one grading search, to depth 22: early depths to look at, from 18 on to play from (#347, #385)', async () => {
   const seen = [];
   const calls = [];
   const analyse = async (req) => {
     calls.push(req);
-    for (let d = 16; d < 22; d += 1) req.until({ depth: d, lines: [{ score: d, mate: null, depth: d, pv: ['e2e4'] }] });
+    for (let d = 8; d < 22; d += 1) req.until({ depth: d, lines: [{ score: d, mate: null, depth: d, pv: ['e2e4'] }] });
     return { ...result([[['e2e4'], 0.22]]), depth: 22 };
   };
   const s = new ExploreSearch({ analyse, multipv: 2, onUpdate: (u) => seen.push(u) });
   await s.explore(START);
   assert.equal(calls.length, 1);
   assert.deepEqual([calls[0].depth, calls[0].nodes, calls[0].multipv], [22, undefined, 2]);
-  assert.deepEqual(seen.map((u) => [u.depth, u.final]), [[18, false], [19, false], [20, false], [21, false], [22, true]]);
-  assert.ok(seen.every((u) => u.result?.lines?.length), 'each update carries the engine\'s own answer, for a grader');
+  assert.deepEqual(seen.map((u) => u.depth), [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+  assert.ok(seen.every((u) => u.final === (u.depth === 22)));
+  assert.ok(seen.every((u) => u.provisional === (u.depth < 18)), 'under the grading depth the lines are only to look at');
+  assert.ok(seen.every((u) => !!u.result?.lines?.length === (u.depth >= 18)), 'and a grader never gets them');
 });
 
 test('ExploreSearch: a finished game is not searched, and a broken engine is reported once', async () => {

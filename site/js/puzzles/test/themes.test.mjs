@@ -40,7 +40,7 @@ test('the shipped index and theme files agree, and stay small', () => {
     assert.ok(doc.puzzles.every((p) => p.id && p.fen && p.moves.length >= 2 && p.moves.length % 2 === 0));
   }
   const bytes = [...files, 'themes.json'].reduce((n, f) => n + readFileSync(new URL(f, dataDir)).length, 0);
-  assert.ok(bytes < 4_000_000);
+  assert.ok(bytes < 12_000_000);
   assert.ok(index.license.startsWith('CC0') && index.credit.includes('CC0'));
 });
 

@@ -12,7 +12,8 @@
 //
 // Picking up a piece follows docs/site/design.md, "Picking up and moving a
 // piece": the lift happens inside the pointerdown handler, which is also the
-// only place the board's rectangle (and the geometry tokens) are read. The
+// place the board's rectangle (and the geometry tokens) are read; the rectangle is
+// read again only if the page scrolls or resizes meanwhile, and at the release. The
 // move handler writes transforms only: no layout read, no transition, no frame
 // of delay (it uses the newest coalesced sample, and raw updates where the
 // browser has them).
@@ -70,7 +71,7 @@ export function attachInput(board) {
     const wasSelected = selected === sq;
     board.select(sq);
     board._startDrag(sq, rect, e.clientX, e.clientY, lift);
-    press = { id: e.pointerId, sq, x: e.clientX, y: e.clientY, threshold, moved: false, wasSelected };
+    press = { id: e.pointerId, sq, x: e.clientX, y: e.clientY, threshold, moved: false, wasSelected, at: [e.clientX, e.clientY] };
     try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
     e.preventDefault();
   };
@@ -97,7 +98,13 @@ export function attachInput(board) {
       return;
     }
     if (!press || e.pointerId !== press.id || !board.drag) return;
+    if (e.pointerType === 'mouse') {
+      // A second button pressed or let go during a drag arrives as a move, not as a press or a release.
+      if (e.buttons & 2) { finishPress(e, true); return; }
+      if (!(e.buttons & 1)) { finishPress(e, false); return; }
+    }
     const pt = latest(e);
+    press.at = [pt.clientX, pt.clientY];
     if (!press.moved && Math.hypot(pt.clientX - press.x, pt.clientY - press.y) >= press.threshold) press.moved = true;
     board._dragTo(pt.clientX, pt.clientY);
     if (press.moved) {
@@ -110,6 +117,7 @@ export function attachInput(board) {
     const p = press;
     press = null;
     if (!board.drag) return;
+    board._dragRect(root.getBoundingClientRect()); // the square the player sees under the pointer now
     if (!p.moved && !cancelled) {
       // A click: the piece drops straight back, with no animation.
       board._snapBack(true);
@@ -126,6 +134,17 @@ export function attachInput(board) {
       board._snapBack();
       if (!sq) board.select(null); // dropped off the board
     }
+  };
+
+  // The page scrolled or changed size with a piece in the hand: the pointer stayed, the board did not.
+  const onShift = () => {
+    if (!press || !board.drag) return;
+    board._dragRect(root.getBoundingClientRect());
+    board._dragTo(...press.at);
+    const over = board._dragSquare(...press.at);
+    if (over !== press.sq) press.moved = true; // no longer a click on its own square
+    if (!press.moved) return;
+    board._showTarget(over && over !== press.sq ? over : null);
   };
 
   const onUp = (e) => {
@@ -212,6 +231,8 @@ export function attachInput(board) {
   root.addEventListener('blur', onBlur);
   root.addEventListener('keydown', onKey);
   document.addEventListener('keydown', onDocKey);
+  window.addEventListener('scroll', onShift, { capture: true, passive: true });
+  window.addEventListener('resize', onShift);
 
   board._input = {
     cancel() {
@@ -232,5 +253,7 @@ export function attachInput(board) {
     root.removeEventListener('blur', onBlur);
     root.removeEventListener('keydown', onKey);
     document.removeEventListener('keydown', onDocKey);
+    window.removeEventListener('scroll', onShift, { capture: true });
+    window.removeEventListener('resize', onShift);
   };
 }

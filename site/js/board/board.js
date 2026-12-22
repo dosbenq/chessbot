@@ -227,6 +227,7 @@ export class Board {
     this.orientation = color;
     this._promoEpoch = (this._promoEpoch || 0) + 1;
     // A flip is a change of view, not a move: everything is redrawn in place at once.
+    this.ghostEl.hidden = true; // a piece on its way home is there now
     for (const [sq, el] of this.pieces) {
       stopSlide(el);
       const p = toScreen(sq, color);
@@ -505,9 +506,16 @@ export class Board {
     if (!d) return;
     const pos = { x: (x - d.rect.left) / d.S - 0.5, y: (y - d.rect.top) / d.S - 0.5 - d.lift };
     d.pos = pos;
-    const t = at(pos.x, pos.y);
+    // The lift's size comes after the move in one transform. As a CSS scale property it would scale the distance too,
+    // and draw the piece away from the pointer, more the further it is from the top left corner (#376).
+    const t = `${at(pos.x, pos.y)} scale(var(--cb-lift))`;
     d.el.style.transform = t;
     this.shadowEl.style.transform = t;
+  }
+
+  /** The board moved or changed size under a piece in the hand (the page scrolled): keep to where it is now. */
+  _dragRect(rect) {
+    if (this.drag) Object.assign(this.drag, { rect, S: rect.width / 8 });
   }
 
   /** The square under the centre of the piece in the hand, or null off the board. */
@@ -515,8 +523,9 @@ export class Board {
     const d = this.drag;
     if (!d) return null;
     const r = d.rect;
-    // A raised piece near the top edge still counts as over the top row.
-    const cy = Math.min(Math.max(r.top, y - d.lift * d.S), r.bottom - 0.5);
+    let cy = y - d.lift * d.S;
+    // A finger on the top row raises the piece past the edge: that is still the top row. A pointer off the board is not.
+    if (d.lift > 0 && y >= r.top) cy = Math.max(cy, r.top);
     return this.squareAt(x, cy, r);
   }
 
