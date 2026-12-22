@@ -1,3 +1,4 @@
+#include "fast_search.hpp"
 #include "network_evaluator.hpp"
 #include "order_net.hpp"
 #include "search.hpp"
@@ -144,6 +145,9 @@ struct Engine {
     // from one `go` to the next, and emptied by `ucinewgame` and by every setoption.
     std::int64_t deep_prune = 0, keep_hash = 0;
     SearchMemory memory;
+    // FastSearch: the search of fast_search.hpp instead of the one of search.hpp, a check option.
+    std::int64_t fast_search = 0;
+    fast::Memory fast_memory;
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
@@ -190,6 +194,7 @@ struct Engine {
             {Option::Check, "HistPrune", &hist_prune, 0, 0, 1},
             {Option::Check, "DeepPrune", &deep_prune, 0, 0, 1},
             {Option::Check, "KeepHash", &keep_hash, 0, 0, 1},
+            {Option::Check, "FastSearch", &fast_search, 0, 0, 1},
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
@@ -234,6 +239,22 @@ struct Engine {
         return options;
     }
 
+    void clear_memory() {
+        memory.clear();
+        fast_memory.clear();
+    }
+
+    // One search with the options of `options`. `keep`: with KeepHash, use and update what earlier searches left.
+    Result run(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes, SearchOptions options, bool keep) {
+        keep = keep && keep_hash != 0;
+        if (fast_search) {
+            if (!keep) fast_memory.clear();
+            return fast::search(board, history, depth, nodes, options, fast_memory);
+        }
+        if (keep) options.memory = &memory;
+        return search(board, history, depth, nodes, options);
+    }
+
     void list_options() {
         for (const Option& o : options()) {
             if (o.kind == Option::String) {
@@ -259,7 +280,7 @@ struct Engine {
             if (!dest.empty()) dest += ' ';
             dest += word;
         }
-        memory.clear(); // KeepHash: stored scores belong to the options they were computed with
+        clear_memory(); // KeepHash: stored scores belong to the options they were computed with
         for (const Option& o : options()) {
             if (!same_name(o.name, name)) continue;
             if (o.kind == Option::String) {
@@ -326,7 +347,7 @@ struct Bench {
     std::int64_t ns;
 };
 
-Bench benchmark(const SearchOptions& options) {
+Bench benchmark(Engine& engine, const SearchOptions& options) {
     static const char* const fens[] = {
         start_fen,
         "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -339,7 +360,7 @@ Bench benchmark(const SearchOptions& options) {
     const auto begin = Steady::now();
     for (const char* fen : fens) {
         const Board board = Board::from_fen(fen);
-        total.nodes += search(board, {board.key()}, 0, nodes_each, options).nodes;
+        total.nodes += engine.run(board, {board.key()}, 0, nodes_each, options, false).nodes;
     }
     total.ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Steady::now() - begin).count();
     return total;
@@ -435,7 +456,7 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         // benchmark runs here, once, and only for a timed search; the time it
         // takes is already off the clock and is subtracted below.
         if (!engine.measured_nps) {
-            const Bench b = benchmark(search_options);
+            const Bench b = benchmark(engine, search_options);
             engine.measured_nps = std::max<std::uint64_t>(nps_of(b.nodes, b.ns), 1000);
             std::cout << "info string benchmark nodes " << b.nodes << " nps " << engine.measured_nps << '\n';
         }
@@ -459,9 +480,8 @@ void go(Engine& engine, const Position& pos, std::istream& args) {
         nodes = static_cast<std::uint64_t>(engine.infinite_nodes);
     }
 
-    if (engine.keep_hash) search_options.memory = &engine.memory; // set here, so the benchmark never uses it
     const auto begin = Steady::now();
-    const auto result = search(pos.board, pos.history, depth, nodes, search_options);
+    const auto result = engine.run(pos.board, pos.history, depth, nodes, search_options, true);
     const std::int64_t ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - begin).count();
     print_info(result, timed ? std::optional<std::int64_t>(ms) : std::nullopt);
@@ -559,7 +579,7 @@ int main() {
             else if (cmd == "setoption") engine.set_option(args);
             else if (cmd == "ucinewgame") {
                 current.emplace(start_fen);
-                engine.memory.clear();
+                engine.clear_memory();
                 engine.held_bestmove.reset();
             }
             else if (cmd == "position") current.emplace(position(args));
@@ -580,7 +600,7 @@ int main() {
                 if (depth > 10) throw std::invalid_argument("perft depth exceeds 10");
                 std::cout << "perft " << perft(pp->board, static_cast<int>(depth)) << '\n';
             } else if (cmd == "bench") {
-                const Bench b = benchmark(engine.search_options());
+                const Bench b = benchmark(engine, engine.search_options());
                 std::cout << "bench nodes " << b.nodes << " time_ms " << b.ns / 1'000'000 << " nps "
                           << nps_of(b.nodes, b.ns) << '\n';
             } else if (cmd == "budget") budget(engine, args);
