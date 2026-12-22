@@ -179,9 +179,11 @@ function typeLabel() {
 }
 const color = game.player === 'black' ? 'black' : 'white';
 
+let stepping = () => false; // whether Left and Right step through moves; set once the page's state exists, below
 const board = new Board($('#board'), {
   orientation: color,
   movableColor: 'none',
+  stepKeys: () => stepping(),
   onMove: (m) => onUserMove(m),
 });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
@@ -209,10 +211,12 @@ async function chooseMoments() {
   if (!engine) return fromRecord();
   const out = [];
   try {
+    panel.innerHTML = `<p class="t-overline rp-over">Getting ready</p><h2 class="rp-h2">Checking the positions</h2>
+      <p class="rp-text" role="status">Stockfish is picking the positions worth asking about.</p>`;
+    // all at once: the engine's workers share them (#385)
+    const prepared = await Promise.all(flagged.map((m) => engine.analysis.prepare(m)));
     for (const [i, m] of flagged.entries()) {
-      panel.innerHTML = `<p class="t-overline rp-over">Getting ready</p><h2 class="rp-h2">Checking the positions</h2>
-        <p class="rp-text" role="status">Stockfish is looking at position ${i + 1} of ${flagged.length} to find the ones worth asking about.</p>`;
-      const p = await engine.analysis.prepare(m);
+      const p = prepared[i];
       if (p.critical) out.push({ ...m, prep: p, record: { ...m.record, best: p.best, best_line: p.line.slice(0, LINE_PLIES) } });
       else quiet.push({ ...m, prep: p });
     }
@@ -234,7 +238,7 @@ if (!chosen.length) {
 }
 
 const useEngine = !!engine;
-const session = createSession({ game, gap, moments: chosen, judge: useEngine ? (m, u) => engine.deep.judge(m.record.fen, m.record.best, u) : undefined });
+const session = createSession({ game, gap, moments: chosen, judge: useEngine ? judgeDeep : undefined });
 const steps = session.steps;
 const total = game.moves.length;
 
@@ -243,29 +247,34 @@ const total = game.moves.length;
 const deepOf = new Map(); // ply -> the deep preparation: {best, line, ranked, ...}
 const deepRuns = new Map(); // ply -> its promise (one search each, however often it is asked for)
 const deepLevel = new Map(); // ply -> 'high' | 'low': a prefetch moves up when the player arrives at its position
-const deepProgress = new Map(); // ply -> {done, total}: the searches of that position that have finished
-let onProgress = null; // the panel showing the wait
 
 /** Search an asked position deeply, once. ``priority: 'low'`` for a prefetch that must not hold up a verdict. */
 function deepFor(m, priority = 'high') {
   if (!useEngine) return Promise.resolve(null);
-  if (priority === 'high') deepLevel.set(m.ply, 'high');
+  if (priority === 'high' && deepLevel.get(m.ply) !== 'high') { deepLevel.set(m.ply, 'high'); if (deepRuns.has(m.ply)) engine.wake(); }
   else if (!deepLevel.has(m.ply)) deepLevel.set(m.ply, 'low');
   if (!deepRuns.has(m.ply)) {
     const record = session.moments.find((x) => x.ply === m.ply)?.record || m.record;
     const level = () => deepLevel.get(m.ply) || 'high';
-    const progress = (p) => { deepProgress.set(m.ply, p); onProgress?.(m.ply, p); };
-    deepRuns.set(m.ply, engine.deep.prepare({ record }, { priority: level, skipLoss: true, onProgress: progress }).then((p) => {
+    deepRuns.set(m.ply, engine.deep.prepare({ record }, { priority: level, skipLoss: true }).then((p) => {
       Object.assign(record, { best: p.best, best_line: p.line });
       deepOf.set(m.ply, p);
+      // The move of the game is what a player tries first when they miss, and what "What was played?" shows: value it too.
+      engine.deep.evaluate(record.fen, record.move, level).catch(() => {});
       return p;
     }).catch(() => null)); // a broken search leaves the quick one's answer in place
   }
   return deepRuns.get(m.ply);
 }
 
-// While the replay plays, the later positions are searched in the background, one at a time.
-if (useEngine) (async () => { for (const m of session.moments) await deepFor(m, 'low'); })();
+/** The verdict on a try. The position's deep search comes first: it says what the best move is. */
+async function judgeDeep(m, uci) {
+  await deepFor(m);
+  return engine.deep.judge(m.record.fen, m.record.best, uci);
+}
+
+// While the replay plays, the positions it will stop at are searched ahead, in order (the engine's workers share them).
+if (useEngine) for (const m of session.moments) deepFor(m, 'low');
 
 // ---------------------------------------------------------------- state
 
@@ -356,10 +365,10 @@ $('#t-start').addEventListener('click', () => { setPlaying(false); showPly(0); s
 $('#t-skip').addEventListener('click', () => { setPlaying(false); showPly(stop()); enterAsk(); syncTransport(); });
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.defaultPrevented || e.target.closest('input, textarea, select, dialog') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (mode === 'replay') {
-    if (e.key === 'ArrowRight' && !e.target.closest('.cb-board')) { setPlaying(false); stepForward(); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft' && !e.target.closest('.cb-board')) { stepBack(); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setPlaying(false); stepForward(); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { stepBack(); e.preventDefault(); }
     else if (e.key === ' ' && e.target === document.body) { setPlaying(!timer); e.preventDefault(); }
   }
 });
@@ -416,6 +425,21 @@ function markPlanDone(m) {
 
 // ---------------------------------------------------------------- panel: ask
 
+const FINISHING = 'Stockfish is finishing its look at this position.';
+
+/** Is the deep search of this position done (or is there no engine to wait for)? */
+const ready = (m) => !useEngine || deepOf.has(m.ply);
+
+/** Wait for the deep search of the question, and say so. False when the player has moved on meanwhile. */
+async function whenReady(m) {
+  setNote(FINISHING);
+  for (const b of panel.querySelectorAll('[data-act=hint], [data-act=giveup]')) b.disabled = true;
+  await deepFor(m);
+  if (mode !== 'ask' || session.current !== m || judging) return false;
+  for (const b of panel.querySelectorAll('[data-act=hint], [data-act=giveup]')) b.disabled = false;
+  return true;
+}
+
 async function enterAsk() {
   setPlaying(false);
   mode = 'ask';
@@ -433,27 +457,13 @@ async function enterAsk() {
   marks.clear({ fade: false });
   drawTrack();
   const m = session.current;
-  if (useEngine && !deepOf.has(m.ply)) {
-    panel.innerHTML = `<p class="t-overline rp-over">Moment ${session.index + 1} of ${session.moments.length} · move ${m.record.move_number}</p>
-      <h2 class="rp-h2">Find the move</h2>
-      <p class="rp-text rp-wait"><span class="rp-spin" aria-hidden="true"></span><span>Stockfish is searching this position in depth, so the answer you get is a solid one.</span></p>
-      <div class="rp-prog"><p class="rp-prog-text t-caption" id="deep-prog" role="status"></p><span class="rp-bar" id="deep-bar" role="progressbar" aria-label="Searches done" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span></span></span></div>`;
-    const paint = (p) => {
-      const text = $('#deep-prog');
-      if (!text) return;
-      const { done = 0, total = 0 } = p || {};
-      text.textContent = total ? `Searching in depth: ${done} of ${total} searches done.` : 'Searching in depth: looking at the position.';
-      const bar = $('#deep-bar');
-      bar.setAttribute('aria-valuemax', String(Math.max(1, total)));
-      bar.setAttribute('aria-valuenow', String(done));
-      bar.firstElementChild.style.width = `${total ? Math.round((done / total) * 100) : 4}%`;
-    };
-    paint(deepProgress.get(m.ply));
-    onProgress = (ply, p) => { if (ply === m.ply && mode === 'ask') paint(p); };
-    panel.focus({ preventScroll: true });
-    await deepFor(m);
-    onProgress = null;
-    if (mode !== 'ask' || session.current !== m) return;
+  // The player thinks while the position is searched in depth (#385): only the answer, the hints and the coach need it.
+  if (!ready(m)) {
+    deepFor(m).then(() => {
+      if (session.current !== m || !['ask', 'peek'].includes(mode)) return;
+      if (note === FINISHING) setNote('');
+      if (!judging) coach.setEnabled(true); // else once the verdict is in (renderAsk)
+    });
   }
   board.setMovableColor(color);
   renderAsk();
@@ -485,7 +495,7 @@ function wrongHtml() {
     <span class="rp-result-icon" aria-hidden="true">${ICONS.bad}</span>
     <div class="rp-result-body">
       <p class="rp-result-h">Not quite</p>
-      <p class="rp-text">${w.played ? 'This is the move that was played. ' : ''}${esc(w.text)}</p>
+      <p class="rp-text">${w.played ? 'This is the move that was played. ' : ''}${w.pending ? '<span class="rp-wait"><span class="rp-spin" aria-hidden="true"></span><span>Looking at why.</span></span>' : esc(w.text)}</p>
       ${w.ev ? evLine(w) : ''}
       ${w.line && w.line.length > 1 ? '<button type="button" class="btn" data-act="refute">Show what happens</button>' : ''}
     </div></div>`;
@@ -493,19 +503,20 @@ function wrongHtml() {
 
 function renderAsk() {
   const m = session.current;
+  coach.setEnabled(ready(m) && !judging);
   const { record } = m;
   const side = record.color === 'white' ? 'White' : 'Black';
   panel.innerHTML = `
     <p class="t-overline rp-over">Moment ${session.index + 1} of ${session.moments.length} · move ${record.move_number}</p>
     <h2 class="rp-h2">Find the move</h2>
     <p class="rp-text">${side} to move. Move a piece on the board to answer.${lastWrong ? ' Try again, or ask for a hint.' : ''}</p>
-    ${wrongHtml()}
+    <div id="wrong">${wrongHtml()}</div>
     ${hintsHtml()}
     <p class="rp-note ${noteTone}" id="note">${esc(note)}</p>`;
   panel.querySelector('[data-act=hint]').addEventListener('click', onHint);
   panel.querySelector('[data-act=giveup]').addEventListener('click', onGiveUp);
   panel.querySelector('[data-act=played]').addEventListener('click', () => enterPeek('game'));
-  panel.querySelector('[data-act=refute]')?.addEventListener('click', () => enterPeek('try'));
+  $('#wrong').addEventListener('click', (e) => { if (e.target.closest('[data-act=refute]')) enterPeek('try'); });
 }
 
 function setNote(text, tone = '') {
@@ -521,7 +532,8 @@ function drawQuestionMarks() {
   marks.set(hints.length ? hints[hints.length - 1].marks.map((x) => ({ ...x })) : []);
 }
 
-function onHint() {
+async function onHint() {
+  if (!ready(session.current) && !(await whenReady(session.current))) return;
   const h = session.hint();
   if (!h) return;
   drawQuestionMarks();
@@ -575,19 +587,27 @@ async function onUserMove(m) {
   if (session.current !== moment || mode !== 'ask') { badges.hide({ fade: false }); return; }
   board.undo();
   badges.hide();
-  const w = await detail;
+  // The next try need not wait for the words on this one: they fill in when the search behind them is done.
+  const w = { uci, san: sanOf(moment.record.fen, uci), played: r.verdict === 'played', text: '', pending: true };
+  w.done = detail.then((d) => { Object.assign(w, d, { pending: false }); });
   lastWrong = w;
   const mine = triesFor(moment.ply);
-  if (!mine.some((t) => t.uci === uci)) mine.push(w);
+  const at = mine.findIndex((t) => t.uci === uci);
+  if (at < 0) mine.push(w); else mine[at] = w;
   judging = false;
   note = '';
   noteTone = '';
   board.setMovableColor(color);
   renderAsk();
-  say(w.text);
+  await w.done;
+  if (mode !== 'ask' || lastWrong !== w || session.current !== moment) return;
+  const card = $('#wrong');
+  if (card) keepFocus(card, () => { card.innerHTML = wrongHtml(); });
+  if (!judging) say(w.text);
 }
 
-function onGiveUp() {
+async function onGiveUp() {
+  if (!ready(session.current) && !(await whenReady(session.current))) return;
   session.giveUp(); // showing the answer is not finding it: the plan item stays open
   enterReview({ verdict: 'missed' });
 }
@@ -717,11 +737,13 @@ panel.addEventListener('click', (e) => {
   }
 });
 
+/** A line is on the board to step through: the review's, the explorer's, or one opened during a question. */
+const lineOpen = () => ['review', 'look', 'peek'].includes(mode) && !!(view?.row || ex.on);
+stepping = () => mode === 'replay' || lineOpen();
+
 document.addEventListener('keydown', (e) => {
-  if (!['review', 'look', 'peek'].includes(mode) || !(view?.row || ex.on)) return;
-  if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  // The board's own keyboard cursor uses the arrows; after a click on the board they are ours (in the explorer).
-  if (e.target.closest('.cb-board') && (mode === 'peek' || board.cursor)) return;
+  if (!lineOpen() || e.defaultPrevented) return;
+  if (e.target.closest('input, textarea, select, dialog') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const exploring = ex.on && mode !== 'peek';
   const at = exploring ? ex.line.index : view.k;
   const len = exploring ? ex.line.length : view.steps.length;
@@ -767,7 +789,7 @@ const exSearch = useEngine ? new ExploreSearch({
     // the explorer's lines are grading searches: the coach grades a move played from them by the same search
     if (u.result) coachEngine?.offer(u.fen, u.result);
     if (!ex.on) return;
-    exInfo = { lines: u.lines, depth: u.depth, over: u.over, failed: false, waiting: false, final: u.final, score: u.score };
+    exInfo = { lines: u.lines, depth: u.depth, over: u.over, failed: false, waiting: false, final: u.final, provisional: u.provisional, score: u.score };
     bar.set(u.score);
     renderLines();
   },
@@ -917,11 +939,12 @@ function renderLines() {
   show('');
   $('#ex-depth').textContent = exInfo.waiting ? 'Searching' : `Depth ${exInfo.depth}${exInfo.final ? '' : ', deepening'}`;
   keepFocus(el, () => {
+    el.classList.toggle('is-early', !!exInfo.provisional); // to look at, not to play from: the grading depth may see it otherwise
     const rows = exInfo.waiting && !exInfo.lines.length ? [null, null, null] : exInfo.lines;
     el.innerHTML = rows.map((l, i) => {
       if (!l) return `<li class="rp-eline is-wait"><span class="rp-eline-ev">…</span><span class="rp-eline-moves">${i === 0 ? 'Looking at the position' : ''}</span></li>`;
       const nums = numberLine(ex.line.fen, l.steps);
-      return `<li class="rp-eline"><span class="rp-eline-ev is-${barView(l.score).ahead}">${esc(l.text)}</span><span class="rp-eline-moves">${nums.map((n, j) => `<button type="button" class="rp-eline-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(n.label)}">${esc(n.label)}</button>`).join('')}</span></li>`;
+      return `<li class="rp-eline"><span class="rp-eline-ev is-${barView(l.score).ahead}">${esc(l.text)}</span><span class="rp-eline-moves">${nums.map((n, j) => `<button type="button" class="rp-eline-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(n.label)}" ${exInfo.provisional ? 'disabled' : ''}>${esc(n.label)}</button>`).join('')}</span></li>`;
     }).join('');
   });
 }
@@ -1077,6 +1100,7 @@ let viewing = null; // {moment, entry: the outcome of that moment, r, back: came
 
 function enterReview(r) {
   mode = 'review';
+  coach.setEnabled(true);
   board.setMovableColor('none'); // free again once the review is on the screen (enterExplore)
   if (r.verdict !== 'missed') markPlanDone(session.current);
   openReview({ moment: session.current, entry: session.outcomes[session.index], r, back: false });
@@ -1113,7 +1137,11 @@ async function reviewRows(moment, entry) {
   }
   for (const t of triesFor(moment.ply)) {
     if (t.uci === answer || rows.some((r) => r.uci === t.uci)) continue;
-    rows.push({ id: `try-${t.uci}`, kind: 'try', tag: 'Your try', uci: t.uci, ucis: t.line?.length ? cut(t.line) : [t.uci], ev: t.ev ? { cp: t.ev.cp, mate: t.ev.mate } : null, why: t.text });
+    const row = { id: `try-${t.uci}`, kind: 'try', tag: 'Your try', uci: t.uci };
+    const fill = () => Object.assign(row, { ucis: t.line?.length ? cut(t.line) : [t.uci], ev: t.ev ? { cp: t.ev.cp, mate: t.ev.mate } : null, why: t.text, pending: t.pending });
+    fill();
+    if (t.pending) t.done.then(() => { fill(); if (view?.rows.includes(row)) renderRows(); }); // still being worked out
+    rows.push(row);
   }
   const g = gameRow(moment);
   const same = rows.find((r) => r.uci === g.uci);

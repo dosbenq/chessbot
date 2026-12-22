@@ -1,11 +1,11 @@
-// The settings panel (#231, story CB-24): piece style, board colours, theme and motion.
+// The settings panel (#231, story CB-24): piece style, board colours, theme, motion and sound.
 // One small dialog, opened from the header's Settings button (js/nav/nav.js).
 //
 //   import { openSettings, applySavedSettings } from '../settings/settings.js';
 //
-// Choices live in localStorage under gf-pieces, gf-board, gf-theme and gf-motion (the
-// same keys the pages' inline <head> script already reads) and are written to <html> as
-// data-pieces, data-board, data-theme and data-motion. With no theme saved the attribute
+// Choices live in localStorage under gf-pieces, gf-board, gf-theme, gf-motion (the
+// same keys the pages' inline <head> script already reads) and gf-sound, and are written to
+// <html> as data-pieces, data-board, data-theme, data-motion and data-sound. With no theme saved the attribute
 // is absent and the system decides. Nothing here is sent anywhere.
 //
 // The panel is a native modal <dialog>: the browser traps focus inside it, closes it on
@@ -23,6 +23,7 @@ export const BOARDS = [{ id: 'green', name: 'Green' }, { id: 'stone', name: 'Sto
 export const DEFAULTS = { pieces: PIECE_SETS[0].id, board: BOARDS[0].id };
 const THEMES = [{ id: 'system', name: 'System' }, { id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
 const MOTIONS = [{ id: 'full', name: 'Full' }, { id: 'reduce', name: 'Reduced' }];
+const SOUNDS = [{ id: 'on', name: 'On' }, { id: 'off', name: 'Off' }]; // played by js/board/sound.js
 
 const PIECE_ROOT = new URL('../../assets/pieces/', import.meta.url);
 // Importable without a DOM (the unit tests import SECTIONS from nav.js in Node).
@@ -52,12 +53,13 @@ export function currentSettings() {
     board: pick(BOARDS, root.getAttribute('data-board'), DEFAULTS.board),
     theme: pick(THEMES, root.getAttribute('data-theme'), 'system'),
     motion: pick(MOTIONS, root.getAttribute('data-motion'), sys('(prefers-reduced-motion: reduce)') ? 'reduce' : 'full'),
+    sound: pick(SOUNDS, root.getAttribute('data-sound'), 'on'),
   };
 }
 
 /** Put the saved choices on <html>. Safe to call on every page, any number of times. */
 export function applySavedSettings() {
-  const lists = { pieces: PIECE_SETS, board: BOARDS, theme: THEMES, motion: MOTIONS };
+  const lists = { pieces: PIECE_SETS, board: BOARDS, theme: THEMES, motion: MOTIONS, sound: SOUNDS };
   for (const [key, list] of Object.entries(lists)) {
     if (root.hasAttribute(`data-${key}`)) continue;
     const v = read(key);
@@ -163,7 +165,7 @@ function build() {
 
   const body = el('div', 'st-body');
   const pair = el('div', 'st-pair');
-  pair.append(group('Theme', null, 'theme', THEMES, 'seg'), group('Motion', null, 'motion', MOTIONS, 'seg'));
+  pair.append(group('Theme', null, 'theme', THEMES, 'seg'), group('Motion', null, 'motion', MOTIONS, 'seg'), group('Sound', null, 'sound', SOUNDS, 'seg'));
   body.append(
     group('Piece style', null, 'pieces', PIECE_SETS, 'pieces'),
     group('Board colours', null, 'board', BOARDS, 'board'),

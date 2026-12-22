@@ -112,27 +112,27 @@ for (const theme of ['light', 'dark']) {
 
       // move between reviews
       await page.locator('.rv-game').nth(1).click();
-      await page.waitForSelector('.sm-table', { timeout: 60000 });
+      await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 60000 });
       assert.match(await page.locator('.rv-gn-pos').getAttribute('aria-label'), /Game 2 of 4/);
       await page.screenshot({ path: join(OUT, `review-nav-${theme}-${device}.png`) });
       await page.click('.rv-gn[rel=next]');
-      await page.waitForSelector('.sm-table');
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       assert.match(page.url(), /game=2/);
       assert.match(await page.locator('.rv-gn-pos').getAttribute('aria-label'), /Game 3 of 4/);
       await page.keyboard.press(']');
       await page.waitForURL(/game=3/);
-      await page.waitForSelector('.sm-table');
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       assert.equal(await page.locator('.rv-gn[rel=next]').count(), 0, 'no next after the last game');
       await page.keyboard.press('Shift+ArrowLeft');
       await page.waitForURL(/game=2/);
-      await page.waitForSelector('.sm-table');
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       await page.keyboard.press('ArrowRight');
       assert.match(page.url(), /game=2/, 'plain arrows still step through moves');
       await page.goBack();
       await page.waitForURL(/game=3/);
       await page.goBack();
       await page.waitForURL(/game=2/);
-      await page.waitForSelector('.sm-table');
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       assert.match(await page.locator('.rv-gn-pos').getAttribute('aria-label'), /Game 3 of 4/, 'browser Back goes to the previous review');
       await page.click('.rv-gn--all');
       await page.waitForSelector('.rv-games');
