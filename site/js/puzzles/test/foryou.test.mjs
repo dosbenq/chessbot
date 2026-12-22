@@ -129,8 +129,10 @@ test('the puzzles are near the level, new ones first, never twice, and the ideas
   assert.deepEqual(set.slice(0, 3).map((x) => x.area.theme), ['fork', 'pin', 'skewer']);
   for (const { puzzle: p, area } of set) assert.ok(Math.abs(p.rating - area.level) <= 100, `${p.id} ${p.rating}`);
   const log = set.map((x) => [x.puzzle.id, x.puzzle.rating, 1, []]);
-  const next = pickSet(areas, lists, log);
+  const next = pickSet(areas, lists, (id) => log.some((e) => e[0] === id));
   assert.ok(next.every((x) => !log.some((e) => e[0] === x.puzzle.id)), 'the next set is all new');
-  const short = pickSet([areas[0]], [list('fork', 3)], [['fork-0', 1000, 1, []]]);
-  assert.equal(short.length, 3, 'a short list gives a short set, solved ones included');
+  const short = pickSet([areas[0]], [list('fork', 3)], (id) => id === 'fork-0');
+  assert.deepEqual(short.map((x) => x.puzzle.id).sort(), ['fork-1', 'fork-2'], 'a short list gives a short set, never one done before');
+  const filled = pickSet(areas.slice(0, 2), [list('fork', 3), list('pin')], (id) => id === 'fork-0');
+  assert.deepEqual([filled.length, filled.filter((x) => x.area.theme === 'fork').length], [SET_SIZE, 2], 'the other idea fills the places');
 });

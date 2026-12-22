@@ -28,6 +28,16 @@ export function readLog(text) {
   }
 }
 
+/** A stored list of puzzle ids (JSON in a string, maybe missing or damaged) as an array of strings. */
+export function readIds(text) {
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The log with one finished puzzle added, keeping the newest KEEP_LOG. Only themes the page offers are kept. */
 export function addLog(log, puzzle, clean) {
   const themes = (puzzle.themes || []).filter((t) => isTheme(t) && !groupOf(t));

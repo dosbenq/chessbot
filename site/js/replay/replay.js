@@ -18,11 +18,13 @@ import { readResults, sourceNote } from '../plan/stored.js';
 import { gamesFromStored, replayGame } from './stored.js';
 import { loadMoreGames, createAnalyser } from '../app/background.js';
 import { loadResults } from '../app/results.js';
-import { EvalBar, barView } from '../puzzles/evalbar.js';
+import { EvalBar } from '../puzzles/evalbar.js';
 import { FreeLine } from '../puzzles/free.js';
-import { ExploreSearch, numberLine, seedLine, playEngineLine } from './explore.js';
+import { ExploreSearch, seedLine, playEngineLine } from './explore.js';
+import { createEngineLines, waitingInfo } from './lines.js';
 import { createCoach } from '../coach/panel.js';
 import { createCoachEngine } from '../coach/engine.js';
+import { pageDone, positionKey, quietKey } from '../practice/done.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -61,11 +63,24 @@ const GAMES = own ? gamesFromStored(stored.results) : SAMPLE_GAMES;
 let mistakes = null;
 try { mistakes = await import('../report/mistakes.js'); } catch { mistakes = null; }
 const classify = typeof mistakes?.classifyMistake === 'function' ? mistakes.classifyMistake : null;
-const choice = chooseFromQuery(GAMES, location.search, { own, classify });
+// Positions practised before, here or in the puzzles, are not asked again; ``again=1`` asks for all of them.
+const practised = pageDone();
+const wantAll = new URLSearchParams(location.search).get('again') === '1';
+let quickOnly = false; // no engine: only the positions whose record is bad enough are asked
+/** Is there anything to ask here that was not asked before? */
+const isNew = ({ record }) => !practised.has(positionKey(record.fen)) && !practised.has(quietKey(record.fen)) && (!quickOnly || record.drop >= CRITICAL_GAP - 1e-9);
+const isDone = (record) => !wantAll && !isNew({ record });
+const choice = chooseFromQuery(GAMES, location.search, { own, classify, isDone });
 const gameLabel = (g) => (own ? `Game ${Number(g.id) + 1}` : g.id);
 const replayable = () => GAMES.filter((g) => g.moments.length);
 // Other games to open. No counts: how many positions a game will ask about is only known once it is checked.
-const otherGames = (except = null) => replayable().filter((g) => g.id !== except);
+// Those with nothing new are left out while others have something.
+const hasNew = (g) => listMoments(g).some(isNew);
+const otherGames = (except = null) => {
+  const all = replayable().filter((g) => g.id !== except);
+  const fresh = all.filter(hasNew);
+  return fresh.length ? fresh : all;
+};
 const gameList = (except = null) => `<ul class="rp-games" role="list">${otherGames(except).map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span></a></li>`).join('')}</ul>`;
 $('#sample-short').textContent = own ? 'From your games' : 'Sample games';
 const noteEl = $('#sample-note');
@@ -203,6 +218,7 @@ $('#kicker').innerHTML = `Replay${own ? ` · ${esc(gameLabel(game))}` : ''} · <
 for (const b of document.querySelectorAll('#transport button')) b.disabled = true;
 const flagged = listMoments(game, gap, choice.filter);
 const engine = await loadEngine();
+quickOnly = !engine;
 
 const fromRecord = () => flagged.filter((m) => m.record.drop >= CRITICAL_GAP - 1e-9);
 
@@ -218,7 +234,7 @@ async function chooseMoments() {
     for (const [i, m] of flagged.entries()) {
       const p = prepared[i];
       if (p.critical) out.push({ ...m, prep: p, record: { ...m.record, best: p.best, best_line: p.line.slice(0, LINE_PLIES) } });
-      else quiet.push({ ...m, prep: p });
+      else { quiet.push({ ...m, prep: p }); practised.add(quietKey(m.record.fen)); }
     }
   } catch {
     quiet.length = 0;
@@ -226,7 +242,36 @@ async function chooseMoments() {
   }
   return out;
 }
-const chosen = await chooseMoments();
+const critical = await chooseMoments();
+// A position practised before is only asked when the link names it, or when all of them are asked for again.
+const linkedPly = !choice.jump ? null : choice.ply !== null ? choice.ply : flagged[Math.min(choice.start, flagged.length - 1)]?.ply ?? null;
+const linked = linkedPly === null ? null : flagged[nearestMoment(flagged, linkedPly)];
+const chosen = critical.filter((m) => wantAll || !practised.has(positionKey(m.record.fen)) || m.ply === linked?.ply);
+// A link to a position that is not asked still opens it, whatever was practised (enterQuiet).
+if (!chosen.length && linked && !critical.some((m) => m.ply === linked.ply)) chosen.push(...critical);
+/** The first other game with something new of the same kind, for "Next game"; null when there is none. */
+const nextGame = () => GAMES.find((g) => g.id !== game.id && listMoments(g, gap, choice.filter).some(isNew)) || null;
+/** This page's address for another game, or for the same one with every position asked again. */
+function gameHref(g, { again = false } = {}) {
+  const q = new URLSearchParams(location.search);
+  for (const k of ['ply', 'moment', 'from', 'step', 'item', 'again']) q.delete(k);
+  q.set('game', g.id);
+  if (again) q.set('again', '1');
+  return `?${q}`;
+}
+
+if (!chosen.length && critical.length) {
+  $('#transport').hidden = true;
+  $('#track').hidden = true;
+  const next = nextGame();
+  panel.innerHTML = `<h2 class="rp-h2">All done in this game</h2><p class="rp-text">You have already practised ${critical.length === 1 ? 'its one position' : `all ${critical.length} of its positions`}, here or in the puzzles.</p>
+    <div class="rp-actions">
+      ${next ? `<a class="btn btn--primary btn--lg" href="${esc(gameHref(next))}">Next game</a>` : ''}
+      <a class="btn ${next ? '' : 'btn--primary btn--lg'}" href="${esc(gameHref(game, { again: true }))}">Go through them again</a>
+    </div>`;
+  $('#engine-note').textContent = '';
+  await new Promise(() => {});
+}
 
 if (!chosen.length) {
   $('#transport').hidden = true;
@@ -608,6 +653,7 @@ async function onUserMove(m) {
 
 async function onGiveUp() {
   if (!ready(session.current) && !(await whenReady(session.current))) return;
+  practised.add(positionKey(session.current.record.fen));
   session.giveUp(); // showing the answer is not finding it: the plan item stays open
   enterReview({ verdict: 'missed' });
 }
@@ -781,10 +827,10 @@ const bar = new EvalBar($('#bar'));
 bar.setOrientation(color);
 const exEl = $('#explore');
 const ex = { on: false, line: null, free: false, back: false }; // free: the player has left the review's own line
-let exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: null };
+let exInfo = waitingInfo();
 const exSearch = useEngine ? new ExploreSearch({
-  analyse: (req) => engine.search(req),
-  onStart: () => { bar.busy(); exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: exInfo.score }; renderLines(); },
+  analyse: (req) => engine.search({ ...req, priority: 'first' }),
+  onStart: () => { bar.busy(); exInfo = waitingInfo(exInfo.score); renderLines(); },
   onUpdate: (u) => {
     // the explorer's lines are grading searches: the coach grades a move played from them by the same search
     if (u.result) coachEngine?.offer(u.fen, u.result);
@@ -801,7 +847,7 @@ function enterExplore(v) {
   ex.free = false;
   ex.back = v.back;
   ex.line = new FreeLine({ fen: v.moment.record.fen, lastMove: null });
-  exInfo = { lines: [], depth: 0, over: false, failed: false, waiting: true, score: null };
+  exInfo = waitingInfo();
   exEl.hidden = false;
   $('#transport').hidden = true;
   bar.setVisible(useEngine);
@@ -874,9 +920,8 @@ function goExplore(i) {
 }
 
 /** Play an engine line up to its ``j``-th move on the board. */
-function playEngineTo(lineIdx, j) {
-  const l = exInfo.lines[lineIdx];
-  if (!l || !ex.on) return;
+function playEngineTo(l, j) {
+  if (!ex.on) return;
   exDetach();
   hoverClear();
   const from = ex.line.index;
@@ -887,11 +932,9 @@ function playEngineTo(lineIdx, j) {
 }
 
 /** A faint arrow for the moves of an engine line up to the hovered one. */
-function hoverLine(lineIdx, j) {
-  const l = exInfo.lines[lineIdx];
-  if (!l) return;
+function hoverLine(l, j) {
   clearTimeout(hoverTimer);
-  boardWrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (replay.css)
+  boardWrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (lines.css)
   marks.set(l.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
 }
 let hoverTimer = 0;
@@ -907,7 +950,7 @@ function renderExplore() {
   $('#ex-back').disabled = !f.canBack;
   $('#ex-fwd').disabled = !f.canForward;
   $('#ex-restore').disabled = f.atPuzzle;
-  const last = session.index + 1 >= session.moments.length;
+  const { last } = session;
   $('#ex-next').textContent = ex.back ? 'Back to the summary' : last ? 'See the summary' : 'Next position';
   const list = $('#ex-moves');
   list.hidden = !ex.free || f.length === 0;
@@ -926,46 +969,23 @@ function renderExplore() {
   renderLines();
 }
 
+const engineLines = createEngineLines({
+  list: $('#ex-lines'), head: exEl.querySelector('.rp-ex-head'), depth: $('#ex-depth'), note: $('#ex-note'),
+  onPlay: playEngineTo, onHover: hoverLine, onLeave: hoverClear,
+});
 function renderLines() {
-  const el = $('#ex-lines');
-  const note = $('#ex-note');
-  const head = exEl.querySelector('.rp-ex-head');
-  if (!el) return;
-  const show = (t) => { note.textContent = t; note.hidden = !t; };
-  head.hidden = el.hidden = !useEngine || exInfo.over || exInfo.failed;
-  if (!useEngine) return show('Stockfish is not fetched here, so there is no evaluation or engine lines. The pieces can still be moved.');
-  if (exInfo.failed) return show('The engine could not be used just now. The pieces can still be moved.');
-  if (exInfo.over) return show(exInfo.score?.winner ? `Checkmate. ${exInfo.score.winner === 'white' ? 'White' : 'Black'} wins.` : 'The game is drawn here.');
-  show('');
-  $('#ex-depth').textContent = exInfo.waiting ? 'Searching' : `Depth ${exInfo.depth}${exInfo.final ? '' : ', deepening'}`;
-  keepFocus(el, () => {
-    el.classList.toggle('is-early', !!exInfo.provisional); // to look at, not to play from: the grading depth may see it otherwise
-    const rows = exInfo.waiting && !exInfo.lines.length ? [null, null, null] : exInfo.lines;
-    el.innerHTML = rows.map((l, i) => {
-      if (!l) return `<li class="rp-eline is-wait"><span class="rp-eline-ev">…</span><span class="rp-eline-moves">${i === 0 ? 'Looking at the position' : ''}</span></li>`;
-      const nums = numberLine(ex.line.fen, l.steps);
-      return `<li class="rp-eline"><span class="rp-eline-ev is-${barView(l.score).ahead}">${esc(l.text)}</span><span class="rp-eline-moves">${nums.map((n, j) => `<button type="button" class="rp-eline-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(n.label)}" ${exInfo.provisional ? 'disabled' : ''}>${esc(n.label)}</button>`).join('')}</span></li>`;
-    }).join('');
-  });
+  if (useEngine) engineLines.show(ex.line.fen, exInfo);
+  else engineLines.none('Stockfish is not fetched here, so there is no evaluation or engine lines. The pieces can still be moved.');
 }
 
 exEl.addEventListener('click', (e) => {
-  const mv = e.target.closest('.rp-eline-mv');
   const own = e.target.closest('.rp-ex-mv');
-  if (mv) { const [i, j] = mv.dataset.row.split('-').map(Number); return playEngineTo(i, j); }
-  if (own) return goExplore(Number(own.dataset.i));
+  if (own) goExplore(Number(own.dataset.i));
 });
-for (const [evt, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
-  exEl.addEventListener(evt, (e) => {
-    const mv = e.target.closest?.('.rp-eline-mv');
-    if (!mv) return;
-    if (on) { const [i, j] = mv.dataset.row.split('-').map(Number); hoverLine(i, j); } else hoverClear();
-  });
-}
 $('#ex-back').addEventListener('click', () => goExplore(ex.line.index - 1));
 $('#ex-fwd').addEventListener('click', () => goExplore(ex.line.index + 1));
 $('#ex-restore').addEventListener('click', () => goExplore(0));
-$('#ex-next').addEventListener('click', () => (ex.back || session.index + 1 >= session.moments.length ? enterDone() : onNext()));
+$('#ex-next').addEventListener('click', () => (ex.back || session.last ? enterDone() : onNext()));
 
 // ---------------------------------------------------------------- the coach (#332)
 // "Guide me" works on the question (the deep search's own best line is the answer, so the coach and the
@@ -1102,6 +1122,7 @@ function enterReview(r) {
   mode = 'review';
   coach.setEnabled(true);
   board.setMovableColor('none'); // free again once the review is on the screen (enterExplore)
+  practised.add(positionKey(session.current.record.fen));
   if (r.verdict !== 'missed') markPlanDone(session.current);
   openReview({ moment: session.current, entry: session.outcomes[session.index], r, back: false });
 }
@@ -1182,7 +1203,7 @@ function resultHtml(v, rows) {
 
 function actionsHtml(v) {
   const { back } = v;
-  const last = session.index + 1 >= session.moments.length;
+  const { last } = session;
   if (back) return '<div class="rp-actions"><button type="button" class="btn btn--primary btn--lg" data-act="summary">Back to the summary</button></div>';
   const plan = planNext();
   const next = last ? 'See the summary' : 'Next position';
@@ -1247,6 +1268,14 @@ function onNext() {
 
 let minis = [];
 
+/** Put the question of moment ``i`` on the board, without the game before it. */
+function askMoment(i) {
+  session.jump(i);
+  showPly(stop(), false);
+  enterAsk();
+  syncTransport();
+}
+
 function enterDone() {
   mode = 'done';
   exitExplore();
@@ -1262,14 +1291,16 @@ function enterDone() {
   const word = { found: 'Found', hinted: 'With hints', missed: 'Missed', open: 'Not answered' };
   const card = (it, i) => {
     const { record, gap: g } = it.moment;
-    return `<li><button type="button" class="rp-card" data-i="${i}" aria-label="Look at moment ${i + 1} again: the best move was ${esc(sanOf(record.fen, record.best))}">
+    const open = it.outcome === 'open'; // not answered yet: the card asks the question and gives nothing away
+    return `<li><button type="button" class="rp-card" data-i="${i}" aria-label="${open ? `Find the move at moment ${i + 1}` : `Look at moment ${i + 1} again: the best move was ${esc(sanOf(record.fen, record.best))}`}">
       <span class="rp-mini" data-i="${i}" aria-hidden="true"></span>
       <span class="rp-card-body">
         <span class="rp-card-top"><span class="rp-dot rp-mark--${it.outcome}" aria-hidden="true"></span><span class="rp-res-word">${word[it.outcome]}</span></span>
-        <span class="rp-card-best">Best: <span class="t-mono">${record.move_number}${record.color === 'white' ? '.' : '...'} ${esc(sanOf(record.fen, record.best))}</span></span>
-        <span class="rp-card-why">${esc(g.reason)}</span>
+        <span class="rp-card-best">${open ? 'Find the move' : `Best: <span class="t-mono">${record.move_number}${record.color === 'white' ? '.' : '...'} ${esc(sanOf(record.fen, record.best))}</span>`}</span>
+        ${open ? '' : `<span class="rp-card-why">${esc(g.reason)}</span>`}
       </span></button></li>`;
   };
+  const next = nextGame();
   panel.innerHTML = `
     <p class="t-overline rp-over">Summary</p>
     <h2 class="rp-h2">${s.found + s.hinted === s.total ? 'Every moment found' : `${s.found + s.hinted} of ${s.total} found`}</h2>
@@ -1280,7 +1311,8 @@ function enterDone() {
     </dl>
     <ul class="rp-cards" role="list">${s.items.map(card).join('')}</ul>
     <div class="rp-actions">
-      <button type="button" class="btn btn--primary btn--lg" data-act="again">Replay again</button>
+      ${next ? `<a class="btn btn--primary btn--lg" href="${esc(gameHref(next))}" data-act="next-game">Next game</a>` : ''}
+      <button type="button" class="btn ${next ? '' : 'btn--primary btn--lg'}" data-act="again">Replay again</button>
       ${own ? `<a class="btn" href="review.html?game=${encodeURIComponent(game.id)}">Full game review</a>` : ''}
       <a class="btn btn--ghost" href="report.html">Back to the report</a>
     </div>
@@ -1288,18 +1320,19 @@ function enterDone() {
   for (const m of minis) m.destroy();
   minis = [];
   for (const el of panel.querySelectorAll('.rp-mini')) {
-    const { record } = s.items[Number(el.dataset.i)].moment;
+    const { moment: { record }, outcome } = s.items[Number(el.dataset.i)];
     const mini = new Board(el, { fen: record.fen, orientation: color, movableColor: 'none', coordinates: false });
     const b = parseUci(record.best);
-    createMarks(mini, { clearOnPress: false, clearOnMove: false }).set([{ from: b.from, to: b.to, color: 'green' }]);
+    if (outcome !== 'open') createMarks(mini, { clearOnPress: false, clearOnMove: false }).set([{ from: b.from, to: b.to, color: 'green' }]);
     minis.push(mini);
   }
   panel.querySelector('.rp-cards').addEventListener('click', (e) => {
     const c = e.target.closest('.rp-card');
     if (!c) return;
     const i = Number(c.dataset.i);
-    const entry = session.outcomes[i] || { outcome: 'open', hints: 0, answer: null };
+    const entry = session.outcomes[i];
     const moment = session.moments[i];
+    if (!entry) { askMoment(i); return; }
     mode = 'look';
     const verdict = entry.answer === null ? 'missed' : entry.answer === moment.record.best ? 'best' : 'equal';
     openReview({ moment, entry, r: { verdict }, back: true });
@@ -1325,16 +1358,11 @@ $('#engine-note').textContent = useEngine
 
 // A link names a position: ``ply`` directly, or ``moment`` as the n-th flagged moment. Open that position.
 // If it is one that is not asked, show it and say why; never ask about a different position instead.
-const linkedPly = !choice.jump ? null : choice.ply !== null ? choice.ply : flagged[Math.min(choice.start, flagged.length - 1)]?.ply ?? null;
-const linked = linkedPly === null ? null : flagged[nearestMoment(flagged, linkedPly)];
 const askedAt = linked ? session.moments.findIndex((m) => m.ply === linked.ply) : -1;
 await handoffReady;
 showPly(0, false);
 if (askedAt >= 0) {
-  session.jump(askedAt);
-  showPly(stop(), false);
-  enterAsk();
-  syncTransport();
+  askMoment(askedAt);
 } else if (linked) {
   enterQuiet(linked);
 } else {

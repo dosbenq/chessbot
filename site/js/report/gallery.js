@@ -1,10 +1,12 @@
 // The positions behind one gap (#201 stage 1, story CB-9).
 //
 // Each position is a small board from site/js/board/ showing the position
-// before the player's move, with the move played as a red arrow and the
-// engine's better move as a green one (site/js/board/arrows.js, colours from
-// the --mark-* tokens). Under it: the two moves in notation and the
-// classifier's checked reason, word for word.
+// before the player's move, with the move played as a red arrow
+// (site/js/board/arrows.js, colours from the --mark-* tokens). Under it: that
+// move and the way to find the better one. The better move is the answer to
+// that exercise, so nothing gives it away unasked: it stays behind "Show the
+// answer", which draws it as a green arrow and gives the classifier's checked
+// reason, word for word.
 //
 // The boards are illustrations: nothing can be moved or drawn on them, they
 // are out of the tab order, and a screen reader gets one sentence per board
@@ -105,8 +107,7 @@ function positionItem(p, index, total, hrefFor) {
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label',
     `Position ${index + 1} of ${total}: ${record.color === 'white' ? 'White' : 'Black'} to move, before ${played}. `
-    + `Red arrow: ${record.san}, the move you played.`
-    + (bestSan ? ` Green arrow: ${bestSan}, the better move.` : ''));
+    + `Red arrow: ${record.san}, the move you played.`);
   const boardEl = el('div');
   frame.appendChild(boardEl);
   li.appendChild(frame);
@@ -127,9 +128,18 @@ function positionItem(p, index, total, hrefFor) {
     return r;
   };
   moves.appendChild(row('red', 'You played', played));
-  if (better) moves.appendChild(row('green', 'Better was', better));
   cap.appendChild(moves);
 
+  // The answer: closed until it is asked for, so the exercise is still one.
+  const answer = el('div', 'pos-answer');
+  answer.hidden = true;
+  answer.tabIndex = -1;
+  if (better) {
+    const list = el('ul', 'pos-moves');
+    list.setAttribute('role', 'list');
+    list.appendChild(row('green', 'Better was', better));
+    answer.appendChild(list);
+  }
   const why = el('p', 'pos-why');
   why.appendChild(el('span', 't-overline', 'Checked on the board'));
   why.appendChild(reasonNodes(gap.reason));
@@ -138,17 +148,30 @@ function positionItem(p, index, total, hrefFor) {
     why.append(' ');
     why.appendChild(reasonNodes(because));
   }
-  cap.appendChild(why);
+  answer.appendChild(why);
+  const actions = el('div', 'pos-actions');
   if (hrefFor) {
     const find = el('a', 'btn pos-find');
     find.href = hrefFor(p);
     find.append('Find the move', ARROW());
     find.setAttribute('aria-label', `Find the move: ${record.color === 'white' ? 'White' : 'Black'} to move, ${played}`);
-    cap.appendChild(find);
+    actions.appendChild(find);
   }
+  const show = el('button', 'btn btn--ghost pos-show', 'Show the answer');
+  show.type = 'button';
+  actions.appendChild(show);
+  cap.append(actions, answer);
   li.appendChild(cap);
 
-  return { li, boardEl, p, bestSan };
+  /** ``draw`` puts the better move on the board, once. */
+  const onShow = (draw) => show.addEventListener('click', () => {
+    show.hidden = true;
+    answer.hidden = false;
+    if (bestSan) frame.setAttribute('aria-label', `${frame.getAttribute('aria-label')} Green arrow: ${bestSan}, the better move.`);
+    draw();
+    answer.focus({ preventScroll: true });
+  });
+  return { li, boardEl, p, bestSan, onShow };
 }
 
 /**
@@ -162,7 +185,7 @@ export function buildGallery(listEl, positions, hrefFor, { first = 0, total = fi
   const items = positions.map((p, i) => positionItem(p, first + i, total, hrefFor));
   for (const it of items) listEl.appendChild(it.li);
   const boards = [];
-  for (const { boardEl, p, bestSan } of items) {
+  for (const { boardEl, p, bestSan, onShow } of items) {
     const { record } = p;
     const board = new Board(boardEl, {
       fen: record.fen,
@@ -176,9 +199,8 @@ export function buildGallery(listEl, positions, hrefFor, { first = 0, total = fi
     boardEl.inert = true;
     boardEl.removeAttribute('aria-describedby');
     const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
-    const list = [{ from: record.move.slice(0, 2), to: record.move.slice(2, 4), color: 'red' }];
-    if (bestSan) list.push({ from: record.best.slice(0, 2), to: record.best.slice(2, 4), color: 'green' });
-    marks.set(list);
+    marks.set([{ from: record.move.slice(0, 2), to: record.move.slice(2, 4), color: 'red' }]);
+    onShow(() => { if (bestSan) marks.add({ from: record.best.slice(0, 2), to: record.best.slice(2, 4), color: 'green' }); });
     boards.push({ board, marks });
   }
   // On a phone the list scrolls sideways and nothing inside it can take focus

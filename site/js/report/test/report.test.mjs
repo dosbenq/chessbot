@@ -109,13 +109,13 @@ test('the first gap measured on fewer than 30 games is marked as an early signal
   await ctx.close();
 });
 
-test('each position: board, both arrows, the move played, the better move, the reason', { skip }, async () => {
+test('each position shows the move played; the better move, its arrow and the reason wait for "Show the answer"', { skip }, async () => {
   const { ctx, page } = await open('?open=all');
   await page.waitForSelector('.pos .cb-board');
   const items = await page.$$eval('.pos', (els) => els.map((e) => ({
     red: e.querySelectorAll('.cb-marks-layer .cb-mark--red').length,
     green: e.querySelectorAll('.cb-marks-layer .cb-mark--green').length,
-    moves: e.querySelectorAll('.pos-move').length,
+    open: !e.querySelector('.pos-answer').hidden,
     why: e.querySelector('.pos-why').textContent.length,
     inert: e.querySelector('.cb-board').inert,
     label: e.querySelector('.pos-board').getAttribute('aria-label'),
@@ -123,12 +123,19 @@ test('each position: board, both arrows, the move played, the better move, the r
   assert.ok(items.length >= 8);
   for (const it of items) {
     assert.equal(it.red, 1);
-    assert.equal(it.green, 1);
-    assert.equal(it.moves, 2);
+    assert.equal(it.green, 0, 'the answer is not given away beside "Find the move"');
+    assert.equal(it.open, false);
     assert.ok(it.why > 40);
     assert.equal(it.inert, true);
-    assert.match(it.label, /Red arrow: .* Green arrow: /);
+    assert.match(it.label, /Red arrow: /);
+    assert.doesNotMatch(it.label, /better/);
   }
+  const first = page.locator('.pos').first();
+  await first.locator('.pos-show').click();
+  assert.equal(await first.locator('.cb-marks-layer .cb-mark--green').count(), 1);
+  assert.match(await first.locator('.pos-answer').innerText(), /Better was/);
+  assert.match(await first.locator('.pos-board').getAttribute('aria-label'), /Red arrow: .* Green arrow: /);
+  assert.equal(await first.locator('.pos-show').isVisible(), false);
   await ctx.close();
 });
 

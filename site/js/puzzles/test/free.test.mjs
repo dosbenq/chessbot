@@ -77,3 +77,21 @@ test('items number the moves from the side to move', () => {
   white.push(mv('g1f3', 'Nf3'));
   assert.deepEqual(white.items().map((i) => i.n), ['1.', null, '2.']);
 });
+
+test('the puzzle\'s own moves are the start of the line: back to the question, a branch there, and the solution again', () => {
+  const l = new FreeLine({ fen: START, lastMove: ['g1', 'f3'], moves: [mv('g8f6', 'Nf6'), mv('f3e5', 'Nxe5'), mv('c6e5', 'Nxe5', 'end')] });
+  assert.equal(l.fen, 'end');
+  assert.equal(l.atPuzzle, true);
+  l.push(mv('d2d4', 'd4'));
+  assert.equal(l.atPuzzle, false);
+  l.goTo(0);
+  assert.equal(l.atStart, true);
+  assert.equal(l.atPuzzle, false);
+  assert.deepEqual(l.lastMove, ['g1', 'f3']);
+  l.push(mv('d7d5', 'd5'));
+  assert.deepEqual(l.items().map((x) => x.san), ['d5'], 'the branch replaces the solution');
+  l.toPuzzle();
+  assert.equal(l.fen, 'end');
+  assert.equal(l.atPuzzle, true);
+  assert.deepEqual(l.items().map((x) => x.san), ['Nf6', 'Nxe5', 'Nxe5']);
+});

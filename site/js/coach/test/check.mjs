@@ -121,7 +121,7 @@ for (const theme of ['light', 'dark']) {
 
     // ---------------------------------------------------------------- puzzles
     await check(`puzzles ${theme} ${device}`, async () => {
-      const page = await open('puzzles.html?source=lichess', device, theme);
+      const page = await open('puzzles.html?gap=hung_piece&source=lichess&band=800&data=sample', device, theme);
       await page.waitForSelector('#stage:not([hidden])', LONG);
       await page.waitForFunction(() => !document.querySelector('#btn-hint').disabled, null, LONG);
       await page.waitForTimeout(800);
@@ -166,6 +166,7 @@ for (const theme of ['light', 'dark']) {
     await check(`replay ${theme} ${device}`, async () => {
       const page = await open('replay.html?game=sample-1&moment=2', device, theme);
       await page.waitForSelector('[data-act=giveup]', LONG);
+      await page.waitForSelector('.gc-ask:not([disabled])', LONG); // the deep search of the question comes first (#385)
       await page.waitForTimeout(300);
       assert.ok(await guideInView(page), 'Guide me is on the first screen');
       await guideTo(page, 2, { key: device !== 'phone' });

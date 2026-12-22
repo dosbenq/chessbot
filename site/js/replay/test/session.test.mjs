@@ -187,3 +187,34 @@ test('?type= keeps only the moments the classifier gives that type (#325)', () =
   assert.equal(boom.type, null);
   assert.ok(boom.typeNote);
 });
+
+test('after a jump back only what is still open is asked, and a jump asks its moment anew', async () => {
+  const game = SAMPLE_GAMES.find((g) => listMoments(g).length >= 2);
+  const s = createSession({ game });
+  const n = s.moments.length;
+  s.jump(n - 1);
+  s.giveUp();
+  assert.equal(s.last, true);
+  assert.equal(s.next(), 'done');
+  assert.equal(s.summary().items[0].outcome, 'open');
+  s.jump(0);
+  for (let i = 0; i < n - 1; i += 1) {
+    assert.equal(s.index, i);
+    s.giveUp();
+    assert.equal(s.last, i === n - 2);
+    s.next();
+  }
+  assert.equal(s.phase, 'done', 'the last moment was answered before: it is not asked again');
+  s.jump(n - 1);
+  assert.equal(s.summary().items[n - 1].outcome, 'open');
+});
+
+test('with no game named, the first game that has something new is chosen', () => {
+  const first = chooseFromQuery(SAMPLE_GAMES, '').game;
+  const fens = new Set(listMoments(first).map((m) => m.record.fen));
+  const isDone = (r) => fens.has(r.fen);
+  const next = chooseFromQuery(SAMPLE_GAMES, '', { isDone }).game;
+  assert.notEqual(next.id, first.id);
+  assert.equal(chooseFromQuery(SAMPLE_GAMES, `?game=${first.id}`, { isDone }).game.id, first.id, 'a game that is named is opened');
+  assert.equal(chooseFromQuery(SAMPLE_GAMES, '', { isDone: () => true }).game.id, first.id);
+});

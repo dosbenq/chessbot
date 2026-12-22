@@ -68,7 +68,7 @@ export class LiveEval {
         const until = (v) => { if (v.depth >= LIVE_FROM) tell(v.lines[0], v.depth, false); return false; }; // only watching
         if (run !== this.run) return;
         try {
-          const r = await engine.analyse({ fen, nodes: this.nodes, until, signal: ctrl.signal });
+          const r = await engine.analyse({ fen, nodes: this.nodes, until, priority: 'first', signal: ctrl.signal });
           tell(r, r.depth, true);
         } catch (error) {
           if (error?.name !== 'AbortError' && run === this.run) this.onUnavailable?.(error);

@@ -356,8 +356,12 @@ export function createCoach(root, opts) {
     marks([]);
   }
 
+  /** The position of a guidance being worked out: its searches go on whatever the comment does. */
+  const guiding = () => (state.busy && state.fen ? [state.fen] : []);
+
   function clearComment() {
     state.cseq += 1;
+    o.engine()?.keepTo?.(guiding());
     cmt.hidden = true;
     cmt.replaceChildren();
   }
@@ -416,6 +420,7 @@ export function createCoach(root, opts) {
     cmt.dataset.grade = 'wait';
     cmt.replaceChildren(el('div', 'gc-cmt-row', el('span', 'gc-grade gc-grade--wait', '…'), el('p', 'gc-cmt-text', say(`Looking at ${san}.`))));
     cmt.hidden = false;
+    ce.keepTo?.([fen, after, ...guiding()]);
     let c = null;
     try {
       // the grade is the shared rule's (../engine/grade.js): the move against the best one inside one search

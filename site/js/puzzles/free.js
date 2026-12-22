@@ -1,11 +1,11 @@
 // The moves a player makes after a puzzle is over, with no page in it (#318).
 //
-// When a puzzle is solved or shown, both sides can be moved freely. This keeps those moves as a
-// line that can be stepped through, and remembers the puzzle's final position so the player can
-// always go back to it.
+// When a puzzle is solved or shown, both sides can be moved freely. The puzzle's own moves and the ones
+// made after them are one line that can be stepped through, from the question on, and the end of the
+// puzzle can always be gone back to.
 //
-//   const line = new FreeLine({ fen, lastMove: ['e2', 'e4'] });  // the puzzle's final position
-//   line.push({ uci: 'g8f6', san: 'Nf6', fen: '...' });          // a move on the board
+//   const line = new FreeLine({ fen, lastMove: ['e2', 'e4'], moves });  // the question, and the puzzle's own moves
+//   line.push({ uci: 'g8f6', san: 'Nf6', fen: '...' });                 // a move on the board
 //   line.back();  line.forward();  line.toPuzzle();  line.goTo(2);
 //   line.fen, line.lastMove, line.index, line.atPuzzle, line.canBack, line.canForward
 //
@@ -13,14 +13,17 @@
 // analysis board). Making the move that is already next just steps onto it.
 
 export class FreeLine {
-  constructor({ fen, lastMove = null }) {
+  constructor({ fen, lastMove = null, moves = [] }) {
     this.base = { fen, lastMove };
-    this.moves = []; // { uci, san, fen }
-    this.index = 0; // 0 is the puzzle's position, k is after the k-th move
+    this.puzzle = moves; // { uci, san, fen } of the puzzle's own moves
+    this.moves = [...moves]; // the line: those, then the player's, until the player branches off earlier
+    this.index = moves.length; // 0 is the question, k is after the k-th move
   }
 
   get length() { return this.moves.length; }
-  get atPuzzle() { return this.index === 0; }
+  get atStart() { return this.index === 0; }
+  /** Is this the position the puzzle ended in, reached by the puzzle's own moves? */
+  get atPuzzle() { return this.index === this.puzzle.length && this.puzzle.every((m, i) => m.uci === this.moves[i]?.uci); }
   get canBack() { return this.index > 0; }
   get canForward() { return this.index < this.moves.length; }
   get fen() { return this.index === 0 ? this.base.fen : this.moves[this.index - 1].fen; }
@@ -43,7 +46,11 @@ export class FreeLine {
   goTo(i) { this.index = Math.max(0, Math.min(this.moves.length, i)); return this.index; }
   back() { return this.goTo(this.index - 1); }
   forward() { return this.goTo(this.index + 1); }
-  toPuzzle() { return this.goTo(0); }
+  /** To the end of the puzzle; its own moves come back if the player had branched off before it. */
+  toPuzzle() {
+    if (this.puzzle.some((m, i) => m.uci !== this.moves[i]?.uci)) this.moves = [...this.puzzle];
+    return this.goTo(this.puzzle.length);
+  }
 
   /**
    * The line as numbered moves for display: [{ n: '14.' | '14...' | null, san, i }] where ``i`` is the
