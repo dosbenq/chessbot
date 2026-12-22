@@ -13,6 +13,7 @@
 
 import { openSettings, applySavedSettings } from '../settings/settings.js';
 import { svgElement } from './icons.js';
+import { startMeasuring } from '../app/measure.js';
 
 export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
@@ -146,6 +147,7 @@ export function removeStaleKeys(storage = null) {
 export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
   applySavedSettings();
   removeStaleKeys();
+  startMeasuring();
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
   const ownTheme = host.querySelector('#theme-toggle');
   host.classList.add('top');
