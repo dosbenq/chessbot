@@ -196,3 +196,144 @@ test('reports how many analysed games were skipped when the view jumps ahead', (
   clk.advance(60000);
   assert.deepEqual(starts.map((s) => s.skipped), [0, 2]);
 });
+
+// ---- marks that arrive after a game was pushed (#356). The view keeps cards the way js/live/live.js does:
+// one per marked move, when it is moved or when refresh() finds the mark.
+function openSetup() {
+  const clk = clock();
+  const view = fakeView(clk);
+  let fed = [];
+  let ended = null;
+  const card = (r) => { if (r.severity && !view.cards.includes(r.i)) view.cards.push(r.i); };
+  view.cards = [];
+  view.startGame = (m) => { fed = []; ended = null; view.cards = []; view.log.push({ t: clk.now, e: 'start', id: m.id }); };
+  view.move = (r) => { fed.push(r); card(r); view.log.push({ t: clk.now, e: 'move', i: r.i }); };
+  view.refresh = () => { fed.forEach(card); view.log.push({ t: clk.now, e: 'refresh' }); };
+  view.finishGame = (s) => { ended = s; view.log.push({ t: clk.now, e: 'finish', flagged: s.flagged, cards: view.cards.length }); };
+  return { clk, view, feeder: new LiveFeeder(view, { timers: clk }), get ended() { return ended; } };
+}
+const mkOpen = (index, n = 30) => ({ ...mkGame(index, n), flagged: null, confirmed: false });
+/** What the adapter does when the second look is done: same records, same object. */
+const confirm = (game, flags) => {
+  for (const i of flags) game.records[i].severity = 'blunder';
+  Object.assign(game, { flagged: flags.length, confirmed: true });
+  game.onConfirmed();
+};
+const inOrder = (view, n) => assert.deepEqual(moves(view).map((m) => m.i), Array.from({ length: n }, (_, i) => i), 'each move once, never back');
+
+test('marks at any moment: every mistake has one card and the game ends with that count', () => {
+  for (const at of [0, 1, 500, 1000, 2000, 5000, 7600, 9000, 20000, 60000]) {
+    for (const flags of [[], [3], [5, 14, 27], [13, 29], [0, 1, 2], [28]]) {
+      const s = openSetup();
+      const game = mkOpen(0);
+      s.feeder.push(game);
+      s.clk.advance(at);
+      assert.equal(s.ended, null, 'the game does not end before its marks are in');
+      const before = moves(s.view).length;
+      confirm(game, flags);
+      assert.equal(moves(s.view).length, before, 'the marks themselves move nothing');
+      s.clk.advance(120000);
+      assert.deepEqual(s.view.cards, flags, `marks ${flags} at ${at} ms`);
+      const ends = s.view.log.filter((x) => x.e === 'finish');
+      assert.deepEqual(ends.map((x) => [x.flagged, x.cards]), [[flags.length, flags.length]]);
+      inOrder(s.view, moves(s.view).length);
+      assert.equal(s.clk.pending, 0);
+    }
+  }
+});
+
+test('marks before playback: played exactly like a game pushed with them', () => {
+  const late = openSetup();
+  const game = mkOpen(0);
+  late.feeder.push(game);
+  confirm(game, [5, 14, 27]); // pushed, the first timer has not run
+  const early = openSetup();
+  early.feeder.push(mkGame(0, 30, [5, 14, 27]));
+  late.clk.advance(60000);
+  early.clk.advance(60000);
+  assert.deepEqual(late.view.log, early.view.log);
+});
+
+test('marks during playback: the card for a played move comes at that moment, the ones ahead when they are played', () => {
+  const s = openSetup();
+  const game = mkOpen(0);
+  s.feeder.push(game);
+  s.clk.advance(1200); // moves 0 to 13 are on the board
+  assert.deepEqual([moves(s.view).at(-1).i, s.view.cards], [13, []]);
+  confirm(game, [5, 27]);
+  assert.deepEqual(s.view.cards, [5]);
+  s.clk.advance(60000);
+  assert.deepEqual(s.view.cards, [5, 27]);
+  const t = (i) => moves(s.view).find((m) => m.i === i).t;
+  assert.equal(t(28) - t(27), HOLD_MS);
+});
+
+test('a mark for the move on the board gives it the time of a mistake from then on', () => {
+  const s = openSetup();
+  const game = mkOpen(0);
+  s.feeder.push(game);
+  s.clk.advance(1200);
+  confirm(game, [13]);
+  s.clk.advance(HOLD_MS - 1);
+  assert.equal(moves(s.view).at(-1).i, 13);
+  s.clk.advance(1);
+  assert.equal(moves(s.view).at(-1).i, 14);
+});
+
+test('without marks the board goes on a move a second to the last move, then waits without a timer', () => {
+  const s = openSetup();
+  const game = mkOpen(0);
+  s.feeder.push(game);
+  s.clk.advance(60000);
+  inOrder(s.view, 30);
+  assert.deepEqual([s.ended, s.clk.pending], [null, 0]);
+  s.feeder.push(mkGame(1));
+  s.clk.advance(60000);
+  assert.equal(s.view.log.filter((x) => x.e === 'start').length, 1, 'the next game waits too');
+  confirm(game, [5]);
+  s.clk.advance(0);
+  assert.equal(s.ended.flagged, 1);
+  s.clk.advance(END_MS);
+  assert.equal(s.view.log.at(-1).e, 'move');
+  assert.equal(s.view.log.filter((x) => x.e === 'start').length, 2);
+});
+
+test('a game whose marks never come (left out after all) ends without a count', () => {
+  const s = openSetup();
+  const game = mkOpen(0);
+  s.feeder.push(game);
+  s.clk.advance(60000);
+  game.onConfirmed();
+  s.clk.advance(0);
+  assert.deepEqual([s.ended.flagged, s.view.cards], [null, []]);
+});
+
+test('marks after the game was left change nothing: skipped, stopped or flushed', () => {
+  const skip = openSetup();
+  const [a, b, c] = [mkOpen(0), mkOpen(1), mkOpen(2)];
+  skip.feeder.push(a);
+  skip.clk.advance(0);
+  skip.feeder.push(b); // never shown: c is newer
+  skip.feeder.push(c);
+  confirm(a, [4]);
+  skip.clk.advance(30000);
+  confirm(b, [2, 3]);
+  assert.deepEqual(skip.view.cards, []);
+  confirm(c, [6]);
+  skip.clk.advance(30000);
+  assert.deepEqual(skip.view.cards, [6]);
+  assert.deepEqual(skip.view.log.filter((x) => x.e === 'finish').map((x) => [x.flagged, x.cards]), [[1, 1], [1, 1]]);
+
+  for (const leave of ['stop', 'flush']) {
+    const s = openSetup();
+    const game = mkOpen(0);
+    s.feeder.push(game);
+    s.clk.advance(3000);
+    s.feeder[leave]();
+    const n = s.view.log.length;
+    confirm(game, [5, 27]);
+    s.clk.advance(60000);
+    assert.equal(s.view.log.length, n, leave);
+    assert.equal(s.clk.pending, 0);
+  }
+});
