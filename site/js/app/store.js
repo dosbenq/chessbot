@@ -296,14 +296,15 @@ export function createStore({
   return {
     // ------------------------------------------------ as localStorage has it
     getItem(key) {
-      if (off || !isMoved(key)) return small()?.getItem(key) ?? null;
+      if (!isMoved(key)) return small()?.getItem(key) ?? null;
+      if (off) return small()?.getItem(key) ?? view.get(key) ?? null; // view: read before the database went away
       return view.has(key) ? view.get(key) : known.has(key) ? null : inLocal(key);
     },
     setItem(key, value) {
       if (off || !isMoved(key)) small().setItem(key, value); else change(key, String(value));
     },
     removeItem(key) {
-      if (!off && isMoved(key)) change(key, null);
+      if (off) view.delete(key); else if (isMoved(key)) change(key, null);
       small()?.removeItem(key);
     },
     get length() { return this.names().length; },

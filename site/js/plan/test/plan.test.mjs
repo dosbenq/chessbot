@@ -217,7 +217,7 @@ test('newer results re-plan with a note, and finished exercises stay finished', 
   await stubs(ctx, { openings: 2 });
   // The plan was last built on 2 games saved earlier; the stored results now hold 4.
   const seen = JSON.stringify({ v: 2, pace: { perWeek: 5, minutes: 25 }, done: ['gaps:hung_piece-1', 'openings:s1'], snapshot: { savedAt: '2026-12-10T00:00:00Z', games: 2 }, note: null });
-  await ctx.addInitScript(([a, b, k, v]) => { if (!localStorage.getItem(a)) { localStorage.setItem(a, b); localStorage.setItem(k, v); } }, [RESULTS_KEY, lost([]), 'gf-path-chesscom-hana_chess', seen]);
+  await ctx.addInitScript(([a, b, k, v]) => { if (!localStorage.getItem(k)) { localStorage.setItem(a, b); localStorage.setItem(k, v); } }, [RESULTS_KEY, lost([]), 'gf-path-chesscom-hana_chess', seen]);
   const page = await ctx.newPage();
   const errors = [];
   withNoise(page, errors);

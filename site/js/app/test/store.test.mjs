@@ -195,6 +195,21 @@ test('a page reads again only what another page changed, and a closed connection
   assert.equal(loadResults(b).games.length, 3);
 });
 
+test('a database that goes away while the page is open: the page keeps what it read, and saves beside it', async () => {
+  const disk = fakeDisk();
+  const local = fakeLocal();
+  await saveResultsSoon(results(3), await loaded(disk, local));
+  const s = await loaded(disk, local);
+  for (const db of disk.opened) db.closed = true;
+  disk.hang = 'open';
+  await s.load(RESULTS_KEY);
+  assert.equal(loadResults(s).games.length, 3);
+  assert.equal((await saveResultsSoon(results(4, day(2)), s)).ok, true);
+  assert.equal(loadResults(s).games.length, 4);
+  disk.hang = null;
+  assert.equal(loadResults(await loaded(disk, local)).games.length, 4);
+});
+
 // ------------------------------------------------------------------ two tabs
 
 const greedy = { // takes what it can and likes the side to move, so moves are flagged
