@@ -870,4 +870,13 @@ body[data-live="on"] .lv-mistakes { grid-column: 1 / -1; }
   body[data-live="on"] .lv-side { grid-area: auto; width: 100%; }
 }
 
+/* On a phone the titles of a run take one line each, and the download step has room for its second line from the start. */
+@media (max-width: 480px) {
+  #progress-title { font-size: min(var(--text-4xl), 7.4vw); white-space: nowrap; }
+  .step[data-step="fetch"] { min-height: calc(var(--space-12) + var(--space-2)); align-content: center; row-gap: 0; }
+  .step[data-step="fetch"] .step-mark { grid-row: 1 / span 2; }
+  .step[data-step="fetch"] .step-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step[data-step="fetch"] .step-value { grid-area: 2 / 2; white-space: nowrap; }
+}
+
 .actions a.btn { text-decoration: none; }

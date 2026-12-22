@@ -54,7 +54,8 @@ for (const theme of ['light', 'dark']) {
       await page.goto(`${server.url}review.html?theme=${theme}`);
       await page.waitForSelector('.rv-game');
       assert.equal(await page.locator('.rv-game').count(), 12, 'a page of cards');
-      for (let k = 0; k < 4; k += 1) await page.click('.glist-more');
+      // pressed without scrolling to it, so only the rows near the top come near the screen
+      await page.evaluate(() => { for (let k = 0; k < 4; k += 1) document.querySelector('.glist-more').click(); });
       assert.equal(await page.locator('.rv-game').count(), 60);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(500);
@@ -76,6 +77,7 @@ for (const theme of ['light', 'dark']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: theme });
       await ctx.addInitScript(([key, s]) => { try { if (!localStorage.getItem(key)) localStorage.setItem(key, s); } catch {} }, [KEY, stored(4, { full: true })]);
       const page = await ctx.newPage();
+      page.setDefaultTimeout(240000); // looking for brilliant moves is no full review: each game opened below is reviewed then
       const problems = [];
       page.on('pageerror', (e) => problems.push(e.message));
       await page.goto(`${server.url}review.html?theme=${theme}`);
@@ -112,7 +114,7 @@ for (const theme of ['light', 'dark']) {
 
       // move between reviews
       await page.locator('.rv-game').nth(1).click();
-      await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 60000 });
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       assert.match(await page.locator('.rv-gn-pos').getAttribute('aria-label'), /Game 2 of 4/);
       await page.screenshot({ path: join(OUT, `review-nav-${theme}-${device}.png`) });
       await page.click('.rv-gn[rel=next]');

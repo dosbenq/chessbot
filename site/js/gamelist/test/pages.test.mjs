@@ -14,20 +14,22 @@ let browser;
 before(async () => { server = await serve(); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); server?.close(); });
 
-for (const [name, width, height] of [['laptop', 1440, 900], ['narrow window', 1000, 760], ['phone', 390, 844]]) {
+for (const [name, width, height] of [['laptop', 1440, 900], ['narrow window', 1000, 760], ['phone', 390, 844], ['small phone', 320, 640]]) {
   test(`${name}: the board keeps its place and size from the first download to the last game`, { skip: SKIP, timeout: 120000 }, async () => {
     const ctx = await browser.newContext({ viewport: { width, height } });
-    await stubNetwork(ctx, { games: FIXTURE_GAMES.slice(0, 3) });
+    await stubNetwork(ctx, { games: FIXTURE_GAMES.slice(0, 3), delayMs: 400 }); // slow enough to see the download too
     const page = await ctx.newPage();
     await page.goto(server.url);
     // Every place the board is seen at while the progress view is up, looked at on every frame.
     await page.evaluate(() => {
       window.seen = new Set();
       window.live = 0;
+      window.states = new Set();
       const look = () => {
         const view = document.querySelector('#view-progress');
         if (!view.hidden && ['importing', 'analysing'].includes(document.body.dataset.state) && document.querySelector('#view-home').hidden) {
           const r = [...document.querySelectorAll('.cb-board')].map((b) => b.getBoundingClientRect()).find((b) => b.width);
+          window.states.add(document.body.dataset.state);
           if (r) window.seen.add([r.left, r.top + scrollY, r.width].map(Math.round).join());
           if (document.body.dataset.live) window.live += 1;
         }
@@ -38,7 +40,8 @@ for (const [name, width, height] of [['laptop', 1440, 900], ['narrow window', 10
     await page.fill('#username', FIXTURE_USER);
     await page.click('#go');
     await page.waitForFunction(() => document.body.dataset.state === 'done', null, { timeout: 100000 });
-    const { seen, live } = await page.evaluate(() => ({ seen: [...window.seen], live: window.live }));
+    const { seen, live, states } = await page.evaluate(() => ({ seen: [...window.seen], live: window.live, states: [...window.states] }));
+    assert.deepEqual(states, ['importing', 'analysing'], 'both parts of the run were seen');
     assert.ok(live > 5, 'the live view was up');
     assert.equal(seen.length, 1, `the board was at ${seen.join(' and ')}`);
     await ctx.close();

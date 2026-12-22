@@ -51,12 +51,19 @@ export async function findStars({ moves, side, engines, namer = defaultNamer, on
   /** Run `job(engine, item)` over the items, each engine taking the next one. */
   const share = async (items, job) => {
     const queue = [...items];
-    await Promise.all(list.map(async (e) => {
-      while (queue.length) {
-        if (signal?.aborted) throw aborted();
-        await job(e, queue.shift());
+    const ends = await Promise.allSettled(list.map(async (e) => {
+      try {
+        while (queue.length) {
+          if (signal?.aborted) throw aborted();
+          await job(e, queue.shift());
+        }
+      } catch (error) {
+        queue.length = 0; // one failed: the others stop after the search they are in
+        throw error;
       }
     }));
+    const failed = ends.find((x) => x.status === 'rejected');
+    if (failed) throw failed.reason;
   };
 
   // ---- the quick look at the player's own positions
@@ -93,16 +100,18 @@ export async function findStars({ moves, side, engines, namer = defaultNamer, on
   };
   done = 0;
   const marked = new Set();
+  const guessed = new Set(); // moves whose next position was read from the search before them
   await share(maybe.sort((a, b) => a.k - b.k), async (e, { k, gives }) => {
     const before = await deep(e, k);
     if (grades[k]?.class === 'best') {
       marked.add(k);
       positions[k] = before;
       if (!where[k + 1].terminal) {
-        // The position after the move is searched only when something in it decides the mark: the reply to a
-        // sacrifice, or whether the mover stands well enough.
+        // The position after the move is searched here when something in it clearly decides the mark: the reply to
+        // a sacrifice, or whether the mover stands well enough. For the others it waits until there is a mark.
         const near = Math.abs(expectedPoints(before.lines[0]) - GREAT_KEEPS) < 0.12;
-        positions[k + 1] = gives || near ? await deep(e, k + 1) : mirrored(before);
+        if (gives || near) positions[k + 1] = await deep(e, k + 1);
+        else { positions[k + 1] = mirrored(before); guessed.add(k); }
       }
       // Taking what the last move left hanging is no great move: that needs the grade of the last move.
       const move = moveFromUci(moves[k]);
@@ -111,9 +120,12 @@ export async function findStars({ moves, side, engines, namer = defaultNamer, on
     done += 1;
     onProgress(0.4 + (done / maybe.length) * 0.6);
   });
+  const starred = () => classifyGame({ moves, positions, grades, namer }).moves
+    .filter((m) => marked.has(m.index) && (m.class === 'brilliant' || m.class === 'great'));
+  // No mark rests on a guess: the position after each marked move gets its own search, as in a full review.
+  await share(starred().filter((m) => guessed.has(m.index)), async (e, m) => { positions[m.index + 1] = await deep(e, m.index + 1); });
   onProgress(1);
-  const all = classifyGame({ moves, positions, grades, namer });
-  return { moves: all.moves.filter((m) => marked.has(m.index) && (m.class === 'brilliant' || m.class === 'great')) };
+  return { moves: starred() };
 }
 
 // ------------------------------------------------------------------ what is kept
@@ -122,11 +134,11 @@ export const STARS_KEY = 'gapfinder.stars.v1';
 /** What the marks rest on: another engine or depth makes the kept ones void. */
 const RULE = `${ENGINE_ID}.q${QUICK_DEPTH}.d${GRADE_DEPTH}-${MAX_DEPTH}`;
 
-/** A short print of a game's moves, so a kept answer is never shown for another game with the same number. */
-export function printOf(moves) {
+/** A short print of a game's moves and the player's side, so a kept answer is never shown for another game with the same number. */
+export function printOf({ moves, player }) {
   let h = 5381;
   for (const ch of moves.join(' ')) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
-  return `${moves.length}.${h.toString(36)}`;
+  return `${player === 'black' ? 'b' : 'w'}${moves.length}.${h.toString(36)}`;
 }
 
 function readAll(storage) {
@@ -140,7 +152,7 @@ function readAll(storage) {
 /** The kept answer for a game as {moves} (as findStars gives it, with what a card needs), or null when it was not looked through. */
 export function readStars(game, storage = globalThis.localStorage) {
   const kept = readAll(storage).games[game.id];
-  if (!kept || kept.print !== printOf(game.moves) || !Array.isArray(kept.found)) return null;
+  if (!kept || kept.print !== printOf(game) || !Array.isArray(kept.found)) return null;
   if (!kept.found.length) return { moves: [] };
   const where = walk(game.moves);
   return {
@@ -153,6 +165,6 @@ export function readStars(game, storage = globalThis.localStorage) {
 /** Keep the answer for a game. False when the browser has no room. */
 export function writeStars(game, { moves }, storage = globalThis.localStorage) {
   const data = readAll(storage);
-  data.games[game.id] = { print: printOf(game.moves), found: moves.map((m) => ({ ply: m.ply, class: m.class })) };
+  data.games[game.id] = { print: printOf(game), found: moves.map((m) => ({ ply: m.ply, class: m.class })) };
   try { storage.setItem(STARS_KEY, JSON.stringify(data)); return true; } catch { return false; }
 }
