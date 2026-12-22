@@ -11,6 +11,9 @@
 
 #if defined(__ARM_NEON) && !defined(CORE_KB2_NO_SIMD)
 #include <arm_neon.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 #define CORE_KB2_NEON 1
 #elif (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(CORE_KB2_NO_SIMD)
 #include <immintrin.h>
@@ -80,16 +83,93 @@ std::int64_t dot_scalar(const std::int16_t* a, const std::int16_t* w, int n) {
 bool vector_available() { return true; }
 const char* vector_name() { return "neon"; }
 
+namespace {
+
+// One ply with the number of rows known at compile time: 64 lanes (8 vectors) per step, no inner branches.
+template <int ADDS, int SUBS>
+inline void apply(int16x8_t (&r)[8], const std::int16_t* const* add, const std::int16_t* const* sub, int j) {
+    for (int a = 0; a < ADDS; ++a)
+        for (int t = 0; t < 8; ++t) r[t] = vaddq_s16(r[t], vld1q_s16(add[a] + j + 8 * t));
+    for (int s = 0; s < SUBS; ++s)
+        for (int t = 0; t < 8; ++t) r[t] = vsubq_s16(r[t], vld1q_s16(sub[s] + j + 8 * t));
+}
+
+inline void load(int16x8_t (&r)[8], const std::int16_t* p) {
+    for (int t = 0; t < 8; ++t) r[t] = vld1q_s16(p + 8 * t);
+}
+
+inline void store(std::int16_t* p, const int16x8_t (&r)[8]) {
+    for (int t = 0; t < 8; ++t) vst1q_s16(p + 8 * t, r[t]);
+}
+
+template <int ADDS, int SUBS>
+void update_fixed(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add,
+                  const std::int16_t* const* sub, int n) {
+    const std::int16_t* plus[2] = {add[0], ADDS > 1 ? add[1] : nullptr};
+    const std::int16_t* minus[2] = {sub[0], SUBS > 1 ? sub[1] : nullptr};
+    for (int j = 0; j < n; j += 64) {
+        int16x8_t r[8];
+        load(r, in + j);
+        apply<ADDS, SUBS>(r, plus, minus, j);
+        store(out + j, r);
+    }
+}
+
+template <int ADDS1, int SUBS1, int ADDS2, int SUBS2>
+void two_fixed(std::int16_t* mid, std::int16_t* out, const std::int16_t* in, const Rows& first, const Rows& second, int n) {
+    const std::int16_t* plus1[2] = {first.add[0], ADDS1 > 1 ? first.add[1] : nullptr};
+    const std::int16_t* minus1[2] = {first.sub[0], SUBS1 > 1 ? first.sub[1] : nullptr};
+    const std::int16_t* plus2[2] = {second.add[0], ADDS2 > 1 ? second.add[1] : nullptr};
+    const std::int16_t* minus2[2] = {second.sub[0], SUBS2 > 1 ? second.sub[1] : nullptr};
+    for (int j = 0; j < n; j += 64) {
+        int16x8_t r[8];
+        load(r, in + j);
+        apply<ADDS1, SUBS1>(r, plus1, minus1, j);
+        store(mid + j, r);
+        apply<ADDS2, SUBS2>(r, plus2, minus2, j);
+        store(out + j, r);
+    }
+}
+
+} // namespace
+
 void update_vector(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
                    const std::int16_t* const* sub, int subs, int n) {
-    for (int j = 0; j < n; j += 64) { // 8 vectors of 8 lanes
+    // A quiet move or promotion, a capture, castling: nearly every update of a search.
+    if (adds == 1 && subs == 1) return update_fixed<1, 1>(out, in, add, sub, n);
+    if (adds == 1 && subs == 2) return update_fixed<1, 2>(out, in, add, sub, n);
+    if (adds == 2 && subs == 2) return update_fixed<2, 2>(out, in, add, sub, n);
+    for (int j = 0; j < n; j += 64) {
         int16x8_t r[8];
-        for (int t = 0; t < 8; ++t) r[t] = vld1q_s16(in + j + 8 * t);
-        for (int a = 0; a < adds; ++a)
-            for (int t = 0; t < 8; ++t) r[t] = vaddq_s16(r[t], vld1q_s16(add[a] + j + 8 * t));
-        for (int s = 0; s < subs; ++s)
-            for (int t = 0; t < 8; ++t) r[t] = vsubq_s16(r[t], vld1q_s16(sub[s] + j + 8 * t));
-        for (int t = 0; t < 8; ++t) vst1q_s16(out + j + 8 * t, r[t]);
+        load(r, in + j);
+        for (int a = 0; a < adds; ++a) apply<1, 0>(r, add + a, sub, j);
+        for (int s = 0; s < subs; ++s) apply<0, 1>(r, add, sub + s, j);
+        store(out + j, r);
+    }
+}
+
+void update_two(std::int16_t* mid, std::int16_t* out, const std::int16_t* in, const Rows& first, const Rows& second, int n) {
+    // Two quiet moves, or a quiet move and a capture in either order, or two captures.
+    if (first.adds == 1 && second.adds == 1 && first.subs >= 1 && first.subs <= 2 && second.subs >= 1 && second.subs <= 2) {
+        if (first.subs == 1) {
+            if (second.subs == 1) return two_fixed<1, 1, 1, 1>(mid, out, in, first, second, n);
+            return two_fixed<1, 1, 1, 2>(mid, out, in, first, second, n);
+        }
+        if (second.subs == 1) return two_fixed<1, 2, 1, 1>(mid, out, in, first, second, n);
+        return two_fixed<1, 2, 1, 2>(mid, out, in, first, second, n);
+    }
+    update_vector(mid, in, first.add, first.adds, first.sub, first.subs, n);
+    update_vector(out, mid, second.add, second.adds, second.sub, second.subs, n);
+}
+
+void update_copy(std::int16_t* acc, std::int16_t* out, const Rows& change, int n) {
+    for (int j = 0; j < n; j += 64) {
+        int16x8_t r[8];
+        load(r, acc + j);
+        for (int a = 0; a < change.adds; ++a) apply<1, 0>(r, change.add + a, change.sub, j);
+        for (int s = 0; s < change.subs; ++s) apply<0, 1>(r, change.add, change.sub + s, j);
+        store(acc + j, r);
+        store(out + j, r);
     }
 }
 
@@ -122,6 +202,52 @@ std::int64_t dot_vector(const std::int16_t* a, const std::int16_t* w, int n) {
     }
     return sum;
 }
+
+#if defined(__APPLE__) || defined(__ARM_FEATURE_MATMUL_INT8)
+#define CORE_KB2_BYTE_DOT 1
+
+bool byte_dot_available() {
+#if defined(__ARM_FEATURE_MATMUL_INT8)
+    return true;
+#else
+    static const bool ok = [] {
+        int value = 0;
+        std::size_t size = sizeof value;
+        return sysctlbyname("hw.optional.arm.FEAT_I8MM", &value, &size, nullptr, 0) == 0 && value != 0;
+    }();
+    return ok;
+#endif
+}
+
+#if !defined(__ARM_FEATURE_MATMUL_INT8)
+__attribute__((target("i8mm")))
+#endif
+std::int64_t dot_bytes(const std::int16_t* a, const std::int8_t* w, int n) {
+    // The saturating narrowing to unsigned bytes is the clamp to [0, 255]. c * c (at most 65,025) is split into
+    // its low and high byte, and each is multiplied with the weight bytes four to a 32-bit lane. A lane gains at
+    // most 4 * 255 * 127 = 129,540 per 64 inputs, so it holds more than 16,000 steps (n up to a million).
+    static_assert(QA == 255, "the narrowing is the clamp only for QA = 255");
+    int32x4_t low[4] = {vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0)};
+    int32x4_t high[4] = {vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0)};
+    for (int j = 0; j < n; j += 64) {
+        for (int k = 0; k < 4; ++k) {
+            const int i = j + 16 * k;
+            const uint8x16_t c = vqmovun_high_s16(vqmovun_s16(vld1q_s16(a + i)), vld1q_s16(a + i + 8));
+            const uint8x16_t s0 = vreinterpretq_u8_u16(vmull_u8(vget_low_u8(c), vget_low_u8(c)));
+            const uint8x16_t s1 = vreinterpretq_u8_u16(vmull_high_u8(c, c));
+            const int8x16_t weights = vld1q_s8(w + i);
+            low[k] = vusdotq_s32(low[k], vuzp1q_u8(s0, s1), weights);
+            high[k] = vusdotq_s32(high[k], vuzp2q_u8(s0, s1), weights);
+        }
+    }
+    std::int64_t sum_low = 0, sum_high = 0;
+    for (int k = 0; k < 4; ++k) {
+        sum_low += vaddlvq_s32(low[k]);
+        sum_high += vaddlvq_s32(high[k]);
+    }
+    return sum_low + 256 * sum_high;
+}
+#endif
 
 #elif defined(CORE_KB2_AVX2)
 
@@ -179,6 +305,22 @@ void update_vector(std::int16_t* out, const std::int16_t* in, const std::int16_t
 }
 std::int64_t dot_vector(const std::int16_t* a, const std::int16_t* w, int n) { return dot_scalar(a, w, n); }
 
+#endif
+
+#if !defined(CORE_KB2_NEON)
+void update_two(std::int16_t* mid, std::int16_t* out, const std::int16_t* in, const Rows& first, const Rows& second, int n) {
+    update(mid, in, first.add, first.adds, first.sub, first.subs, n);
+    update(out, mid, second.add, second.adds, second.sub, second.subs, n);
+}
+void update_copy(std::int16_t* acc, std::int16_t* out, const Rows& change, int n) {
+    update(acc, acc, change.add, change.adds, change.sub, change.subs, n);
+    std::memcpy(out, acc, sizeof(std::int16_t) * std::size_t(n));
+}
+#endif
+
+#if !defined(CORE_KB2_BYTE_DOT)
+bool byte_dot_available() { return false; }
+std::int64_t dot_bytes(const std::int16_t*, const std::int8_t*, int) { return 0; }
 #endif
 
 void update(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
@@ -251,6 +393,7 @@ Network Network::parse(const unsigned char* data, std::size_t size) {
     p += 2 * W1_COUNT;
     read_i16(p, net.ow_.get(), std::size_t(HEADS) * 2 * HIDDEN, WEIGHT_BOUND_OUT, "output weight");
     p += 2 * std::size_t(HEADS) * 2 * HIDDEN;
+    net.ow8_.assign(net.ow_.get(), net.ow_.get() + std::size_t(HEADS) * 2 * HIDDEN); // checked above: within +-127
     for (int k = 0; k < HEADS; ++k) net.ob_[k] = std::int32_t(le32(p + 4 * k));
     return net;
 }
@@ -285,6 +428,10 @@ void Network::refresh_view(const Board& board, bool view, std::int16_t* out) con
 std::int64_t Network::output_sum(const std::int16_t* us, const std::int16_t* them, int head, bool portable) const {
     const std::int16_t* w = out_weight(head);
     if (portable) return kernel::dot_scalar(us, w, HIDDEN) + kernel::dot_scalar(them, w + HIDDEN, HIDDEN);
+    if (kernel::byte_dot_available()) {
+        const std::int8_t* w8 = ow8_.data() + std::size_t(head) * 2 * HIDDEN;
+        return kernel::dot_bytes(us, w8, HIDDEN) + kernel::dot_bytes(them, w8 + HIDDEN, HIDDEN);
+    }
     return kernel::dot(us, w, HIDDEN) + kernel::dot(them, w + HIDDEN, HIDDEN);
 }
 
@@ -303,8 +450,10 @@ State::State(const Network& network, const Board& root) : network_(network) {
     }
     Entry& e = stack_[0];
     e.acc.turn = root.turn;
-    for (const bool view : {WHITE, BLACK}) refresh_cached(root, view, e.acc.view[view]);
-    e.computed = true;
+    for (const bool view : {WHITE, BLACK}) {
+        refresh_cached(root, view, e.acc.view[view]);
+        e.computed[view] = true;
+    }
 }
 
 // Brings the cache entry of the view's (bucket, mirror) to `board` by the difference of piece sets, and
@@ -329,15 +478,15 @@ void State::refresh_cached(const Board& board, bool view, std::int16_t* out) con
             ce.pieces[colour][piece] = now;
         }
     }
-    if (adds || subs) kernel::update(ce.acc, ce.acc, add, adds, sub, subs, HIDDEN);
-    std::memcpy(out, ce.acc, sizeof ce.acc);
+    if (adds || subs) kernel::update_copy(ce.acc, out, {add, adds, sub, subs}, HIDDEN);
+    else std::memcpy(out, ce.acc, sizeof ce.acc);
 }
 
 void State::push(const Board& after, const PieceChanges& changes) {
     if (std::size_t(depth_) + 2 > stack_.size()) stack_.resize(stack_.size() * 2);
     Entry& e = stack_[depth_ + 1];
     e.acc.turn = after.turn;
-    e.computed = false;
+    e.computed[WHITE] = e.computed[BLACK] = false;
     bool any_refresh = false;
     for (const bool view : {WHITE, BLACK}) {
         ViewDelta& d = e.delta[view];
@@ -373,55 +522,76 @@ void State::pop() {
     --depth_;
 }
 
-void State::compute(const Entry& e, const Accumulator& before, Accumulator& out) const {
-    out.turn = e.acc.turn;
-    for (const bool view : {WHITE, BLACK}) {
-        const ViewDelta& d = e.delta[view];
-        if (d.refresh) refresh_cached(e.board, view, out.view[view]);
-        else kernel::update(out.view[view], before.view[view], d.add, d.adds, d.sub, d.subs, HIDDEN);
-    }
-}
-
-void State::materialise() {
+// Brings one view up to date at the current depth: from the nearest ply where it is computed, or from the
+// nearest one where it is refreshed (the plies before a refresh are left pending until something needs them).
+void State::materialise(bool view) {
     int k = depth_;
-    while (!stack_[k].computed) --k;
-    for (int i = k + 1; i <= depth_; ++i) {
-        Entry& e = stack_[i];
-        compute(e, stack_[i - 1].acc, e.acc);
-        e.computed = true;
+    while (!stack_[k].computed[view] && !stack_[k].delta[view].refresh) --k;
+    if (!stack_[k].computed[view]) {
+        Entry& e = stack_[k];
+        refresh_cached(e.board, view, e.acc.view[view]);
+        e.at[view] = k;
+        e.computed[view] = true;
+    }
+    while (k < depth_) {
+        const std::int16_t* before = stack_[stack_[k].at[view]].acc.view[view];
+        Entry& e = stack_[++k];
+        const ViewDelta& d = e.delta[view];
+        e.computed[view] = true;
+        if (!d.adds && !d.subs) { // a null move changes no piece
+            e.at[view] = stack_[k - 1].at[view];
+            continue;
+        }
+        e.at[view] = k;
+        if (k < depth_ && stack_[k + 1].delta[view].adds) { // two moves in one pass
+            Entry& next = stack_[++k];
+            const ViewDelta& d2 = next.delta[view];
+            kernel::update_two(e.acc.view[view], next.acc.view[view], before, {d.add, d.adds, d.sub, d.subs},
+                               {d2.add, d2.adds, d2.sub, d2.subs}, HIDDEN);
+            next.at[view] = k;
+            next.computed[view] = true;
+        } else {
+            kernel::update(e.acc.view[view], before, d.add, d.adds, d.sub, d.subs, HIDDEN);
+        }
     }
 }
 
 const Accumulator& State::accumulator() {
-    materialise();
-    return stack_[depth_].acc;
+    Entry& e = stack_[depth_];
+    for (const bool view : {WHITE, BLACK}) {
+        materialise(view);
+        if (e.at[view] != depth_) { // the caller gets this ply's own copy
+            std::memcpy(e.acc.view[view], view_accumulator(view), sizeof e.acc.view[view]);
+            e.at[view] = depth_;
+        }
+    }
+    return e.acc;
 }
 
 int State::evaluate(const Board& board) {
-    materialise();
-    const Accumulator& acc = stack_[depth_].acc;
+    materialise(WHITE);
+    materialise(BLACK);
     const int head = head_for(__builtin_popcountll(board.all()));
-    const bool us = acc.turn;
-    const std::int64_t s = network_.output_sum(acc.view[us], acc.view[!us], head);
+    const bool us = stack_[depth_].acc.turn;
+    const std::int64_t s = network_.output_sum(view_accumulator(us), view_accumulator(!us), head);
     return clamp_static(centipawns(s, network_.out_bias(head)));
 }
 
 bool State::consistent(const Board& board) const {
     // Non-mutating on the stack: pending plies are applied to copies.
-    int k = depth_;
-    while (!stack_[k].computed) --k;
-    Accumulator a = stack_[k].acc, b;
-    Accumulator* cur = &a;
-    Accumulator* nxt = &b;
-    for (int i = k + 1; i <= depth_; ++i) {
-        compute(stack_[i], *cur, *nxt);
-        std::swap(cur, nxt);
-    }
-    if (cur->turn != board.turn) return false;
-    alignas(64) std::int16_t fresh[HIDDEN];
+    if (stack_[depth_].acc.turn != board.turn) return false;
+    alignas(64) std::int16_t fresh[HIDDEN], value[HIDDEN];
     for (const bool view : {WHITE, BLACK}) {
+        int k = depth_;
+        while (!stack_[k].computed[view] && !stack_[k].delta[view].refresh) --k;
+        if (stack_[k].computed[view]) std::memcpy(value, stack_[stack_[k].at[view]].acc.view[view], sizeof value);
+        else refresh_cached(stack_[k].board, view, value);
+        for (int i = k + 1; i <= depth_; ++i) {
+            const ViewDelta& d = stack_[i].delta[view];
+            if (d.adds || d.subs) kernel::update(value, value, d.add, d.adds, d.sub, d.subs, HIDDEN);
+        }
         network_.refresh_view(board, view, fresh);
-        if (std::memcmp(fresh, cur->view[view], sizeof fresh) != 0) return false;
+        if (std::memcmp(fresh, value, sizeof fresh) != 0) return false;
     }
     return true;
 }

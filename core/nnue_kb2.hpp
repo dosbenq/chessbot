@@ -11,7 +11,9 @@
 //
 // Incremental evaluation (State):
 //  * one int16 accumulator per colour per ply; push records the row changes of the move (and prefetches
-//    the rows), the first evaluation at a depth applies the pending plies from the nearest computed one;
+//    the rows), the first evaluation at a depth applies the pending plies from the nearest computed one, or
+//    from the nearest refresh, for each view on its own; a ply that changes no piece (a null move) uses the
+//    accumulator of the ply before it;
 //  * the mover's view is refreshed when its own king changes bucket or mirror side. A refresh does not
 //    start from the bias: an "accumulator cache" (the "Finny table") keeps, for each (view colour, bucket,
 //    mirror side), the accumulator and the piece bitboards it was last built from, and a refresh applies
@@ -68,6 +70,19 @@ std::int64_t dot_vector(const std::int16_t* a, const std::int16_t* w, int n);
 void update(std::int16_t* out, const std::int16_t* in, const std::int16_t* const* add, int adds,
             const std::int16_t* const* sub, int subs, int n);
 std::int64_t dot(const std::int16_t* a, const std::int16_t* w, int n);
+// Two plies in one pass: mid = in + first change, out = mid + second change.
+struct Rows {
+    const std::int16_t* const* add;
+    int adds;
+    const std::int16_t* const* sub;
+    int subs;
+};
+void update_two(std::int16_t* mid, std::int16_t* out, const std::int16_t* in, const Rows& first, const Rows& second, int n);
+// acc += change, and a copy of the result in `out`, in one pass.
+void update_copy(std::int16_t* acc, std::int16_t* out, const Rows& change, int n);
+// dot() with the weights as bytes (n a multiple of 64). Callable only when byte_dot_available(): Arm with FEAT_I8MM.
+bool byte_dot_available();
+std::int64_t dot_bytes(const std::int16_t* a, const std::int8_t* w, int n);
 } // namespace kernel
 
 struct FreeDeleter {
@@ -95,6 +110,7 @@ public:
 private:
     Network() = default;
     Int16Array w1_, b1_, ow_;
+    std::vector<std::int8_t> ow8_; // the output weights as bytes (they fit: |w| <= 127), for dot_bytes
     std::int32_t ob_[HEADS] = {};
 };
 
@@ -127,15 +143,16 @@ private:
         Accumulator acc;
         ViewDelta delta[2];
         Board board; // kept only when a view of this ply is refreshed
-        bool computed = false;
+        bool computed[2] = {false, false};
+        int at[2] = {0, 0}; // once computed: the stack index that holds the view's accumulator
     };
     struct CacheEntry {
         alignas(64) std::int16_t acc[HIDDEN];
         Bits pieces[2][7];
     };
     void refresh_cached(const Board& board, bool view, std::int16_t* out) const;
-    void compute(const Entry& entry, const Accumulator& before, Accumulator& out) const;
-    void materialise();
+    void materialise(bool view);
+    const std::int16_t* view_accumulator(bool view) const { return stack_[stack_[depth_].at[view]].acc.view[view]; }
 
     const Network& network_;
     std::vector<Entry> stack_;
