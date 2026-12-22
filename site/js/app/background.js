@@ -20,7 +20,7 @@
 import { AdapterError } from './adapter.js';
 import { importChessCom, importLichess, sleep as realSleep } from './importers.js';
 import { loadResults, saveResultsSoon, mergeResults, RESULTS_KEY } from './results.js';
-import { browser, CAUSES_KEY } from './store.js';
+import { browser, CAUSES_KEY, SHUT } from './store.js';
 import { PRESETS, NODES_PER_POSITION } from './depth.js';
 import { analyseGames, parsePgn } from '../gaps/index.js';
 import { resultOfPgn, outcomeFor } from '../gamelist/result.js';
@@ -123,14 +123,14 @@ async function defaultEngine() {
 
 /**
  * Keep the merged results without losing a game that was stored. Resolves to 'saved', to 'changed' when another tab
- * saved since they were read, or to 'space'. The database takes all of it or leaves the old results; localStorage may have to
+ * saved since they were read, to 'shut' when the stored results cannot be got at, or to 'space'. The database takes all of it or leaves the old results; localStorage may have to
  * drop games to fit (or store nothing), and then what it held before is put back.
  */
 async function persist(merged, storage) {
   const slim = storage.save ? storage.fallback : storage; // where games may be dropped
   const prev = slim?.getItem(RESULTS_KEY) ?? null;
   const saved = await saveResultsSoon(merged, storage, { ifSame: true });
-  if (saved.why === 'changed') return 'changed';
+  if (saved.why === 'changed' || saved.why === 'shut') return saved.why;
   if (saved.ok && saved.games === merged.games.length) return 'saved';
   try {
     if (prev !== null) slim.setItem(RESULTS_KEY, prev); // it fitted before
@@ -139,6 +139,9 @@ async function persist(merged, storage) {
   await storage.load?.(RESULTS_KEY, CAUSES_KEY);
   return 'space';
 }
+
+/** Without the stored results the added game would replace them by an older copy, so it is not added. */
+const shut = () => new AdapterError('shut', `${SHUT} Reload the page and try again.`);
 
 /** How often to start again when other tabs keep saving in between. */
 const TRIES = 5;
@@ -167,13 +170,14 @@ export function createAnalyser({
      * Analyse ``pgn`` (one of the listed games) and add it to the stored results. Resolves with
      * {index, games, flagged}: the game's index in the stored results, how many are stored now and
      * how many moments were flagged. Rejects with code 'busy' while another game runs, 'no-results',
-     * 'unreadable' (the PGN has no moves of the player's), 'space' (the browser keeps no more) or the engine's error.
+     * 'shut' (they cannot be got at just now), 'unreadable' (the PGN has no moves of the player's), 'space' (the browser keeps no more) or the engine's error.
      */
     async analyse(pgn, { signal } = {}) {
       if (busy) throw new AdapterError('busy', 'Another game is being analysed.');
       busy = true;
       try {
         await storage?.load?.(RESULTS_KEY, CAUSES_KEY);
+        if (storage?.shut) throw shut();
         const results = storage ? loadResults(storage) : null;
         if (!results) throw new AdapterError('no-results', 'There are no stored results to add this game to.');
         const { username } = results.report.player;
@@ -203,6 +207,7 @@ export function createAnalyser({
           merged = mergeResults(fresh, { pgns: [pgn], analysis, savedAt });
           kept = await persist(merged, storage);
         }
+        if (kept === 'shut') throw shut();
         if (kept !== 'saved') throw new AdapterError('space', 'The browser has no room left to keep another game.');
         set({ phase: 'done', done: total });
         return { index: merged.games[merged.games.length - 1].index, games: merged.games.length, flagged: analysis.positions.length };

@@ -9,7 +9,8 @@
 //   real     valid results: {state, results}
 //   missing  nothing stored (or storage is blocked): the page uses its sample
 //   corrupt  something is stored but cannot be used or got at: the page uses its sample
-//            and says that the saved results could not be read
+//            and says that the saved results could not be read; with why 'shut' they are there, in a
+//            database that does not open just now
 //
 // The causes of the flagged moves and the counts are worked out on reading, by withCauses
 // (../report/causes.js), as for the report page: every page here gets the same ones.
@@ -20,7 +21,7 @@
 // No DOM, so Node can test it.
 
 import { SITES } from '../app/config.js';
-import { browser, CAUSES_KEY } from '../app/store.js';
+import { browser, CAUSES_KEY, SHUT } from '../app/store.js';
 import { prepareCauses, storedCauses } from '../report/causes.js';
 import { currentQuery } from '../report/oldlinks.js';
 
@@ -106,7 +107,7 @@ function updateAddress(results) {
 function checkIn(storage) {
   let text = null;
   try { text = (storage === undefined ? browser : storage)?.getItem(RESULTS_KEY) ?? null; } catch { /* blocked: as with nothing stored */ }
-  if (text === null && storage === undefined && browser.unread) return { state: 'corrupt', why: 'the database did not answer' };
+  if (text === null && storage === undefined && browser.unread) return { state: 'corrupt', why: 'shut' };
   return check(text);
 }
 
@@ -140,6 +141,7 @@ export function sourceNote(read, { sampleNote, what = 'these' } = {}) {
     const { player, games } = read.results.report;
     return `From your games, ${player.username}: ${what} come from the ${games.analysed} ${games.analysed === 1 ? 'game' : 'games'} analysed on ${siteLabel(player.site)}. Kept in this browser only.`;
   }
+  if (read.why === 'shut') return `${SHUT} Until it opens, this shows sample data. ${sampleNote || ''}`.trim();
   if (read.state === 'corrupt') {
     return `Your saved results could not be read, so this shows sample data. Analyse your games again on the start page to use your own. ${sampleNote || ''}`.trim();
   }

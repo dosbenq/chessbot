@@ -136,4 +136,106 @@ for (const name of engines) {
     assert.equal(await there.page.evaluate(() => localStorage.getItem('gf-puzzle-best')), '7');
     await there.ctx.close();
   });
+
+  // Data that has moved, in a database that does not open: never the page of somebody without data.
+  const LOST = 'Your saved analysis could not be opened just now.';
+  const KEPT = /It has not been deleted\./;
+  const refuseIf = (body) => `if (localStorage.getItem('test-shut')) { ${body} }`; // on until the test takes the key away
+  for (const [what, script, before] of [
+    ['refuses', refuseIf("const o = IDBFactory.prototype.open; IDBFactory.prototype.open = function (n, v) { if (n !== 'gapfinder.data') return o.call(this, n, v); throw new DOMException('no', 'UnknownError'); };")],
+    ['is of a higher version', '', async (page) => page.evaluate(() => new Promise((ok, no) => {
+      const r = indexedDB.open('gapfinder.data', 2);
+      r.onsuccess = () => { r.result.close(); ok(); };
+      r.onerror = () => no(r.error);
+    }))],
+    ['never answers', refuseIf("const o = IDBFactory.prototype.open; IDBFactory.prototype.open = function (n, v) { return n === 'gapfinder.data' ? {} : o.call(this, n, v); };")],
+  ]) {
+    test(`${name}: moved data, a database that ${what}: every page says so, backup and restore refuse, and it comes back`, async () => {
+      const { ctx, page } = await visitor(name, { [KEY]: text, 'gf-theme': 'light' }, script);
+      await page.goto(`${server.url}report.html`);
+      await real(page);
+      await kept(page);
+      await page.goto(`${server.url}css/tokens.css`); // nothing holds the database open
+      await page.evaluate(() => localStorage.setItem('test-shut', '1'));
+      await before?.(page);
+      const local = await page.evaluate(() => JSON.stringify(localStorage));
+      const box = page.locator('.nav-shut');
+      for (const url of ['report.html', 'plan.html', 'index.html']) {
+        await page.goto(server.url + url);
+        await box.getByText(LOST).waitFor();
+        assert.match(await box.textContent(), KEPT);
+        assert.ok(await box.getByRole('button', { name: 'Try again' }).isVisible());
+        assert.equal(await page.locator('#main').isVisible(), false, `${url} hides what is not the player's`);
+      }
+      for (const url of ['replay.html', 'review.html', 'openings.html', 'endgames.html', 'middlegame.html', 'puzzles.html', 'play.html', 'privacy.html']) {
+        await page.goto(server.url + url);
+        await box.getByText(LOST).waitFor();
+        assert.match(await box.textContent(), KEPT);
+      }
+      await page.goto(`${server.url}report.html`);
+      await box.getByText(LOST).waitFor();
+      await page.click('.nav-settings');
+      let downloads = 0;
+      page.on('download', () => { downloads += 1; });
+      await page.getByRole('button', { name: 'Download my data' }).click();
+      await page.getByText(/could not be opened just now\. It has not been deleted\. No file was made/).waitFor();
+      await page.setInputFiles('.st-data input[type=file]', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'gapfinder', kind: 'backup', version: 1, savedAt: '2026-11-01T10:00:00.000Z', keys: { [KEY]: text, 'gf-theme': 'dark' } })) });
+      await page.getByText(/could not be opened just now\. It has not been deleted\. The backup was not put back, and nothing was changed/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Replace my data' }).count(), 0);
+      assert.equal(downloads, 0);
+      const now = JSON.parse(await page.evaluate(() => JSON.stringify(localStorage)));
+      for (const [k, v] of Object.entries(JSON.parse(local))) if (k !== 'gf-plan-route') assert.equal(now[k], v, k);
+      assert.equal(now[KEY], undefined);
+      if (!before) { // it opens again
+        await page.evaluate(() => localStorage.removeItem('test-shut'));
+        await page.keyboard.press('Escape');
+        await box.getByRole('button', { name: 'Try again' }).click();
+        await real(page);
+        assert.equal(await box.count(), 0);
+        assert.equal((await kept(page)).all[KEY], text.length);
+      }
+      assert.deepEqual(page.problems, []);
+      await ctx.close();
+    });
+  }
+
+  test(`${name}: the player can go on without a database that does not open, and gets the old report back when it does`, async () => {
+    const { ctx, page } = await visitor(name, { [KEY]: text }, refuseIf("Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('no', 'SecurityError'); } });"));
+    await page.goto(`${server.url}report.html`);
+    await real(page);
+    await kept(page);
+    await page.evaluate(() => localStorage.setItem('test-shut', '1'));
+    await page.goto(`${server.url}index.html`);
+    const without = page.getByRole('button', { name: 'Go on without it' });
+    await without.click();
+    await page.getByText('Go on without your saved analysis?').waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByText(LOST).waitFor();
+    await without.click();
+    await page.getByText('Go on without your saved analysis?').waitFor();
+    await Promise.all([page.waitForEvent('load'), without.click()]);
+    await page.locator('#username').waitFor();
+    assert.equal(await page.locator('.nav-shut').count(), 0);
+    await page.evaluate(() => localStorage.removeItem('test-shut'));
+    await page.goto(`${server.url}report.html`);
+    await real(page);
+    await ctx.close();
+  });
+
+  test(`${name}: the database was deleted, only the note is left: the ordinary first visit, and it can be used again`, async () => {
+    const { ctx, page } = await visitor(name, { [KEY]: text });
+    await page.goto(`${server.url}report.html`);
+    await real(page);
+    await kept(page);
+    await page.goto(`${server.url}css/tokens.css`);
+    await page.evaluate(() => new Promise((ok, no) => { const r = indexedDB.deleteDatabase('gapfinder.data'); r.onsuccess = ok; r.onerror = no; }));
+    assert.equal(await page.evaluate(() => localStorage.getItem('gapfinder-moved')), 'yes');
+    await page.goto(`${server.url}report.html`);
+    await page.waitForSelector('.gap');
+    assert.equal(await page.locator('.nav-shut').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('gapfinder-moved')), null);
+    await page.goto(`${server.url}index.html`);
+    assert.ok(await page.locator('#username').isVisible());
+    await ctx.close();
+  });
 }

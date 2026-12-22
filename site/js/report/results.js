@@ -8,7 +8,8 @@
 // The causes and the counts are worked out here, on reading, by withCauses (causes.js): what an older
 // version stored under ``gaps`` and ``gap`` is only checked for its shape.
 // Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so
-// every failure falls back to the sample report and says why in ``reason``.
+// every failure falls back to the sample report and says why in ``reason``. With 'shut' (a saved analysis that does not
+// open just now) the header hides the page and says so instead (../nav/nav.js).
 
 import { browser, CAUSES_KEY } from '../app/store.js';
 import { prepareCauses, storedCauses, withCauses } from './causes.js';
@@ -86,21 +87,21 @@ export const sample = () => withCauses({ report: SAMPLE, games: [] }).report;
  * @returns {{real: boolean, report: object, games: object[], savedAt: string|null, reason: string|null}}
  */
 export function loadResults(storage) {
-  const { text, blocked } = textIn(storage);
-  return toShow(blocked ? { error: 'blocked' } : parseResults(text, storage));
+  const { text, blocked, shut } = textIn(storage);
+  return toShow(blocked || shut ? { error: shut ? 'shut' : 'blocked' } : parseResults(text, storage));
 }
 
 /** loadResults() without holding the page up (parseResultsSoon). */
 export async function loadResultsSoon(storage) {
   if (storage === undefined) await browser.load(RESULTS_KEY, CAUSES_KEY);
-  const { text, blocked } = textIn(storage);
-  return toShow(blocked ? { error: 'blocked' } : await parseResultsSoon(text, storage));
+  const { text, blocked, shut } = textIn(storage);
+  return toShow(blocked || shut ? { error: shut ? 'shut' : 'blocked' } : await parseResultsSoon(text, storage));
 }
 
 function textIn(storage) {
   try {
     const text = (storage === undefined ? browser : storage)?.getItem(RESULTS_KEY) ?? null;
-    return { text, blocked: text === null && storage === undefined && browser.unread };
+    return { text, shut: text === null && storage === undefined && browser.unread };
   } catch {
     return { blocked: true };
   }

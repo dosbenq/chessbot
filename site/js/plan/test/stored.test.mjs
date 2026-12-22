@@ -54,6 +54,7 @@ test('each state says whose games these are', () => {
   assert.match(sourceNote(readResults(memory(storedText())), { sampleNote }), /^From your games, hana_chess:/);
   assert.match(sourceNote({ state: 'missing' }, { sampleNote }), /^Sample thing\./);
   assert.match(sourceNote({ state: 'corrupt' }, { sampleNote }), /could not be read/);
+  assert.match(sourceNote({ state: 'corrupt', why: 'shut' }, { sampleNote }), /^Your saved analysis could not be opened just now\. It has not been deleted\. Until it opens, this shows sample data\./);
 });
 
 test('the plan is built from the stored report, linking to stored game indexes', () => {

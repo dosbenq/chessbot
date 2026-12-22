@@ -202,6 +202,7 @@ function saveWith(history, results, storage) {
  * writes them, slimmed if need be. Resolves to what saveResults() returns. A database that did not take them still has the old report.
  *   ifSame   only when the stored results are still those this page loaded; {ok: false, why: 'changed'} when another tab saved
  *   signal   stops a save that is not complete yet: {ok: false, why: 'aborted'}
+ * {ok: false, why: 'shut'} when an earlier analysis is in a database that does not open: nothing is written then.
  * A ``storage`` without save() (tests) is written with saveResults().
  */
 export async function saveResultsSoon(results, storage = browser, { ifSame = false, signal } = {}) {
@@ -213,6 +214,7 @@ export async function saveResultsSoon(results, storage = browser, { ifSame = fal
     keepCauses(results, storage);
     return { ok: true, level: 0, games: results.games.length };
   }
+  // 'shut' (store.js): there is an analysis in the database that this page never got to see. Nothing is kept beside it.
   if (state !== 'failed' || !storage.fallback) return { ok: false, level: -1, why: state };
   const saved = saveWith(history, results, storage.fallback);
   await storage.load(RESULTS_KEY, CAUSES_KEY); // so that this page reads what was kept

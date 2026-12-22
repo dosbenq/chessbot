@@ -4,14 +4,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, better, isMoved, RESULTS_KEY, CAUSES_KEY } from '../store.js';
+import { createStore, better, isMoved, RESULTS_KEY, CAUSES_KEY, NOTE_KEY, SHUT } from '../store.js';
 import { CAUSES_KEY as CAUSES } from '../../report/causes.js';
 import { RESULTS_KEY as STORED } from '../../plan/stored.js';
 import { RESULTS_KEY as REPORT } from '../../report/results.js';
 import { HISTORY_KEY } from '../history.js';
 import { buildResults, loadResults, mergeResults, prepareSave, saveResultsSoon } from '../results.js';
 import { createAnalyser } from '../background.js';
-import { makeBackup, parseBackup, readEverything, restoreEverything } from '../backup.js';
+import { RealAdapter } from '../real-adapter.js';
+import { isOwned, makeBackup, parseBackup, readEverything, restoreEverything } from '../backup.js';
 import { CACHE_PREFIX, cacheKey, readCache, writeCache, dropOld } from '../../review/analyse.js';
 import { Position, moveUci } from '../../gaps/board.js';
 import { fakeDisk, fakeLocal } from './fake-idb.mjs';
@@ -41,7 +42,7 @@ test('what localStorage held is read at once, moved, and read again from the dat
   const first = await loaded(disk, local);
   assert.equal(first.getItem(RESULTS_KEY), mine[RESULTS_KEY], 'the page does not wait for the move');
   await first.moved();
-  assert.deepEqual([...local.m.keys()].sort(), ['gapfinder.review.lines.v1.0', 'gf-theme']);
+  assert.deepEqual([...local.m.keys()].sort(), [NOTE_KEY, 'gapfinder.review.lines.v1.0', 'gf-theme']);
   const next = await loaded(disk, local);
   for (const [k, v] of Object.entries(mine)) assert.equal(next.getItem(k), v, k);
   assert.deepEqual(Object.fromEntries(await next.all()), mine);
@@ -62,7 +63,7 @@ test('a page closed at any point of the move leaves a whole copy of everything, 
     const next = await loaded(disk, local);
     for (const [k, v] of Object.entries(mine)) assert.equal(next.getItem(k), v, `${k} after ${at}`);
     await next.moved();
-    assert.equal(local.m.size, 0, `finished after ${at}`);
+    assert.deepEqual([...local.m.keys()], [NOTE_KEY], `finished after ${at}`);
     for (const [k, v] of Object.entries(mine)) assert.equal(disk.text(k), v, k);
   }
 });
@@ -77,7 +78,7 @@ test('a database that does not take the old data leaves it in localStorage, and 
   assert.ok(local.getItem(RESULTS_KEY) && local.getItem(REVIEW));
   disk.full = Infinity;
   await (await loaded(disk, local)).moved();
-  assert.equal(local.m.size, 0, 'the next page tries again');
+  assert.deepEqual([...local.m.keys()], [NOTE_KEY], 'the next page tries again');
 });
 
 test('of two copies the newer analysis and the fuller review are kept', async () => {
@@ -97,7 +98,7 @@ test('of two copies the newer analysis and the fuller review are kept', async ()
     const s = await loaded(disk, local);
     assert.equal(loadResults(s).games.length, 5);
     await s.moved();
-    assert.equal(local.m.size, 0);
+    assert.deepEqual([...local.m.keys()], [NOTE_KEY]);
     assert.equal(JSON.parse(disk.text(RESULTS_KEY)).games.length, 5);
   }
 });
@@ -170,7 +171,8 @@ for (const [name, idb] of [
     assert.equal((await saveResultsSoon(results(16, day(3), 5000), s)).level, 2);
     s.removeItem(REVIEW);
     assert.equal(local.getItem(REVIEW), null);
-    assert.equal(s.unread, name.includes('never'), 'a report that cannot be got at is not the same as none');
+    assert.equal(s.unread, false, 'nothing was ever moved here');
+    assert.equal(local.getItem(NOTE_KEY), null);
   });
 }
 
@@ -317,7 +319,7 @@ test('a backup holds both places in the shape it always had, and goes back into 
   t.setItem(REVIEW, 'late'); // a page that is still open writes nothing over it
   await t.settled();
   assert.deepEqual(await readBack(...there), { ...BACKUP, other: 'x' }, 'also when what was there is newer');
-  assert.deepEqual(Object.keys(Object.fromEntries(there[1].m)).sort(), ['gf-puzzle-best', 'gf-theme', 'other']);
+  assert.deepEqual(Object.keys(Object.fromEntries(there[1].m)).sort(), [NOTE_KEY, 'gf-puzzle-best', 'gf-theme', 'other']);
 });
 
 test('a restore that fails on either side changes nothing', async () => {
@@ -369,4 +371,185 @@ test('games added to a report from before the move are merged into it', async ()
   await s.moved();
   assert.equal(local.getItem(RESULTS_KEY), null);
   assert.equal(JSON.parse(disk.text(RESULTS_KEY)).savedAt, day(2));
+});
+
+// ------------------------------------------------------------------ data that has moved, in a database that does not open
+
+/** A browser whose report (3 games, of ``n``) and one review are in the database. */
+async function movedIn(n = 10, more = {}) {
+  const disk = fakeDisk();
+  const local = fakeLocal({ [RESULTS_KEY]: text(3, day(n)), [REVIEW]: REAL_REVIEW, 'gf-theme': 'light', ...more });
+  await (await loaded(disk, local)).moved();
+  assert.equal(local.getItem(RESULTS_KEY), null);
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+  return { disk, local };
+}
+const heal = (disk) => { disk.refuse = null; disk.hang = null; };
+const same = (local, before) => assert.deepEqual(Object.fromEntries(local.m), before);
+
+for (const [name, fault] of [
+  ['throws', (disk) => { disk.refuse = 'throw'; }],
+  ['fails', (disk) => { disk.refuse = 'UnknownError'; }],
+  ['is of a higher version', (disk) => { disk.refuse = 'VersionError'; }],
+  ['never answers', (disk) => { disk.hang = 'open'; }],
+]) {
+  test(`moved data, a database that ${name}: never "nothing saved", and nothing is written`, async () => {
+    const { disk, local } = await movedIn();
+    const before = Object.fromEntries(local.m);
+    fault(disk);
+    const s = page(disk, local);
+    let told = 0;
+    s.onUnread(() => { told += 1; });
+    await s.load(RESULTS_KEY, CAUSES_KEY);
+    assert.deepEqual([s.unread, s.shut, told], [true, true, 1]);
+    s.onUnread(() => { told += 1; });
+    assert.equal(told, 2, 'also who asks later');
+
+    await assert.rejects(readEverything(s), { message: SHUT });
+    assert.deepEqual(await restoreEverything(parseBackup(asFile(BACKUP)).keys, s), { ok: false, intact: true, shut: true });
+    assert.deepEqual(await saveResultsSoon(results(9, day(20)), s), { ok: false, level: -1, why: 'shut' });
+    let fetched = 0;
+    const adapter = new RealAdapter({ storage: s, engine: greedy, fetch: async () => { fetched += 1; throw new Error('no'); } });
+    await assert.rejects(adapter.run({ site: 'pgn', username: 'me', pgnText: PGN(1) }, () => {}), { code: 'shut', message: SHUT });
+    await assert.rejects(createAnalyser({ storage: s, engine: greedy }).analyse(PGN(1)), { code: 'shut' });
+    assert.equal(fetched, 0);
+    same(local, before);
+
+    heal(disk);
+    const next = await loaded(disk, local);
+    assert.equal(loadResults(next).savedAt, day(10));
+    assert.equal(next.getItem(REVIEW), REAL_REVIEW);
+    assert.equal(next.unread, false);
+  });
+}
+
+test('the same for a browser that offers no database at all any more', async () => {
+  const { local } = await movedIn();
+  const s = createStore({ idb: () => undefined, local: () => local });
+  await s.load(RESULTS_KEY);
+  assert.equal(s.unread, true);
+});
+
+test('a database that opens but cannot be read is as good as shut', async () => {
+  const { disk, local } = await movedIn();
+  const s = page(disk, local);
+  disk.queue = new Promise(() => {}); // another transaction that never ends
+  await s.load(RESULTS_KEY, CAUSES_KEY);
+  assert.equal(s.unread, true);
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+});
+
+test('the note without a database: it opens empty, so the player starts afresh', async () => {
+  const { local } = await movedIn();
+  const disk = fakeDisk(); // the player or the browser deleted the old one
+  const s = await loaded(disk, local);
+  assert.deepEqual([s.unread, s.getItem(RESULTS_KEY), local.getItem(NOTE_KEY)], [false, null, null]);
+  disk.refuse = 'UnknownError';
+  assert.equal((await loaded(disk, local)).unread, false, 'nothing is there to be missed');
+  heal(disk);
+  assert.equal((await saveResultsSoon(results(4, day(2)), await loaded(disk, local))).ok, true);
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+});
+
+test('data without the note: the next page that opens the database writes it', async () => {
+  const { disk, local } = await movedIn();
+  local.removeItem(NOTE_KEY);
+  await loaded(disk, local);
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+  // And before that, the history says that there was a report.
+  const again = fakeLocal({ [HISTORY_KEY]: '{}' });
+  disk.refuse = 'UnknownError';
+  assert.equal((await loaded(disk, again)).unread, true);
+  assert.equal((await loaded(disk, fakeLocal({ [HISTORY_KEY]: '{}', [RESULTS_KEY]: text(3) }))).unread, false, 'the report is in localStorage');
+});
+
+test('the note is there before the data is: a page closed right after the commit leaves both', async () => {
+  const disk = fakeDisk();
+  const local = fakeLocal();
+  const s = await loaded(disk, local);
+  let noted = null;
+  disk.die = (n, mode) => { if (mode === 'readwrite') noted ??= local.getItem(NOTE_KEY); return false; };
+  await saveResultsSoon(results(3), s);
+  assert.equal(noted, 'yes');
+});
+
+test('a full localStorage makes room for the note', async () => {
+  const mine = { [RESULTS_KEY]: text(3), 'gapfinder.more.v1': 'x'.repeat(50) };
+  const local = fakeLocal(mine, Object.entries(mine).reduce((n, [k, v]) => n + k.length + v.length, 0));
+  await (await loaded(fakeDisk(), local)).moved();
+  assert.deepEqual([...local.m.keys()], [NOTE_KEY]);
+});
+
+test('the note is not in a backup, and no restore removes it', async () => {
+  assert.equal(isOwned(NOTE_KEY), false);
+  const { disk, local } = await movedIn();
+  const s = await loaded(disk, local);
+  assert.equal(makeBackup(await readEverything(s)).text.includes(NOTE_KEY), false);
+  assert.deepEqual(await restoreEverything(parseBackup(asFile(BACKUP)).keys, s), { ok: true });
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+  assert.equal(parseBackup(asFile({ ...BACKUP, [NOTE_KEY]: 'yes' })).ok, false, 'nor can a file bring one');
+});
+
+test('an import that began while the database was open is kept beside it, and replaces the old report as any import does', async () => {
+  const { disk, local } = await movedIn();
+  const s = await loaded(disk, local);
+  for (const db of disk.opened) db.closed = true;
+  disk.refuse = 'UnknownError';
+  assert.equal((await saveResultsSoon(results(9, day(20)), s)).ok, true);
+  assert.equal((await saveResultsSoon(results(4, day(21)), s, { ifSame: true })).why, 'shut', 'but a game is not added unseen');
+  heal(disk);
+  assert.equal(loadResults(await loaded(disk, local)).games.length, 9);
+});
+
+// Going on without it, which only the player decides (store.leave()).
+
+async function gone(more) {
+  const { disk, local } = await movedIn(10, more);
+  disk.refuse = 'UnknownError';
+  (await loaded(disk, local)).leave();
+  const s = await loaded(disk, local);
+  assert.deepEqual([s.unread, s.shut], [false, false]);
+  return { disk, local, s };
+}
+
+test('gone on without it, nothing new made: the stored analysis is back when it opens', async () => {
+  const { disk, local } = await gone();
+  heal(disk);
+  const s = await loaded(disk, local);
+  await s.moved();
+  assert.equal(loadResults(s).savedAt, day(10));
+  assert.equal(local.getItem(NOTE_KEY), 'yes');
+});
+
+test('gone on without it, then a new analysis or an older backup: that is what the player has when it opens', async () => {
+  for (const [what, act, games, when] of [
+    ['analysis', async (s) => assert.equal((await saveResultsSoon(results(9, day(20)), s)).ok, true), 9, day(20)],
+    ['backup', async (s) => assert.deepEqual(await restoreEverything(parseBackup(asFile({ ...BACKUP, [RESULTS_KEY]: text(4, day(1)) })).keys, s), { ok: true }), 4, day(1)],
+  ]) {
+    const { disk, local, s } = await gone();
+    await act(s);
+    assert.equal(loadResults(await loaded(disk, local)).games.length, games, what);
+    assert.equal(JSON.parse(Object.fromEntries(await readEverything(await loaded(disk, local)))[RESULTS_KEY]).games.length, games, 'a backup works again');
+    heal(disk);
+    const next = await loaded(disk, local);
+    assert.equal(loadResults(next).savedAt, when, what);
+    await next.moved();
+    assert.equal(JSON.parse(disk.text(RESULTS_KEY)).savedAt, when, what);
+    assert.deepEqual([local.getItem(RESULTS_KEY), local.getItem(NOTE_KEY)], [null, 'yes']);
+    // From then on the newer of two counts again.
+    local.setItem(RESULTS_KEY, text(1, '2026-11-01T10:00:00.000Z'));
+    assert.equal(loadResults(await loaded(disk, local)).savedAt, when, what);
+  }
+});
+
+test('gone on without it with an old copy lying in localStorage: that one does not replace the newer stored analysis', async () => {
+  const { disk, local } = await movedIn();
+  local.setItem(RESULTS_KEY, text(1, day(2))); // put there by an older version of the site
+  disk.refuse = 'UnknownError';
+  const s = await loaded(disk, local);
+  assert.equal(loadResults(s).games.length, 1, 'shown, because it is the player\'s');
+  assert.equal(s.unread, true, 'and marked');
+  s.leave();
+  heal(disk);
+  assert.equal(loadResults(await loaded(disk, local)).savedAt, day(10));
 });

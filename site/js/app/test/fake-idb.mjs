@@ -2,6 +2,7 @@
 //
 //   const disk = fakeDisk();                     what survives a page: give the same one to the next createStore()
 //   disk.hang = 'open' | 'commit'                a request that is never answered, a transaction that never ends
+//   disk.refuse = 'throw' | 'VersionError'       open() throws, or its request fails
 //   disk.full = n                                no room for more than n characters: the transaction aborts
 //   disk.die = (n, mode) => boolean              the page is closed as transaction n (from 1) commits: nothing of it is kept
 //   disk.log                                     the modes of the transactions that were kept
@@ -10,7 +11,7 @@ globalThis.IDBKeyRange ??= { bound: (from, to) => ({ from, to }) };
 const later = (f) => setImmediate(f);
 
 export function fakeDisk() {
-  const disk = { data: null, hang: null, full: Infinity, die: null, log: [], count: 0, queue: Promise.resolve(), opened: [] };
+  const disk = { data: null, hang: null, refuse: null, full: Infinity, die: null, log: [], count: 0, queue: Promise.resolve(), opened: [] };
 
   function transaction(db, mode) {
     if (db.closed) throw Object.assign(new Error('closed'), { name: 'InvalidStateError' });
@@ -63,6 +64,7 @@ export function fakeDisk() {
       put: (v, k) => ask(name, (m) => { m.set(k, structuredClone(v)); return k; }),
       delete: (k) => ask(name, (m) => { m.delete(k); }),
       clear: () => ask(name, (m) => { m.clear(); }),
+      count: (r) => ask(name, (m) => (typeof r === 'string' ? Number(m.has(r)) : sorted(m, r).length)),
       getAll: (r) => ask(name, (m) => sorted(m, r).map(([, v]) => v)),
       getAllKeys: (r) => ask(name, (m) => sorted(m, r).map(([k]) => k)),
     });
@@ -74,6 +76,8 @@ export function fakeDisk() {
   disk.open = () => {
     const request = { result: null, onsuccess: null, onerror: null, onupgradeneeded: null };
     if (disk.hang === 'open') return request;
+    if (disk.refuse === 'throw') throw Object.assign(new Error('no'), { name: 'SecurityError' });
+    if (disk.refuse) { later(() => { request.error = Object.assign(new Error('no'), { name: disk.refuse }); request.onerror?.(); }); return request; }
     later(() => {
       const db = {
         closed: false,

@@ -3,9 +3,12 @@
 // from a file is put on the page with textContent, never as HTML.
 
 import { MAX_BYTES, TOO_LARGE, makeBackup, parseBackup, readEverything, describe, restoreEverything } from '../app/backup.js';
+import { SHUT, ShutError } from '../app/store.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const BLOCKED = 'This browser is not letting the site use its storage.';
+const NO_BACKUP = `${SHUT} No file was made, because your analysis would be missing from it. Reload the page and try again.`;
+const NO_RESTORE = `${SHUT} The backup was not put back, and nothing was changed. Reload the page and try again.`;
 
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -91,7 +94,7 @@ export function dataSection() {
   async function onDownload() {
     const mine = turn;
     let made;
-    try { made = makeBackup(await readEverything()); } catch { say(BLOCKED, true); return; }
+    try { made = makeBackup(await readEverything()); } catch (error) { say(error instanceof ShutError ? NO_BACKUP : BLOCKED, true); return; }
     if (mine !== turn) return;
     if (!made.count) { say('There is nothing saved in this browser yet.'); return; }
     download(made.name, made.text);
@@ -118,7 +121,7 @@ export function dataSection() {
   async function ask(backup) {
     const mine = turn;
     let here = null;
-    try { here = await readEverything(); } catch { say(BLOCKED, true); return; }
+    try { here = await readEverything(); } catch (error) { say(error instanceof ShutError ? NO_RESTORE : BLOCKED, true); return; }
     if (mine !== turn) return;
     const heading = el('h4', 'st-confirm-title', 'Replace your data with this backup?');
     const when = el('p', 'st-confirm-text', backup.savedAt ? `Saved ${savedText(backup.savedAt)}. It holds:` : 'It holds:');
@@ -153,7 +156,7 @@ export function dataSection() {
     }
     reset();
     if (done.intact) {
-      say('The browser could not store that backup, so your data is as it was.', true);
+      say(done.shut ? NO_RESTORE : 'The browser could not store that backup, so your data is as it was.', true);
       pick.focus();
       return;
     }

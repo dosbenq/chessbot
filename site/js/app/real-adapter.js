@@ -41,7 +41,7 @@ import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
 import { buildResults, levelFrom, prepareSave, saveResultsSoon, tally } from './results.js';
-import { browser } from './store.js';
+import { browser, CAUSES_KEY, RESULTS_KEY, SHUT } from './store.js';
 
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
@@ -188,6 +188,12 @@ export class RealAdapter {
   async run({ site, username, limit = 100, timeClass = 'all', signal, pgnText = '' }, onEvent) {
     const emit = (e) => { if (!signal?.aborted) onEvent(e); };
     const started = this.timer();
+    if (signal?.aborted) throw aborted();
+
+    // An analysis that is there but cannot be opened is not replaced unseen: the player tries again, or first chooses to go on
+    // without it (the notice of ../nav/nav.js).
+    await this.storage?.load?.(RESULTS_KEY, CAUSES_KEY);
+    if (this.storage?.unread) throw new AdapterError('shut', SHUT);
     if (signal?.aborted) throw aborted();
 
     // The engine first: no point downloading games we cannot read.

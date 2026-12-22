@@ -12,7 +12,7 @@
 // touched, and restore is all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
 
 import { DERIVED_PREFIX } from './derived.js';
-import { browser, isMoved, CAUSES_KEY, RESULTS_KEY } from './store.js';
+import { browser, isMoved, CAUSES_KEY, RESULTS_KEY, ShutError } from './store.js';
 import { entryIsSafe } from '../settings/check.js';
 
 export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', 'sg-'];
@@ -175,7 +175,8 @@ function forgetDerived(session) {
 /**
  * restore() for all of the site's data: the analysis and the reviews go into the database, the rest into localStorage. Still
  * all or nothing. The database's half is one transaction, which also notes the other half, so a page closed in between leaves
- * a restore that the next page completes (store.js). Without a database everything goes to localStorage.
+ * a restore that the next page completes (store.js). Without a database everything goes to localStorage. When there is data in
+ * a database that does not open, nothing is restored: {ok: false, intact: true, shut: true}.
  */
 export async function restoreEverything(keys, store = browser, session = null) {
   const big = new Map([...keys].filter(([k]) => isMoved(k)));
@@ -185,7 +186,7 @@ export async function restoreEverything(keys, store = browser, session = null) {
   try {
     old = await readEverything(store);
     half = await store.swap(big, { remove: [...readAll(store.fallback).keys()], set: [...small] });
-  } catch { return { ok: false, intact: true }; }
+  } catch (error) { return { ok: false, intact: true, ...(error instanceof ShutError && { shut: true }) }; }
   if (!half) return restore(keys, store.fallback, session);
   const done = restore(small, store.fallback, session);
   if (done.ok) {

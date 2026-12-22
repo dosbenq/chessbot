@@ -21,11 +21,33 @@
 //
 // Without a database (none, blocked, or one that does not answer) everything is in localStorage as it used to be. The waits
 // below decide only that; no engine search depends on them. No DOM, so Node can test it with a small stand-in.
+//
+// A browser whose data HAS moved is another matter: a database that does not open there must never look like a player without
+// data. So localStorage keeps a note, NOTE_KEY, written before anything goes into the database:
+//
+//   (none)               nothing is in the database
+//   yes                  something is. When the database does not open, ``shut`` is true: the pages say so, backup and restore
+//                        refuse, and no new analysis is started or kept (``unread``)
+//   left <when> <what>   the player chose to go on without it (leave()): everything works from localStorage again. When the
+//                        database opens after all, the analysis saved since then replaces the one in it, whatever its date;
+//                        with none saved since, the one in the database is back. <what> is the savedAt of an analysis that
+//                        was in localStorage at that moment already, or "-"
+//
+// The note is only believed while the database is shut: when it opens and holds nothing (the player or the browser deleted
+// it) the note goes, and when it holds something and there is no note, the note is written. Its name has none of the prefixes
+// of backup.js, so it is not in a backup file and a restore, also one by an older version of the site, leaves it alone.
 
 export const DB_NAME = 'gapfinder.data';
 export const RESULTS_KEY = 'gapfinder.results.v1';
 export const CAUSES_KEY = 'gapfinder.causes.v1';
+export const NOTE_KEY = 'gapfinder-moved';
 const HISTORY_KEY = 'gapfinder.history.v1'; // history.js: in localStorage whenever a report was ever saved
+const MORE_KEY = 'gapfinder.more.v1'; // background.js: a list that is fetched again when it is missing
+
+/** What the player is told while the database that holds the analysis does not open. */
+export const SHUT = 'Your saved analysis could not be opened just now. It has not been deleted.';
+/** What all() and swap() reject with then. */
+export class ShutError extends Error {}
 
 /** Is this key kept in the database? The reviews of v2 are not: review/analyse.js throws them away. */
 export const isMoved = (key) => key === RESULTS_KEY || key === CAUSES_KEY || /^gapfinder\.review\.v(?!2\.)\d+\./.test(key);
@@ -86,6 +108,9 @@ export function createStore({
   let opening = null;
   let off = false; // no database for this page: everything is in localStorage
   let silent = false; // there is a database, but it did not answer
+  let exists = false; // the browser offers a database, whether or not it opens
+  let hasRead = false; // this page has read the analysis, or that there is none
+  const waiting = new Set(); // whom to tell when the analysis cannot be got at
   let frozen = false; // restored: what this page still holds is of before
   let writing = null;
   let moving = null;
@@ -98,11 +123,71 @@ export function createStore({
   const namesIn = (s) => Array.from({ length: s?.length ?? 0 }, (_, i) => s.key(i)).filter((k) => typeof k === 'string');
   const movedInLocal = () => { try { return namesIn(small()).filter(isMoved); } catch { return []; } };
 
+  // ---------------------------------------------------------------- the note
+  const note = () => inLocal(NOTE_KEY);
+  /** Write the note. A full localStorage makes room by dropping what can be had again. */
+  function writeNote(text) {
+    for (const drop of [null, CAUSES_KEY, MORE_KEY]) {
+      try {
+        if (drop) small().removeItem(drop);
+        small().setItem(NOTE_KEY, text);
+        return;
+      } catch { /* full, or blocked */ }
+    }
+  }
+  /** Something is about to go into the database, which is open. */
+  const mark = () => { if (note() === null) writeNote('yes'); };
+  /** {at, had} when the player went on without the database, else null. */
+  const left = () => { const [word, at, had] = (note() ?? '').split(' '); return word === 'left' ? { at, had } : null; };
+  /** Is there something in the database, as far as one can tell from outside? */
+  function moved() {
+    const n = note();
+    if (n !== null) return n === 'yes';
+    // No room for the note, perhaps: a report was saved here once, and it is not in localStorage.
+    return exists && inLocal(HISTORY_KEY) !== null && inLocal(RESULTS_KEY) === null;
+  }
+  const isShut = () => off && moved();
+  const isUnread = () => isShut() && !hasRead;
+  /** Without a database: stop when something may be in it that is out of reach. */
+  function refuse() {
+    if (isShut()) throw new ShutError(SHUT);
+    if (silent && !left()) throw new Error('the database did not answer');
+  }
+  function turnOff() {
+    if (off) return;
+    off = true;
+    if (isUnread()) for (const tell of waiting) tell();
+  }
+  /** better(), but an analysis saved after leave() counts more than one that was in the database before. */
+  function wins(key, text, than) {
+    const since = key === RESULTS_KEY && typeof than === 'string' ? left() : null;
+    if (since) {
+      const a = parse(text);
+      const b = parse(than);
+      if (a?.version === 1 && a.savedAt !== since.had && b?.savedAt < since.at) return text !== than;
+    }
+    return better(key, text, than);
+  }
+  const holds = async (tx) => { // causes alone are worth nothing
+    const texts = tx.objectStore('texts');
+    const [all, causes] = await Promise.all([answer(texts.count()), answer(texts.count(CAUSES_KEY))]);
+    return all > causes;
+  };
+  /** The database is open and holds nothing: forget the note, unless another tab is just filling it. */
+  const unmark = () => run('readwrite', async (tx) => {
+    if (!await holds(tx)) small()?.removeItem(NOTE_KEY);
+  }).catch(() => {});
+
   function open() {
     if (off) return Promise.resolve(null);
     opening ??= (async () => {
       let request;
-      try { request = idb()?.open(DB_NAME, 1); } catch { /* blocked */ }
+      try {
+        exists = true; // also when asking for it throws
+        const factory = idb();
+        exists = !!factory;
+        request = factory?.open(DB_NAME, 1);
+      } catch { /* blocked */ }
       if (!request) return null;
       let gone = false;
       request.onupgradeneeded = () => { for (const name of ALL) request.result.createObjectStore(name); };
@@ -114,7 +199,7 @@ export function createStore({
       db.onversionchange = () => { db.close(); forget(); };
       db.onclose = forget;
       return db;
-    })().then((db) => { if (!db) off = true; return db; });
+    })().then((db) => { if (!db) turnOff(); return db; });
     return opening;
   }
 
@@ -160,7 +245,7 @@ export function createStore({
   function settle(key) {
     const own = inLocal(key);
     const kept = known.get(key)?.text ?? null;
-    const text = own !== null && better(key, own, kept) ? own : kept;
+    const text = own !== null && wins(key, own, kept) ? own : kept;
     if (text === null) view.delete(key); else view.set(key, text);
   }
 
@@ -170,11 +255,13 @@ export function createStore({
     const prefixes = names.filter((n) => n.endsWith('.'));
     try {
       let journal;
+      let full;
       await run('readonly', async (tx) => {
         const texts = tx.objectStore('texts');
         const stamps = tx.objectStore('stamps');
         await Promise.all([
           answer(tx.objectStore('journal').get('restore')).then((j) => { journal = j; }),
+          holds(tx).then((h) => { full = h; }),
           ...keys.map(async (key) => {
             const before = known.get(key);
             if (!before) {
@@ -199,10 +286,12 @@ export function createStore({
           }),
         ]);
       });
+      if (names.includes(RESULTS_KEY)) hasRead = true;
       if (journal) await finishRestore(journal);
+      if (full) mark(); else if (note() !== null) await unmark();
     } catch {
-      off = true; // it opened but cannot be read: this page does without it
-      silent = true;
+      silent = true; // it opened but cannot be read: this page does without it
+      turnOff();
     }
     if (off) return;
     const mine = movedInLocal().filter((key) => names.some((n) => key === n || (n.endsWith('.') && key.startsWith(n))));
@@ -217,16 +306,21 @@ export function createStore({
       for (const key of movedInLocal()) {
         const text = inLocal(key);
         if (text === null || frozen) continue;
+        mark();
         // Compared inside the transaction, so a save by another tab is never overwritten with this older copy.
         const stamp = await run('readwrite', (tx) => new Promise((resolve, reject) => {
           const current = tx.objectStore('texts').get(key);
           current.onerror = () => reject(current.error);
-          current.onsuccess = () => resolve(inLocal(key) === text && better(key, text, current.result) ? put(tx, key, text) : null);
+          current.onsuccess = () => resolve(inLocal(key) === text && wins(key, text, current.result) ? put(tx, key, text) : null);
         }), { ms: savePatience, strict: true });
         if (stamp) known.set(key, { stamp, text });
         const back = await run('readonly', (tx) => answer(tx.objectStore('texts').get(key)));
-        if (typeof back === 'string' && !better(key, text, back) && inLocal(key) === text) small().removeItem(key);
+        if (typeof back === 'string' && !wins(key, text, back) && inLocal(key) === text) {
+          small().removeItem(key);
+          mark(); // now there is room for it
+        }
       }
+      if (left() && !frozen && inLocal(RESULTS_KEY) === null) writeNote('yes'); // it opened, and all is in it
     })().catch(() => { /* no room or no answer: the old copies are still there, and the next page tries again */ }).then(() => { moving = null; });
     return moving;
   }
@@ -241,6 +335,7 @@ export function createStore({
         const batch = [...pending];
         let kept = [];
         try {
+          if (batch.some(([key, text]) => text !== null && key !== CAUSES_KEY) && await open()) mark();
           kept = await run('readwrite', (tx) => Promise.all(batch.map(([key, text]) => new Promise((resolve, reject) => {
             if (text === null) {
               for (const name of ['texts', 'stamps']) tx.objectStore(name).delete(key);
@@ -313,8 +408,14 @@ export function createStore({
     names() { return [...new Set([...(off ? [] : view.keys()), ...namesIn(small())])]; },
 
     // ------------------------------------------------ what takes a moment
-    /** True when there is a saved analysis that this page could not get at: nothing to show, which is not the same as nothing saved. */
-    get unread() { return silent && off && inLocal(HISTORY_KEY) !== null; },
+    /** True when what was moved into the database cannot be got at now. It must not be taken for nothing saved. */
+    get shut() { return isShut(); },
+    /** The same, and this page has not read the analysis before either: it does not know what the player has. */
+    get unread() { return isUnread(); },
+    /** Call ``tell`` as soon as ``unread`` is true, now or later. */
+    onUnread(tell) { waiting.add(tell); if (isUnread()) tell(); },
+    /** The player goes on without what is in the database (see the note at the top). It stays there. */
+    leave() { writeNote(`left ${new Date().toISOString()} ${parse(inLocal(RESULTS_KEY))?.savedAt ?? '-'}`); },
 
     /** Start opening the database, so that load() has less to wait for. Reads nothing. */
     warm() { open(); },
@@ -334,7 +435,9 @@ export function createStore({
     /**
      * Keep ``text`` under ``key``. Resolves to 'saved' only when the transaction is complete, so that nothing the player does
      * next can lose it, else to 'failed', 'changed' or 'aborted', and then what was kept before is untouched. ``ifSame``:
-     * only when nobody wrote the key since this page loaded it ('changed' when somebody did).
+     * only when nobody wrote the key since this page loaded it ('changed' when somebody did). 'shut': the analysis that is in
+     * the database cannot be got at, and nothing may be kept beside it that would replace it later without a word. A page
+     * that did read it gets 'failed' instead, unless ``ifSame`` asked for a comparison that cannot be made now.
      */
     async save(key, text, { ifSame = false, signal } = {}) {
       if (frozen) return 'aborted';
@@ -342,22 +445,26 @@ export function createStore({
       let changed = false;
       let stamp;
       try {
+        if (await open()) mark();
         await run('readwrite', (tx) => new Promise((resolve, reject) => {
-          const mark = tx.objectStore('stamps').get(key);
-          mark.onerror = () => reject(mark.error);
-          mark.onsuccess = () => {
-            changed = ifSame && mark.result !== known.get(key)?.stamp;
+          const current = tx.objectStore('stamps').get(key);
+          current.onerror = () => reject(current.error);
+          current.onsuccess = () => {
+            changed = ifSame && current.result !== known.get(key)?.stamp;
             if (changed) { reject(new Error('changed')); return; }
             stamp = put(tx, key, text);
             resolve();
           };
         }), { ms: savePatience, strict: true, signal });
       } catch {
-        return signal?.aborted ? 'aborted' : changed ? 'changed' : 'failed';
+        if (signal?.aborted) return 'aborted';
+        if (changed) return 'changed';
+        return isUnread() || (ifSame && isShut()) ? 'shut' : 'failed';
       }
       known.set(key, { stamp, text });
       view.set(key, text);
       try { small()?.removeItem(key); } catch { /* there is none */ } // an older copy
+      if (left()) writeNote('yes'); else mark();
       return 'saved';
     },
 
@@ -373,15 +480,17 @@ export function createStore({
     /** The move of the old copies that is under way (tests). */
     moved: () => moving ?? Promise.resolve(),
 
-    /** Everything kept in this browser, both places together: Map(key -> text). Throws when the database cannot be read. */
+    /** Everything kept in this browser, both places together: Map(key -> text). Rejects when it cannot all be read, with ShutError when the database holds something. */
     async all() {
       await settled();
       const out = new Map();
       const s = small();
-      for (const key of namesIn(s)) out.set(key, s.getItem(key));
+      for (const key of namesIn(s)) if (key !== NOTE_KEY) out.set(key, s.getItem(key)); // the note is about this browser
       if (await open()) {
-        for (const [key, text] of await run('readonly', entriesIn, { ms: savePatience })) if (!out.has(key) || !better(key, out.get(key), text)) out.set(key, text);
-      } else if (silent) throw new Error('the database did not answer');
+        let inside;
+        try { inside = await run('readonly', entriesIn, { ms: savePatience }); } catch (error) { throw moved() ? new ShutError(SHUT) : error; }
+        for (const [key, text] of inside) if (!out.has(key) || !wins(key, out.get(key), text)) out.set(key, text);
+      } else refuse();
       return out;
     },
 
@@ -391,10 +500,10 @@ export function createStore({
      * finish(), the next page does that part. Resolves to {finish(), undo()}, or null where there is no database.
      * Rejects when it was not kept, and then nothing changed.
      */
-    async swap(entries, note) {
+    async swap(entries, rest) {
       await settled();
       await moving;
-      if (!(await open())) { if (silent) throw new Error('the database did not answer'); return null; }
+      if (!(await open())) { refuse(); return null; }
       frozen = true; // nothing this page still holds may be written over what was restored
       const fill = (content, journal) => async (tx) => {
         for (const name of ALL) tx.objectStore(name).clear();
@@ -404,11 +513,13 @@ export function createStore({
       let old;
       try {
         old = await run('readonly', entriesIn, { ms: savePatience });
-        await run('readwrite', fill(entries, note), { ms: savePatience, strict: true });
+        if (entries.size) mark();
+        await run('readwrite', fill(entries, rest), { ms: savePatience, strict: true });
       } catch (error) {
         frozen = false;
         throw error;
       }
+      if (left()) writeNote('yes'); // what is in the database now is what the player wants
       return {
         finish: () => run('readwrite', (tx) => { tx.objectStore('journal').clear(); }).catch(() => { /* the next page does it again, to the same end */ }),
         async undo() {
