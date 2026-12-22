@@ -608,6 +608,8 @@ public:
         return state.evaluate(board);
     }
     std::unique_ptr<EvalState> start(const Board& root) const override { return std::make_unique<State>(network_, root); }
+    // These networks score a position about twice as high as the 256-neuron ones (a pawn more is worth about 400).
+    int unit() const override { return 190; }
 
 private:
     Network network_;

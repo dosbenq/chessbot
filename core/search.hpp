@@ -59,6 +59,9 @@ public:
     // the state, never evaluate(), and keeps it in step. The default is stateless:
     // null, and evaluate() is called for each position.
     virtual std::unique_ptr<EvalState> start(const Board&) const { return nullptr; }
+    // The size of this evaluator's scores: what it gives where the evaluators the fast search was first tuned with give
+    // 100. The fast search divides by it, so that its margins mean the same with every evaluator.
+    virtual int unit() const { return 100; }
 };
 
 // The hand-written evaluation, used whenever no evaluator is given.
