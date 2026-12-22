@@ -45,6 +45,8 @@ const uciLine = re(/^(?:[a-h][1-8][a-h][1-8][qrbn]?(?: |$))*$/);
 const square = re(/^[a-h][1-8]$/);
 const fen = re(/^[1-8pnbrqkPNBRQK/]{15,90} [wb] (?:-|[KQkqA-Ha-h]{1,4}) (?:-|[a-h][36])(?: \d{1,4} \d{1,5})?$/);
 const token = re(/^[\w.:-]{0,80}$/);
+// A saved opening line's id is its colour and every move (analysis/prep.js), so it has no length limit.
+const prepId = re(/^[wb](?:-[a-h][1-8][a-h][1-8][qrbn]?)+$/);
 const time = re(/^\d{4}-\d{2}-\d{2}T[\d:.]{5,15}(?:Z|[+-]\d{2}:\d{2})?$/);
 const color = oneOf('white', 'black');
 const site = oneOf('chesscom', 'lichess', 'pgn');
@@ -110,11 +112,22 @@ const path = obj({
 });
 const puzzleLog = list((e) => Array.isArray(e) && e.length === 4 && token(e[0]) && num(e[1]) && (e[2] === 0 || e[2] === 1) && list(token)(e[3]));
 const repair = obj({ v: num, items: map(obj({ box: int, due: int, seen: int, right: int, wrong: int })) });
-const prep = obj({ version: num, lines: list(obj({ id: token, name: str, color, ucis: list(uci), savedAt: str })) });
+const prep = obj({ version: num, lines: list(obj({ id: prepId, name: str, color, ucis: list(uci), savedAt: str })) });
+
+// app/history.js: the players' keys are "<site>:<name>", and a PGN name may hold anything. They are only
+// ever looked up, never shown, so "<" is fine there; prototype keys are still refused.
+const byPlayer = (check) => (v) => isObject(v) && Object.keys(v).every((k) => !BAD_KEYS.has(k) && check(v[k]));
+const summary = obj({
+  savedAt: str, games: num, from: str, to: str, rating: nul(num), nodes: nul(num), newest: num, partial: bool,
+  gaps: map(obj({ measured: num, games: num, cost: nul(num) })), ids: list(token),
+  rows: list((r) => Array.isArray(r) && r.length === 3 && token(r[0]) && num(r[1]) && num(r[2])),
+});
+const history = obj({ version: num, players: byPlayer(obj({ current: summary, past: list(summary) })) });
 
 // [name or prefix, check]; the first that matches is used. A name ending in "." or "-" is a prefix.
 const JSON_KEYS = [
   ['gapfinder.results.v1', results],
+  ['gapfinder.history.v1', history],
   ['gapfinder.more.v1', obj({ version: num, site, username: text, fetchedAt: num, pgns: list(text) })],
   ['gapfinder.lessons.v1', obj({ v: num, done: map(str) })],
   ['gapfinder.endgames.v1', obj({ v: num, solved: map(str) })],

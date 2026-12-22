@@ -20,7 +20,6 @@ export const RESULTS_KEY = 'gapfinder.results.v1';
 /** A browser keeps about 5 million characters per site, so no real backup comes near this. */
 export const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_KEYS = 5000;
-const MAX_NAME = 300;
 
 export const isOwned = (name) => typeof name === 'string' && OWNED_PREFIXES.some((p) => name.startsWith(p));
 
@@ -71,7 +70,7 @@ export function parseBackup(text) {
   if (file.version !== VERSION || !isObject(file.keys)) return no(DAMAGED);
   const entries = Object.entries(file.keys);
   if (!entries.length || entries.length > MAX_KEYS) return no(DAMAGED);
-  if (!entries.every(([k, v]) => isOwned(k) && k.length <= MAX_NAME && typeof v === 'string')) return no(DAMAGED);
+  if (!entries.every(([k, v]) => isOwned(k) && typeof v === 'string')) return no(DAMAGED);
   const keys = new Map(entries);
   if (usable(keys).size !== keys.size) return no(DAMAGED);
   const savedAt = typeof file.savedAt === 'string' && Number.isFinite(Date.parse(file.savedAt)) ? file.savedAt : null;
