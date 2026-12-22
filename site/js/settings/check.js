@@ -49,6 +49,7 @@ const token = re(/^[\w.:-]{0,80}$/);
 const prepId = re(/^[wb](?:-[a-h][1-8][a-h][1-8][qrbn]?)+$/);
 const time = re(/^\d{4}-\d{2}-\d{2}T[\d:.]{5,15}(?:Z|[+-]\d{2}:\d{2})?$/);
 const color = oneOf('white', 'black');
+const timeChoice = oneOf('all', 'bullet', 'blitz', 'rapid'); // importers.js's TIME_CHOICES
 const site = oneOf('chesscom', 'lichess', 'pgn');
 const piece = oneOf('pawn', 'knight', 'bishop', 'rook', 'queen', 'king');
 /** results.js's REPORT_TYPES and the classifier's "other" (a test holds them equal). */
@@ -123,6 +124,7 @@ const summary = obj({
   savedAt: str, games: num, from: str, to: str, rating: nul(num), nodes: nul(num), newest: num, partial: bool,
   gaps: map(obj({ measured: num, games: num, cost: nul(num) })), ids: list(token),
   rows: list((r) => Array.isArray(r) && r.length === 3 && token(r[0]) && num(r[1]) && num(r[2])),
+  filter: timeChoice, timeClass: token,
 });
 const history = obj({ version: num, players: byPlayer(obj({ current: summary, past: list(summary) })) });
 
@@ -130,7 +132,7 @@ const history = obj({ version: num, players: byPlayer(obj({ current: summary, pa
 const JSON_KEYS = [
   ['gapfinder.results.v1', results],
   ['gapfinder.history.v1', history],
-  ['gapfinder.more.v1', obj({ version: num, site, username: text, fetchedAt: num, pgns: list(text) })],
+  ['gapfinder.more.v1', obj({ version: num, site, username: text, filter: timeChoice, fetchedAt: num, pgns: list(text) })],
   ['gapfinder.lessons.v1', obj({ v: num, done: map(str) })],
   ['gapfinder.endgames.v1', obj({ v: num, solved: map(str) })],
   ['gapfinder.openings.repair.v1', repair],

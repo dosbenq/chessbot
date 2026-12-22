@@ -14,7 +14,7 @@ import { mountNav } from '../nav/nav.js';
 import { PRESETS, DEFAULT_PRESET, FIRST_REPORT_GAMES, createDepthPicker } from './depth.js';
 import { parseInput, validate } from './username.js';
 import { createAdapter, wantsMock, GAP_TYPES } from './adapter.js';
-import { splitPgn } from './importers.js';
+import { splitPgn, TIME_CHOICES } from './importers.js';
 import { createLiveView } from '../live/live.js';
 import { LiveFeeder } from './live-feeder.js';
 import { FETCH_SHARE, trueFraction, Smoother, Estimator, formatRemaining, formatDuration } from './progress.js';
@@ -94,6 +94,7 @@ const picture = new Picture($('#hero-board'), {
 
 const ui = {
   site: DEFAULT_SITE,
+  time: TIME_CHOICES.includes(store.get('time')) ? store.get('time') : 'all',
   view: 'home',
   run: null,
   adapterOptions: { mock, scenario: params.get('mock') || 'ok', speed: Number(params.get('speed')) || 1, device: params.get('device') || 'ok' },
@@ -187,8 +188,32 @@ function setSite(id) {
   input.placeholder = pgn ? 'Your name in the games (optional)' : 'Username or profile link';
   pgnBox.hidden = !pgn;
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[id].label;
+  // A PGN is read as given: it may come from anywhere, and the two sites draw the lines differently.
+  $('#time-box').hidden = pgn;
+  showTimeNote();
   showHint();
   syncOther();
+}
+
+/** Which games the choice leaves out or takes in, for the chosen site. */
+function showTimeNote() {
+  const slow = ui.site === 'lichess' ? 'Classical' : 'Daily';
+  $('#time-note').textContent = ui.time !== 'all' ? `${slow} games are read only with All.`
+    : ui.site === 'lichess' ? 'All includes classical games, not correspondence.' : 'All includes daily games.';
+}
+
+function setTime(id) {
+  ui.time = id;
+  for (const b of $$('#time-switch button')) b.setAttribute('aria-pressed', String(b.dataset.timeClass === id));
+  showTimeNote();
+}
+
+for (const b of $$('#time-switch button')) {
+  b.addEventListener('click', () => {
+    if (busy()) return;
+    setTime(b.dataset.timeClass);
+    store.set('time', ui.time);
+  });
 }
 
 /** The line under the field: a hint for the chosen source. */
@@ -307,6 +332,7 @@ function setBusy(on) {
   form.setAttribute('aria-busy', String(on));
   input.readOnly = on;
   depth.setDisabled(on);
+  for (const b of $$('#time-switch button')) b.disabled = on;
   pgnText.readOnly = on;
   pgnFile.disabled = on;
   goLabel.textContent = on ? (ui.site === 'pgn' ? 'Reading' : 'Looking up') : 'Find my gaps';
@@ -335,6 +361,7 @@ async function start(username, adapterOptions = ui.adapterOptions, limit = depth
     id: ++runs,
     username,
     site: ui.site,
+    timeClass: ui.site === 'pgn' ? 'all' : ui.time,
     adapter,
     controller: new AbortController(),
     counts: { fetchDone: 0, fetchTotal: 0, analyseDone: 0, analyseTotal: 0, fetched: false, games: 0 },
@@ -353,7 +380,7 @@ async function start(username, adapterOptions = ui.adapterOptions, limit = depth
   const now = () => (adapter.now ? adapter.now() : performance.now());
   run.now = now;
   adapter
-    .run({ site: run.site, username, limit: run.limit, signal: run.controller.signal, pgnText: pgn }, (ev) => {
+    .run({ site: run.site, username, limit: run.limit, timeClass: run.timeClass, signal: run.controller.signal, pgnText: pgn }, (ev) => {
       if (ui.run === run) onEvent(run, ev);
     })
     .then((summary) => { if (ui.run === run) finish(run, summary); })
@@ -396,6 +423,7 @@ function enterProgress(run) {
   for (const e of $$('[data-out="user"]')) e.textContent = run.username || 'your games';
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
   $('#progress-title').textContent = 'Downloading your games';
+  $('#fetch-name').textContent = `Download recent ${run.timeClass === 'all' ? '' : `${run.timeClass} `}games`;
   stepState('lookup', 'done', 'Found');
   stepState('fetch', 'active', '');
   stepState('analyse', 'pending', '');
@@ -449,7 +477,9 @@ function onEvent(run, ev) {
       c.fetchDone = ev.done;
       c.fetchTotal = ev.total;
       c.games = ev.games;
-      stepState('fetch', 'active', ev.games ? plural(ev.games, 'game') : '');
+      if (ev.interrupted) run.interrupted = true;
+      // A filtered walk back can pass many months with nothing to count: say which one is being read.
+      stepState('fetch', 'active', [ev.month && `Month ${ev.month} of ${ev.months}`, ev.games && plural(ev.games, 'game')].filter(Boolean).join(' \u00b7 '));
       break;
     case 'fetched':
       c.fetched = true;
@@ -462,7 +492,10 @@ function onEvent(run, ev) {
       run.estimator.add(run.now(), 0, ev.games);
       run.first = Math.min(run.first, ev.games);
       setBatch(run, 'analysing');
-      announce(`${plural(ev.games, 'game')} downloaded. Checking every move.`);
+      announce(run.interrupted ? `The download was cut off after ${plural(ev.games, 'game')}. Checking every move.`
+        : run.timeClass !== 'all' && ev.games < run.limit
+        ? `Only ${plural(ev.games, `${run.timeClass} game`)} found; you asked for ${run.limit}. Checking every move.`
+        : `${plural(ev.games, 'game')} downloaded. Checking every move.`);
       break;
     case 'analyse': {
       c.analyseDone = Math.max(c.analyseDone, ev.done);
@@ -621,7 +654,7 @@ $('#cancel').addEventListener('click', cancel);
 
 // ------------------------------------------------------------------ outcomes
 
-function outcome(run, { state, tone, icon, title, lead, actions, results = null, meta = null, code = null, moment = null }) {
+function outcome(run, { state, tone, icon, title, lead, actions, level = '', results = null, meta = null, code = null, moment = null }) {
   leaveLive(run);
   for (const e of $$('[data-out="user"]')) e.textContent = run.username || 'your games';
   for (const e of $$('[data-out="site"]')) e.textContent = SITES[run.site].label;
@@ -630,6 +663,8 @@ function outcome(run, { state, tone, icon, title, lead, actions, results = null,
   mark.innerHTML = ICONS[icon];
   $('#outcome-title').textContent = title;
   $('#outcome-lead').textContent = lead;
+  $('#result-level').textContent = level;
+  $('#result-level').hidden = !level;
   const list = $('#result-list');
   list.replaceChildren(...(results || []));
   list.hidden = !results;
@@ -723,6 +758,37 @@ function doneLead(summary, top, seen) {
   return `${these} Start with ${gapLabel(first).toLowerCase()}, which keeps coming back.`;
 }
 
+/** "rapid", "bullet and blitz": time controls in a sentence (Lichess writes ultraBullet as one word). */
+const controls = (list) => list.map((c) => c.toLowerCase()).join(' and ');
+
+/**
+ * The level and where it comes from, in the words the stored results back up, and a plain line when
+ * the download broke off or the chosen time control had fewer games than the depth asks for. '' for the mock, which has no level.
+ */
+function levelText(run, summary) {
+  const level = summary.level;
+  if (!level) return '';
+  const said = [];
+  const only = summary.timeClass === 'all' ? null : summary.timeClass;
+  if (summary.interrupted) {
+    said.push(`The download was cut off, so this covers only the ${plural(summary.found, only ? `${only} game` : 'game')} that arrived. Run it again to get the rest.`);
+  } else if (only && summary.found < summary.wanted) {
+    said.push(`We found ${plural(summary.found, `${only} game`)}, fewer than the ${summary.wanted} asked for${summary.capped ? ', and did not look further back' : ''}.`);
+  }
+  const control = level.timeClass && controls([level.timeClass]);
+  if (level.rating === null) {
+    said.push('These games carry no rating, so no level is shown.');
+    return said.join(' ');
+  }
+  said.push(`Your level: ${control ? `${control} ` : ''}rating ${level.rating}.`);
+  if (only) return said.join(' ');
+  if (!control) said.push('It is from your newest rated game; these games do not say which time control it was.');
+  else if (level.unrated.length) said.push(`Your ${controls(level.unrated)} games have no rating, so it comes from ${control}.`);
+  else if (level.tied.length) said.push(`${controls(level.tied)} games were played as often; your ${control} rating is the more recent.`.replace(/^./, (c) => c.toUpperCase()));
+  else if (level.games < level.total) said.push(`It is your most played time control here, ${level.games} of ${level.total} games.`);
+  return said.join(' ');
+}
+
 function showDone(run, summary) {
   const seen = gapRows(summary);
   const top = seen.slice(0, 3);
@@ -747,6 +813,7 @@ function showDone(run, summary) {
     icon: 'done',
     title: 'Your report is ready',
     lead: doneLead(summary, top, seen),
+    level: levelText(run, summary),
     results: none ? null : results,
     meta: `${plural(summary.games, 'game')} · ${fmt.format(summary.moves)} of your moves checked · ${formatDuration(summary.elapsedMs)}${kept ? '' : ' · too large to keep in this browser'}`,
     moment: costliestMoment(summary.results),
@@ -777,6 +844,19 @@ function showEmpty(run, err) {
     });
   }
   const other = run.site === 'chesscom' ? 'lichess' : 'chesscom';
+  if (run.timeClass !== 'all') {
+    return outcome(run, {
+      state: 'empty',
+      tone: 'warning',
+      icon: 'empty',
+      title: `No ${run.timeClass} games found`,
+      lead: err?.message || `${run.username} has no ${run.timeClass} games on ${SITES[run.site].label}.`,
+      actions: [
+        button('Read all time controls', () => { setTime('all'); retry(run, 'all'); }, { primary: true }),
+        button('Change username', () => backHome()),
+      ],
+    });
+  }
   return outcome(run, {
     state: 'empty',
     tone: 'warning',
@@ -838,8 +918,9 @@ function showCancelled(run) {
   });
 }
 
-function retry(run) {
+function retry(run, timeClass = run.timeClass) {
   setSite(run.site);
+  if (run.site !== 'pgn') setTime(timeClass);
   input.value = run.username;
   showView('home', { instant: true });
   start(run.username);
@@ -879,6 +960,7 @@ function restore() {
 const app = { input, form, setSite, check, start, cancel, ui, showView, setState, depth, calibrate };
 
 setSite(ui.site);
+setTime(ui.time);
 if (mock) $('#foot-note').textContent = 'Not affiliated with chess.com or Lichess. Sample data: the mock adapter is on.';
 const jump = params.get('state');
 if (jump) {
