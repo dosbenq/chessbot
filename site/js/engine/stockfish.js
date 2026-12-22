@@ -31,12 +31,16 @@
 // single-threaded, and so gives the same answer for the same position and limits, in any order
 // and on any machine. Requests are queued: a worker never runs two searches at once.
 //
+// With a `memory` (memory.js, #385; startStockfish gives every engine of a page the same one) a request whose
+// iterations are already known is answered from them, exactly as the search would answer it, without a search.
+//
 // The build is the lite single-threaded WebAssembly of the `stockfish` npm package, fetched by
 // scripts/fetch_stockfish.sh into site/engine-sf/ (docs/site/stockfish.md). It needs no special
 // headers. Stockfish is GPL-3.0: the licence file is kept next to the engine and credited in the
 // site's footer.
 
 import { addStockfishCredit } from './credit.js';
+import { memoryKey, sharedMemory, SearchMemory } from './memory.js';
 
 /** Where the fetched engine lives, relative to this file (site/engine-sf/stockfish.js). */
 export const STOCKFISH_URL = new URL('../../engine-sf/stockfish.js', import.meta.url).href;
@@ -86,6 +90,9 @@ export function parseBestmove(line) {
   return m[1] === '(none)' || m[1] === '0000' ? null : m[1];
 }
 
+/** An exact `info` line as a line of an answer. */
+const lineFrom = (x) => ({ multipv: x.multipv, score: x.mate === null ? x.score : null, mate: x.mate, depth: x.depth, nodes: x.nodes, pv: x.pv });
+
 /**
  * The lines of a finished search from the `info` lines seen, best first, all from ONE finished
  * iteration: the deepest depth at which every line has an exact score (no bound) at that same depth.
@@ -119,10 +126,33 @@ function collectLines(infos, multipv, maxDepth = Infinity) {
   const block = byDepth.get(best.depth);
   const lines = [];
   for (let k = 1; k <= best.count; k += 1) {
-    const x = block.get(k);
-    lines.push({ multipv: k, score: x.mate === null ? x.score : null, mate: x.mate, depth: x.depth, nodes: x.nodes, pv: x.pv });
+    lines.push(lineFrom(block.get(k)));
   }
   return lines;
+}
+
+/**
+ * The finished iterations in `infos`, shallow first and with no depth missing: [{depth, lines}], for the memory.
+ * An iteration counts as it stood when the next one began (a later report of an older depth is an unsearched line of
+ * a newer iteration). `to` is the deepest that may be used; `cutShort` says that the engine was stopped by a node limit
+ * or by the caller, so the last iteration it reported may be half done and is left out.
+ */
+export function iterationsOf(infos, multipv, { to = Infinity, cutShort = false } = {}) {
+  const blocks = []; // {depth, lines by number}, one per depth in the order they were begun
+  for (const x of infos) {
+    if (x.multipv > multipv || x.depth > to) continue;
+    let block = blocks.at(-1);
+    if (!block || x.depth > block.depth) blocks.push(block = { depth: x.depth, lines: new Map() });
+    if (x.depth === block.depth && x.bound === null && x.pv.length) block.lines.set(x.multipv, x);
+  }
+  if (cutShort) blocks.pop();
+  const wanted = Math.min(multipv, infos.reduce((m, x) => Math.max(m, x.multipv), 0));
+  const its = [];
+  for (const { depth, lines } of blocks) {
+    if (depth !== its.length + 1 || lines.size !== wanted) break;
+    its.push({ depth, lines: Array.from({ length: wanted }, (_, i) => lineFrom(lines.get(i + 1))) });
+  }
+  return its;
 }
 
 /**
@@ -166,9 +196,11 @@ export class StockfishEngine {
    * @param {Function} [o.createWorker] (url) => worker; anything with postMessage, terminate and onmessage/onerror
    *                                    properties. For tests; default `new Worker(url)`.
    * @param {number} [o.hash]           hash table in MB
+   * @param {SearchMemory} [o.memory]   finished searches to answer from and add to (memory.js); none by default
    */
-  constructor({ url = STOCKFISH_URL, createWorker = (u) => new Worker(u), hash = HASH_MB } = {}) {
+  constructor({ url = STOCKFISH_URL, createWorker = (u) => new Worker(u), hash = HASH_MB, memory = null } = {}) {
     this.url = url;
+    this.memory = memory;
     this.name = 'Stockfish';
     this.queue = [];
     this.current = null; // {resolve, reject, infos, multipv, ...} of the search in flight
@@ -223,7 +255,9 @@ export class StockfishEngine {
     if (signal?.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
       const job = { fen: fen.trim(), moves, multipv, go, until, resolve, reject, signal, infos: [], started: false, open: 0, asked: 0, cut: null,
-        want: Math.min(multipv, searchmoves?.length || multipv) };
+        want: Math.min(multipv, searchmoves?.length || multipv),
+        request: { depth: depth ?? undefined, nodes: nodes ?? undefined, until }, key: this.memory ? memoryKey({ fen: fen.trim(), moves, multipv, searchmoves }) : null };
+      if (this._recall(job)) return; // known on this page already: no turn in the queue
       if (signal) {
         job.onAbort = () => this._abort(job);
         signal.addEventListener('abort', job.onAbort, { once: true });
@@ -299,7 +333,33 @@ export class StockfishEngine {
     this._run(job).catch((error) => this._settle(job, error));
   }
 
+  /** The answer to a request (the fields of analyse) from this page's memory, or null when it takes a search. */
+  recall({ fen, nodes, depth, multipv = 1, moves = [], searchmoves, until } = {}) {
+    if (!this.memory || typeof fen !== 'string') return null;
+    const { view } = this.memory.recall(memoryKey({ fen: fen.trim(), moves, multipv, searchmoves }), { depth: depth ?? undefined, nodes: nodes ?? undefined, until });
+    return view && this._answer(view);
+  }
+
+  _answer(view) {
+    const [top] = view.lines;
+    return { bestmove: top.pv[0], engineBestmove: top.pv[0], score: top.score, mate: top.mate, depth: view.depth, nodes: top.nodes, pv: top.pv, lines: view.lines, tops: view.tops, engine: this.name };
+  }
+
+  /** Answer `job` from the memory when it can be. */
+  _recall(job) {
+    if (!job.key) return false;
+    const { view, asked } = this.memory.recall(job.key, job.request, job.asked);
+    job.asked = asked; // iterations already shown to `until` are not shown again
+    if (view) this._settle(job, null, this._answer(view));
+    return !!view;
+  }
+
   async _run(job) {
+    if (job.key && SearchMemory.worthStoring(job.request)) {
+      await this.memory.load(job.key);
+      if (job.aborted) { this._settle(job, abortError()); return; }
+    }
+    if (this._recall(job)) return; // the browser had it, or another engine of the page has searched it meanwhile
     await this.ready;
     if (job.aborted) { this._settle(job, abortError()); return; }
     this._send('ucinewgame'); // clears the hash table: the answer depends on the position and the limits only
@@ -324,9 +384,16 @@ export class StockfishEngine {
   }
 
   _finish(job, bestmove) {
+    const { nodes } = job.request;
+    // Also for a search that was stopped: what it finished is right, and coming back to the position starts from it.
+    if (job.key) {
+      this.memory.save(job.key, iterationsOf(job.infos, job.multipv, job.cut
+        ? { to: job.cut.depth } : { cutShort: job.aborted || nodes !== undefined }), job.infos.at(-1)?.nodes ?? 0);
+    }
     if (job.aborted) { this._settle(job, abortError()); return; }
     const lines = job.cut ? job.cut.lines : collectLines(job.infos, job.multipv);
     const top = lines[0];
+    if (job.key && nodes !== undefined && !job.cut && top) this.memory.saveNodes(job.key, job.request, { depth: top.depth, lines, tops: topsOf(job.infos, top.depth) });
     const last = job.infos.length ? job.infos[job.infos.length - 1] : null;
     this._settle(job, null, bestmove === null && !top
       ? { bestmove: null, engineBestmove: null, score: 0, mate: null, depth: 0, nodes: 0, pv: [], lines: [], engine: this.name }
@@ -380,6 +447,18 @@ export class StockfishEngine {
 /** The command that fetches the engine, for messages to developers. */
 export const FETCH_COMMAND = 'sh scripts/fetch_stockfish.sh';
 
+const checks = new Map(); // url -> promise of a check that found the files: asked once a page
+
+/** Are the engine's script and its .wasm (the loader finds it under the same name) on the server? */
+function filesHere(url) {
+  if (checks.has(url)) return checks.get(url);
+  const check = Promise.all([url, url.replace(/\.js$/, '.wasm')].map((u) => fetch(u, { method: 'HEAD' })))
+    .then((answers) => answers.every((a) => a.ok), () => false)
+    .then((here) => { if (!here) checks.delete(url); return here; });
+  checks.set(url, check);
+  return check;
+}
+
 /**
  * startStockfish: a ready StockfishEngine, or a rejection whose `code` says why not:
  *   'no-engine'     the engine files are not on this server (or the page is open from disk)
@@ -387,18 +466,19 @@ export const FETCH_COMMAND = 'sh scripts/fetch_stockfish.sh';
  * The message names FETCH_COMMAND, so a developer sees what to run.
  * The GPL credit line goes in the page's footer, or in `creditIn` (an element) for a page without one.
  */
-export async function startStockfish({ url = STOCKFISH_URL, creditIn, ...options } = {}) {
+export async function startStockfish({ url = STOCKFISH_URL, creditIn, memory = sharedMemory(), ...options } = {}) {
   const missing = (why) => Object.assign(new Error(`${why} Developers: run ${FETCH_COMMAND} and reload.`), { code: 'no-engine' });
   if (globalThis.location?.protocol === 'file:') throw missing('Stockfish cannot start from a file: open the site over http, because a Web Worker does not start from disk.');
-  try {
-    // the loader finds its .wasm next to the script, under the same name
-    const [js, wasm] = await Promise.all([url, url.replace(/\.js$/, '.wasm')].map((u) => fetch(u, { method: 'HEAD' })));
-    if (!js.ok || !wasm.ok) throw new Error('missing');
-  } catch {
+  // The worker starts at once and the files are checked meanwhile: the check only says why a start failed.
+  let engine = null;
+  let problem = null;
+  try { engine = new StockfishEngine({ url, memory, ...options }); } catch (error) { problem = error; }
+  if (!(await filesHere(url))) {
+    engine?.terminate();
     throw missing('The Stockfish files are not here.');
   }
   try {
-    const engine = new StockfishEngine({ url, ...options });
+    if (problem) throw problem;
     await engine.ready;
     addStockfishCredit(globalThis.document, creditIn); // GPL-3.0 software: say so on the page that uses it
     return engine;

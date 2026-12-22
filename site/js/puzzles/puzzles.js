@@ -34,8 +34,7 @@ import { openingRepairId } from '../report/mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { ownFromStored } from './own.js';
-import { startStockfish } from '../engine/stockfish.js';
-import { CachedEngine } from '../analysis/analysis.js';
+import { createPool } from '../engine/pool.js';
 import { scoreWords } from '../analysis/helpers.js';
 import { evalText } from '../analysis/depth.js';
 import { EvalBar } from './evalbar.js';
@@ -116,8 +115,8 @@ const B = () => (S.tab === 'gaps' ? S.b : S.tb);
 // ------------------------------------------------------------------ the engine and the bar
 
 let enginePromise = null;
-/** Stockfish, started once and only when it is first needed (or warmed up at the start). */
-const getEngine = () => (enginePromise ??= startStockfish().then((engine) => new CachedEngine(engine)));
+/** Stockfish, started once and only when it is first needed (or warmed up at the start). The bar and the coach share its workers. */
+const getEngine = () => (enginePromise ??= createPool({ size: 2 }).ready);
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1240,9 +1239,7 @@ S.tb = newThemeBand();
 
 S.board = new Board($('#board'), { movableColor: 'none', onMove });
 window.puzzles = { S }; // for the browser checks and the console
-// The coach grades by depth (../engine/grade.js, #347) and keeps its own answers: it talks to Stockfish itself, past the
-// bar's node-count cache, which knows nothing of depth limits.
-coachEngine = createCoachEngine((req) => getEngine().then((e) => e.engine.analyse(req)));
+coachEngine = createCoachEngine((req) => getEngine().then((e) => e.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
 S.marks = createMarks(S.board);
 S.feedback = createFeedback(S.board);
