@@ -652,7 +652,6 @@ int Worker::quiesce(int ply, int alpha, int beta) {
     if (!Pv && table_score != no_score && (entry.bound & (table_score >= beta ? lower : upper))) return table_score;
     const bool was_pv = Pv || (hit && entry.pv);
 
-    pos.prepare();
     f.excluded = no_code;
     int raw = no_score, best = -infinite, futile = -infinite;
     if (in_check) {
@@ -669,6 +668,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
         futile = f.eval + p.qs_futility;
     }
 
+    pos.prepare(); // not before: many of these positions are settled by the evaluation alone
     Code table_move = hit ? entry.move : no_code;
     if (table_move && ((!in_check && !pos.noisy(table_move)) || !pos.legal(table_move))) table_move = no_code;
     Picker picker(*this, pos, ply, table_move, 0, !in_check, p.qs_see);
@@ -767,7 +767,12 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         }
         return table_score;
     }
-    pos.prepare();
+    // Many nodes end before they need this. (With a move excluded, the caller has done it.)
+    bool prepared = excluded != no_code;
+    if (table_move && !prepared) {
+        pos.prepare();
+        prepared = true;
+    }
     if (!at_root && table_move && !pos.legal(table_move)) table_move = no_code;
     const bool table_noisy = table_move && pos.noisy(table_move);
 
@@ -837,6 +842,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         }
     }
     improving |= f.eval != no_score && f.eval >= beta;
+    if (!prepared) pos.prepare();
 
     // --- without a table move this node is not worth its full depth yet
     if ((pv || cut) && depth >= 5 && !table_move && !excluded) --depth;
