@@ -179,9 +179,11 @@ function typeLabel() {
 }
 const color = game.player === 'black' ? 'black' : 'white';
 
+let stepping = () => false; // whether Left and Right step through moves; set once the page's state exists, below
 const board = new Board($('#board'), {
   orientation: color,
   movableColor: 'none',
+  stepKeys: () => stepping(),
   onMove: (m) => onUserMove(m),
 });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
@@ -363,10 +365,10 @@ $('#t-start').addEventListener('click', () => { setPlaying(false); showPly(0); s
 $('#t-skip').addEventListener('click', () => { setPlaying(false); showPly(stop()); enterAsk(); syncTransport(); });
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.defaultPrevented || e.target.closest('input, textarea, select, dialog') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (mode === 'replay') {
-    if (e.key === 'ArrowRight' && !e.target.closest('.cb-board')) { setPlaying(false); stepForward(); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft' && !e.target.closest('.cb-board')) { stepBack(); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setPlaying(false); stepForward(); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { stepBack(); e.preventDefault(); }
     else if (e.key === ' ' && e.target === document.body) { setPlaying(!timer); e.preventDefault(); }
   }
 });
@@ -735,11 +737,13 @@ panel.addEventListener('click', (e) => {
   }
 });
 
+/** A line is on the board to step through: the review's, the explorer's, or one opened during a question. */
+const lineOpen = () => ['review', 'look', 'peek'].includes(mode) && !!(view?.row || ex.on);
+stepping = () => mode === 'replay' || lineOpen();
+
 document.addEventListener('keydown', (e) => {
-  if (!['review', 'look', 'peek'].includes(mode) || !(view?.row || ex.on)) return;
-  if (e.target.closest('input, textarea, select') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  // The board's own keyboard cursor uses the arrows; after a click on the board they are ours (in the explorer).
-  if (e.target.closest('.cb-board') && (mode === 'peek' || board.cursor)) return;
+  if (!lineOpen() || e.defaultPrevented) return;
+  if (e.target.closest('input, textarea, select, dialog') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const exploring = ex.on && mode !== 'peek';
   const at = exploring ? ex.line.index : view.k;
   const len = exploring ? ex.line.length : view.steps.length;

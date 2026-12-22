@@ -9,6 +9,8 @@
 //                           //   'white', 'black', 'both' (default) or 'none'
 //     onMove,               // called with chess.js's move object after every move
 //     coordinates,          // show coordinates (default true)
+//     stepKeys,             // true, or a function asked at each key: Left and Right belong to the
+//                           //   page, which steps through its moves with them (default false)
 //   });
 //
 //   board.setPosition(fen, { animate, lastMove })  show a position; pieces slide
@@ -84,6 +86,7 @@ export class Board {
     this.movableColor = options.movableColor || 'both';
     this.onMove = options.onMove || null;
     this.coordinates = options.coordinates !== false;
+    this.stepKeys = options.stepKeys || false;
     this.pieces = new Map(); // square -> piece element
     this.selected = null;
     this.lastMove = null;
@@ -151,7 +154,7 @@ export class Board {
 
     this.help = div('sr-only');
     this.help.id = `cb-help-${Math.random().toString(36).slice(2, 8)}`;
-    this.help.textContent = 'Arrow keys move between squares. Enter or Space picks up a piece and puts it down. Escape cancels.';
+    this._describeKeys(!!this.stepKeys);
     this.live = div('sr-only');
     this.live.setAttribute('aria-live', 'polite');
     el.append(this.help, this.live);
@@ -620,6 +623,19 @@ export class Board {
       const t = this.selected && this.targets(this.selected).has(sq) ? ', legal move' : '';
       this._announce(`${sq}, ${p ? pieceName(p) : 'empty'}${t}`);
     }
+  }
+
+  /** Whether Left and Right step through the page's moves just now, instead of moving the focus square. */
+  stepping() {
+    return typeof this.stepKeys === 'function' ? !!this.stepKeys() : !!this.stepKeys;
+  }
+
+  /** The keys, for a screen reader; said again at each focus, since stepping() can change. */
+  _describeKeys(steps = this.stepping()) {
+    const arrows = steps
+      ? 'Left and Right step through the moves. Up and Down, or Shift with Left and Right, move between squares.'
+      : 'Arrow keys move between squares.';
+    this.help.textContent = `${arrows} Enter or Space picks up a piece and puts it down. Escape cancels.`;
   }
 
   _announce(text) {

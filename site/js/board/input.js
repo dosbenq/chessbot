@@ -8,7 +8,9 @@
 //   right button not used here: reported as board:right* events for the
 //                arrows layer, and cancels a drag in progress.
 //   keyboard     with the board focused: arrows move the focus square, Enter
-//                or Space selects and moves, Escape cancels.
+//                or Space selects and moves, Escape cancels. On a page with moves
+//                to step through (stepKeys), Left and Right are the page's, and
+//                Shift with them moves the focus square.
 //
 // Picking up a piece follows docs/site/design.md, "Picking up and moving a
 // piece": the lift happens inside the pointerdown handler, which is also the
@@ -167,6 +169,7 @@ export function attachInput(board) {
   // ------------------------------------------------------------ keyboard
 
   const onFocus = () => {
+    board._describeKeys();
     if (!root.matches(':focus-visible') || board.cursor) return;
     board.setCursor(board.selected || (board.lastMove && board.lastMove[1]) || (board.orientation === 'white' ? 'e2' : 'e7'));
   };
@@ -179,6 +182,8 @@ export function attachInput(board) {
     if (e.target !== root) return; // the picker handles its own keys
     const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (step) {
+      if (step[0] && !e.shiftKey && board.stepping()) return; // the page steps through its moves
+      if (step[0] && e.shiftKey && !board.cursor && board.stepping()) return; // no square to move from: the page may use it
       e.preventDefault();
       if (!board.cursor) { onFocusKey(); return; }
       const p = toScreen(board.cursor, board.orientation);
@@ -208,6 +213,10 @@ export function attachInput(board) {
 
   // Escape while dragging, or with the promotion picker open, works wherever focus is.
   const onDocKey = (e) => {
+    if (board.picker.open && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { // a piece is being chosen: the page must not step on behind it
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape' && board.picker.open) { // a picker opened by pointer has no focus inside it
       e.preventDefault();
       board.picker.close(null);
