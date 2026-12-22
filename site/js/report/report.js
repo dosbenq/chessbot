@@ -9,8 +9,9 @@
 //      often it happened, ONE example position, a "Practise this" button and
 //      the other examples on demand;
 //   3. what changed since the last report, when there is one (#357);
-//   4. the other gap types, briefly;
-//   5. how it was measured.
+//   4. every flagged move by type and by phase, with the share that has no clear cause (#366);
+//   5. the other gap types, briefly;
+//   6. how it was measured.
 //
 // There are no figures for other players: no band data exists yet.
 //
@@ -22,9 +23,11 @@ import { GAPS, UNITS, EARLY_GAMES } from './copy.js';
 import { rankByImpact, bandFor, nowLabel, gamesSpan, compareReports } from './data.js';
 import { buildGallery } from './gallery.js';
 import { loadResults, practiseHref, findMoveHref } from './results.js';
-import { groupMistakes, actionsFor, openingRepairId, TYPES, pointsOf } from './mistakes.js';
+import { groupMistakes, groupPhases, actionsFor, openingRepairId, TYPES } from './mistakes.js';
+import { UNNAMED } from './names.js';
+import { countedByCause, groupsByGame } from './causes.js';
 import { miniBoard } from '../review/miniboard.js';
-import { lastReport, showed, measurable } from '../app/history.js';
+import { dayOf, gameId, lastReport } from '../app/history.js';
 import { mountNav } from '../nav/nav.js';
 
 const $ = (s) => document.querySelector(s);
@@ -121,7 +124,7 @@ function gapItem(row, rank) {
   const why = el('div', 'gap-why has-help');
   why.appendChild(early ? el('span', 'tag tag--warning', 'Early signal') : el('span', 'gap-why-label', 'Why it matters'));
   why.appendChild(helpToggle(early ? 'About this figure' : 'Why it matters', [
-    `${unit.yours(row.games, row.measured)}.`,
+    `${unit.yours(row.games, row.measured)}, ${plural(row.positions.length, 'move')} in all.`,
     g.means,
     ...(early ? [`Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`] : []),
   ]));
@@ -203,12 +206,14 @@ function gapItem(row, rank) {
   return li;
 }
 
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 function alsoItem(row) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
   const li = el('li', 'also-item');
   li.appendChild(el('span', 'also-name', g.short));
-  li.appendChild(el('p', 'also-text', row.games ? `${unit.yours(row.games, row.measured)}.` : 'Not seen in these games.'));
+  li.appendChild(el('p', 'also-text', row.games ? `${unit.yours(row.games, row.measured)}, ${plural(row.positions.length, 'move')} in all.` : 'Not seen in these games.'));
   return li;
 }
 
@@ -221,8 +226,8 @@ function method(report, player) {
       + `Every one of your moves was scored by this site's own engine at a fixed ${engine.nodes.toLocaleString('en')} nodes, `
       + 'so the same games always give the same report.',
     `A move counts when it lowers your expected score by at least ${engine.threshold.toFixed(2)}, about a pawn in a level position. `
-      + 'It is then given one label, and only when the reason has been checked on the board; anything unclear is left out rather than guessed. '
-      + 'A gap shows up in a game when at least one move in it carries that label.',
+      + 'It is then given one cause, and only when the board and the engine line prove it; the rest are counted as moves with no clear cause. '
+      + 'A gap shows up in a game when at least one move in it has a cause of that kind.',
     'The gaps are ranked on your own games only: how often each one showed up, times how much of your chance to score each one cost, on average. '
       + `The first is the one that took the most from you. A figure from fewer than ${EARLY_GAMES} of your games is marked as an early signal.`,
   ];
@@ -234,7 +239,7 @@ function method(report, player) {
 }
 
 /** One card of "Your mistakes by type": a thumbnail of the typical position, the numbers, the pattern, the actions. */
-function typeCard(row, repair) {
+function typeCard(row) {
   const t = TYPES[row.type];
   const rec = row.typical.record;
   const li = el('li', 'type');
@@ -249,7 +254,7 @@ function typeCard(row, repair) {
   const meta = el('p', 'type-meta');
   meta.append(el('b', 't-num', String(row.count)), ` ${row.count === 1 ? 'position' : 'positions'} · `, el('span', 't-num', `${row.points} points`));
   const actions = el('div', 'type-actions');
-  for (const a of actionsFor(row, { repair })) {
+  for (const a of actionsFor(row)) {
     const link = el('a', `btn btn--ghost type-link`, a.label);
     link.href = a.href;
     link.setAttribute('aria-label', `${a.label}: ${t.name.toLowerCase()}`);
@@ -261,26 +266,59 @@ function typeCard(row, repair) {
   return li;
 }
 
+/** What share of the flagged moves has a cause, said in the open: never a guess, and never a gap of its own. */
+function unnamedLine({ moves, total }) {
+  const named = total - moves;
+  if (!moves) return `Every one of the ${plural(total, 'costly move')} has a clear cause.`;
+  if (!named) return `The board does not show one clear cause for ${total === 1 ? 'the one costly move' : `any of the ${total} costly moves`}, so we name none.`;
+  return `${named} of ${total} costly moves have a clear cause. For the other ${moves} the board does not show one, so we do not guess.`;
+}
+
+/** The three phases of the game as a short list, each with the page that trains it. */
+function phasesSection(phases) {
+  const section = el('section', 'also');
+  section.id = 'phases';
+  section.setAttribute('aria-labelledby', 'phases-title');
+  const h = el('h2', 'r-h2', 'When they happened');
+  h.id = 'phases-title';
+  const list = el('ul', 'also-list');
+  list.setAttribute('role', 'list');
+  for (const { phase, name, count, action } of phases) {
+    const li = el('li', 'also-item');
+    li.dataset.phase = phase;
+    const text = el('p', 'also-text', `${plural(count, 'costly move')}. `);
+    const a = el('a', '', action.label);
+    a.href = action.href;
+    text.append(a);
+    li.append(el('span', 'also-name', name), text);
+    list.append(li);
+  }
+  section.append(h, list);
+  return section;
+}
+
 async function renderTypes(report, games) {
   const section = $('#types');
   const rows = groupMistakes(report.positions);
   if (!rows.length) return;
-  $('#types-lead').textContent = `The ${report.positions.length} flagged ${report.positions.length === 1 ? 'move' : 'moves'} kept for this report (up to 12 of each kind of gap, the costliest first), sorted by what happened on the board. `
-    + 'Points are the percent of your chance to score each one cost, added up; the biggest type comes first. A type is named only when the board shows it.';
+  $('#types-lead').textContent = `All ${plural(report.positions.length, 'flagged move')}, sorted by what happened on the board. `
+    + 'Points are the percent of your chance to score each one cost, added up; the biggest type comes first, and the moves with no clear cause last.';
+  const line = el('p', 't-body types-unnamed', unnamedLine(report.unnamed));
+  $('.types-go').before(line);
   let repair = null;
-  if (rows.some((r) => TYPES[r.type].repair) && games.length) {
+  const early = report.positions.filter((p) => p.gap.phase === 'opening');
+  if (early.length && games.length) {
     try {
       const names = await import('../openings/names.js'); // the opening table is only loaded when it is needed
-      repair = openingRepairId(rows.find((r) => r.type === 'opening').positions, games, names.defaultNamer, names);
+      repair = openingRepairId(early, games, names.defaultNamer, names);
     } catch { repair = null; }
   }
-  $('#type-grid').replaceChildren(...rows.map((r) => typeCard(r, repair)));
+  $('#type-grid').replaceChildren(...rows.map((r) => typeCard(r)));
+  section.after(phasesSection(groupPhases(report.positions, { repair })));
   section.hidden = false;
 }
 
 // ------------------------------------------------------------------ since the last report
-
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "of 9 December", with the year when it is another one; ", from earlier the same day" when it is. */
 function reportDate(iso, now) {
@@ -329,10 +367,22 @@ function sinceTable(diff, order) {
   return table;
 }
 
+// Whether a game shows a group, and whether the group could be seen in it: read from the causes of the games on show, not
+// from the flags of the stored summary, which only know the groups of before #366.
+const FLAGS = {
+  showed: ({ groups }, type) => groups.has(type),
+  measurable: ({ won, clock }, type) => (type === 'threw_away_win' ? won : type === 'time_trouble' ? clock : true),
+};
+
 /** The change since the player's last report: nothing at all when there is no earlier one. */
-function renderSince(player, savedAt, order) {
-  const pair = lastReport(player, savedAt);
-  const diff = pair && compareReports(pair, { showed, measurable });
+function renderSince(report, games, savedAt, order) {
+  const pair = lastReport(report.player, savedAt);
+  if (!pair) return;
+  const shown = groupsByGame({ report, games });
+  pair.current = { ...pair.current, rows: games.map((g) => [gameId(g), dayOf(g.headers?.Date), shown.get(g.index)]) };
+  // Counts made by other rules say nothing about a change (#366).
+  const same = countedByCause(pair.last.gaps);
+  const diff = compareReports(pair, FLAGS);
   if (!diff) return;
   const { current, last } = pair;
   const section = el('section', 'since');
@@ -353,18 +403,20 @@ function renderSince(player, savedAt, order) {
     text.append(el('p', 'since-lead', diff.older
       ? `None of these games is clearly newer than your last report${when}, so there is no change to show yet.`
       : `All of these games were already in your last report${when}, so there is no change to show yet.`));
+  } else if (!same) {
+    text.append(el('p', 'since-lead', `Your last report${when} sorted mistakes by other rules, so the two are not compared. Your next report will be compared with this one.`));
   } else {
     title.append(helpToggle('How the two reports are compared', [
-      `The first figure is your last report, all ${count(last.games, 'game')} of it. The second is only the ${count(diff.fresh, 'game')} not in it, so no game counts on both sides. The rest of this page is about all the games of this report.`,
+      `The first figure is your last report, all ${plural(last.games, 'game')} of it. The second is only the ${plural(diff.fresh, 'game')} not in it, so no game counts on both sides. The rest of this page is about all the games of this report.`,
       `With fewer than ${EARLY_GAMES} games on either side a change is an early signal: it can easily be chance. From ${EARLY_GAMES} on, we call it a change only when the difference is larger than chance would usually make it.`,
       ...(last.nodes !== current.nodes ? ['The two reports were read with different engine settings, so part of a difference may come from that.'] : []),
     ]));
     const early = diff.gaps.length > 0 && diff.gaps.every((g) => g.verdict === 'early');
     if (early) text.append(el('span', 'tag tag--warning since-tag', VERDICTS.early));
-    text.append(el('p', 'since-lead', `${count(diff.fresh, 'new game')}, next to the ${last.games} in your last report${when}.${early ? ' Too few to call anything a change yet.' : ''}`));
+    text.append(el('p', 'since-lead', `${plural(diff.fresh, 'new game')}, next to the ${last.games} in your last report${when}.${early ? ' Too few to call anything a change yet.' : ''}`));
     const notes = [];
-    if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${count(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last report.`);
-    if (diff.older) notes.push(`${count(diff.older, 'game is', 'games are')} not clearly newer than your last report and ${diff.older === 1 ? 'is' : 'are'} left out.`);
+    if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${plural(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last report.`);
+    if (diff.older) notes.push(`${plural(diff.older, 'game is', 'games are')} not clearly newer than your last report and ${diff.older === 1 ? 'is' : 'are'} left out.`);
     if (notes.length) text.append(el('p', 'since-note', notes.join(' ')));
     section.append(diff.gaps.length ? sinceTable(diff, order) : el('p', 'since-lead since-none', 'None of the gaps we look for showed up on either side.'));
   }
@@ -375,7 +427,7 @@ function renderSince(player, savedAt, order) {
   css.href = new URL('../../css/progress.css', import.meta.url).href;
   const show = () => {
     $('#gaps').after(section);
-    if (!diff.fresh) return;
+    if (!diff.fresh || !same) return;
     const jump = el('a', 'since-jump', `${diff.fresh} new since your last report`);
     jump.href = '#since';
     $('.kicker').append(' · ', jump);
@@ -422,6 +474,9 @@ function render(report, real, stored = [], savedAt = null) {
     $('#report-title').textContent = GAPS[top[0].type].headline;
     $('#report-lead').textContent = GAPS[top[0].type].fix;
     $('#gaps-title').textContent = top.length === 1 ? 'Your biggest gap' : `Your ${top.length} biggest gaps`;
+  } else if (report.positions.length) {
+    $('#report-title').textContent = 'No clear gap in these games.';
+    $('#report-lead').textContent = unnamedLine(report.unnamed);
   } else {
     $('#report-title').textContent = 'No gap stood out in these games.';
     $('#report-lead').textContent = 'None of the moves we checked lost enough to be flagged. More games will give a fuller picture.';
@@ -443,7 +498,7 @@ function render(report, real, stored = [], savedAt = null) {
   $('#gaps').hidden = !top.length;
 
   renderTypes(report, stored);
-  if (real) renderSince(player, savedAt, rows.map((r) => r.type));
+  if (real) renderSince(report, stored, savedAt, rows.map((r) => r.type));
 
   const alsoList = $('#also-list');
   if (rest.length) {

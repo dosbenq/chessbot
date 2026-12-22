@@ -11,7 +11,8 @@
 // same control.
 
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
-import { SAMPLE } from '../report/sample.js';
+import { sample } from '../report/results.js';
+import { OPENING_SET } from '../report/names.js';
 import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
 import { Board } from '../board/board.js';
 import { RESCAN } from './copy.js';
@@ -54,7 +55,7 @@ const niceShort = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'num
 const stored = readResults();
 const real = stored.state === 'real';
 const results = real ? stored.results : null;
-const report = real ? results.report : SAMPLE;
+const report = real ? results.report : sample();
 // One key per player, so a new analysis keeps the finished steps.
 const storage = browserStorage();
 const storeKey = `${STORAGE_PREFIX}path-${report.player.site || 'sample'}-${report.player.username}`;
@@ -417,8 +418,9 @@ function render() {
 // plan.html#<gap> (the report links here): open that step, scroll to it and mark it.
 // Only the gaps in the plan have a step; any other hash is left to the browser.
 function focusGap(first) {
-  const id = decodeURIComponent(location.hash.slice(1));
-  const step = id && steps.find((s) => s.kind === 'gap' && s.id === id);
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const id = hash === OPENING_SET ? 'openings' : hash; // a link from before #366: the openings course took its place
+  const step = id && steps.find((s) => (s.kind === 'gap' || hash === OPENING_SET) && s.id === id);
   for (const e of document.querySelectorAll('.pstep.is-target')) e.classList.remove('is-target');
   if (!step) return;
   const target = document.getElementById(id);

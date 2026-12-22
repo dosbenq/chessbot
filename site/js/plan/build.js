@@ -8,28 +8,17 @@
 //
 // A report is shaped like site/js/report/sample.js.
 
-import { rankGaps, per100 } from '../report/data.js';
+import { rankByImpact } from '../report/data.js';
 import { GAPS } from '../report/copy.js';
 import { KINDS, GOALS, FOCUS, PLAN_DAYS } from './copy.js';
 
 export const TOP = 3;
 
 /**
- * The report's gaps, biggest first. With norms for the player's band the report's
- * own ranking is used (distance to the next band). A player with no rating has no
- * band and stored results may carry no norms: then the gaps rank by how often they
- * showed up, and ``next`` is null. The plan never prints a norm, only the order.
+ * The gaps the plan works on: the report's own ranking (rankByImpact), so the plan starts with what the report shows
+ * first. A gap that never showed up is no step, and neither are the moves without a proven cause.
  */
-export function rankedGaps(report) {
-  const { band, nextBand } = report.player;
-  const norms = report.norms;
-  if (norms && norms[band] && norms[nextBand]) return rankGaps(report);
-  const rows = Object.keys(GAPS).filter((t) => report.gaps[t]).map((type) => {
-    const g = report.gaps[type];
-    return { type, ...g, you: per100(g.games, g.measured), next: null, now: null, positions: report.positions.filter((p) => p.gap.label === type) };
-  });
-  return rows.sort((a, b) => b.you - a.you || Object.keys(GAPS).indexOf(a.type) - Object.keys(GAPS).indexOf(b.type));
-}
+export const topGaps = (report) => rankByImpact(report).filter((r) => r.games > 0).slice(0, TOP);
 
 // ------------------------------------------------------------------- dates
 
@@ -148,14 +137,14 @@ export function sessionsForGap(type, positions, gameBase = 0) {
  * @param opts    {start: 'YYYY-MM-DD'} the day the plan begins; it only moves the re-scan date;
  *                gameBase: 1 to number a stored game's index from 1 in the text (links keep the index)
  * @returns {{player, start, rescan, days, gaps, sessions}}
- *   gaps:     [{type, rank, short, name, you, next, games, measured, sessions: [session]}]
+ *   gaps:     [{type, rank, short, name, you, games, measured, sessions: [session]}]
  *             (games of measured: the counts behind the per-100 rate you)
  *   sessions: the same sessions in plan order, each with
  *             {id, gap, rank, n, of, seq, day, kind, title, detail, href, minutes, position?, goal?}
  */
 export function buildPlan(report, opts = {}) {
   if (!isIsoDate(opts.start)) throw new Error('buildPlan needs opts.start as YYYY-MM-DD');
-  const rows = rankedGaps(report).slice(0, TOP);
+  const rows = topGaps(report);
   const sessions = [];
   const gaps = rows.map((row, gi) => {
     const list = sessionsForGap(row.type, row.positions, opts.gameBase || 0).map((s, i, all) => {
@@ -171,7 +160,7 @@ export function buildPlan(report, opts = {}) {
         ...s,
       };
     });
-    return { type: row.type, rank: gi + 1, short: GAPS[row.type].short, name: GAPS[row.type].name, you: row.you, next: row.next, games: row.games, measured: row.measured, sessions: list };
+    return { type: row.type, rank: gi + 1, short: GAPS[row.type].short, name: GAPS[row.type].name, you: row.you, games: row.games, measured: row.measured, sessions: list };
   });
   // One session a day, in order: the series stays inside the re-scan window.
   for (const g of gaps) for (const s of g.sessions) { s.seq = sessions.length + 1; s.day = s.seq; sessions.push(s); }

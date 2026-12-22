@@ -5,8 +5,8 @@
 // (site/js/board/arrows.js, colours from the --mark-* tokens). Under it: that
 // move and the way to find the better one. The better move is the answer to
 // that exercise, so nothing gives it away unasked: it stays behind "Show the
-// answer", which draws it as a green arrow and gives the classifier's checked
-// reason, word for word.
+// answer", which draws it as a green arrow and gives the checked reason of
+// js/gaps/diagnose.js, word for word.
 //
 // The boards are illustrations: nothing can be moved or drawn on them, they
 // are out of the tab order, and a screen reader gets one sentence per board
@@ -15,7 +15,6 @@
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
-import { betterWhy } from './data.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -63,8 +62,8 @@ const DECIMAL = /^\d+\.\d+$/;
 
 /**
  * The reason text with moves, squares and scores set in the mono face (the
- * design doc: everything compared digit by digit is mono). The words are the
- * classifier's, unchanged.
+ * design doc: everything compared digit by digit is mono). The words
+ * are unchanged.
  */
 export function reasonNodes(text) {
   const frag = document.createDocumentFragment();
@@ -143,11 +142,6 @@ function positionItem(p, index, total, hrefFor) {
   const why = el('p', 'pos-why');
   why.appendChild(el('span', 't-overline', 'Checked on the board'));
   why.appendChild(reasonNodes(gap.reason));
-  const because = gap.label === 'threw_away_win' ? betterWhy(gap.facts, bestSan) : '';
-  if (because) {
-    why.append(' ');
-    why.appendChild(reasonNodes(because));
-  }
   answer.appendChild(why);
   const actions = el('div', 'pos-actions');
   if (hrefFor) {

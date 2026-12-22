@@ -21,11 +21,10 @@ import { createFeedback, landing } from '../board/feedback.js';
 import { play, voiceOf, soundOn, setSoundOn } from '../board/sound.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
-import { GAPS } from '../report/copy.js';
 import { reasonNodes, moveNumber } from '../report/gallery.js';
 import { durationMs } from '../board/motion.js';
 import { Run } from './solver.js';
-import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
+import { GAP_ORDER, setInfo, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
 import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
 import { THEMES, themeInfo, isTheme, groupOf, gridOf, LEVELS, levelByRating, adaptTheme, clampClimb } from './themes.js';
 import { weakAreas, starterAreas, pickSet, reasonFor } from './foryou.js';
@@ -34,6 +33,8 @@ import { pageDone, doneFirst, positionKey, puzzleKey } from '../practice/done.js
 import { openingRepairId } from '../report/mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
 import { readResults, sourceNote } from '../plan/stored.js';
+import { sample as sampleReport } from '../report/results.js';
+import { UNNAMED } from '../report/names.js';
 import { ownFromStored } from './own.js';
 import { createPool } from '../engine/pool.js';
 import { scoreWords } from '../analysis/helpers.js';
@@ -781,7 +782,7 @@ function showDone({ before = false } = {}) {
     return;
   }
   empty('That is the set.',
-    `${went} all ${solved} ${S.source === 'own' ? 'positions from your games' : 'puzzles'} for ${GAPS[S.gap].short.toLowerCase()}.`
+    `${went} all ${solved} ${S.source === 'own' ? 'positions from your games' : 'puzzles'} for ${setInfo(S.gap).short.toLowerCase()}.`
     + (S.streak > 0 ? ` Your streak is ${S.streak}.` : ''),
     [
       { label: S.source === 'own' ? 'Try Lichess puzzles' : 'Try another gap', primary: true, run: () => (S.source === 'own' ? select({ source: 'lichess' }) : select({ gap: nextGap() })) },
@@ -813,8 +814,15 @@ async function selectGap({ gap = S.gap, source = S.source, index = 0, again = fa
   renderPicker();
   renderHeading(l);
   if (!S.queue.length) {
-    const g = GAPS[S.gap];
-    if (S.source === 'own') {
+    const g = setInfo(S.gap);
+    if (S.gap === UNNAMED) {
+      // Nothing says what these moves have in common, so no puzzle is claimed to train them.
+      empty(S.source === 'own' ? 'Every costly move here has a clear cause.' : 'No puzzles fit these moves.',
+        S.source === 'own' ? 'You can practise them by cause instead.' : 'The board shows no common idea behind them, so we cannot pick puzzles that train it. Your own positions are still here.',
+        [S.source === 'own' ? { label: 'Try another gap', primary: true, run: () => select({ gap: nextGap() }) }
+          : { label: 'Your own positions', primary: true, run: () => select({ source: 'own' }) },
+         { label: 'Back to your report', href: 'report.html' }]);
+    } else if (S.source === 'own') {
       empty(`No ${g.short.toLowerCase()} in the games we looked at.`,
         'None of your flagged moves fell under this gap, so there is nothing of yours to practise. That is good news. Lichess puzzles can still sharpen it.',
         [{ label: 'Try Lichess puzzles', primary: true, run: () => select({ source: 'lichess' }) },
@@ -850,7 +858,7 @@ function setLead(line, more) {
 
 function renderHeading(l) {
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('your gap report', 'report.html'));
-  const g = GAPS[S.gap];
+  const g = setInfo(S.gap);
   $('#pz-title').textContent = g.short;
   setLead(`${g.name}.`, S.source === 'own'
     ? 'These are positions from your games where the engine found a better move.'
@@ -870,7 +878,7 @@ async function renderPicker() {
       const b = el('button', 'pz-gap');
       b.type = 'button';
       b.dataset.gap = gap;
-      b.append(el('span', 'pz-gap-name', GAPS[gap].short), el('span', 'pz-gap-n t-mono'));
+      b.append(el('span', 'pz-gap-name', setInfo(gap).short), el('span', 'pz-gap-n t-mono'));
       b.addEventListener('click', () => { if (gap !== S.gap) select({ gap, source: S.source }); });
       box.append(b);
     }
@@ -886,7 +894,7 @@ async function renderPicker() {
     const finished = list.length > 0 && n === 0;
     b.querySelector('.pz-gap-n').textContent = finished ? '\u2713' : String(n);
     b.classList.toggle('is-none', list.length === 0);
-    b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short} ${finished ? 'all done' : `${n} ${n === 1 ? 'puzzle' : 'puzzles'}`}`);
+    b.setAttribute('aria-label', `${setInfo(b.dataset.gap).short} ${finished ? 'all done' : `${n} ${n === 1 ? 'puzzle' : 'puzzles'}`}`);
   }
   for (const b of $('#pick-source').children) b.setAttribute('aria-pressed', String(b.dataset.source === S.source));
 }
@@ -1320,7 +1328,7 @@ document.addEventListener('gf:settings', renderSound); // also when it is change
 renderSound();
 
 try {
-  S.data = await PuzzleData.load(params.real, stored.state === 'real' ? ownFromStored(stored.results) : null);
+  S.data = await PuzzleData.load(params.real, ownFromStored(stored.state === 'real' ? stored.results : { report: sampleReport() }));
 } catch (err) {
   empty('The puzzles could not be loaded.',
     'This page reads its puzzles from a file, which browsers only allow over http. Serve the site folder (python -m http.server -d site 8000) and open the page from there.',

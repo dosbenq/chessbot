@@ -5,9 +5,10 @@
 // so an exercise page can say what comes next without rebuilding the plan:
 //   { v: 1, key, items: [{ step, id, title, href, label, done }] }
 // `key` is the plan's own progress key (see pathstore.js), where a finished
-// exercise is ticked. `href` already carries the from=plan parameters.
+// exercise is ticked. An id from before #366 is read as today's (pathstore.js). `href` already carries the from=plan parameters.
 
 import { STORAGE_PREFIX } from '../app/config.js';
+import { currentId } from './pathstore.js';
 
 export const ROUTE_KEY = `${STORAGE_PREFIX}plan-route`;
 const VERSION = 1;
@@ -32,7 +33,7 @@ export function parseRoute(raw) {
   if (!o || typeof o !== 'object' || o.v !== VERSION || !str(o.key) || !Array.isArray(o.items)) return null;
   const items = o.items.slice(0, MAX_ITEMS)
     .filter((x) => x && str(x.step) && str(x.id) && str(x.title) && str(x.href))
-    .map((x) => ({ step: x.step, id: x.id, title: x.title, href: x.href, label: typeof x.label === 'string' ? x.label : '', done: x.done === true }));
+    .map((x) => ({ step: x.step, id: currentId(x.id), title: x.title, href: x.href, label: typeof x.label === 'string' ? x.label : '', done: x.done === true }));
   return items.length ? { v: VERSION, key: o.key, items } : null;
 }
 

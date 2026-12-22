@@ -8,12 +8,17 @@
 
 import { Position, moveFromUci, parseSquare } from '../gaps/board.js';
 import { threats } from '../gaps/facts.js';
+import { causeOf } from '../report/causes.js';
 import { LESSONS, GOAL_LESSONS } from './copy.js';
 
 /** Below this expected score the position may already be lost to mate, so "avoid it" would claim too much. */
 const MATE_AVOIDABLE = 0.2;
-/** Motifs a better move is named after. facts.js keeps these only when the line wins material with them. */
-const MOTIFS = { fork: 'Find the fork', skewer: 'Find the skewer', discovered: 'Find the discovered attack' };
+/** The kind of chance a cause proves the better move to be. */
+const CHANCES = {
+  missed_fork: 'Find the fork', missed_skewer: 'Find the skewer', missed_discovered: 'Find the discovered attack', missed_pin: 'Find the pin',
+  missed_trap: 'Trap a piece', missed_combination: 'Find how to win material', missed_capture: 'Find how to win material',
+  missed_promotion: 'Get a pawn home',
+};
 
 /** True when the engine's line never lets the other side take the mover's piece that starts on ``from``. */
 function keeps(record, from) {
@@ -49,27 +54,16 @@ function pieceLesson(record, lost) {
   return lost.how === 'ignored_threat' ? `Save the ${lost.piece} on ${lost.square}` : `Keep the ${lost.piece} on ${lost.square} safe`;
 }
 
-/** The lesson of one flagged move: from its facts when they prove one, else the gap's. */
+/** The lesson of one flagged move: from the facts of its cause when they prove one, else its group's. */
 export function lessonFor(record, gap, type) {
-  const facts = Array.isArray(gap?.facts) ? gap.facts : [];
-  const find = (side, kind) => facts.find((f) => f?.side === side && f.kind === kind);
-  const fallback = LESSONS[gap?.label] || LESSONS[type] || LESSONS.other;
-  if (!record) return fallback;
+  if (!record) return LESSONS[type] || LESSONS.other;
+  const { label, cause, facts } = gap?.cause ? gap : { ...causeOf(record), label: causeOf(record).parent };
+  const fallback = LESSONS[label] || LESSONS[type] || LESSONS.other;
   try {
-    const saves = find('better', 'saves_piece');
-    if (saves && keeps(record, parseSquare(saves.square))) return `Save the ${saves.piece} on ${saves.square}`;
-    if (find('better', 'mates')) return 'Find the mate in one';
-    const mate = find('better', 'forces_mate');
-    if (mate?.line_mates && mate.in > 0) return `Find the mate in ${mate.in}`;
-    if (find('played', 'allows_mate') && record.expected_before >= MATE_AVOIDABLE) return 'Do not walk into mate';
-    const lost = find('played', 'loses_material');
-    const piece = lost ? pieceLesson(record, lost) : null;
-    if (piece) return piece;
-    if (find('better', 'wins_material')) {
-      const motif = Object.keys(MOTIFS).find((k) => find('better', k));
-      return motif ? MOTIFS[motif] : 'Find how to win material';
-    }
-    if (find('played', 'early_queen')) return 'Keep the queen back';
+    if (CHANCES[cause]) return CHANCES[cause];
+    if (cause === 'missed_mate' && facts.mate > 0) return facts.mate === 1 ? 'Find the mate in one' : `Find the mate in ${facts.mate}`;
+    if ((cause === 'allowed_mate' || cause === 'back_rank_mate') && record.expected_before >= MATE_AVOIDABLE) return 'Do not walk into mate';
+    if (cause === 'hung_piece' || cause === 'missed_defence') return pieceLesson(record, facts) || fallback;
   } catch {
     // A fact that cannot be read is not stated.
   }

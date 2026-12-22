@@ -10,12 +10,17 @@
 //   corrupt  something is stored but cannot be used: the page uses its sample
 //            and says that the saved results could not be read
 //
+// The causes of the flagged moves and the counts are worked out on reading, by withCauses
+// (../report/causes.js), as for the report page: every page here gets the same ones.
+//
 // Tolerated, as #237 describes: player.rating null, games.from/to empty or
 // missing, games[].records slimmed to flagged moves (or absent), an empty pgn.
 //
 // No DOM, so Node can test it.
 
 import { SITES } from '../app/config.js';
+import { withCauses } from '../report/causes.js';
+import { currentQuery } from '../report/oldlinks.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
 
@@ -72,7 +77,19 @@ export function parseStored(text) {
   let results;
   try { results = JSON.parse(text); } catch { return { state: 'corrupt', why: 'not JSON' }; }
   const why = problemWith(results);
-  return why ? { state: 'corrupt', why } : { state: 'real', results };
+  return why ? { state: 'corrupt', why } : { state: 'real', results: withCauses(results) };
+}
+
+/**
+ * A saved link to the replay page may name a kind of mistake of before #366, or one that its position is not of any more.
+ * The page's own address is brought up to date before the page reads it, so such a link opens its position.
+ */
+function updateAddress(results) {
+  try {
+    if (!/\/replay\.html$/.test(globalThis.location?.pathname ?? '')) return;
+    const query = currentQuery(location.search, results.report.positions);
+    if (query !== null) history.replaceState(history.state, '', `${location.pathname}${query}${location.hash}`);
+  } catch { /* the page then shows what it finds */ }
 }
 
 /** Read the stored results from ``storage`` (default: the browser's). Never throws. */
@@ -84,7 +101,9 @@ export function readResults(storage) {
   } catch {
     return { state: 'missing' };
   }
-  return parseStored(text);
+  const read = parseStored(text);
+  if (storage === undefined && read.state === 'real') updateAddress(read.results);
+  return read;
 }
 
 /** "chess.com" or "Lichess" for a stored site id. */
