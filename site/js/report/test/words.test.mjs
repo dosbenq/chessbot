@@ -170,6 +170,9 @@ test('the coach, the repair walk and the plan read plainly', () => {
   const board = Position.fromFen(fen);
   const moves = [['g8f6', -30], ['f8c5', -20], ['d7d5', 260]].map(([uci, score]) => candidate(board, uci, { score, mate: null, pv: [] }));
   const steps = explainSteps({ fen, moves, depth: 18 }).map(coachTopic);
+  const all = steps.flatMap((s) => s.paras.map((p) => p.text)).join(' ');
+  assert.match(all, /After it, (the position is level|(White|Black) is (winning|better))\./);
+  assert.doesNotMatch(all, /engine rates the position|view of the position/);
   for (const s of steps) {
     assert.equal(s.score, null);
     for (const p of s.paras) if (!p.mono) for (const t of [p.text, ...(p.items ?? []).map((i) => i.text ?? i)]) plain(t);
