@@ -63,7 +63,7 @@ export function createPrepare({ board, marks, host, reduced, onAct }) {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!on || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!on || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest?.('input, textarea, select, dialog')) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); show(i + 1); host.querySelector('[data-p=next], [data-p=drill]')?.focus({ preventScroll: true }); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
     else if (e.key === 'Escape') onAct('done', steps[i]);

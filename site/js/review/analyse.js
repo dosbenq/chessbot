@@ -10,13 +10,16 @@
 // graded by the same rule inside its own search, reported as provisional and never kept. Then the grading
 // searches run, and each final grade replaces its quick one. Both passes are depth only.
 //
-// Positions are searched in game order, a few engines at once, and each one is reported as it is done,
-// so the page can show the review move by move. The answers are kept per game in localStorage under
-// `gapfinder.review.v3.<engine>.d<min>-<max>.<lines>l.<gameId>`, also halfway: a review that was left
+// The quick look goes in game order, a few engines at once; the grading searches take the biggest swings of the
+// quick look first (gradingOrder, #358), so the moments that matter get their grade first. The order and the number
+// of engines never change an answer: each position is searched from an empty table by its own grader. Each one is
+// reported as it is done, so the page can show the review move by move. The answers are kept per game in localStorage under
+// `gapfinder.review.v3.<engine>.d<min>-<max>.<lines>l.<gameId>`, after every position: a review that was left
 // goes on from where it stopped, and one that is done opens at once.
 
 import { Position, moveFromUci } from '../gaps/board.js';
 import { terminalEvaluation } from './classify.js';
+import { LOSS_CLASSES } from '../engine/score.js';
 import { createGrader, compactGrade, GRADE_DEPTH, MAX_DEPTH, GRADE_MULTIPV } from '../engine/grade.js';
 
 /** Nodes per search of a quick look (side lines while their grading search runs, and older callers). Not a grade. */
@@ -104,11 +107,43 @@ export function writeCache(gameId, moves, positions, grades, engine, storage = g
 
 // ------------------------------------------------------------------ the run
 
+/** A move that loses at least this many expected points in the quick look is a swing: an inaccuracy or worse. */
+export const SWING = LOSS_CLASSES.find((c) => c.id === 'good').max;
+/** Engines at once, at most: on a computer with cores to spare, and on a phone or tablet (memory, heat). */
+export const MAX_ENGINES = 6;
+export const MAX_ENGINES_TOUCH = 3;
+
+/**
+ * How many engines review a game at once. The searches are the same however many there are; more only end sooner.
+ * Up to three leave one core free, more than three leave two (the page and the engine lines of a side line).
+ */
+export function engineCount(cores, { touch = false } = {}) {
+  const c = Number.isInteger(cores) && cores > 0 ? cores : 2;
+  const few = Math.min(MAX_ENGINES_TOUCH, c - 1);
+  return Math.max(1, few, touch ? 0 : Math.min(MAX_ENGINES, c - 2));
+}
+
+/**
+ * The order the grading searches run in: the biggest losses of the quick look first, each with the positions its mark
+ * rests on (the one before the move, the one after it, and the one before the opponent's last move, which tells a miss
+ * from a mistake), then the rest in game order. `losses[k]` is the quick look's loss of the move from position k, or
+ * null. Every position 0..total-1 comes once.
+ */
+export function gradingOrder(total, losses = []) {
+  const order = new Set();
+  const swings = [];
+  for (let k = 0; k < total; k += 1) if ((losses[k] ?? 0) >= SWING) swings.push(k);
+  swings.sort((a, b) => losses[b] - losses[a] || a - b);
+  for (const k of swings) for (const p of [k, k + 1, k - 1]) if (p >= 0 && p < total) order.add(p);
+  for (let k = 0; k < total; k += 1) order.add(k);
+  return [...order];
+}
+
 /**
  * reviewGame: the grading search of every position of a game, and the grade of every move.
  *   gameId, moves     the game (UCI moves from the start)
  *   engines           one or more engines with analyse({fen, depth, multipv, searchmoves, until, signal}); positions
- *                     are shared out in game order
+ *                     are shared out: the quick look in game order, the grading searches in gradingOrder()
  *   onProgress(done, total)
  *   onPosition(k, position, grade, {provisional})  position k is searched and the move from it (when there is one)
  *                     graded; `provisional` for the quick look (QUICK_DEPTH), which a later call for the same k replaces
@@ -126,6 +161,7 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
   const positions = cached ? cached.positions.slice() : new Array(total).fill(null);
   const grades = cached ? cached.grades.slice() : new Array(moves.length).fill(null);
   const ready = (k) => !!positions[k] && (k === moves.length || !!grades[k] || !!where[k].terminal);
+  where.forEach((w, k) => { if (w.terminal) positions[k] ??= w.terminal; }); // nothing to search there
   let done = 0;
   for (let k = 0; k < total; k += 1) if (ready(k)) { done += 1; onPosition(k, positions[k], grades[k] ?? null); }
   onProgress(done, total);
@@ -134,6 +170,8 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
   const list = Array.isArray(engines) ? engines : [engines];
   const engine = list[0]?.engine || cached?.engine || 'Stockfish';
   const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+  const losses = new Array(moves.length).fill(null); // of the quick look, for the order of the grading searches
 
   // the quick look: every position not kept, at QUICK_DEPTH, graded by the same rule inside its own search
   if (quick) {
@@ -148,6 +186,7 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
         const uci = k < moves.length ? moves[k] : null;
         const r = await g.root(where[k].fen, { uci });
         const grade = uci ? compactGrade(await g.grade(where[k].fen, uci), KEEP_PLIES) : null;
+        if (grade) losses[k] = grade.loss;
         onPosition(k, { ...compact(r), provisional: true }, grade && { ...grade, provisional: true }, { provisional: true });
       }
     };
@@ -155,28 +194,23 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
     onQuickDone();
   }
 
-  let next = 0;
-  let sinceKept = 0;
+  const queue = gradingOrder(total, losses).filter((k) => !ready(k));
   async function worker(e) {
-    const grader = createGrader((req) => e.analyse({ ...req, signal }), { multipv: MULTIPV });
-    while (next < total) {
+    while (queue.length) {
       if (signal?.aborted) throw aborted();
-      const k = next;
-      next += 1;
-      if (ready(k)) continue;
-      const { fen, terminal } = where[k];
+      const k = queue.shift();
+      const { fen } = where[k];
       const uci = k < moves.length ? moves[k] : null;
-      if (terminal) positions[k] = terminal;
-      else {
-        const r = await grader.root(fen, { uci });
-        positions[k] = compact(r);
-        if (uci) grades[k] = compactGrade(await grader.grade(fen, uci), KEEP_PLIES);
-      }
+      // a grader of its own: a position that comes twice in a game is graded the same whichever engine takes it
+      const grader = createGrader((req) => e.analyse({ ...req, signal }), { multipv: MULTIPV });
+      const r = await grader.root(fen, { uci });
+      const grade = uci ? compactGrade(await grader.grade(fen, uci), KEEP_PLIES) : null;
+      positions[k] = compact(r);
+      if (uci) grades[k] = grade;
       done += 1;
-      onPosition(k, positions[k], grades[k] ?? null, { provisional: false });
       onProgress(done, total);
-      sinceKept += 1;
-      if (sinceKept >= 4) { sinceKept = 0; writeCache(gameId, moves, positions, grades, engine, storage); } // a review left halfway goes on from here
+      onPosition(k, positions[k], grade, { provisional: false });
+      writeCache(gameId, moves, positions, grades, engine, storage); // a review left halfway goes on from here
     }
   }
   await Promise.all(list.map(worker));

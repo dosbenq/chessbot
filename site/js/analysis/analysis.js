@@ -21,6 +21,8 @@ import { expectedPoints } from '../engine/score.js';
 
 export const NODES = STEPS[0];
 export const LINE_PLIES = 4; // the engine's line: its move and four replies, cut from Stockfish's own line
+/** The first depth whose numbers are shown: reached at once, and close to what comes after. */
+export const EARLY_DEPTH = 10;
 export const MULTIPV = 3; // the lines asked for in the position itself
 
 const abort = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -80,13 +82,21 @@ export class CachedEngine {
  * The engine's answer for the position: its score from white's side, and its best `multipv` moves,
  * each with the line Stockfish gave for it. `moves[0]` is the engine's choice; `line` is its line.
  */
-async function lookup(engine, fen, nodes, multipv, offer = null) {
+async function lookup(engine, fen, nodes, multipv, { offer = null, onView = null } = {}) {
   const board = Position.fromFen(fen);
   const name = typeof engine.engine === 'string' ? engine.engine : 'Stockfish';
   const done = gameOverEvaluation(board, name);
   if (done !== null) return { board, evaluation: done, line: [], moves: [], depth: 0 };
-  const r = await engine.analyse({ fen, nodes, multipv });
-  offer?.(fen, r); // the lines the Engine card shows: a move played from them is graded by them
+  const seen = (r) => { offer?.(fen, r); return readAnswer(board, r, name); }; // offered: a move played from these lines is graded by them
+  const until = onView && ((v) => {
+    if (v.depth >= EARLY_DEPTH) onView(seen({ depth: v.depth, nodes: v.lines[0].nodes, lines: v.lines }));
+    return false; // only watching: the node limit ends the search
+  });
+  return seen(await engine.analyse({ fen, nodes, multipv, ...(until ? { until } : {}) }));
+}
+
+/** An engine's answer `r` for `board`, as lookup gives it. */
+function readAnswer(board, r, name) {
   const sign = board.turn === WHITE ? 1 : -1; // the engine scores for the side to move
   const lines = r.lines?.length ? r.lines : [{ score: r.score, mate: r.mate, pv: r.pv?.length ? r.pv : (r.bestmove && r.bestmove !== '0000' ? [r.bestmove] : []) }];
   const moves = [];
@@ -118,9 +128,10 @@ export function numberedLine(board, ucis) {
 /**
  * runAnalysis({engine, fen, previous, isStale, onUpdate, nodes, steps, lineNodes, signal})
  *   previous: {fen, move} the position before the last move and the move (UCI), or null
- *   steps: the node limits to search at, in order (STEPS); each is a fresh search that replaces the last answer.
- *          `nodes` alone means one step. The threat and the "why" are searched once, at the second step
- *          (the first when there is only one), so they are ready soon and agree with the score beside them.
+ *   steps: node counts, ascending (STEPS). The position is searched once, to the last of them, and the numbers are
+ *          shown as each iteration finishes from EARLY_DEPTH on (#385); `step` says which count it has passed.
+ *          `nodes` alone means one step. The threat (at the second count, or the only one) and the "why" are searched
+ *          beside it, each on its own, so neither waits for the long search: the engine is a pool (../engine/pool.js).
  *   signal: an AbortSignal that stops the search in progress when the person moves on
  *   grader: the page's grader (createGrader of ../engine/grade.js over the same engine): the "why" grades the move
  *           played with it, and every step's lines are offered to it. Without one, a quick grader at the side
@@ -128,42 +139,48 @@ export function numberedLine(board, ucis) {
  *   shown:  (fen) => [{uci, depth}] the moves the Engine card showed first (or tied with first) in `fen` (optional):
  *           the "why" says so when a deeper search grades one of them lower
  * Updates, in order:
- *   {type: 'best', score, best, line, text, depth, moves, step, steps, final}   the score and the engine's lines, once per step
- *   {type: 'threat', ...}                                what the other side would do on a pass
- *   {type: 'why', ...}                                   the move played against the engine's
+ *   {type: 'best', score, best, line, text, depth, moves, step, steps, final}   the score and the engine's lines, deeper each time
+ *   {type: 'threat', ...}                                what the other side would do on a pass, after the first 'best'
+ *   {type: 'why', ...}                                   the move played against the engine's, after the first 'best'
  * Returns when all are delivered. Errors from the engine reach `onUpdate({type: 'error', message})`.
  */
 export async function runAnalysis({ engine, fen, previous = null, isStale = () => false, onUpdate, nodes = null, steps = null, lineNodes = null, signal, grader = null, shown = null }) {
   const plan = steps ?? (nodes ? [nodes] : STEPS);
-  const sideStep = Math.min(SIDE_STEP, plan.length - 1);
   const guarded = {
     analyse: (request) => {
       if (isStale()) throw abort();
       return engine.analyse({ ...request, signal });
     },
   };
-  const judge = grader ?? createGrader((request) => guarded.analyse(request), { multipv: MULTIPV, limit: { nodes: plan[sideStep] } });
+  const judge = grader ?? createGrader((request) => guarded.analyse(request), { multipv: MULTIPV, limit: { nodes: plan[Math.min(SIDE_STEP, plan.length - 1)] } });
   const offer = (at, r) => judge.offer(at, r);
   const emit = (update) => { if (!isStale()) onUpdate(update); };
+  const limit = plan[plan.length - 1];
+  const sideNodes = plan[Math.min(SIDE_STEP, plan.length - 1)];
+
+  const waiting = []; // {nodes, resolve}: who waits for an answer of at least that many nodes
+  /** The newest answer, once there is one that has gone through `nodes` nodes (or is the last). */
+  const reached = (nodes) => new Promise((resolve) => { waiting.push({ nodes, resolve }); });
+  const take = (here, final) => {
+    const { board, evaluation } = here;
+    const nodes = evaluation.nodes ?? 0;
+    const step = final ? plan.length - 1 : Math.max(0, plan.filter((n) => nodes >= n).length - 1);
+    emit({
+      type: 'best', fen, score: scoreOf(evaluation), over: board.isGameOver(), checkmate: board.isCheckmate(), turn: board.turn,
+      verdict: bestVerdict(here.moves), best: here.line[0] ?? null, bestSan: here.line.length ? Line.fromUcis(board, here.line).sans[0] : null,
+      line: here.line, text: here.line.length ? numberedLine(board, here.line) : '', nodes,
+      limit: final ? limit : nodes, depth: here.depth, moves: here.moves, step, steps: plan.length, final,
+    });
+    for (let i = waiting.length - 1; i >= 0; i -= 1) if (final || nodes >= waiting[i].nodes) waiting.splice(i, 1)[0].resolve(here);
+  };
   try {
-    for (let i = 0; i < plan.length; i += 1) {
-      const here = await lookup(guarded, fen, plan[i], MULTIPV, offer);
-      const board = here.board;
-      const score = scoreOf(here.evaluation);
-      emit({
-        type: 'best', fen, score, over: board.isGameOver(), checkmate: board.isCheckmate(), turn: board.turn,
-        verdict: bestVerdict(here.moves), best: here.line[0] ?? null, bestSan: here.line.length ? Line.fromUcis(board, here.line).sans[0] : null,
-        line: here.line, text: here.line.length ? numberedLine(board, here.line) : '', nodes: here.evaluation.nodes,
-        limit: plan[i], depth: here.depth, moves: here.moves, step: i, steps: plan.length, final: i === plan.length - 1 || board.isGameOver(),
-      });
-      const over = board.isGameOver(); // a finished game has nothing deeper to find
-      if (i === sideStep || over) {
-        // The pass search gets the same node budget as the position itself, so the two scores are comparable.
-        emit(await threatOf(guarded, board, here, lineNodes ?? plan[i]));
-        if (previous) emit(await whyOf(judge, here, previous, { signal, isStale, shown }));
-      }
-      if (over) break;
-    }
+    const board = Position.fromFen(fen);
+    const main = lookup(guarded, fen, limit, MULTIPV, { offer, onView: (here) => { if (!isStale()) take(here, false); } })
+      .then((here) => take(here, true));
+    // The pass search gets the node count of the answer it is compared with, so the two scores are comparable.
+    const threat = threatOf(guarded, board, reached(sideNodes), lineNodes ?? sideNodes).then(emit);
+    const why = previous ? whyOf(judge, reached(0), previous, { signal, isStale, shown }).then(emit) : null;
+    await Promise.all([main, threat, why]);
   } catch (error) {
     if (error?.name === 'AbortError') return;
     emit({ type: 'error', message: String(error?.message ?? error) });
@@ -175,12 +192,12 @@ export async function runAnalysis({ engine, fen, previous = null, isStale = () =
  * that is a real threat (a mate, or a swing of THREAT_CP or more); otherwise `available` is false and
  * the page shows nothing. Only checked facts are reported.
  */
-async function threatOf(engine, board, here, nodes) {
+async function threatOf(engine, board, answer, nodes) {
   const out = { type: 'threat', available: false, facts: [] };
   const fen = passFen(board.fen());
   if (fen === null) return out; // in check, or the game is over: there is no pass to compare with
   const turned = Position.fromFen(fen);
-  const there = await lookup(engine, fen, nodes, 1);
+  const [there, here] = await Promise.all([lookup(engine, fen, nodes, 1), answer]);
   const best = there.evaluation.best;
   const top = there.moves[0];
   if (!best || !top) return out;
@@ -225,13 +242,13 @@ const whiteOf = (e, mover) => {
  * (../engine/grade.js): both moves are scored inside one search of that position, at depth 18 or more (the
  * grader's own limit). `grade` is the grade itself: class, loss, depth, the best line and the move's line.
  */
-async function whyOf(grader, here, previous, { signal, isStale, shown }) {
+async function whyOf(grader, answer, previous, { signal, isStale, shown }) {
   if (isStale()) throw abort();
   const board = Position.fromFen(previous.fen);
   const move = moveFromUci(previous.move);
   const mover = board.turn;
   const playedSan = board.san(move);
-  const grade = await grader.grade(previous.fen, previous.move, { signal });
+  const [grade, here] = await Promise.all([grader.grade(previous.fen, previous.move, { signal }), answer]);
   if (isStale()) throw abort();
   const out = {
     type: 'why', playedSan, mover, played: previous.move, best: grade?.best ?? null, grade,

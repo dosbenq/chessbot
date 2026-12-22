@@ -38,6 +38,13 @@ export const MARGIN = 0.2;
 export const CLOSE = 0.005;
 /** Two best moves too close to tell apart are looked at to this depth, no deeper: the class (best or excellent) hardly depends on it. */
 export const CLOSE_DEPTH = 20;
+/**
+ * A move this much worse than the best (expected points; a page accepts up to 0.05) at two finished depths in a row
+ * from FAR_DEPTH on will not turn out to be a good one: a page may say "not that one" before the grade is finished
+ * (#385). In 104 close calls from the sample games 45 moves passed this mark, and the finished grade agreed each time.
+ */
+export const FAR_OFF = 0.15;
+export const FAR_DEPTH = 12;
 /** "Was the engine's first choice a little shallower": at one of this many depths before the last. */
 export const RECENT = 4;
 
@@ -160,6 +167,7 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
   const known = new Map(); // key -> every search of the position kept (one per depth), deepest first
   const running = new Map(); // key|uci -> promise of a root search
   const grades = new Map(); // key|uci -> promise of a grade
+  const looks = new Map(); // key|uci -> {seen: losses of the pair search by depth, tell: functions waiting for "far off"}
 
   const remember = (map, key, value) => {
     if (map.size >= keep && !map.has(key)) map.delete(map.keys().next().value);
@@ -200,6 +208,35 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
 
   const run = (req) => Promise.resolve(analyse(req));
 
+  const lookOf = (id) => {
+    if (!looks.has(id)) remember(looks, id, { last: null, loss: null, tell: [] });
+    return looks.get(id);
+  };
+
+  /** A finished iteration of the pair search of `id`: is the move far off by now? */
+  function glance(id, { depth, lines }, best, uci) {
+    const look = lookOf(id);
+    if (look.loss !== null || depth < FAR_DEPTH) return;
+    const b = lineOf(lines, best);
+    const line = lineOf(lines, uci);
+    const loss = b && line ? lossBetween(b, line) : 0;
+    if (loss >= FAR_OFF && look.last === depth - 1) {
+      look.loss = loss;
+      for (const tell of look.tell.splice(0)) tell({ farOff: true, loss });
+    }
+    look.last = loss >= FAR_OFF ? depth : null;
+  }
+
+  /**
+   * Resolves to {farOff: true, loss} as soon as the grade of `uci` being worked out shows a clear blunder, and never
+   * otherwise: race it against grade(). It starts no search itself.
+   */
+  function farOff(fen, uci) {
+    const look = lookOf(`${keyOf(fen)}|${uci}`);
+    if (look.loss !== null) return Promise.resolve({ farOff: true, loss: look.loss });
+    return new Promise((resolve) => { look.tell.push(resolve); });
+  }
+
   /** The grading search of `fen`: deep enough for `uci` when one is given. */
   async function root(fen, { uci = null, priority, signal } = {}) {
     const key = keyOf(fen);
@@ -238,7 +275,7 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
       // the move is not one of the best lines: the best move and it, in one search at the same depth
       const pairReq = quick
         ? { fen, ...limit, multipv: 2, searchmoves: [best, uci], priority, signal }
-        : { fen, depth: top, multipv: 2, searchmoves: [best, uci], priority, signal, until: (v) => v.depth >= depth && settledPair(v, best, uci, { minDepth: depth, maxDepth: top }) };
+        : { fen, depth: top, multipv: 2, searchmoves: [best, uci], priority, signal, until: (v) => { glance(id, v, best, uci); return v.depth >= depth && settledPair(v, best, uci, { minDepth: depth, maxDepth: top }); } };
       const pair = await run(pairReq);
       const fromPair = gradeFromPair(pair.lines, best, uci, { depth: pair.lines?.[0]?.depth ?? depth, quick });
       if (fromPair) return fromPair;
@@ -265,7 +302,7 @@ export function createGrader(analyse, { multipv = GRADE_MULTIPV, limit = { depth
     return { ...gradeObject({ uci, cls: classifyLoss(loss), loss, depth, quick, bestLine, line, how: 'after' }) };
   }
 
-  return { root, grade, offer, known: (fen) => deepest(keyOf(fen)), quick, multipv };
+  return { root, grade, farOff, offer, known: (fen) => deepest(keyOf(fen)), quick, multipv };
 }
 
 /** The part of a grade a page keeps (in its cache, say): small, and enough to show and explain it. */

@@ -55,7 +55,7 @@ for (const theme of ['light', 'dark']) {
       const before = await boxes();
       await page.keyboard.press('ArrowRight');
       await shot('1-filling-in');
-      await page.waitForSelector('.sm-table', { state: 'attached', timeout: 600000 });
+      await page.waitForSelector('.sm-table:not(.is-provisional)', { state: 'attached', timeout: 600000 });
       const tDone = Date.now() - t0;
       assert.deepEqual(await boxes(), before, 'grades replace the quick look in place: no move of the list moves');
       assert.equal(await page.locator('#ml .ml-m.is-provisional').count(), 0, 'no quick look is left once the review is done');
@@ -63,7 +63,7 @@ for (const theme of ['light', 'dark']) {
       timings.push({ game: GAME, firstMarkMs: tFirst, allMarksMs: tAll, quickMarks: quickTips.length, doneMs: tDone, progressShown: pending > 0 });
     } else {
       const t = Date.now();
-      await page.waitForSelector('.sm-table', { timeout: 600000 });
+      await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 600000 });
       timings.push({ game: GAME, reopenMs: Date.now() - t });
     }
     await shot('2-summary');

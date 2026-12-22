@@ -87,9 +87,14 @@
 /* --------------------------------------------------------------- goal card */
 
 .goal { gap: var(--space-2); }
+.goal-title {
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  letter-spacing: var(--tracking-display);
+}
 .goal-side {
-  font-size: var(--text-2xl);
-  line-height: var(--leading-2xl);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-tight);
 }
@@ -300,12 +305,20 @@
   .board-col { position: static; }
   .play .card { padding: var(--space-4); }
   .icon-btn { width: var(--target-min); height: var(--target-min); }
-  .goal-side { font-size: var(--text-xl); line-height: var(--leading-xl); }
+  .goal-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: var(--tracking-tight); }
+  .goal-side { font-size: var(--text-lg); line-height: var(--leading-lg); }
+  /* The heading and your colour share a row and the card is tight, so the board, and the coach's button
+     under it, start higher. */
+  .play { row-gap: var(--space-3); }
+  .play .goal { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--space-3); row-gap: var(--space-1); padding: var(--space-3); }
+  .goal > :not(.goal-title, .goal-side) { grid-column: 1 / -1; }
+  .goal .chips { margin-top: var(--space-1); gap: var(--space-1); }
+  .goal .chip { padding: var(--space-1) var(--space-2); }
   .goal-text { font-size: var(--text-md); line-height: var(--space-6); }
   /* Compact on a phone: the label beside the picker, and the one-line note kept for screen readers
      only (the footer says the same), so the board stays near the top. */
-  .level { max-width: none; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-3); margin-top: var(--space-2); }
-  .level-pick select { min-height: var(--control-height-lg); }
+  .level { max-width: none; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-3); margin-top: var(--space-1); }
+  .level-pick select { min-height: var(--target-min); }
   .level-note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .actions .btn, .note-actions .btn, .confirm .btn { height: var(--control-height-lg); }
   .note-actions .btn { flex: 1 1 auto; }

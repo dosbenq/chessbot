@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { whiteScore, terminalScore, barView } from '../evalbar.js';
-import { LiveEval, LIVE_STEPS } from '../live.js';
+import { LiveEval, LIVE_NODES, LIVE_FROM } from '../live.js';
 
 const W = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -49,8 +49,9 @@ test('a big number loses its decimal so it fits the bar', () => {
 // ------------------------------------------------------------------ the live search
 
 const engineOf = (log, answer = () => ({ score: 50, mate: null, depth: 9 })) => ({
-  analyse({ fen, nodes, signal }) {
+  analyse({ fen, nodes, signal, until }) {
     log.push(`${nodes}:${fen}`);
+    for (let depth = LIVE_FROM - 2; depth < LIVE_FROM + 2; depth += 1) assert.equal(until({ depth, lines: [{ score: depth, mate: null }] }), false, 'it only watches');
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => resolve(answer(fen, nodes)), 5);
       signal?.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
@@ -58,15 +59,15 @@ const engineOf = (log, answer = () => ({ score: 50, mate: null, depth: 9 })) => 
   },
 });
 
-test('searches 100k nodes, then deepens to 1M, and reports each', async () => {
-  assert.deepEqual([...LIVE_STEPS], [100000, 1000000]);
+test('one search of a million nodes, told depth by depth from the first one worth showing', async () => {
+  assert.equal(LIVE_NODES, 1000000);
   const log = [], got = [], started = [];
   const live = new LiveEval({ getEngine: async () => engineOf(log), onStart: (f) => started.push(f), onScore: (u) => got.push(u) });
   const first = await live.evaluate(B);
-  assert.deepEqual(first, { cp: -50, mate: null }, 'the first score resolves the promise, in White\'s view');
+  assert.deepEqual(first, { cp: -LIVE_FROM, mate: null }, 'the first score resolves the promise, in White\'s view');
   await new Promise((r) => setTimeout(r, 30));
-  assert.deepEqual(log, [`100000:${B}`, `1000000:${B}`]);
-  assert.deepEqual(got.map((u) => u.final), [false, true]);
+  assert.deepEqual(log, [`1000000:${B}`]);
+  assert.deepEqual(got.map((u) => [u.score.cp, u.final]), [[-LIVE_FROM, false], [-LIVE_FROM - 1, false], [-50, true]]);
   assert.deepEqual(started, [B]);
 });
 

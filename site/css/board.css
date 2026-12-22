@@ -262,13 +262,14 @@
 .cb-piece.is-held { z-index: var(--z-board-drag); }
 
 /* In the hand the piece is drawn a little larger, with its contact shadow, both scaled
-   about the square's centre (the CSS scale property composes with the transform that
-   places the piece, so it never moves it). Nothing here animates: the lift is instant.
+   about the square's centre. board.js writes the size into the same transform, after the move:
+   the CSS scale property is applied outside the transform, so it would scale the distance as
+   well and push the piece away from the pointer (#376). Nothing here animates: the lift is instant.
    No will-change here (#349): Chromium then draws the layer at its unlifted size and
    stretches it, which blurred the outline of a piece under a finger (scaled 1.5x) at every
    device pixel ratio. Without it the piece is drawn afresh at its lifted size. */
-.cb-piece.is-dragging { scale: var(--cb-lift-scale); }
-.cb-board.is-touch-drag .cb-piece.is-dragging { scale: var(--cb-lift-scale-touch); }
+.cb-board { --cb-lift: var(--cb-lift-scale); }
+.cb-board.is-touch-drag { --cb-lift: var(--cb-lift-scale-touch); }
 
 .cb-ghost { opacity: var(--ghost-opacity); }
 .cb-ghost[hidden] { display: none; }
@@ -284,10 +285,7 @@
   z-index: var(--z-board-drag);
   pointer-events: none;
   will-change: transform;
-  scale: var(--cb-lift-scale);
 }
-
-.cb-board.is-touch-drag .cb-shadow { scale: var(--cb-lift-scale-touch); }
 
 .cb-shadow[hidden] { display: none; }
 
