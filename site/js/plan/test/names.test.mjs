@@ -9,8 +9,8 @@ import { SAMPLE_GAMES } from '../../replay/sample.js';
 import { classifyMove } from '../../gaps/classify.js';
 import { buildPath } from '../path.js';
 import { planSteps } from '../steps.js';
-import { lessonFor, opponentOf } from '../names.js';
-import { LESSONS } from '../copy.js';
+import { lessonFor, goalLesson, opponentOf } from '../names.js';
+import { LESSONS, GOAL_LESSONS } from '../copy.js';
 import { storedResults } from './fixture.mjs';
 
 const lost = (square, how, piece) => ({ kind: 'loses_material', side: 'played', square, how, piece, loss: 3 });
@@ -79,4 +79,14 @@ test("the player's own plan names each position by lesson and opponent, and keep
     assert.match(item.game, /against \S+/);
     assert.doesNotMatch(item.title, /^(Find the best move for |Play on as )?(White|Black), move \d+/);
   }
+});
+
+test('a game to play is named after the goal in its link: winning and holding a draw differ', () => {
+  const plays = planSteps(buildPath({ report: SAMPLE }), new Set(), { sampleGames: SAMPLE_GAMES })
+    .flatMap((s) => s.items).filter((x) => x.id.startsWith('gaps:') && x.href.startsWith('play.html'));
+  const lessonOf = (goal) => plays.find((x) => new URLSearchParams(x.href.split('?')[1]).get('goal') === goal)?.lesson;
+  assert.equal(lessonOf('win'), GOAL_LESSONS.win);
+  assert.equal(lessonOf('draw'), GOAL_LESSONS.draw);
+  assert.notEqual(lessonOf('win'), lessonOf('draw'));
+  for (const x of plays) assert.equal(x.lesson, goalLesson(new URLSearchParams(x.href.split('?')[1]).get('goal')), x.id);
 });
