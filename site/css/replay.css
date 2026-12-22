@@ -254,27 +254,6 @@ kbd {
 .rp-res-gap { color: var(--ink-muted); }
 .rp-res-word { color: var(--ink-subtle); }
 
-.rp-more { font-size: var(--text-sm); color: var(--ink-muted); }
-.rp-more summary { cursor: pointer; padding: var(--space-2) 0; }
-
-.rp-games { list-style: none; padding: 0; display: grid; gap: var(--space-2); margin-top: var(--space-3); }
-
-.rp-game {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-3);
-  align-items: center;
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: var(--text-sm);
-  transition: background-color var(--dur-hover) var(--ease-standard);
-}
-
-.rp-game:hover { background: var(--surface-hover); }
-
 .rp-foot {
   max-width: var(--content-max);
   margin: 0 auto;
@@ -307,54 +286,13 @@ kbd {
 
 /* ------------------------------------------------------------------ more of your games (#273) */
 
-.rp-moregames { margin-top: var(--space-8); display: grid; gap: var(--space-3); max-width: calc(var(--space-16) * 12); }
+.rp-moregames { margin-top: var(--space-12); padding-top: var(--space-8); border-top: var(--border-width) solid var(--divider); display: grid; gap: var(--space-8); scroll-margin-top: var(--space-4); }
+.rp-group { display: grid; gap: var(--space-2); min-width: 0; }
+.rp-group .glist { margin-top: var(--space-2); }
 .rp-more-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.rp-more-list { list-style: none; padding: 0; display: grid; gap: var(--space-2); }
-.rp-more-row {
-  position: relative;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: calc(var(--space-16) * 2.5) minmax(0, 1fr) auto auto auto;
-  gap: var(--space-3);
-  align-items: center;
-  width: 100%;
-  min-height: var(--target-min);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-standard);
-}
-.rp-more-row:hover:not(:disabled) { background: var(--surface-hover); }
-.rp-more-row:disabled { cursor: default; color: var(--ink-subtle); }
-.rp-more-row.is-running { color: var(--ink); border-color: var(--accent); }
-.rp-more-row:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-.rp-more-date { white-space: nowrap; }
-.rp-more-opp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rp-more-colm { display: none; color: var(--ink-muted); }
-.rp-more-act { color: var(--accent); font-variant-numeric: tabular-nums; }
-.rp-more-row:disabled:not(.is-running) .rp-more-act { color: var(--ink-subtle); }
-.rp-more-res--win { color: var(--success); }
-.rp-more-res--loss { color: var(--danger); }
-.rp-more-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--divider); }
-.rp-more-bar span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-panel) var(--ease-standard); }
-.rp-more-note { margin: var(--space-1) var(--space-1) 0; color: var(--ink-muted); }
-:root[data-motion="reduce"] .rp-more-bar span { transition: none; }
 
 @media (max-width: 900px) {
-  .rp-moregames { margin-top: var(--space-6); }
-  .rp-more-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); }
-  .rp-more-date { grid-column: 1; }
-  .rp-more-opp { grid-column: 1; grid-row: 2; }
-  .rp-more-col { display: none; }
-  .rp-more-colm { display: inline; }
-  .rp-more-res { grid-column: 2; grid-row: 1; text-align: right; }
-  .rp-more-act { grid-column: 2; grid-row: 2; text-align: right; }
+  .rp-moregames { margin-top: var(--space-8); padding-top: var(--space-6); gap: var(--space-6); }
 }
 
 /* Summary: the positions as small boards (#292). */

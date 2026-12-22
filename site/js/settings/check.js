@@ -134,6 +134,7 @@ const JSON_KEYS = [
   ['gapfinder.lessons.v1', obj({ v: num, done: map(str) })],
   ['gapfinder.endgames.v1', obj({ v: num, solved: map(str) })],
   ['gapfinder.openings.repair.v1', repair],
+  ['gapfinder.stars.v1', obj({ v: num, rule: token, games: map(obj({ print: token, found: list(obj({ ply: int, class: oneOf(...MOVE_CLASSES) })) })) })],
   ['gapfinder.review.lines.', sideLines],
   ['gapfinder.review.', review],
   ['analysis.prep.v1', prep],

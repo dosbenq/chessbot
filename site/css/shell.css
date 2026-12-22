@@ -779,38 +779,60 @@
   user-select: all;
 }
 
-/* The live view takes the picture's place once the first games are analysed:
-   progress stays in a narrow column on the left, the games read on the right. */
-.live-host { min-width: 0; }
+/* The live view takes the picture's place once the first games are analysed. The board stays exactly where the
+   picture's board was, at the same size, from the first download to the report (#408): the view's evaluation bar
+   goes in the gap beside it, what is said about the game goes under it, and the graph and the mistakes go in the
+   text column, under the steps. The games counter is the progress bar and the steps that are there already. */
+.picture { align-self: start; }
+.copy { align-self: stretch; }
+#view-progress, #view-outcome { align-self: start; }
 
-body[data-live="on"] .shell {
-  /* The live view's board leaves room for its count and progress and the page's margins. */
-  --lv-chrome: calc(var(--space-16) * 3 + var(--space-10));
-  grid-template-columns: minmax(0, calc(var(--space-16) * 5)) minmax(0, 1fr);
-  justify-content: stretch;
-  align-items: start;
-  column-gap: var(--stage-gap);
+body[data-live="on"] .shell { grid-template-rows: auto 1fr; row-gap: var(--space-8); }
+body[data-live="on"] .picture,
+body[data-live="on"] .findings,
+body[data-live="on"] .lv-head { display: none; }
+body[data-live="on"] :is(.live-host, .lv, .lv-body) { display: contents; }
+
+body[data-live="on"] .lv-stage {
+  --lv-bar: var(--space-6);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  grid-area: 1 / 2 / span 2;
+  align-self: start;
+  justify-self: start;
+  width: var(--pic);
+  max-width: none;
+  margin: 0;
+}
+body[data-live="on"] .lv-bar {
+  position: absolute; /* its box is the board's grid cell */
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0 calc(100% + var(--space-2)) 0 auto;
+  width: var(--lv-bar);
+}
+body[data-live="on"] .lv-board { grid-area: 1 / 1; }
+body[data-live="on"] .lv-caption { grid-area: 2 / 1; padding-top: var(--space-4); }
+body[data-live="on"] .lv-bar-label { font-size: 10px; }
+body[data-live="on"] .lv-side { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; gap: var(--space-5); }
+body[data-live="on"] .lv-now { align-content: space-between; }
+body[data-live="on"] .lv-mistakes { grid-column: 1 / -1; }
+
+@media (max-width: 1100px) {
+  body[data-live="on"] .lv-side { grid-template-columns: minmax(0, 1fr); }
 }
 
-body[data-live="on"] .picture { display: none; }
-body[data-live="on"] .findings { display: none; }
-body[data-live="on"] #view-progress .title { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
-body[data-live="on"] .meter { margin-top: var(--space-6); }
-body[data-live="on"] .live-host { padding-top: var(--space-2); }
-
-@media (max-width: 1000px) {
-  body[data-live="on"] .shell {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: stretch;
-    row-gap: var(--space-8);
-  }
-  body[data-live="on"] .copy { max-width: none; }
-  body[data-live="on"] .live-host { --lv-bleed: var(--space-5); }
+/* One column: the board sits under the steps, so nothing above it may change height while games are read. */
+@media (max-width: 880px) {
+  .findings { display: none; }
+  .batch { min-height: calc(var(--leading-sm) * 2); }
+  .copy { align-self: start; }
+  body[data-live="on"] .shell { grid-template-rows: none; row-gap: var(--space-12); }
+  body[data-live="on"] .lv-stage { grid-area: auto; justify-self: stretch; width: auto; }
+  body[data-live="on"] .lv-board { margin: 0 calc(var(--space-2) - var(--space-5)); width: round(down, calc(100% + (var(--space-5) - var(--space-2)) * 2), 8px); }
+  body[data-live="on"] .lv-bar { right: calc(100% + var(--space-5) - var(--space-2) + 2px); width: var(--space-1); }
+  body[data-live="on"] .lv-bar-label { display: none; }
+  body[data-live="on"] .lv-side { grid-area: auto; width: 100%; }
 }
 
 .actions a.btn { text-decoration: none; }
-
-/* In the narrower column the live view gives its side panel a little less, so the board is larger. */
-@media (min-width: 1001px) {
-  body[data-live="on"] .live-host .lv-body { --lv-side: calc(var(--space-16) * 4 + var(--space-4)); }
-}

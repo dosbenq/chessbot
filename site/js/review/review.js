@@ -13,7 +13,7 @@ import { startStockfish } from '../engine/stockfish.js';
 import { winPercent } from '../engine/score.js';
 import { whiteScore, barView } from '../puzzles/evalbar.js';
 import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
-import { loadGames, neighbours, reviewHref, listRow } from './games.js';
+import { loadGames, mistakesByGame, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
 import { walk, reviewGame, readCache, engineCount, MULTIPV, QUICK_DEPTH } from './analyse.js';
 import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
@@ -61,7 +61,7 @@ document.title = `${document.title} · ${PRODUCT_NAME}`;
 
 // ---------------------------------------------------------------- which game
 
-const { read, games } = loadGames();
+const { read, own, games } = loadGames();
 const query = new URLSearchParams(location.search);
 const game = games.find((g) => g.id === query.get('game'));
 $('#source-text').textContent = sourceNote(read, {
@@ -73,7 +73,7 @@ if (!game) {
   $('#grid').hidden = true;
   const list = $('#list');
   list.hidden = false;
-  if (games.length) mountList(list, { games, search: location.search });
+  if (games.length) mountList(list, { games, search: location.search, mistakes: own ? mistakesByGame(read.results) : null });
   else list.innerHTML = `<h2 class="rv-h2">Pick a game to review</h2><p class="rv-text">There are no games to review yet. Analyse your games on the start page first.</p><p><a class="btn btn--primary" href="index.html">Analyse my games</a></p>`;
   await new Promise(() => {}); // the list is the whole page
 }

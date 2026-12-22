@@ -1,0 +1,73 @@
+/*
+ * The list of games (js/gamelist/cards.js, #408), the same on every page that has one.
+ * Tokens only. Load after tokens.css, base.css and board.css.
+ */
+
+.glist { display: grid; gap: var(--space-4); min-width: 0; }
+.glist-filter { justify-self: start; max-width: 100%; }
+.glist-more { justify-self: center; }
+
+/* As many columns as the page has room for, so the cards use its whole width. */
+.glist-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-16) * 5 + var(--space-5))), 1fr));
+  gap: var(--space-3);
+}
+.glist-item { min-width: 0; display: grid; align-content: start; }
+
+.gcard {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: calc(var(--space-20) + var(--space-2)) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-standard), border-color var(--dur-hover) var(--ease-standard);
+}
+.gcard:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+.gcard:active:not(:disabled) { background: var(--surface-pressed); }
+.gcard:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+.gcard:disabled { cursor: default; }
+.gcard.is-busy { border-color: var(--accent); }
+
+.gcard-thumb { display: block; aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
+.gcard-body { display: grid; gap: var(--space-1); min-width: 0; }
+.gcard-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.gcard-result { flex: none; }
+.gcard-opp { font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcard-v { color: var(--ink-subtle); font-weight: var(--weight-regular); }
+.gcard-rating { flex: none; color: var(--ink-subtle); font-size: var(--text-xs); }
+
+.gcard-facts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-subtle); }
+.gcard-facts span + span::before { content: "·"; margin: 0 var(--space-1); }
+
+.gcard-foot { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: var(--leading-sm); }
+.gcard-info { min-width: 0; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcard-info b { color: var(--ink); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.gcard-act { flex: none; color: var(--accent-ink); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.gcard:disabled:not(.is-busy) .gcard-act { color: var(--ink-subtle); }
+
+.gcard-bar { position: absolute; inset: auto 0 0; height: 3px; background: var(--divider); }
+.gcard-bar span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-panel) var(--ease-standard); }
+.gcard-note { margin: var(--space-2) var(--space-1) 0; font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-muted); }
+
+/* A phone: the four choices share the row. */
+@media (max-width: 520px) {
+  .glist-filter { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; justify-self: stretch; }
+  .glist-filter button { min-width: 0; padding: 0 var(--space-1); }
+}
