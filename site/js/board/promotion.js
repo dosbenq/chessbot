@@ -42,6 +42,7 @@ export class PromotionPicker {
       else if (e.key === 'ArrowUp') next = i - down;
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(null); return; }
       else if (e.key === 'Tab') { e.preventDefault(); next = i + (e.shiftKey ? -1 : 1); }
+      else if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; } // not the page's while a piece is being chosen
       else return;
       e.preventDefault();
       e.stopPropagation();

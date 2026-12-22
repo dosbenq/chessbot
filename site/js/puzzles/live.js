@@ -5,21 +5,23 @@
 
 import { whiteScore, terminalScore } from './evalbar.js';
 
-/** Searched in turn: a quick look first, then a deeper one while the position stays. */
-export const LIVE_STEPS = Object.freeze([100000, 1000000]);
+/** Nodes of the search: it goes on this far while the position stays. */
+export const LIVE_NODES = 1000000;
+/** The first finished depth whose number is shown (#385): there within a few hundredths of a second, and close to the last. */
+export const LIVE_FROM = 10;
 
 export class LiveEval {
   /**
    * @param {object} o
    * @param {() => Promise<{analyse: Function}>} o.getEngine  resolves to an engine with analyse({fen, nodes, signal})
-   * @param {number[]} [o.steps]
+   * @param {number} [o.nodes]
    * @param {(fen: string) => void} [o.onStart]   a search begins for this position
    * @param {(u: {score, fen, depth, final}) => void} [o.onScore]  a number is known
    * @param {(error: Error) => void} [o.onUnavailable]  the engine could not be used
    */
-  constructor({ getEngine, steps = LIVE_STEPS, onStart, onScore, onUnavailable }) {
+  constructor({ getEngine, nodes = LIVE_NODES, onStart, onScore, onUnavailable }) {
     this.getEngine = getEngine;
-    this.steps = steps;
+    this.nodes = nodes;
     this.onStart = onStart;
     this.onScore = onScore;
     this.onUnavailable = onUnavailable;
@@ -35,8 +37,8 @@ export class LiveEval {
   }
 
   /**
-   * Evaluate ``fen``. Resolves to the first score (the quick look), or null when nothing came of it
-   * (another position took over, or there is no engine). The deeper searches go on after that.
+   * Evaluate ``fen``. Resolves to the first score (a shallow one), or null when nothing came of it
+   * (another position took over, or there is no engine). The search goes on after that, and each depth is told.
    */
   evaluate(fen) {
     this.stop();
@@ -57,17 +59,19 @@ export class LiveEval {
           if (run === this.run) this.onUnavailable?.(error);
           return;
         }
-        for (let i = 0; i < this.steps.length; i += 1) {
+        const tell = (line, depth, final) => {
           if (run !== this.run) return;
-          let r;
-          try { r = await engine.analyse({ fen, nodes: this.steps[i], signal: ctrl.signal }); } catch (error) {
-            if (error?.name !== 'AbortError' && run === this.run) this.onUnavailable?.(error);
-            return;
-          }
-          if (run !== this.run) return;
-          const score = whiteScore(r, fen);
+          const score = whiteScore(line, fen);
           give(score);
-          this.onScore?.({ score, fen, depth: r.depth, final: i === this.steps.length - 1 });
+          this.onScore?.({ score, fen, depth, final });
+        };
+        const until = (v) => { if (v.depth >= LIVE_FROM) tell(v.lines[0], v.depth, false); return false; }; // only watching
+        if (run !== this.run) return;
+        try {
+          const r = await engine.analyse({ fen, nodes: this.nodes, until, signal: ctrl.signal });
+          tell(r, r.depth, true);
+        } catch (error) {
+          if (error?.name !== 'AbortError' && run === this.run) this.onUnavailable?.(error);
         }
       })().finally(() => { give(null); });
     });
