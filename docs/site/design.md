@@ -243,6 +243,17 @@ General rules:
   end point, and never wait for the old one to finish.
 * Nothing animates on first page load.
 
+### Right and wrong
+
+The one place where motion may celebrate (#372). `board/feedback.js` with `css/feedback.css` marks a move the page
+has judged: both squares take the colour, and a badge pops on the corner of the square the piece went to, once the
+piece has arrived. A wrong piece shakes for 380 ms. Only the last move of an exercise gets sparks and the lit edge,
+so that finishing feels different from going on. Green and red here are fixed (`--fb-right`, `--fb-wrong`), because
+the board looks the same in the light and dark UI. The tick and the cross carry the meaning without the colour.
+
+Sounds follow the same moments: a knock as the piece arrives, the verdict 70 ms later. They are quiet, under half a
+second to the ear, and never the only sign of anything. A page that uses them needs a visible way to turn them off.
+
 ### Reduced motion
 
 When `prefers-reduced-motion: reduce` is set (or the app's own setting writes
@@ -264,8 +275,11 @@ CSS pixels; geometry tokens without a unit are multiples of S.
 1. **Lift.** On `pointerdown` on a movable piece, in that handler, with no
    transition: the piece moves into the drag layer (`--z-board-drag`), centred
    under the pointer (under a finger: `--touch-lift` = 0.6 S higher, so the finger
-   does not hide it). Read the board's rectangle once, here.
-2. **Lifted look.** The piece keeps its size (no scale). A contact shadow is drawn
+   does not hide it). Read the board's rectangle here; again only when the page scrolls
+   or resizes during the drag, and at the release.
+2. **Lifted look.** The piece is drawn 1.1 times its size (1.5 under a finger), about its
+   own centre: the size goes into the transform after the move, never into the CSS `scale`
+   property, which would move the piece off the pointer. A contact shadow is drawn
    as a separate element under it: an ellipse `--shadow-width` (0.62 S) wide and
    `--shadow-height` (0.16 S) tall, filled with a radial gradient from
    `--piece-shadow` to transparent, its centre 0.08 S below the piece's base, moved

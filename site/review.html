@@ -121,9 +121,16 @@
       </div>
 
       <section class="rv-side" id="side" tabindex="-1" aria-label="Review">
-        <div class="rv-tabs seg" role="group" aria-label="View" id="tabs">
-          <button type="button" aria-pressed="true" data-view="summary">Summary</button>
-          <button type="button" aria-pressed="false" data-view="moves">Moves</button>
+        <div class="rv-head">
+          <div class="rv-tabs seg" role="group" aria-label="View" id="tabs">
+            <button type="button" aria-pressed="true" data-view="summary">Summary</button>
+            <button type="button" aria-pressed="false" data-view="moves">Moves</button>
+          </div>
+          <div class="rv-status" id="status" hidden>
+            <span class="rv-status-text" id="status-text"></span>
+            <div class="rv-progress" id="status-bar" role="progressbar" aria-label="Review" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+          </div>
+          <span class="sr-only" id="status-said" role="status"></span>
         </div>
         <div class="rv-view" id="view-summary"></div>
         <div class="rv-view" id="view-moves" hidden></div>

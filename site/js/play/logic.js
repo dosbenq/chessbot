@@ -74,6 +74,29 @@ export function goalFor(name) {
   return Object.hasOwn(GOALS, name) ? name : 'keep';
 }
 
+// -------------------------------------------------------------- your own position
+
+/** A FEN with all six fields (stored records may leave off the move counters). */
+const fullFen = (fen) => {
+  const f = String(fen).trim().split(/\s+/);
+  return [...f, ...['0', '1'].slice(f.length - 4)].join(' ');
+};
+
+/** The player's costliest stored mistake (results as read by ../plan/stored.js), as the position
+ *  before it: {fen, side, note}, or null when no stored position can be played. */
+export function ownMistake(results) {
+  const playable = (results?.report.positions ?? [])
+    .map((p) => ({ ...p, fen: fullFen(p.record.fen) }))
+    .filter((p) => FEN_RE.test(p.fen) && legalFen(p.fen) && sideToMoveOf(p.fen) === p.record.color)
+    .sort((a, b) => b.record.drop - a.record.drop || a.game.index - b.game.index || a.record.ply - b.record.ply);
+  if (!playable.length) return null;
+  const { fen, record, game } = playable[0];
+  const headers = results.games.find((g) => g.index === game.index)?.headers ?? {};
+  const name = record.color === 'white' ? headers.Black : headers.White;
+  const against = name && name !== '?' ? ` against ${name}` : '';
+  return { fen, side: record.color, note: `From your game${against}, move ${record.move_number}: you played ${record.san}.` };
+}
+
 // -------------------------------------------------------------- the query
 
 const FEN_RE = /^[1-8pnbrqkPNBRQK/]+ [wb] (-|[KQkq]+) (-|[a-h][36]) \d+ \d+$/;
@@ -98,6 +121,8 @@ export function legalFen(fen) {
 }
 
 /** Read the URL parameters. Never throws; says what it ignored in `notes`.
+ *  `stored` (readResults() of ../plan/stored.js, or a function giving it) is used only when the
+ *  link carries no position: the player's own mistake, else the sample.
  *    fen     the position (spaces as + or %20)
  *    side    white | black: who the player is (default: the side to move)
  *    goal    keep | convert | hold | try
@@ -107,21 +132,26 @@ export function legalFen(fen) {
  *    nodes   override the node limit (between MIN_NODES and MAX_NODES)
  *    before  the engine's score for the player at the start, in centipawns
  *    moves   how many of the player's moves before the note is offered */
-export function parseParams(search, sideOfFen = sideToMoveOf) {
+export function parseParams(search, stored = null) {
   const q = new URLSearchParams(search);
   const notes = [];
   let fen = (q.get('fen') || '').trim().replace(/\s+/g, ' ');
   let sample = false;
+  let own = null;
   if (!fen) {
-    fen = SAMPLE_FEN;
-    sample = true;
+    const saved = typeof stored === 'function' ? stored() : stored;
+    own = ownMistake(saved?.results);
+    if (saved?.state === 'corrupt') notes.push('Your saved results could not be read, so a sample position is shown.');
+    fen = own?.fen ?? SAMPLE_FEN;
+    sample = !own;
+    if (own) notes.push(own.note);
   } else if (!FEN_RE.test(fen) || !legalFen(fen)) {
     notes.push('The link carried a position that could not be read, so a sample position is shown.');
     fen = SAMPLE_FEN;
     sample = true;
   }
   const sideParam = q.get('side');
-  const side = sideParam === 'white' || sideParam === 'black' ? sideParam : sideOfFen(fen);
+  const side = sideParam === 'white' || sideParam === 'black' ? sideParam : own?.side ?? sideToMoveOf(fen);
   const rating = int(q.get('rating'));
   let nodes = int(q.get('nodes'));
   if (nodes != null && (nodes < MIN_NODES || nodes > MAX_NODES)) {
@@ -134,7 +164,7 @@ export function parseParams(search, sideOfFen = sideToMoveOf) {
     fen,
     sample,
     side,
-    goal: goalFor(q.get('goal')),
+    goal: goalFor(q.get('goal') ?? (own ? 'try' : null)),
     engine: q.get('engine') === 'chessbot' ? 'chessbot' : 'stockfish',
     level: q.get('level'),
     rating: rating != null && rating > 0 && rating < 4000 ? rating : null,

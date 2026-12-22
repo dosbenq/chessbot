@@ -111,7 +111,7 @@ function renderLibrary() {
       tick.append(icon('<path d="M4.5 10.5l3.5 3.5 7.5-8"/>'), 'Done');
       top.append(tick);
     }
-    const title = el('h3', 'ls-card-title', l.title);
+    const title = el('h2', 'ls-card-title', l.title);
     title.id = `card-${l.id}`;
     // The opening on a small board says what a paragraph used to; the words stay for screen readers.
     const thumb = el('div', 'ls-thumb');
@@ -213,7 +213,7 @@ function openLesson(lesson, { step = 0, focus = false } = {}) {
   buildDots(lesson);
 
   if (!S.board) {
-    S.board = new Board($('#board'), { orientation: lesson.side, movableColor: 'none', onMove });
+    S.board = new Board($('#board'), { orientation: lesson.side, movableColor: 'none', stepKeys: true, onMove });
     S.marks = createMarks(S.board, { clearOnPress: false, clearOnMove: false });
     S.avatar = createAvatar();
     $('#avatar').append(S.avatar);
@@ -515,8 +515,7 @@ document.addEventListener('keydown', (e) => {
   if (!S.lesson || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   const t = e.target;
-  // The board uses the arrow keys for its own cursor; fields and dialogs keep theirs.
-  if (t.closest?.('.cb-board, input, textarea, select, [contenteditable], [role="dialog"]')) return;
+  if (t.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
   e.preventDefault();
   if (e.key === 'ArrowRight') { if (!$('#btn-next').disabled) next(); } else back();
 });

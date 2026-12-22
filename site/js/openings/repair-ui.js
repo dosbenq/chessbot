@@ -66,7 +66,7 @@ export function mountRepair(ctx) {
 
   function ensureBoard() {
     if (board) return;
-    board = new Board($('#rp-board'), { orientation: 'white', movableColor: 'none', onMove: (m, info) => onBoardMove(m, info) });
+    board = new Board($('#rp-board'), { orientation: 'white', movableColor: 'none', stepKeys: () => mode === 'free' || mode === 'prepare', onMove: (m, info) => onBoardMove(m, info) });
     marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
     explore = createExplore({ board, marks, bar, host: $('#rp-free'), getEngine, reduced });
     prepare = createPrepare({

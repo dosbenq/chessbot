@@ -70,8 +70,35 @@ under the limit.
   the same position twice with another position in between, and in a second engine process.
 * **One search at a time per worker.** Requests queue; the import page runs one worker per
   spare core (at most four), as before.
+* **Known answers are not searched again** (`memory.js`, #385). `startStockfish()` gives every engine
+  of a page the same memory of finished iterations. A search to depth 18 is the first 18 iterations of
+  one to depth 22, so a request for a depth is answered from them exactly as a fresh search would
+  (`memory.test.mjs` compares the two with the real engine). A search that a node limit ends stops
+  inside an iteration, so its answer serves the same node limit only. Searches of 60,000 nodes or more
+  are also kept in the browser (IndexedDB `gapfinder.engine`, the newest 1,200 positions: only
+  positions and engine lines), so the next page and the next visit have them. `{ memory: null }`
+  switches it off, which the Play page's weakened opponent does.
 * Stockfish's normalised centipawns are not our old engine's: the gap finder's thresholds and its
   400-point logistic are unchanged and still decide what the report flags.
+
+## Where a person waits
+
+`site/js/engine/pool.js` puts two or three workers behind one `analyse()`. Searches with
+`priority: 'low'` are made ahead of the player: they never take the last free worker, and one is
+stopped (and run again later) when every worker is busy and somebody waits. Which worker runs a
+search never changes its answer.
+
+* **Find the move** lets the player move at once; the depth 18 search of the position runs while they
+  think, and the verdict, the hints and the coach wait for it. A try that is 0.15 of the expected score
+  below the best at two depths in a row from 12 on is marked wrong right away (three times the 0.05
+  that is accepted); its numbers follow when the grade is finished.
+* **Analysis board**: one search of the position to 8 million nodes, shown from depth 10 on as it
+  deepens. The threat and the "why" run beside it on the other workers.
+* **Puzzles**: one search of a million nodes for the bar, shown from depth 10 on; the coach has the
+  other worker.
+* **Play**: the opponent has a worker of its own, so its reply never waits for the coach or a score.
+* Lines under depth 18 are shown greyed in the explorer and cannot be played from, because a move the
+  site suggests must be one it also grades as best.
 
 `site/js/engine/score.js` holds the pure scoring helpers for the review and find-the-move pages:
 `winPercent` (Lichess's curve, centipawns clamped to +-1000, a mate is worth +-1000 centipawns: 97.54 or 2.46, as in Lichess), `expectedPoints`,
@@ -113,9 +140,6 @@ in the run.
 ```sh
 NODE_PATH="$(npm root -g)" node site/js/app/test/time-import.mjs --games 50 --preset standard
 ```
-
-The replay page judges one answer with three searches of 20,000 nodes (about a tenth of a second
-each); the analysis board keeps its own 100,000-node budget.
 
 ## Licence
 

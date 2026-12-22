@@ -20,6 +20,8 @@
   margin: 0 auto;
   /* The left padding holds the evaluation bar (32 px and a gap) beside the board. */
   padding: var(--space-8) var(--space-10) var(--space-16) var(--space-12);
+  /* Sparks and a badge at the board's edge may pass the edge of a phone (#372): cut off there, no sideways scroll. */
+  overflow-x: clip;
 }
 
 .skip {
@@ -76,6 +78,8 @@
 
 /* The grid of themes has no board beside it, so it uses the page's full width. */
 .pz:has(#themes:not([hidden])) { max-width: var(--content-max); padding-left: var(--space-10); }
+.pz-levels { margin-top: var(--space-6); }
+.pz-levels[hidden] { display: none; }
 .pz:has(#themes:not([hidden])) .pz-intro { max-width: calc(var(--space-16) * 12); }
 
 .pz-back { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
@@ -186,6 +190,10 @@
    The two colours are those of the pieces the bar stands for, as on the analysis page. */
 
 .pz-board-wrap { position: relative; }
+
+.pz-sound { margin: calc(var(--space-2) * -1) 0 calc(var(--space-2) * -1) auto; }
+.pz-sound[aria-pressed="true"] { --btn-bg: transparent; --btn-ink: var(--ink-muted); }
+.pz-sound[aria-pressed="true"] .pz-sound-off, .pz-sound[aria-pressed="false"] .pz-sound-on { display: none; }
 
 .pz-bar {
   --bar-white: #f1eee6;
@@ -354,7 +362,7 @@
 
 .pz-status[data-tone="right"] .pz-headline::before,
 .pz-status[data-tone="solved"] .pz-headline::before { background: var(--success); }
-.pz-status[data-tone="wrong"] .pz-headline::before { background: var(--warning); }
+.pz-status[data-tone="wrong"] .pz-headline::before { background: var(--danger); }
 .pz-status[data-tone="hint"] .pz-headline::before,
 .pz-status[data-tone="shown"] .pz-headline::before { background: var(--mark-blue); }
 
@@ -432,6 +440,11 @@
 }
 
 .pz-streak.is-live .pz-streak-num { color: var(--ink); }
+/* One more in a row: the number jumps once (#372). */
+.pz-streak.is-up .pz-streak-num { color: var(--success); animation: pz-up 420ms var(--ease-standard) both; }
+@keyframes pz-up { 0% { transform: none; } 40% { transform: scale(1.35); } 100% { transform: none; } }
+:root[data-motion="reduce"] .pz-streak-num { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pz-streak-num { animation: none !important; } }
 
 .pz-streak-cap {
   display: grid;
@@ -674,4 +687,24 @@ a.pz-theme:active { transform: translateY(1px); }
 @media (max-width: 520px) {
   .pz-theme-list { grid-template-columns: 1fr; }
   .pz-level .seg button { flex: 1 1 calc(50% - var(--space-1)); }
+}
+
+/* ------------------------------------------------------------------ for you */
+
+.pz-you { display: grid; gap: var(--space-6); margin-top: var(--space-6); }
+.pz-you[hidden] { display: none; }
+.pz-you-go { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pz-you-go .btn { height: var(--control-height-lg); padding: 0 var(--space-6); font-size: var(--text-md); }
+
+.pz-areas { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.pz-areas[hidden] { display: none; }
+.pz-area { grid-template-columns: calc(var(--space-6) * 4) minmax(0, 1fr); padding: var(--space-4); gap: var(--space-5); }
+.pz-area-why { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); text-wrap: pretty; }
+/* The arrow on a position from the player's own game is the move that went wrong. */
+.pz-theme-thumb.is-mistake .mb-arrow line { stroke: var(--mark-red); }
+.pz-theme-thumb.is-mistake .mb-arrow path { fill: var(--mark-red); }
+
+@media (max-width: 520px) {
+  .pz-area { grid-template-columns: calc(var(--space-6) * 3) minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); }
+  .pz-you-go .btn { flex: 1 1 100%; }
 }

@@ -29,15 +29,17 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
-async function open(query, { results, viewport = { width: 1280, height: 800 } } = {}) {
+async function open(query, { results, shown = null, viewport = { width: 1280, height: 800 } } = {}) {
   const ctx = await browser.newContext({ viewport });
   if (results) await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(results)]);
   const page = await ctx.newPage();
+  // ``shown``: another themes.json than the shipped one (an empty theme, a sample build).
+  if (shown) await page.route('**/data/puzzles/themes.json', (r) => r.fulfill({ json: shown }));
   const problems = [];
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(e.message));
   await page.goto(`${base}puzzles.html?${query}&motion=reduce`);
-  await page.waitForSelector('#stage:not([hidden]), #themes:not([hidden]), #empty:not([hidden])');
+  await page.waitForSelector('#you:not([hidden]), #stage:not([hidden]), #themes:not([hidden]), #empty:not([hidden])');
   return { ctx, page, problems };
 }
 
@@ -49,8 +51,7 @@ test('the grid shows every theme with its count, and only themes with puzzles op
   const fork = index.themes.find((e) => e.id === 'fork').count;
   assert.match(await page.locator('a.pz-theme[href="?theme=fork"] .pz-theme-n').textContent(), new RegExp(`^${fork} puzzles`));
   assert.equal(await page.locator('a.pz-theme').count(), index.themes.filter((e) => e.count > 0).length);
-  assert.ok((await page.locator('.pz-theme-none').count()) > 0);
-  assert.match(await page.locator('.pz-theme-none').first().textContent(), /^Not in this set yet: .+\.$/);
+  assert.equal(await page.locator('.pz-theme-none').count(), 0, 'the shipped set has every theme');
   assert.equal(await page.locator('a.pz-theme[href="?theme=fork"] .mb-sq').count(), 64, 'a thumbnail board');
   assert.equal(await page.locator('#tabs [data-tab=themes]').getAttribute('aria-pressed'), 'true');
   assert.deepEqual(problems, []);
@@ -88,7 +89,7 @@ test('?theme= opens a theme directly, and light or dark still choose the colours
   assert.equal(await b.page.locator('#themes').isVisible(), true);
   await b.ctx.close();
   const c = await open('theme=notatheme');
-  assert.equal(await c.page.locator('#tabs [data-tab=gaps]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await c.page.locator('#tabs [data-tab=you]').getAttribute('aria-pressed'), 'true');
   await c.ctx.close();
 });
 
@@ -167,10 +168,10 @@ test('?theme=mate and ?theme=endgame open the group as one mixed queue', { skip 
 });
 
 test('a theme the set has no puzzle for gets a plain page, not an error', { skip }, async () => {
-  const empty = ['pin', 'zugzwang'].find((id) => !index.themes.some((e) => e.id === id && e.count > 0));
-  const { ctx, page, problems } = await open(`theme=${empty}`);
+  const shown = { ...index, themes: index.themes.map((e) => (e.id === 'pin' ? { ...e, count: 0, thumb: null } : e)) };
+  const { ctx, page, problems } = await open('theme=pin', { shown });
   assert.equal(await page.locator('#empty').isVisible(), true);
-  assert.match(await page.locator('#pz-title').textContent(), /Pin|Zugzwang/);
+  assert.match(await page.locator('#pz-title').textContent(), /^Pin$/);
   assert.match(await page.locator('#empty-head').textContent(), /puzzles in this set yet/);
   assert.equal(await page.locator('#pick').isVisible(), false, 'no level block');
   assert.doesNotMatch(await page.locator('#empty-sub').textContent(), /file is missing/);
@@ -180,7 +181,7 @@ test('a theme the set has no puzzle for gets a plain page, not an error', { skip
 });
 
 test('a theme page does not claim Lichess while the data is a sample, and the credit is not repeated', { skip }, async () => {
-  const { ctx, page } = await open('theme=mateIn1');
+  const { ctx, page } = await open('theme=mateIn1', { shown: { ...index, sample: true, sampleNote: 'Sample data: made up.' } });
   assert.doesNotMatch(await page.locator('#pz-lead').textContent(), /Lichess/);
   assert.match(await page.locator('#sample-note').textContent(), /Sample data/);
   assert.equal(await page.locator('#credit').textContent(), '');

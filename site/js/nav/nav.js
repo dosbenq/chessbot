@@ -26,7 +26,7 @@ export const SECTIONS = [
     children: [
       { id: 'lessons', label: 'Lessons', note: 'Guided openings with a coach', href: 'lessons.html' },
       { id: 'replay', label: 'Replay', note: 'Walk back through a game', href: 'replay.html' },
-      { id: 'puzzles', label: 'Puzzles', note: 'Positions from your gaps', href: 'puzzles.html' },
+      { id: 'puzzles', label: 'Puzzles', note: 'Picked from your mistakes', href: 'puzzles.html' },
       { id: 'play', label: 'Play it out', note: 'Take a position and play on', href: 'play.html' },
       { id: 'openings', label: 'Openings', note: 'Your lines, and the best ones', href: 'openings.html' },
       { id: 'middlegame', label: 'Middlegame', note: 'What loses you games', href: 'middlegame.html' },

@@ -60,7 +60,7 @@ const ALLOW_SKEWER = '3r4/8/8/8/8/8/3Q4/3K3k w - - 0 30';
 test('missed pin: only when the line takes the pinned piece; not when the pin is incidental', () => {
   const r = rec(PIN, 'e1d1', { ...swing, best_line: ['a4b5', 'e8f8', 'b5d7'] });
   assert.equal(typeOf(r), 'missed_pin');
-  assert.equal(classifyMistake(r).theme, THEMES_TAB);
+  assert.equal(classifyMistake(r).theme, 'pin');
   // False: the line stops before the pinned knight is taken.
   assert.notEqual(typeOf({ ...r, best_line: ['a4b5', 'e8f8'] }), 'missed_pin');
   // False (review item 1): Bxd5 wins a free queen; it also pins Ne6, but the pin wins nothing.
@@ -112,7 +112,7 @@ test('back-rank mate needs the king boxed in by its own pieces; a queen mate wit
   assert.equal(classifyMistake(r).theme, 'mateIn1');
 });
 
-test('puzzle themes name ids the puzzle page has: mateIn1..3, the endgame by its pieces, else the themes tab (review items 4 and 5)', () => {
+test('puzzle themes name ids the puzzle page has: mateIn1..4, the endgame by its pieces, else the themes tab (review items 4 and 5)', () => {
   const oneMove = rec(BACK, 'h2h3', { best_line: ['a1a8'], expected_before: 0.99, expected_after: 0.6, drop: 0.39 });
   assert.equal(classifyMistake(oneMove).theme, 'mateIn1');
   assert.equal(endgameTheme(require0(PAWNS)), 'pawnEndgame');
@@ -122,8 +122,8 @@ test('puzzle themes name ids the puzzle page has: mateIn1..3, the endgame by its
   assert.equal(endgameTheme(require0('8/5k2/8/8/3K4/4P3/8/Q7 w - - 0 50')), 'queenEndgame');
   assert.equal(endgameTheme(require0('8/5k2/8/8/3K4/4P3/8/QR6 w - - 0 50')), 'queenRookEndgame');
   assert.equal(endgameTheme(require0('8/5k2/8/8/3K4/4P3/8/RN6 w - - 0 50')), THEMES_TAB);
-  for (const id of TYPE_IDS) assert.ok(!['mate', 'endgame', 'pin'].includes(TYPES[id].theme), id);
-  for (const p of SAMPLE.positions) assert.ok(!['mate', 'endgame', 'pin'].includes(classifyMistake(p.record).theme));
+  for (const id of TYPE_IDS) assert.ok(!['mate', 'endgame'].includes(TYPES[id].theme), id);
+  for (const p of SAMPLE.positions) assert.ok(!['mate', 'endgame'].includes(classifyMistake(p.record).theme));
 });
 
 test('pieces hanging and walked-into tactics on the report sample (its "pin" no longer wins what it names)', () => {

@@ -118,8 +118,8 @@ function renderCourse() {
     const c = stageProgress(stage);
     const on = stage.id === S.stageId;
     b.setAttribute('aria-pressed', String(on));
-    b.setAttribute('aria-label', `Stage ${i + 1}, ${stage.title}, ${c.done} of ${c.total} positions done`);
-    b.append(el('span', 'eg-stage-n t-mono', String(i + 1)), el('span', 'eg-stage-name', stage.title), el('span', 'eg-stage-c t-mono', `${c.done}/${c.total}`));
+    // The visible words are the name; the screen-reader tail says what the count means.
+    b.append(el('span', 'eg-stage-n t-mono', String(i + 1)), el('span', 'eg-stage-name', stage.title), el('span', 'eg-stage-c t-mono', `${c.done}/${c.total}`), el('span', 'sr-only', ' positions done'));
     const fill = el('span', 'eg-stage-bar');
     fill.style.setProperty('--p', c.total ? String(c.done / c.total) : '0');
     b.append(fill);
@@ -143,8 +143,8 @@ function renderCourse() {
     const done = progress.lessonDone(l);
     const c = progress.count(l.positions);
     b.setAttribute('aria-pressed', String(S.mode === 'lesson' && S.lesson?.id === l.id));
-    b.setAttribute('aria-label', `${l.title}, ${c.done} of ${c.total} positions done`);
     b.append(el('span', 'eg-lesson-name', l.title), el('span', `eg-tick${done ? ' is-done' : ''}`, done ? 'Done' : `${c.done}/${c.total}`));
+    if (!done) b.append(el('span', 'sr-only', ' positions done'));
     b.addEventListener('click', () => openLesson(l.id, firstUnsolved(l)));
     row.append(b);
   }
@@ -162,7 +162,6 @@ function renderPositions() {
     b.dataset.pos = String(i);
     b.setAttribute('aria-pressed', String(S.mode === 'lesson' && i === S.index));
     const solved = progress.isSolved(p.id);
-    b.setAttribute('aria-label', `Position ${i + 1}, ${p.title}${solved ? ', solved' : ''}`);
     b.append(el('span', 'eg-pos-n t-mono', String(i + 1)), el('span', 'eg-pos-title', p.title));
     if (solved) b.append(el('span', 'eg-pos-ok', 'Solved'));
     b.addEventListener('click', () => { if (i !== S.index || S.mode !== 'lesson') startPosition(i); });

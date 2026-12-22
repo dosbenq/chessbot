@@ -102,7 +102,7 @@ function showView(v, id = null, { focus = false } = {}) {
 
 // ---------------------------------------------------------------- state
 
-const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', onMove: (m) => onUserMove(m) });
+const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', stepKeys: () => !practise, onMove: (m) => onUserMove(m) });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
 let color = 'white';
 let sel = null; // the family or variation shown
@@ -116,10 +116,20 @@ const cache = new Map();
 
 // ---------------------------------------------------------------- tree
 
+function barParts(o) {
+  const part = (n, c) => (n ? `<i class="${c}" style="flex:${n}"></i>` : '');
+  return `${part(o.wins, 'w')}${part(o.draws, 'd')}${part(o.losses, 'l')}`;
+}
+
 function bar(o) {
   if (!o.scored) return '';
-  const part = (n, c) => (n ? `<i class="${c}" style="flex:${n}"></i>` : '');
-  return `<span class="op-bar" role="img" aria-label="${o.wins} won, ${o.draws} drawn, ${o.losses} lost">${part(o.wins, 'w')}${part(o.draws, 'd')}${part(o.losses, 'l')}</span>`;
+  return `<span class="op-bar" role="img" aria-label="${o.wins} won, ${o.draws} drawn, ${o.losses} lost">${barParts(o)}</span>`;
+}
+
+// Inside a figure's <dl> only dt and dd may sit beside the wrapper divs, so the bar is a dd and says its own numbers.
+function figureBar(o) {
+  if (!o.scored) return '';
+  return `<dd class="op-bar"><span class="sr-only">${o.wins} won, ${o.draws} drawn, ${o.losses} lost</span>${barParts(o)}</dd>`;
 }
 
 function rowHtml(o, current, { variation = false } = {}) {
@@ -195,7 +205,7 @@ function help(label, html) {
 function figures(o) {
   const evTitle = o.eval.pawns === null ? 'Not in the saved records' : o.eval.from === o.games ? 'For you, all games' : `For you, ${o.eval.from} of ${o.games} games`;
   return `<dl class="op-figures">
-    <div class="op-figure"><dt>Games</dt><dd class="t-num">${o.games}</dd>${o.scored ? bar(o) : ''}</div>
+    <div class="op-figure"><dt>Games</dt><dd class="t-num">${o.games}</dd>${figureBar(o)}</div>
     <div class="op-figure"><dt>Your score</dt><dd class="t-num" title="${o.scored ? `${plural(o.scored, 'game')} with a result` : 'Unfinished games'}">${o.score === null ? '\u2014' : pct(o.score)}</dd></div>
     <div class="op-figure"><dt>Your eval on leaving</dt><dd class="t-num" title="${esc(evTitle)}">${o.eval.pawns === null ? '\u2014' : signed(o.eval.pawns)}</dd></div></dl>`;
 }
@@ -517,6 +527,18 @@ $('#panel').addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && practise) { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
+});
+
+// Left and Right walk the line on the board, as its chips do.
+document.addEventListener('keydown', (e) => {
+  if (view0 !== 'repertoire' || !model || practise) return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
+  const len = document.querySelectorAll(`.op-chip[data-src="${view.src}"]:not([data-k="0"])`).length;
+  const to = { ArrowLeft: view.k - 1, ArrowRight: view.k + 1, Home: 0, End: len }[e.key];
+  if (to === undefined || !len) return;
+  e.preventDefault();
+  if (to >= 0 && to <= len && to !== view.k) setView(view.src, to);
 });
 
 $('#views').addEventListener('click', (e) => {
