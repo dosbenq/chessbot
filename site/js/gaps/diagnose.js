@@ -106,10 +106,13 @@ const isQuiet = (board, move) => !board.isCapture(move) && !move.promotion && !b
 /** Both record shapes as one. */
 function read(r) {
   const pick = (snake, camel) => r[snake] ?? r[camel];
+  const before = pick('expected_before', 'expectedBefore');
+  const after = pick('expected_after', 'expectedAfter');
+  const drop = Number.isFinite(r.drop) ? r.drop : before - after;
   return {
-    fen: r.fen, move: r.move, drop: r.drop, clock: r.clock ?? null, result: r.result ?? 'unknown',
+    fen: r.fen, move: r.move, drop: Number.isFinite(drop) ? drop : null, clock: r.clock ?? null, result: r.result ?? 'unknown',
     best_line: pick('best_line', 'bestLine') ?? [], reply_line: pick('reply_line', 'replyLine') ?? [],
-    expected_before: pick('expected_before', 'expectedBefore'), expected_after: pick('expected_after', 'expectedAfter'),
+    expected_before: before, expected_after: after,
     move_number: pick('move_number', 'moveNumber'), initial_clock: pick('initial_clock', 'initialClock') ?? null,
   };
 }
@@ -174,6 +177,34 @@ function isTrapped(board, sq) {
   });
 }
 
+/** The same position with `color` to move, also when the other king is in check (withTurn() has no answer there). */
+const handTo = (board, color) => (board.turn === color ? board
+  : new Position(board.squares.slice(), color, { ...board.castling }, null, 0, board.fullmoveNumber));
+
+/**
+ * Is something still open for `side` at the end of a line: could it, with the move, win material with a capture that the
+ * count does not hold yet, or fork two pieces from a square where the forking piece is safe? Then a count of material at
+ * the end proves nothing.
+ */
+function hasThreat(board, side) {
+  const turned = handTo(board, side);
+  if (board.turn !== side && threats(turned, !side).size > 0) return true;
+  return turned.legalMoves.some((m) => motifAfter(turned, m, '').some((f) => f.kind === 'fork')
+    && !threats(turned.pushed(m), side).has(m.to));
+}
+
+/**
+ * What `color`, to move at the end of a line, will still lose there: a piece it cannot save because it is in check or the
+ * piece has no safe square, or the lesser of two pieces attacked at once. (With the other side to move, atLeast() has
+ * counted it.)
+ */
+function stillLoses(board, color) {
+  if (board.turn !== color) return 0;
+  const open = [...threats(handTo(board, !color), color)].sort((a, b) => b[1] - a[1]);
+  const doomed = open.filter(([sq]) => board.isCheck() || isTrapped(board, sq)).map(([, gain]) => gain);
+  return Math.max(0, open[1]?.[1] ?? 0, ...doomed);
+}
+
 /** The first capture `side` makes in a line: {index, sq, piece}, or null. */
 function firstTake(line, side) {
   const index = line.moves.findIndex((m, i) => line.boards[i].turn === side && line.boards[i].isCapture(m));
@@ -235,11 +266,12 @@ function context(r) {
     r, board, move, mover, after, better, reply, best,
     san: board.san(move), type: board.pieceTypeAt(move.from), capture: board.isCapture(move),
     taken: board.isCapture(move) ? board.pieceTypeAt(captureSquare(board, move)) : null,
-    lost: 0, missed: 0, lostWhole: 0, wonWhole: 0,
+    now, lost: 0, missed: 0, lostWhole: 0, wonWhole: 0,
   };
   // Material the reply line takes from the player, and material the better line wins: each only as far as the two lines
   // differ (the whole amounts are kept for the sentences), and only when the engine's score moved enough to match (and, for a single pawn, not far more than a pawn).
   const swing = evalCp(evalBefore, mover) - evalCp(evalAfter, mover);
+  c.swing = swing;
   const fits = (n, whole) => n >= 1 && swing >= Math.min(SCORE_ENOUGH, SCORE_PER_PAWN * n) && (whole > 1 || swing <= PAWN_EXPLAINS);
   const kept = reply.moves.length ? atMost(reply, mover) : now;
   const could = best && better.moves.length ? atLeast(better, mover) : null;
@@ -268,7 +300,7 @@ const MATE_SCORE = 0.99;
 function matingLine(line, mater, score) {
   if (!line.moves.length) return null;
   if (line.end.isCheckmate()) return line.end.turn === mater ? null : line;
-  if (line.end.turn !== mater || score < MATE_SCORE) return null;
+  if (line.end.turn !== mater || !(score >= MATE_SCORE)) return null;
   const last = line.end.legalMoves.find((m) => line.end.pushed(m).isCheckmate());
   if (!last) return null;
   return new Line(line.start, [...line.moves, last], [...line.boards, line.end.pushed(last)], [...line.sans, line.end.san(last)]);
@@ -325,7 +357,9 @@ function lostMaterial(c) {
     // The exchange on this one square has to match the loss, give or take half. Far less: the cause is what comes after it.
     // Far more: the better line loses that piece too, so leaving it there was not the mistake.
     const net = c.capture && take.sq === move.to ? gain - VALUE[c.taken] : gain;
-    if (net >= 1 && net * 2 >= lost && lost * 2 >= net) {
+    // And one pawn does not explain a score that moved by far more.
+    const tooSmall = take.piece.type === PAWN && gain === 1 && c.swing > PAWN_EXPLAINS;
+    if (!tooSmall && net >= 1 && net * 2 >= lost && lost * 2 >= net) {
       if (take.sq === move.to && c.capture) {
         const got = NAME[c.taken];
         if (c.taken === PAWN && take.piece.type !== PAWN) {
@@ -358,20 +392,25 @@ function lostMaterial(c) {
     }
   }
 
+  // From here on the claim rests on the count at the end of the reply line: only what still holds there is claimed.
+  const open = stillLoses(reply.end, !mover);
+  const kept = lostWhole - open;
+  if (lost - open < 1) return null;
   const tactic = tacticOf(reply, !mover);
   if (tactic) {
-    const data = { ...facts, tactic: tactic.public() };
-    return claim(`allowed_${tactic.kind}`, `${san} allowed ${TACTIC_WORDS[tactic.kind](tactic.data)}: ${line} wins ${pawns(lostWhole)} of material.`, data);
+    const data = { ...facts, material: kept, difference: lost - open, tactic: tactic.public() };
+    return claim(`allowed_${tactic.kind}`, `${san} allowed ${TACTIC_WORDS[tactic.kind](tactic.data)}: ${line} wins ${pawns(kept)} of material.`, data);
   }
 
-  // Trapped: attacked after the reply, no square to go to, and taken in the line.
-  if (take && take.index === 2 && isTrapped(reply.boards[1], take.sq)) {
+  // Trapped: attacked after the reply, no square to go to, and taken in the line; not when it is only exchanged there.
+  const gone = take && (lost - open) * 2 >= VALUE[take.piece.type];
+  if (gone && take.index === 2 && isTrapped(reply.boards[1], take.sq)) {
     const name = NAME[take.piece.type];
     const on = squareName(take.sq);
     return claim('trapped_piece', `${san} left the ${name} on ${on} without a safe square: ${by} attacks it and it is lost (${line}).`, { ...facts, square: on, piece: name });
   }
   // Attacked before the move, still there after it, and taken two plies later.
-  if (take && take.index === 2 && take.piece.type !== PAWN && board.pieceAt(take.sq) === take.piece && after.pieceAt(take.sq) === take.piece) {
+  if (gone && take.index === 2 && take.piece.type !== PAWN && board.pieceAt(take.sq) === take.piece && after.pieceAt(take.sq) === take.piece) {
     const turned = withTurn(board, !mover);
     const saved = c.best && (threats(c.better.boards[1], mover).get(c.best.from === take.sq ? c.best.to : take.sq) ?? 0) === 0;
     if (saved && turned !== null && threats(turned, mover).has(take.sq)) {
@@ -380,10 +419,13 @@ function lostMaterial(c) {
       return claim('missed_defence', `The ${name} on ${on} was already attacked and ${san} did not save it: ${reply.sans[2]} takes it (${line}). ${c.better.sans[0]} kept it safe.`, { ...facts, square: on, piece: name, how: 'ignored_threat', defence: c.better.sans[0] });
     }
   }
+  // No pattern to name: the count is all there is, so nothing may be open for the player at the end.
+  if (hasThreat(reply.end, mover)) return null;
   if (lost >= COMBINATION) {
     return claim('allowed_combination', `${san} allowed a line that wins ${pawns(lostWhole)} of material: ${line}.`, facts);
   }
-  // One pawn: name the pawn that is taken and not won back on the same square.
+  // One pawn, when that explains the score: name the pawn that is taken and not won back on the same square.
+  if (c.swing > PAWN_EXPLAINS) return null;
   const at = reply.moves.findIndex((m, i) => reply.boards[i].turn !== mover && reply.boards[i].isCapture(m)
     && reply.boards[i].pieceTypeAt(captureSquare(reply.boards[i], m)) === PAWN && reply.moves[i + 1]?.to !== m.to);
   if (at >= 0) {
@@ -401,9 +443,6 @@ function missedMaterial(c) {
   const line = better.numbered();
   const bestSan = better.sans[0];
   const facts = { material: wonWhole, difference: missed, best: bestSan, line };
-  // When the move played wins something too, say how much more the better line wins.
-  const wins = missed < wonWhole ? `comes out ${pawns(missed)} of material ahead of it` : `wins ${pawns(missed)} of material`;
-
   // Both moves take on the same square: the choice of piece was the mistake.
   if (c.capture && best.to === c.move.to) return null; // wrongCapture says it
   const promoted = promotionIn(better, mover);
@@ -417,16 +456,27 @@ function missedMaterial(c) {
         { ...facts, square: squareName(sq), piece: name, exchange: gain });
     }
   }
+  // From here on the claim rests on the count at the end of the better line: only what still holds there is claimed, and a
+  // line that is said to come out ahead must not be one the engine scores as about equal.
+  const equal = !(c.r.expected_before > NOT_WON);
+  const open = stillLoses(better.end, mover);
+  const more = missed - open;
+  const kept = wonWhole - open;
+  if (more < 1 || (equal && c.now + kept > 0)) return null;
+  facts.material = kept;
+  facts.difference = more;
+  // When the move played wins something too, say how much more the better line wins.
+  const wins = more < kept ? `comes out ${pawns(more)} of material ahead of it` : `wins ${pawns(more)} of material`;
   const tactic = tacticOf(better, mover);
   if (tactic) {
     return claim(`missed_${tactic.kind}`, `${san} missed ${TACTIC_WORDS[tactic.kind](tactic.data)}: ${line} ${wins}.`, { ...facts, tactic: tactic.public() });
   }
   const take = firstTake(better, mover);
-  if (take && take.index === 2 && isTrapped(better.boards[1], take.sq)) {
+  if (take && take.index === 2 && more * 2 >= VALUE[take.piece.type] && isTrapped(better.boards[1], take.sq)) {
     const name = NAME[take.piece.type];
     return claim('missed_trap', `${san} missed trapping the ${name} on ${squareName(take.sq)}: ${line}.`, { ...facts, square: squareName(take.sq), piece: name });
   }
-  if (missed < COMBINATION) return null;
+  if (more < COMBINATION || equal || hasThreat(better.end, !mover)) return null;
   if (isQuiet(board, best)) {
     return claim('missed_quiet_win', `${san} missed the quiet ${bestSan}, which ${wins}: ${line}.`, facts);
   }
@@ -452,12 +502,15 @@ function badTrade(c) {
   const back = reply.moves[0];
   if (back.to !== move.to || !after.isCapture(back) || VALUE[c.taken] !== VALUE[c.type]) return null;
   if (better.moves.some((m, i) => better.boards[i].turn === c.mover && better.boards[i].isCapture(m) && m.to === move.to)) return null;
+  // The better move starts a forcing line that the stored plies cut off: what it wins is the cause, and it is not shown.
+  const forcing = board.isCapture(better.moves[0]) || better.boards[1].isCheck();
+  if (forcing && (atLeast(better, c.mover) < c.now || hasThreat(better.end, c.mover))) return null;
   const on = squareName(move.to);
   const facts = { square: on, piece: NAME[c.type], took: NAME[c.taken], by: reply.sans[0], best: better.sans[0], line: reply.numbered() };
   if (!isEnding(board) && isEnding(reply.boards[1]) && r.expected_before >= WAS_FINE && r.expected_after <= LOST) {
     return claim('lost_ending', `${san} and ${reply.sans[0]} trade into an ending with few pieces left that the engine scores as lost (${pts(r.expected_before)} points before, ${pts(r.expected_after)} after).`, facts);
   }
-  return claim('bad_trade', `${san} traded the ${NAME[c.type]} for the ${NAME[c.taken]} on ${on}. The engine plays ${better.sans[0]} instead; the trade cost ${pts(r.drop)} points.`, facts);
+  return claim('bad_trade', `${san} traded the ${NAME[c.type]} for the ${NAME[c.taken]} on ${on}. The engine plays ${better.sans[0]} instead${r.drop === null ? '' : `; the trade cost ${pts(r.drop)} points`}.`, facts);
 }
 
 /** `line` played from the position with the moved piece still on its old square: how many moves are still legal checks or takes. */
@@ -493,10 +546,14 @@ function exposedKing(c) {
     { king: squareName(after.king(mover)), check: reply.sans[index], line: reply.numbered() });
 }
 
-/** A king move that gives up castling, when the better line keeps the right or castles. */
+/**
+ * A king move that gives up castling, when the better line keeps the right or castles. Not when the king was in check (it
+ * may have had to move) and not when the reply line takes something: then castling is not the main cost.
+ */
 function lostCastling(c) {
   const { board, move, mover, better, san } = c;
   if (!c.best || c.type !== KING || board.isCastling(move) || !board.hasCastlingRights(mover) || isEnding(board)) return null;
+  if (board.isCheck() || firstTake(c.reply, !mover)) return null;
   const castled = better.moves.some((m, i) => better.boards[i].turn === mover && better.boards[i].isCastling(m));
   if (!castled && !better.end.hasCastlingRights(mover)) return null;
   return claim('lost_castling', `${san} moved the king and gave up castling; ${castled ? 'the engine castles' : 'the engine keeps the right to castle'} (${better.numbered()}).`,
@@ -512,8 +569,10 @@ function missedTrade(c) {
   const name = NAME[type];
   const by = sanOf(after, reply.moves[0]);
   const gain = exchangeGain(board, best);
-  if (gain >= 1) {
-    return claim('missed_capture', `${san} left the ${name} on ${squareName(best.to)}, which ${better.sans[0]} takes for ${pawns(gain)} of material, and now it plays ${by}.`,
+  // What the capture wins on its square can be lost elsewhere at once: then it is a trade.
+  const held = Math.min(gain, atLeast(better, c.mover) - c.now);
+  if (held >= 1) {
+    return claim('missed_capture', `${san} left the ${name} on ${squareName(best.to)}, which ${better.sans[0]} takes for ${pawns(held)} of material, and now it plays ${by}.`,
       { piece: name, square: squareName(best.to), exchange: gain, best: better.sans[0], by, line: reply.numbered() });
   }
   return claim('missed_trade', `${san} left the ${name} on ${squareName(best.to)} on the board, and it plays ${by}. The engine trades it off first with ${better.sans[0]}.`,
@@ -522,7 +581,8 @@ function missedTrade(c) {
 
 /**
  * The reply was already possible before the move, and the engine's quiet move stops it: it takes the square away, blocks
- * the way, or makes going there lose material.
+ * the way, or makes going there lose material. The reply has to be good for the other side: it stands better after it, and
+ * its line loses nothing.
  */
 function missedPrevention(c) {
   const { board, best, better, reply, after, mover, san } = c;
@@ -530,6 +590,7 @@ function missedPrevention(c) {
   const hit = reply.moves[0];
   const turned = withTurn(board, !mover);
   if (turned === null || after.isCapture(hit) || !turned.isLegal(hit) || turned.isCapture(hit)) return null;
+  if (!(c.r.expected_after < 0.5) || Math.min(balance(reply.end, !mover), atLeast(reply, !mover)) < -c.now) return null;
   const then = better.boards[1];
   const cost = (b) => threats(b.pushed(hit), !mover).get(hit.to) ?? 0;
   let how = null;
@@ -599,7 +660,7 @@ function passivePiece(c) {
 /** The engine's quiet move kept a winning score and the move played did not. The proof is the score, not a pattern. */
 function slippedWin(c) {
   const { r, board, best, better, san } = c;
-  if (!best || r.expected_before < WON || r.expected_after > NOT_WON) return null;
+  if (!best || !(r.expected_before >= WON && r.expected_after <= NOT_WON)) return null;
   const scores = `the score fell from ${pts(r.expected_before)} to ${pts(r.expected_after)} points`;
   const facts = { best: better.sans[0], line: better.numbered(), proof: 'score' };
   if (isQuiet(board, best)) return claim('missed_quiet_win', `${san} let a win slip: the quiet ${better.sans[0]} kept it, and ${scores}.`, facts);
@@ -658,7 +719,8 @@ export function diagnose(record) {
     threwWin: r.expected_before >= WON && r.expected_after <= NOT_WON,
     lowClock: isLowClock(r),
   };
-  if (!found.length) return none(`${c.san} cost ${pts(r.drop)} points; the board does not show one clear reason.`, around);
+  if (!found.length) return none(r.drop === null ? `The board does not show one clear reason why ${c.san} was a mistake.`
+    : `${c.san} cost ${pts(r.drop)} points; the board does not show one clear reason.`, around);
   const [top, ...rest] = found;
   return { cause: top.cause, parent: CAUSES[top.cause], reason: top.reason, ...around, facts: top.facts, also: rest.map((f) => f.cause) };
 }

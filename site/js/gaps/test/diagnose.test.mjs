@@ -3,7 +3,7 @@
 //   node --test site/js/gaps/test/diagnose.test.mjs
 //
 // fixtures/diagnose-cases.json holds records from games Stockfish played at limited strength (lines and scores at 12,000
-// nodes): one checked example for each cause those games contain, three "other" moves, and the moves an earlier version
+// nodes): one checked example for each cause those games contain, a few "other" moves, and the moves an earlier version
 // labelled wrongly. No engine runs here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +28,7 @@ const HAND = {
   allowed_skewer: rec('4k2q/8/8/8/8/8/8/R3K3 b - - 0 40', 'e8d8', ['h8a1', 'e1d2'], ['a1a8', 'd8c7', 'a8h8'], 0.98, 0.05),
   missed_pin: rec('4k3/p7/8/4n3/8/8/3P4/R5K1 w - - 0 40', 'g1h1', ['a1e1', 'a7a6', 'e1e5'], ['e5c6', 'h1g1'], 0.95, 0.7),
   lost_ending: rec('r2qk3/pp3ppp/8/8/8/8/5PPP/R2QK3 w - - 0 25', 'd1d8', ['d1e2', 'd8e7'], ['a8d8', 'a1a7'], 0.45, 0.2),
+  trapped_piece: rec('6k1/1pp2ppp/p7/8/B7/1P6/5PPP/6K1 w - - 0 30', 'h2h3', ['b3b4', 'b7b5', 'a4b3'], ['b7b5', 'g1f1', 'b5a4', 'b3a4'], 0.75, 0.3),
   passive_piece: rec('4k3/pppp1ppp/8/8/8/2N5/PPPP1PPP/4K3 w - - 0 14', 'c3a4', ['c3d5', 'e8d8'], ['d7d6', 'a4c3'], 0.6, 0.42),
   missed_ending_win: rec('8/8/8/4k3/8/4K3/4P3/7R w - - 0 50', 'h1g1', ['h1h5', 'e5d6'], ['e5d5'], 0.95, 0.5),
 };
@@ -57,6 +58,35 @@ test('the causes the games did not contain, on small positions', () => {
 test('moves an earlier version labelled wrongly are not labelled so again', () => {
   assert.ok(cases.once_wrong.length >= 4);
   for (const c of cases.once_wrong) assert.notEqual(diagnose(c.record).cause, c.not, c.record.san);
+});
+
+test('the six positions the review found wrong: no cause is made up for them', () => {
+  const now = (san) => {
+    const c = cases.once_wrong.filter((x) => x.record.san === san && x.now);
+    assert.equal(c.length, 1, san);
+    return diagnose(c[0].record);
+  };
+  assert.equal(now('Be3').cause, 'other'); // the next move forks two rooks
+  assert.equal(now('a4').cause, 'other'); // the reply it named is bad for the other side
+  assert.equal(now('Qxd4').cause, 'other'); // the better line is cut off in the middle of a combination
+  assert.equal(now('Qg4').cause, 'other'); // the line said to win is about equal
+  assert.equal(now('Ba4').cause, 'other'); // the knight that took the pawn is attacked at the end of the line
+  const kd2 = now('Kd2'); // in check; only the score is claimed
+  assert.equal(kd2.cause, 'missed_quiet_win');
+  assert.equal(kd2.facts.proof, 'score');
+  assert.ok(!kd2.also.includes('lost_castling'));
+  // Found while checking the fixes: a queen that is taken straight back, and a knight that is only exchanged.
+  assert.equal(now('h4').cause, 'other');
+  assert.notEqual(now('g5').cause, 'trapped_piece');
+});
+
+test('a record without a drop or without scores gives a sentence without NaN', () => {
+  for (const { record: r } of [...cases.causes, ...cases.once_wrong]) {
+    const { drop, ...noDrop } = r;
+    assert.deepEqual(diagnose(noDrop).reason, diagnose({ ...r, drop: r.expected_before - r.expected_after }).reason);
+    const { expected_before: a, expected_after: b, ...bare } = noDrop;
+    for (const x of [bare, { ...bare, expected_before: a }, { ...bare, expected_after: b }]) assert.doesNotMatch(diagnose(x).reason, /NaN|undefined|null/);
+  }
 });
 
 test('the opening is the phase, never the cause; a hung piece on move 7 is a hung piece', () => {
