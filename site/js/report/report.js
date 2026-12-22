@@ -351,7 +351,7 @@ function renderSince(player, savedAt, order) {
   const when = reportDate(last.savedAt, current.savedAt);
   if (!diff.fresh) {
     text.append(el('p', 'since-lead', diff.older
-      ? `None of these games is newer than your last report${when}, so there is no change to show yet.`
+      ? `None of these games is clearly newer than your last report${when}, so there is no change to show yet.`
       : `All of these games were already in your last report${when}, so there is no change to show yet.`));
   } else {
     title.append(helpToggle('How the two reports are compared', [
@@ -364,8 +364,7 @@ function renderSince(player, savedAt, order) {
     text.append(el('p', 'since-lead', `${count(diff.fresh, 'new game')}, next to the ${last.games} in your last report${when}.${early ? ' Too few to call anything a change yet.' : ''}`));
     const notes = [];
     if (diff.shared) notes.push(`${last.partial ? 'At least ' : ''}${count(diff.shared, 'game is', 'games are')} in both reports and ${diff.shared === 1 ? 'is' : 'are'} counted once, in the last report.`);
-    if (diff.older) notes.push(`${count(diff.older, 'game is', 'games are')} older than your last report's newest and ${diff.older === 1 ? 'is' : 'are'} left out.`);
-    if (last.rating && current.rating && last.rating !== current.rating) notes.push(`Your rating was ${last.rating} then and is ${current.rating} now.`);
+    if (diff.older) notes.push(`${count(diff.older, 'game is', 'games are')} not clearly newer than your last report and ${diff.older === 1 ? 'is' : 'are'} left out.`);
     if (notes.length) text.append(el('p', 'since-note', notes.join(' ')));
     section.append(diff.gaps.length ? sinceTable(diff, order) : el('p', 'since-lead since-none', 'None of the gaps we look for showed up on either side.'));
   }

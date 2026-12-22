@@ -91,6 +91,17 @@ test('a deeper import adds games older than the last report: they are left out, 
   assert.deepEqual([d.fresh, d.shared, d.older, d.gaps.length], [0, 10, 50, 0]);
 });
 
+test('games of one day, or without a date, are new only when they come before the last report\'s games', () => {
+  for (const newest of [20260301, 0]) {
+    const rows = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [`game ${to - i}`, newest, 1]); // newest first, the gap in every one
+    const last = { ids: rows(81, 130).map((r) => r[0]), newest, partial: false, gaps: { hung_piece: { measured: 50, games: 0, cost: null } } };
+    const deeper = compareReports({ current: { rows: rows(1, 130) }, last }, { showed, measurable });
+    assert.deepEqual([deeper.fresh, deeper.shared, deeper.older, deeper.gaps], [0, 50, 80, []], `${newest}: a deeper import holds nothing new`);
+    const later = compareReports({ current: { rows: rows(81, 135) }, last }, { showed, measurable });
+    assert.deepEqual([later.fresh, later.shared, later.older], [5, 50, 0], `${newest}: games played later the same day are new`);
+  }
+});
+
 test('importing the same games, or fewer of them, does not lose the report to compare with', () => {
   const s = memory();
   saveResults(results(1, 40, half), s);

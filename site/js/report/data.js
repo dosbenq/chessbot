@@ -116,7 +116,10 @@ export function clearlyDiffers(a, b) {
 /**
  * This report against the last one (#357), from the summaries of js/app/history.js. Each game counts
  * once: a game in both reports belongs to the last one, so ``now`` is only the games that are new
- * since. Games older than the last report are not "since" it and are left out.
+ * since. Games older than the last report are not "since" it and are left out. Dates are whole days, so
+ * for a game of the last report's newest day, or without a date, the order decides: imports list the
+ * newest game first, so it is new only when it comes before every game of the last report. When the
+ * games are not in that order it is left out, because nothing shows that it is new.
  *
  * ``verdict`` of a gap: 'early' when either side has fewer than EARLY_GAMES games, else 'less' or
  * 'more' when the rates differ by more than chance, else 'unclear'.
@@ -131,7 +134,11 @@ export function compareReports({ current, last }, { showed, measurable }) {
   // Some of the last report's games are unknown: only the dates can tell, so every game needs one.
   if (last.partial && (!last.newest || games.some((r) => !r[1]))) return null;
   const unseen = games.filter((r) => !had.has(r[0]));
-  const fresh = unseen.filter((r) => !r[1] || r[1] >= last.newest);
+  const days = games.map((r) => r[1]).filter(Boolean);
+  const newestFirst = days.every((d, i) => i === 0 || d <= days[i - 1]);
+  const firstShared = games.findIndex((r) => had.has(r[0]));
+  const leads = new Set(firstShared < 0 ? games : newestFirst ? games.slice(0, firstShared) : []);
+  const fresh = unseen.filter((r) => (r[1] && last.newest && r[1] !== last.newest ? r[1] > last.newest : leads.has(r)));
   const gaps = [];
   for (const type of Object.keys(GAPS)) {
     const then = last.gaps[type];
