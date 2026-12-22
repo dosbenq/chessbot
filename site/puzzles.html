@@ -56,6 +56,7 @@
 <link rel="stylesheet" href="css/feedback.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="stylesheet" href="css/coach.css">
+<link rel="stylesheet" href="css/lines.css">
 <link rel="stylesheet" href="css/puzzles.css">
 <link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/settings.css">
@@ -147,7 +148,7 @@
     <ol class="pz-areas" id="areas" role="list"></ol>
   </section>
 
-  <!-- The Themes tab: a grid of ideas, each with a small position, the move that works and a count. -->
+  <!-- The Themes tab: a grid of ideas, each with a small position and a count. -->
   <section class="pz-themes" id="themes" aria-labelledby="pz-title" hidden>
     <div class="pz-grid-groups" id="theme-grid"></div>
   </section>
@@ -165,20 +166,6 @@
       <p class="pz-turn" id="turn"><span class="pz-chip" id="turn-chip" aria-hidden="true"></span><span id="turn-text"></span>
         <button type="button" class="btn btn--icon btn--sm btn--ghost pz-sound" id="btn-sound" aria-label="Sound" aria-pressed="true" title="Sound"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><g class="pz-sound-on"><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></g><g class="pz-sound-off"><path d="m22 9-6 6"/><path d="m16 9 6 6"/></g></svg></button></p>
       <p class="pz-engine-note t-caption" id="engine-note" hidden></p>
-
-      <!-- After the puzzle is over: move both sides freely and step through the moves. -->
-      <section class="pz-free" id="free" aria-label="Move the pieces freely" hidden>
-        <div class="pz-free-row">
-          <div class="pz-free-nav" role="group" aria-label="Step through your moves">
-            <button type="button" class="btn" id="free-back" title="Back (Left arrow)" aria-label="Back one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
-            <button type="button" class="btn" id="free-fwd" title="Forward (Right arrow)" aria-label="Forward one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
-          </div>
-          <button type="button" class="btn" id="btn-restore">Back to the puzzle</button>
-          <a class="btn btn--ghost" id="link-analyse" href="analysis.html">Analyse this position</a>
-        </div>
-        <p class="pz-free-hint t-caption" id="free-hint">Move the pieces for either side. The bar follows.<span class="pz-keys-hint"> Arrow keys step back and forward.</span></p>
-        <ol class="pz-free-line" id="free-line" aria-label="Moves after the puzzle" hidden></ol>
-      </section>
     </div>
 
     <div class="pz-panel card">
@@ -205,6 +192,23 @@
         <div class="pz-progress" id="progress" role="img"></div>
       </div>
     </div>
+
+    <!-- After the puzzle is over: move both sides freely and step through the moves. -->
+    <section class="pz-free" id="free" aria-label="Move the pieces freely" hidden>
+      <div class="pz-free-row">
+        <div class="pz-free-nav" role="group" aria-label="Step through the moves">
+          <button type="button" class="btn" id="free-back" title="Back (Left arrow)" aria-label="Back one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+          <button type="button" class="btn" id="free-fwd" title="Forward (Right arrow)" aria-label="Forward one move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+        </div>
+        <button type="button" class="btn" id="btn-restore">Back to the puzzle</button>
+        <a class="btn btn--ghost" id="link-analyse" href="analysis.html">Analyse this position</a>
+      </div>
+      <p class="pz-free-hint t-caption" id="free-hint">Move either side, or step back and try something else.<span class="pz-keys-hint"> Arrow keys work too.</span></p>
+      <ol class="pz-free-line" id="free-line" aria-label="The puzzle's moves and yours" hidden></ol>
+      <div class="rp-ex-head" id="free-lines-head"><h3>Engine lines</h3><span class="rp-ex-depth t-caption t-mono" id="free-depth"></span></div>
+      <ul class="rp-elines" id="free-lines" role="list" aria-live="off"></ul>
+      <p class="rp-ex-note t-caption" id="free-note" hidden></p>
+    </section>
 
     <!-- The coach (#332): "Guide me" while solving and after; a word after each free move. -->
     <section class="pz-coach" id="coach"></section>

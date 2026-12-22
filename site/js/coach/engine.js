@@ -6,6 +6,7 @@
 //   const threat = await ce.threat(fen);   // the same for the pass position, or null (in check, game over)
 //   const grade = await ce.grade(fen, uci); // the shared rule's grade of a move (../engine/grade.js, #347)
 //   ce.offer(fen, result);                 // a deeper search the page ran (its explorer lines): grades go by it
+//   ce.keepTo([fen, ...]);                 // the player has moved on: searches of any other position are stopped
 //
 // The view is the grading search (depth 18, three lines), so the move the coach suggests is the move it then
 // calls best. An engine wrapper that only passes node limits (it rejects a depth request) gets GUIDE_NODES.
@@ -52,14 +53,21 @@ const refusedDepth = (error) => error instanceof RangeError && /never limited by
 
 export function createCoachEngine(analyse, { depth = GUIDE_DEPTH, maxDepth, nodes = GUIDE_NODES, threatNodes = THREAT_NODES, limit = 200 } = {}) {
   let nodesOnly = false;
+  const going = new Set(); // searches in flight: {fen, control}
+  /** One search that keepTo() can stop. */
+  const search = async (req, fen = req.fen) => {
+    const job = { fen, control: new AbortController() };
+    going.add(job);
+    try { return await analyse({ ...req, signal: job.control.signal }); } finally { going.delete(job); }
+  };
   const run = async (req) => {
-    if (nodesOnly) return analyse({ ...req, depth: undefined, until: undefined, nodes });
+    if (nodesOnly) return search({ ...req, depth: undefined, until: undefined, nodes });
     try {
-      return await analyse(req);
+      return await search(req);
     } catch (error) {
       if (!refusedDepth(error)) throw error;
       nodesOnly = true;
-      return analyse({ ...req, depth: undefined, until: undefined, nodes });
+      return search({ ...req, depth: undefined, until: undefined, nodes });
     }
   };
   const grader = createGrader(run, { multipv: GUIDE_MULTIPV, limit: { depth, maxDepth } });
@@ -87,12 +95,24 @@ export function createCoachEngine(analyse, { depth = GUIDE_DEPTH, maxDepth, node
     offer(fen, result) {
       grader.offer(fen, result);
     },
+    /**
+     * Stop the searches of every position but these: nobody waits for their words any more, and a queue of them would
+     * hold up the ones about the position on the board.
+     */
+    keepTo(fens) {
+      for (const job of going) {
+        if (fens.includes(job.fen)) continue;
+        views.delete(job.fen);
+        threats.delete(job.fen);
+        job.control.abort();
+      }
+    },
     threat(fen) {
       const hit = threats.get(fen);
       if (hit) return hit;
       const pass = passFen(fen);
       if (!pass) return Promise.resolve(null);
-      return remember(threats, fen, Promise.resolve(analyse({ fen: pass, nodes: threatNodes, multipv: 1 })).then((r) => toView(r, pass)));
+      return remember(threats, fen, search({ fen: pass, nodes: threatNodes, multipv: 1 }, fen).then((r) => toView(r, pass)));
     },
   };
 }

@@ -5,10 +5,12 @@
 //   await pool.analyse({ fen, depth: 18 });                   // now: somebody is waiting for it
 //   await pool.analyse({ fen, depth: 18, priority: 'low' });  // ahead of time, for a position not reached yet
 //
-// 'high' (the default) goes first. Searches made ahead of time never use the last free worker, and when every worker
-// is busy one of them is stopped for a search somebody waits for, and starts again later. So what the player asks for
-// never waits behind what they may ask for. A priority may be a function, asked each time it matters, so a search
-// ahead of time moves up when the player arrives at its position. Order inside a priority is the order of the calls.
+// 'high' (the default) goes before 'low', and 'first' (the numbers of the position on the board) before both. Searches
+// made ahead of time never use the last free worker, and when every worker is busy a less urgent one is stopped for a
+// more urgent one, and starts again later. So what the player asks for never waits behind what they may ask for, and the
+// numbers of the board never wait behind words about an earlier move. A priority may be a function, asked each time it
+// matters, so a search ahead of time moves up when the player arrives at its position. Order inside a priority is the
+// order of the calls.
 //
 // Which worker runs a search never changes its answer: every search starts clean (stockfish.js). No clock here.
 
@@ -21,7 +23,8 @@ export function poolSize(cores = globalThis.navigator?.hardwareConcurrency) {
 }
 
 const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'aborted' });
-const isLow = (job) => (typeof job.priority === 'function' ? job.priority() : job.priority) === 'low';
+const RANK = { low: 0, high: 1, first: 2 };
+const rankOf = (job) => RANK[typeof job.priority === 'function' ? job.priority() : job.priority] ?? RANK.high;
 
 export function createPool({ size = poolSize(), start = startStockfish } = {}) {
   const jobs = []; // waiting, in order
@@ -53,13 +56,13 @@ export function createPool({ size = poolSize(), start = startStockfish } = {}) {
 
   /** The next job that may start on a free worker, or null. */
   function take() {
-    let i = jobs.findIndex((j) => !isLow(j));
-    if (i < 0) {
-      const ahead = workers.filter((w) => w.job && isLow(w.job)).length;
+    const ranks = jobs.map(rankOf);
+    const top = Math.max(...ranks);
+    if (top === RANK.low) {
+      const ahead = workers.filter((w) => w.job && rankOf(w.job) === RANK.low).length;
       if (limit > 1 && ahead >= limit - 1) return null; // one worker stays free for the player
-      i = 0;
     }
-    return jobs.splice(i, 1)[0] ?? null;
+    return jobs.splice(ranks.indexOf(top), 1)[0] ?? null;
   }
 
   function pump() {
@@ -72,14 +75,18 @@ export function createPool({ size = poolSize(), start = startStockfish } = {}) {
     }
     if (!jobs.length) return;
     if (workers.length + starting < limit) { addWorker().catch(() => {}); return; }
-    // every worker is busy and somebody waits: stop searches made ahead of time, one for each who waits
-    let waiting = jobs.filter((j) => !isLow(j)).length - workers.filter((w) => w.job?.yielding).length;
-    for (const w of [...workers].reverse()) {
-      if (waiting <= 0) break;
-      if (!w.job || w.job.yielding || !isLow(w.job)) continue;
-      w.job.yielding = true;
-      w.job.control.abort();
-      waiting -= 1;
+    // every worker is busy: one less urgent search is stopped for each that waits, the least urgent first
+    let coming = workers.filter((w) => w.job && (w.job.yielding || w.job.done)).length; // these are stopping already
+    for (const rank of jobs.map(rankOf).sort((a, b) => b - a)) {
+      if (coming > 0) { coming -= 1; continue; }
+      let give = null;
+      for (const w of workers) {
+        if (!w.job || w.job.yielding || w.job.done || rankOf(w.job) >= rank) continue;
+        if (!give || rankOf(w.job) <= rankOf(give.job)) give = w;
+      }
+      if (!give) break;
+      give.job.yielding = true;
+      give.job.control.abort();
     }
   }
 

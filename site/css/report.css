@@ -317,6 +317,11 @@
   font-weight: var(--weight-medium);
 }
 
+.pos-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pos-answer { display: grid; gap: var(--space-2); }
+.pos-answer[hidden] { display: none; }
+.pos-answer:focus { outline: none; }
+
 /* The arrow swatch: the same colour and proportions as the arrow on the board. */
 .swatch {
   width: var(--space-8);

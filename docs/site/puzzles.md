@@ -16,7 +16,8 @@ beyond the puzzle files). Two kinds of evidence decide the themes:
   more than their rating suggests take away up to two thirds of the weight its games gave it.
 
 At most 5 themes make a set, in proportion to weight, no theme more than 4 of 10 unless there are too few themes. Puzzles start
-100 under the player's level in the theme. Puzzles already in the log come back only when a theme has nothing new. The idea is named
+100 under the player's level in the theme. Puzzles done before are left out; when a theme runs out the others fill its
+places, and only when all have run out do they come round again, which the page says. The idea is named
 only after the puzzle, with the reason it was picked. Opening mistakes use the puzzles of the player's own opening
 family when there is a file for it. When nothing points at a theme the set is a warm-up over ten common ideas. These numbers
 are first choices, not tuned on real players.
@@ -46,9 +47,10 @@ python -m http.server -d site 8000        # ES modules need http, not file://
 |---|---|
 | `tab` | `you` (the default when nothing else is asked for), `gaps` or `themes` |
 | `gap` | `hung_piece`, `missed_tactic`, `king_safety`, `threw_away_win`, `opening_trouble`, `time_trouble` (default `hung_piece`) |
-| `source` | `own` (your flagged moves) or `lichess`; default `own` when the gap has any |
+| `source` | `own` (your flagged moves) or `lichess`; default `own` while the gap has new ones |
 | `band` | override the rating the band starts at (normally taken from your stored results, else 1450) |
-| `n` | start at the n-th puzzle (the page keeps `gap`, `source` and `n` in the address) |
+| `n` | start at the n-th puzzle, or at the first new one when that comes later (the page keeps `gap`, `source` and `n` in the address) |
+| `again=1` | ask the puzzles done before again as well ("Go through them again") |
 | `data=sample` | use the small composed sample instead of the built files in `site/data/puzzles/` (the built files are used by default when present; without them the sample is used) |
 | `theme`, `board`, `motion` | as on the other pages |
 
@@ -65,6 +67,15 @@ How a puzzle plays:
   right, wrong, solved, set finished. The speaker under the board and Settings turn them off (`gf-sound`).
 * A wrong move is left on the board for a moment, then slides back, with a short,
   gentle word. After the second one the page points to the hint.
+* **When it is over it can be analysed** (`free.js`, `../replay/lines.js`): Back and Forward (or the arrow keys) step
+  through the puzzle's own moves from the first position on, both sides can be moved from any of them, and the bar and
+  the engine's three best lines follow. This includes puzzles that end in mate.
+* **Nothing comes twice** (`../practice/done.js`): a finished position is remembered in `gf-practised` (the newest 3,000),
+  solved or shown. Positions from games are known by their placement, side to move and castling rights, so find the move
+  and the puzzles share them, and the same position from two games is one; database puzzles are known by id. Done ones
+  count in "5 of 12" but are not asked, until the player picks "Go through them again".
+* **No answer before a try:** cards that lead to an exercise draw the position, or the move that was played, never the
+  better move. The report's examples keep it behind "Show the answer".
 * **Hint** rings the piece to move; pressed again it draws the move. **Show the move**
   plays it. Both end a clean run.
 * **Streak:** puzzles solved with no wrong move, no hint and no shown move, in a row.

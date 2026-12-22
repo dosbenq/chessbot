@@ -94,6 +94,7 @@ export function describe(keys) {
   let endgames = 0;
   let puzzles = 0;
   let puzzleKeys = 0;
+  let practised = 0;
   let openings = 0;
   let prep = 0;
   let reviews = 0;
@@ -108,6 +109,7 @@ export function describe(keys) {
     } else if (k.startsWith('gf-path-')) ticks += size(data?.done);
     else if (k === 'gapfinder.lessons.v1') lessons += size(data?.done);
     else if (k === 'gapfinder.endgames.v1') endgames += size(data?.solved);
+    else if (k === 'gf-practised') practised += Array.isArray(data) ? data.filter((x) => typeof x === 'string' && !x.startsWith('~')).length : 0; // "~": nothing was asked there
     else if (k.startsWith('gf-theme-done-')) { puzzles += size(data); puzzleKeys += 1; } else if (k.startsWith('gf-puzzle-') || k.startsWith('gf-theme-')) puzzleKeys += 1;
     else if (k === 'gapfinder.openings.repair.v1') openings += size(data?.items);
     else if (k === 'analysis.prep.v1') prep += size(data?.lines);
@@ -116,7 +118,8 @@ export function describe(keys) {
     else used -= 1;
   }
   if (ticks) lines.push(`${many(ticks, 'plan step')} ticked off`);
-  if (puzzles) lines.push(`Puzzle progress: ${many(puzzles, 'theme puzzle')} done`);
+  if (practised) lines.push(`Practice: ${many(practised, 'position')} done`);
+  else if (puzzles) lines.push(`Puzzle progress: ${many(puzzles, 'theme puzzle')} done`);
   else if (puzzleKeys) lines.push('Puzzle progress');
   if (lessons) lines.push(`${many(lessons, 'lesson')} done`);
   if (endgames) lines.push(`${many(endgames, 'endgame')} solved`);

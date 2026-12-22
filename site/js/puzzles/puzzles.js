@@ -11,8 +11,9 @@
 //
 // The evaluation bar (#318) is hidden until the first move, right or wrong, and
 // then follows every position on the board (evalbar.js, live.js: Stockfish,
-// node limits only). When the puzzle is over both sides can be moved freely,
-// and the moves can be stepped through (free.js).
+// node limits only). When the puzzle is over it can be analysed: its moves can
+// be stepped through from the first position on, both sides can be moved
+// freely (free.js), and the engine's top lines follow (js/replay/lines.js).
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
@@ -27,9 +28,9 @@ import { Run } from './solver.js';
 import { GAP_ORDER, PuzzleData, readParams, buildQueue, levelOf } from './data.js';
 import { newBand, bandOf, adapt, nudged, choose, playerRating, ratingSource, MAX_NUDGE } from './band.js';
 import { THEMES, themeInfo, isTheme, groupOf, gridOf, LEVELS, levelByRating, adaptTheme, clampClimb } from './themes.js';
-import { orderTheme, readDone, addDone } from './themequeue.js';
 import { weakAreas, starterAreas, pickSet, reasonFor } from './foryou.js';
-import { LOG_KEY, readLog, addLog } from './log.js';
+import { LOG_KEY, readLog, addLog, readIds } from './log.js';
+import { pageDone, doneFirst, positionKey, puzzleKey } from '../practice/done.js';
 import { openingRepairId } from '../report/mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
 import { readResults, sourceNote } from '../plan/stored.js';
@@ -40,6 +41,8 @@ import { evalText } from '../analysis/depth.js';
 import { EvalBar } from './evalbar.js';
 import { LiveEval } from './live.js';
 import { FreeLine } from './free.js';
+import { ExploreSearch } from '../replay/explore.js';
+import { createEngineLines, waitingInfo } from '../replay/lines.js';
 import { createCoach } from '../coach/panel.js';
 import { createCoachEngine } from '../coach/engine.js';
 
@@ -85,7 +88,7 @@ const S = {
   theme: params.theme, // the open Lichess theme id on the Themes tab, or null for the grid
   family: null, // with the opening theme: one opening family, {id, name}
   themeIndex: null,
-  done: [], // ids of the open theme's puzzles solved cleanly before
+  again: false, // the player asked to go through practised positions again
   b: null, // the band state of the gap puzzles (band.js), set below
   tb: null, // the band state of the theme puzzles: the same shape, and the climb may go below the band
   queue: [],
@@ -102,7 +105,9 @@ const S = {
   best: Number.parseInt(store.get('puzzle-best'), 10) || 0,
   first: true,
   bar: null,
-  live: null,
+  live: null, // the bar's number while solving
+  explore: null, // the bar's number and the engine's lines once the puzzle is over
+  start: { ply: 0, last: null }, // the question: how many moves the board had made, and the squares of the last
   engineGone: false, // Stockfish could not be started: no bar, and a line that says so
   free: null, // the FreeLine once the puzzle is over
   endText: '', // what the line under the board says at the puzzle's own position
@@ -111,6 +116,30 @@ const S = {
 
 /** The band state in use: "For you" and the Themes tab share one of their own, so the two tabs do not move each other's level. */
 const B = () => (S.tab === 'gaps' ? S.b : S.tb);
+
+// ------------------------------------------------------------------ what was practised before
+
+const practised = pageDone();
+/** A position of a game is itself, whatever led to it; a database puzzle is its id. */
+const keyOf = (q) => (q.kind === 'own' ? positionKey(q.fen) : puzzleKey(q.id));
+
+/** Whether a key was practised before, here or in find the move; also from the lists kept before there was one for both. */
+function practisedBefore() {
+  const ids = [...readLog(store.get(LOG_KEY)).map((e) => e[0]), ...(S.theme ? readIds(store.get(`theme-done-${S.theme}`)) : [])];
+  const old = new Set(ids.map(puzzleKey));
+  return (key) => old.has(key) || practised.has(key);
+}
+
+/**
+ * The queue with what was practised before in front, so the count goes on from there, and the place to start: the
+ * first new one, or a later one the address asks for. All of it is new when the player wants to go through it again.
+ */
+function setQueue(queue, index) {
+  const { list, from } = doneFirst(queue, keyOf, S.again ? () => false : practisedBefore());
+  S.queue = list;
+  S.index = Math.min(Math.max(index, from, 0), list.length - 1);
+  return from < list.length; // is there anything left to do?
+}
 
 // ------------------------------------------------------------------ the engine and the bar
 
@@ -124,6 +153,7 @@ function engineUnavailable() {
   S.engineGone = true;
   S.bar.setVisible(false);
   S.bar.el.hidden = true; // and its place on a phone is given back
+  engineLines.none('');
   const note = $('#engine-note');
   note.textContent = 'The evaluation bar needs Stockfish, which could not be started here. The puzzle works without it.';
   note.hidden = false;
@@ -137,7 +167,14 @@ function evalHere() {
   if (S.engineGone) return Promise.resolve(null);
   S.bar.setOrientation(S.board.orientation);
   S.bar.setVisible(true);
+  if (S.free) { S.explore.explore(S.board.fen()); return Promise.resolve(null); }
   return S.live.evaluate(S.board.fen());
+}
+
+/** No position on the board needs the engine any more. */
+function stopEngine() {
+  S.live?.stop();
+  S.explore?.stop();
 }
 
 /** Wait ``ms``, then continue only if the puzzle has not changed meanwhile. */
@@ -233,7 +270,7 @@ function startPuzzle(i, { animateSetup }) {
   S.hintShown = 0;
   const p = (S.puzzle = S.queue[i]);
   S.run = new Run(p.steps);
-  S.live.stop();
+  stopEngine();
   S.bar.setVisible(false); // no spoilers: the bar comes back with the first move
   S.free = null;
   S.whyMarks = null;
@@ -279,7 +316,7 @@ function startPuzzle(i, { animateSetup }) {
     say(`Find the best move for ${who}`, '');
   }
 
-  const ready = () => { S.busy = false; board.setMovableColor(solver); };
+  const ready = () => { S.busy = false; S.start = { ply: board.chess.history().length, last: board.lastMove }; board.setMovableColor(solver); };
   if (setup.length && animateSetup) {
     // Show the position the opponent was in, then let their move slide in.
     later(beat(420), () => {
@@ -297,6 +334,7 @@ function url() {
   // ``theme`` is a puzzle theme here or the colour theme (light, dark): only a puzzle theme is ours to change.
   if (isTheme(q.get('theme'))) q.delete('theme');
   if (S.tab !== 'themes') q.delete('family');
+  if (S.again && S.tab !== 'you' && (S.tab === 'gaps' || S.theme)) q.set('again', '1'); else q.delete('again');
   if (S.tab === 'you') {
     for (const k of ['gap', 'source', 'n']) q.delete(k);
     q.set('tab', 'you');
@@ -415,6 +453,7 @@ function finish() {
     const how = run.hints && !run.mistakes ? 'With a hint.' : `${run.mistakes + 1} tries.`;
     say('Solved.', `${how} It does not add to your streak.`, 'solved');
   }
+  practised.add(keyOf(p));
   if (p.kind === 'own') showWhy(p);
   else {
     // Lichess puzzles move the band: up after a clean solve, down after two misses in a row.
@@ -425,14 +464,11 @@ function finish() {
       showArea(p.area);
     } else if (S.tab === 'themes') {
       S.tb = adaptTheme(S.tb, run.clean);
-      if (run.clean) {
-        S.done = addDone(S.done, p.id);
-        store.set(`theme-done-${S.theme}`, JSON.stringify(S.done));
-      }
     } else S.b = adapt(S.b, run.clean);
     saveBand();
     renderBand();
   }
+  if (S.tab === 'gaps') renderPicker(); // one fewer to do
   later(60, () => $('#btn-next').focus({ preventScroll: true }));
   startFree();
 }
@@ -467,9 +503,9 @@ function showWhy(p) {
   later(60, drawWhy);
 }
 
-/** The two arrows of an own-position puzzle: your move in red, the engine's in green. */
+/** The two arrows of an own-position puzzle, on the question and on its answer: your move in red, the engine's in green. */
 function drawWhy() {
-  if (S.whyMarks && (!S.free || S.free.atPuzzle)) for (const m of S.whyMarks) S.marks.add(m);
+  if (S.whyMarks && (!S.free || S.free.atPuzzle || S.free.atStart)) for (const m of S.whyMarks) S.marks.add(m);
 }
 
 function keyItem(color, text) {
@@ -520,9 +556,7 @@ function onNext() {
   if (S.index >= S.queue.length - 1) return showDone();
   if (S.puzzle.kind === 'lichess' && S.tab !== 'you') {
     // The rest of the set is chosen again for where the target is now.
-    const left = S.queue.slice(S.index + 1);
-    const rest = S.tab === 'themes' ? orderTheme(left, S.tb, S.done) : choose(left, S.b);
-    S.queue = [...S.queue.slice(0, S.index + 1), ...rest];
+    S.queue = [...S.queue.slice(0, S.index + 1), ...choose(S.queue.slice(S.index + 1), B())];
     if (S.index >= S.queue.length - 1) return showDone();
   }
   startPuzzle(S.index + 1, { animateSetup: true });
@@ -530,13 +564,19 @@ function onNext() {
 
 // ------------------------------------------------------------------ free play
 
-/** The puzzle is over: both sides can be moved, and the bar follows every position. */
+/** The puzzle is over: its moves can be stepped through, both sides can be moved, and the engine follows every position. */
 function startFree() {
-  if (S.board.chess.isGameOver()) return; // ended in mate (or a draw): nothing to move, so nothing to show
-  S.free = new FreeLine({ fen: S.board.fen(), lastMove: S.board.lastMove });
+  const own = S.board.chess.history({ verbose: true }).slice(S.start.ply);
+  S.free = new FreeLine({
+    fen: own[0].before,
+    lastMove: S.start.last,
+    moves: own.map((m) => ({ uci: m.from + m.to + (m.promotion || ''), san: m.san, fen: m.after })),
+  });
   S.board.setMovableColor('both');
   renderFree();
   $('#free').hidden = false;
+  S.live.stop();
+  evalHere();
 }
 
 /** The player made a move after the puzzle. */
@@ -552,21 +592,26 @@ function freeMoved(m, { engine = false } = {}) {
   evalHere();
 }
 
-/** Show the position ``i`` moves into the free line (0 is the puzzle's own). */
+/** Show the position ``i`` moves into the free line (0 is the question). */
 function freeGo(i) {
   const f = S.free;
   if (!f) return;
   const from = f.index;
   f.goTo(i);
-  if (f.index === from) return;
+  if (f.index !== from) showFree({ animate: Math.abs(f.index - from) === 1 });
+}
+
+/** Put the free line's position on the board, with everything that belongs to it. */
+function showFree({ animate }) {
+  const f = S.free;
   S.board.cancelInteraction();
-  S.board.setPosition(f.fen, { animate: Math.abs(f.index - from) === 1, lastMove: f.lastMove });
+  S.board.setPosition(f.fen, { animate, lastMove: f.lastMove });
   play('move');
   S.marks.clear({ fade: false });
   S.feedback.clear({ fade: false });
   coach.reset();
   coach.clearComment();
-  if (f.atPuzzle) drawWhy();
+  drawWhy();
   renderFree();
   evalHere();
 }
@@ -576,7 +621,9 @@ function renderFree() {
   $('#free-back').disabled = !f.canBack;
   $('#free-fwd').disabled = !f.canForward;
   $('#btn-restore').disabled = f.atPuzzle;
-  $('#link-analyse').href = `analysis.html?fen=${encodeURIComponent(f.fen)}`;
+  // A position that is over has nothing to analyse: the link opens the one before it.
+  const last = f.index && S.board.chess.isGameOver() ? (f.moves[f.index - 2]?.fen ?? f.base.fen) : f.fen;
+  $('#link-analyse').href = `analysis.html?fen=${encodeURIComponent(last)}`;
   $('#turn-text').textContent = f.atPuzzle ? S.endText : `${colorName(S.board.turn())} to move`;
   const list = $('#free-line');
   list.hidden = f.length === 0;
@@ -594,7 +641,7 @@ function renderFree() {
 
 // Once the puzzle is over the arrows step through the free line, wherever the focus is.
 document.addEventListener('keydown', (e) => {
-  if (!S.free || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (!S.free || $('#stage').hidden || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   if (e.target.closest?.('input, textarea, select, dialog, [contenteditable]')) return;
   const to = { ArrowLeft: S.free.index - 1, ArrowRight: S.free.index + 1, Home: 0, End: S.free.length }[e.key];
   if (to === undefined) return;
@@ -604,7 +651,44 @@ document.addEventListener('keydown', (e) => {
 
 $('#free-back').addEventListener('click', () => freeGo(S.free.index - 1));
 $('#free-fwd').addEventListener('click', () => freeGo(S.free.index + 1));
-$('#btn-restore').addEventListener('click', () => freeGo(0));
+$('#btn-restore').addEventListener('click', () => {
+  const f = S.free;
+  const from = f.fen;
+  f.toPuzzle();
+  if (f.fen !== from) showFree({ animate: false });
+  else renderFree();
+});
+
+// ------------------------------------------------------------------ the engine's lines
+
+let linesInfo = waitingInfo();
+let previewTimer = 0;
+const wrap = document.querySelector('.pz-board-wrap');
+function clearPreview() {
+  S.marks.clear({ fade: false });
+  drawWhy();
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => wrap.classList.remove('is-hover'), 300);
+}
+const engineLines = createEngineLines({
+  list: $('#free-lines'), head: $('#free-lines-head'), depth: $('#free-depth'), note: $('#free-note'),
+  onPlay: (line, j) => { clearPreview(); playSteps(line.steps, j); },
+  onHover: (line, j) => {
+    clearTimeout(previewTimer);
+    wrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (lines.css)
+    S.marks.set(line.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
+  },
+  onLeave: clearPreview,
+});
+
+/** Play moves of the engine or the coach on the free board, up to the ``k``-th. */
+function playSteps(steps, k) {
+  for (const st of steps.slice(0, k + 1)) {
+    const m = S.board.move(st.from, st.to, st.uci[4]);
+    if (!m) break;
+    freeMoved(m, { engine: true });
+  }
+}
 
 // ------------------------------------------------------------------ the coach (#332)
 
@@ -630,11 +714,7 @@ const coach = createCoach($('#coach'), {
   },
   onPlay: (steps, k) => {
     if (S.free) {
-      for (const st of steps.slice(0, k + 1)) {
-        const m = S.board.move(st.from, st.to, st.uci[4]);
-        if (!m) break;
-        freeMoved(m, { engine: true });
-      }
+      playSteps(steps, k);
       return;
     }
     // While solving: the first move is the answer, played as if by hand.
@@ -684,25 +764,28 @@ function empty(head, sub, actions = []) {
   if (first) later(60, () => first.focus({ preventScroll: true }));
 }
 
-function showDone() {
-  play('complete');
+/** Everything in the open set is done; ``before``: it was when the page came to it. */
+function showDone({ before = false } = {}) {
+  if (!before) play('complete');
   if (S.tab === 'you') { showSetDone(); return; }
   const solved = S.queue.length;
+  const went = before ? 'You have already done' : 'You went through';
+  const again = { label: 'Go through them again', run: () => select({ index: 0, again: true }) };
   if (S.tab === 'themes') {
     empty('That is every puzzle in this theme.',
-      `You went through all ${solved} ${themeInfo(S.theme).name.toLowerCase()} puzzles we have.` + (S.streak > 0 ? ` Your streak is ${S.streak}.` : ''),
+      `${went} all ${solved} ${themeInfo(S.theme).name.toLowerCase()} puzzles we have.` + (S.streak > 0 ? ` Your streak is ${S.streak}.` : ''),
       [
-        { label: 'Go through them again', primary: true, run: () => select({ index: 0 }) },
-        { label: 'Pick another theme', run: () => openThemes() },
+        { label: 'Pick another theme', primary: true, run: () => openThemes() },
+        again,
       ]);
     return;
   }
   empty('That is the set.',
-    `You went through all ${solved} ${S.source === 'own' ? 'positions from your games' : 'puzzles'} for ${GAPS[S.gap].short.toLowerCase()}.`
+    `${went} all ${solved} ${S.source === 'own' ? 'positions from your games' : 'puzzles'} for ${GAPS[S.gap].short.toLowerCase()}.`
     + (S.streak > 0 ? ` Your streak is ${S.streak}.` : ''),
     [
-      { label: 'Go through them again', primary: true, run: () => select({ index: 0 }) },
-      { label: S.source === 'own' ? 'Try Lichess puzzles' : 'Try another gap', run: () => (S.source === 'own' ? select({ source: 'lichess' }) : select({ gap: nextGap() })) },
+      { label: S.source === 'own' ? 'Try Lichess puzzles' : 'Try another gap', primary: true, run: () => (S.source === 'own' ? select({ source: 'lichess' }) : select({ gap: nextGap() })) },
+      again,
       { label: 'Back to your report', href: 'report.html' },
     ]);
 }
@@ -712,17 +795,20 @@ const nextGap = () => GAP_ORDER[(GAP_ORDER.indexOf(S.gap) + 1) % GAP_ORDER.lengt
 /** Show the gap's puzzles or the open theme's, whichever tab is on. */
 const select = (opts) => (S.tab === 'themes' ? selectTheme(S.theme, opts) : selectGap(opts));
 
-async function selectGap({ gap = S.gap, source = S.source, index = 0 } = {}) {
+async function selectGap({ gap = S.gap, source = S.source, index = 0, again = false } = {}) {
   S.gap = gap;
+  S.again = again;
   const mine = (S.epoch += 1);
   const own = S.data.own(gap);
   const l = await S.data.lichess(gap);
   if (mine !== S.epoch) return; // something else was opened meanwhile
-  S.source = source || (own.length ? 'own' : 'lichess');
+  // With no source asked for: the player's own positions while there are new ones.
+  const was = practisedBefore();
+  S.source = source || (own.some((o) => !was(positionKey(o.fen))) ? 'own' : 'lichess');
   S.bandWidth = l.bandWidth || 200;
-  S.queue = S.source === 'own'
+  const left = setQueue(S.source === 'own'
     ? buildQueue('own', own, S.b.base)
-    : buildQueue('lichess', choose(l.puzzles, S.b), bandOf(S.b).target);
+    : buildQueue('lichess', choose(l.puzzles, S.b), bandOf(S.b).target), index);
   renderBand();
   renderPicker();
   renderHeading(l);
@@ -744,8 +830,12 @@ async function selectGap({ gap = S.gap, source = S.source, index = 0 } = {}) {
     history.replaceState(null, '', url());
     return;
   }
+  if (!left) {
+    showDone({ before: true });
+    history.replaceState(null, '', url());
+    return;
+  }
   show('stage');
-  S.index = Math.min(Math.max(index, 0), S.queue.length - 1);
   startPuzzle(S.index, { animateSetup: !S.first });
   S.first = false;
 }
@@ -785,13 +875,18 @@ async function renderPicker() {
       box.append(b);
     }
   }
+  const was = practisedBefore();
   for (const b of box.children) {
     const on = b.dataset.gap === S.gap;
     b.setAttribute('aria-pressed', String(on));
-    const n = S.source === 'own' ? S.data.own(b.dataset.gap).length : choose((await S.data.lichess(b.dataset.gap)).puzzles, S.b).length;
-    b.querySelector('.pz-gap-n').textContent = String(n);
-    b.classList.toggle('is-none', n === 0);
-    b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short} ${n} ${n === 1 ? 'puzzle' : 'puzzles'}`);
+    const kind = S.source;
+    const all = kind === 'own' ? S.data.own(b.dataset.gap) : choose((await S.data.lichess(b.dataset.gap)).puzzles, S.b);
+    const { list, from } = doneFirst(all, (p) => keyOf({ ...p, kind }), was);
+    const n = list.length - from; // what is new; a tick when all of it is done
+    const finished = list.length > 0 && n === 0;
+    b.querySelector('.pz-gap-n').textContent = finished ? '\u2713' : String(n);
+    b.classList.toggle('is-none', list.length === 0);
+    b.setAttribute('aria-label', `${GAPS[b.dataset.gap].short} ${finished ? 'all done' : `${n} ${n === 1 ? 'puzzle' : 'puzzles'}`}`);
   }
   for (const b of $('#pick-source').children) b.setAttribute('aria-pressed', String(b.dataset.source === S.source));
 }
@@ -822,7 +917,7 @@ function nudgeBand(dir) {
   if (S.tab === 'themes') S.tb = { ...nudged(S.tb, dir), run: 0 };
   else S.b = nudged(S.b, dir);
   saveBand();
-  select({ index: 0 });
+  select({ index: 0, again: S.again });
 }
 
 // ------------------------------------------------------------------ themes (#323)
@@ -856,7 +951,7 @@ async function openThemes({ push = true } = {}) {
   S.theme = null;
   S.family = null;
   S.epoch += 1;
-  S.live?.stop();
+  stopEngine();
   try {
     S.themeIndex ??= await S.data.themeIndex();
   } catch {
@@ -902,7 +997,7 @@ async function familyOfArea(area) {
 async function openYou({ push = true } = {}) {
   // The tab only changes once the set is ready: until then the puzzle on the board still belongs to its own tab.
   const mine = (S.epoch += 1);
-  S.live?.stop();
+  stopEngine();
   try {
     S.themeIndex ??= await S.data.themeIndex();
     const counts = new Map(S.themeIndex.themes.map((e) => [e.id, e.count]));
@@ -915,8 +1010,11 @@ async function openYou({ push = true } = {}) {
       return (await (a.family ? S.data.opening(a.family.id) : S.data.theme(a.theme))).puzzles;
     }));
     if (mine !== S.epoch) return;
-    const set = pickSet(areas, lists, opts.log);
-    S.you = { areas, starter, set, results: [] };
+    const was = practisedBefore();
+    let set = pickSet(areas, lists, (id) => was(puzzleKey(id)));
+    const repeat = !set.length; // every one of them is done: then they come round again, and the page says so
+    if (repeat) set = pickSet(areas, lists);
+    S.you = { areas, starter, set, repeat, results: [] };
   } catch {
     if (mine !== S.epoch) return;
     S.tab = 'you';
@@ -929,12 +1027,12 @@ async function openYou({ push = true } = {}) {
   S.tab = 'you';
   S.theme = null;
   S.family = null;
-  const { areas, starter, set } = S.you;
+  const { areas, starter, set, repeat } = S.you;
   // A warm-up because nothing is known, or because what is known points at no one idea: the page says which.
   const known = stored.state === 'real' || readLog(store.get(LOG_KEY)).length >= set.length;
   show('you');
   $('#pz-title').textContent = !starter ? 'Picked for you' : known ? 'No weak spot stands out' : 'Find your weak spots';
-  setLead(starter ? `${set.length} puzzles on the common ideas.` : `${set.length} puzzles on what costs you most.`,
+  setLead(repeat && set.length ? 'You have done every puzzle for these ideas, so they come round again.' : starter ? `${set.length} puzzles on the common ideas.` : `${set.length} puzzles on what costs you most.`,
     starter && known
       ? 'Nothing in your games or puzzle results points at one idea, so this set covers the common ones.'
       : starter
@@ -1065,12 +1163,8 @@ function renderGrid() {
       }
       const thumb = el('span', 'pz-theme-thumb');
       thumb.setAttribute('aria-hidden', 'true');
-      if (t.thumb) {
-        thumb.innerHTML = miniBoard(t.thumb.fen, {
-          orientation: t.thumb.side,
-          arrow: { from: t.thumb.move.slice(0, 2), to: t.thumb.move.slice(2, 4) },
-        });
-      }
+      // The position only: an arrow here would give the answer away before the player has looked.
+      if (t.thumb) thumb.innerHTML = miniBoard(t.thumb.fen, { orientation: t.thumb.side });
       const text = el('span', 'pz-theme-text');
       text.append(el('span', 'pz-theme-name', t.name), el('span', 'pz-theme-n t-mono', t.count ? `${t.count} ${t.count === 1 ? 'puzzle' : 'puzzles'}` : 'None in this set'),
         el('span', 'pz-theme-blurb', t.blurb));
@@ -1113,10 +1207,11 @@ function noPuzzles(info, group) {
 }
 
 /** Work through the puzzles of one theme, nearest the player's level first. */
-async function selectTheme(id, { index = 0, push = false, family = id === S.theme ? S.family?.id : null } = {}) {
+async function selectTheme(id, { index = 0, push = false, again = false, family = id === S.theme ? S.family?.id : null } = {}) {
   if (!isTheme(id)) return openThemes();
   S.tab = 'themes';
   S.theme = id;
+  S.again = again;
   const mine = (S.epoch += 1);
   const info = themeInfo(id);
   let doc;
@@ -1142,8 +1237,7 @@ async function selectTheme(id, { index = 0, push = false, family = id === S.them
   if (mine !== S.epoch) return;
   S.source = 'lichess';
   S.bandWidth = doc.bandWidth || 200;
-  S.done = readDone(store.get(`theme-done-${id}`));
-  S.queue = buildQueue('lichess', orderTheme(doc.puzzles, S.tb, S.done), bandOf(S.tb).target, { keepOrder: true });
+  const left = setQueue(buildQueue('lichess', choose(doc.puzzles, S.tb), bandOf(S.tb).target, { keepOrder: true }), index);
   $('#pz-title').textContent = areaName({ theme: id, family: S.family });
   setLead(info.blurb, `${S.themeIndex.sample ? 'Sample puzzles' : 'Puzzles'} near your level.`);
   $('#pz-kicker').replaceChildren('Practice \u00b7 ', link('All themes', '?tab=themes', () => openThemes()));
@@ -1156,9 +1250,13 @@ async function selectTheme(id, { index = 0, push = false, family = id === S.them
     empty('No puzzles in this theme yet.', 'Try another theme.', [{ label: 'All themes', primary: true, run: () => openThemes() }]);
     return;
   }
-  show('stage');
-  S.index = Math.min(Math.max(index, 0), S.queue.length - 1);
   if (push) history.pushState(null, '', url()); // before the puzzle starts: it rewrites this entry with its own number
+  if (!left) {
+    showDone({ before: true });
+    if (!push) history.replaceState(null, '', url());
+    return;
+  }
+  show('stage');
   startPuzzle(S.index, { animateSetup: !S.first });
   S.first = false;
 }
@@ -1179,10 +1277,10 @@ function openTab(tab) {
 window.addEventListener('popstate', () => {
   const p = readParams(location.search);
   if (p.tab === 'you') return openYou({ push: false });
-  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1, family: p.family || null }) : openThemes({ push: false });
+  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1, family: p.family || null, again: p.again }) : openThemes({ push: false });
   S.tab = 'gaps';
   S.theme = null;
-  return selectGap({ gap: p.gap, source: p.source, index: p.n - 1 });
+  return selectGap({ gap: p.gap, source: p.source, index: p.n - 1, again: p.again });
 });
 
 // ------------------------------------------------------------------ start
@@ -1256,13 +1354,24 @@ S.live = new LiveEval({
   onScore: ({ score }) => S.bar.set(score),
   onUnavailable: engineUnavailable,
 });
+S.explore = new ExploreSearch({
+  analyse: (req) => getEngine().then((e) => e.analyse({ ...req, priority: 'first' })),
+  onStart: (fen) => { S.bar.busy(); linesInfo = waitingInfo(linesInfo.score); engineLines.show(fen, linesInfo); },
+  onUpdate: (u) => {
+    if (u.result) coachEngine.offer(u.fen, u.result); // the coach grades a move played from the lines by the same search
+    linesInfo = { ...waitingInfo(), ...u, waiting: false };
+    S.bar.set(u.score);
+    engineLines.show(u.fen, linesInfo);
+  },
+  onUnavailable: engineUnavailable,
+});
 if (params.tab === 'you') {
   await openYou({ push: false });
 } else if (params.tab === 'themes') {
-  if (params.theme) await selectTheme(params.theme, { index: params.n - 1, family: params.family });
+  if (params.theme) await selectTheme(params.theme, { index: params.n - 1, family: params.family, again: params.again });
   else await openThemes({ push: false });
 } else {
-  await selectGap({ gap: params.gap, source: params.source, index: params.n - 1 });
+  await selectGap({ gap: params.gap, source: params.source, index: params.n - 1, again: params.again });
 }
 
 // Start the engine while the player reads the position, so the first number is quick. A failure is told at the first move.

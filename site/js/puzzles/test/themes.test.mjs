@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { THEMES, GROUPS, gridOf, isTheme, themeInfo, LEVELS, levelByRating, adaptTheme, THEME_SPAN, STREAK_BONUS } from '../themes.js';
 import { newBand, bandOf } from '../band.js';
-import { orderTheme, readDone, addDone, KEEP_DONE } from '../themequeue.js';
+import { readIds } from '../log.js';
 
 const dataDir = new URL('../../../data/puzzles/', import.meta.url);
 const index = JSON.parse(readFileSync(new URL('themes.json', dataDir)));
@@ -74,24 +74,9 @@ test('the target can fall below the band start, within limits', () => {
   assert.equal(b.climb, THEME_SPAN);
 });
 
-test('fresh puzzles come first, nearest the target; solved ones follow', () => {
-  const ps = [900, 1000, 1100, 1200, 1300].map((r) => ({ id: `p${r}`, rating: r }));
-  const b = newBand({ rating: 1000 });
-  const ids = (done) => orderTheme(ps, b, done).map((p) => p.id);
-  assert.deepEqual(ids([]), ['p1000', 'p900', 'p1100', 'p1200', 'p1300']);
-  assert.deepEqual(ids(['p1000']), ['p900', 'p1100', 'p1200', 'p1300', 'p1000']);
-  assert.equal(ids(ps.map((p) => p.id)).length, 5);
-  assert.deepEqual(orderTheme([], b, []), []);
-});
-
-test('the solved list survives damage and stays bounded', () => {
-  assert.deepEqual(readDone('["a","b"]'), ['a', 'b']);
-  assert.deepEqual(readDone('{oops'), []);
-  assert.deepEqual(readDone(null), []);
-  assert.deepEqual(readDone('[1,"a"]'), ['a']);
-  assert.deepEqual(addDone(['a', 'b'], 'a'), ['b', 'a']);
-  let list = [];
-  for (let i = 0; i < KEEP_DONE + 20; i++) list = addDone(list, `x${i}`);
-  assert.equal(list.length, KEEP_DONE);
-  assert.equal(list.at(-1), `x${KEEP_DONE + 19}`);
+test('the lists of solved ids kept before still read, whatever is in the store', () => {
+  assert.deepEqual(readIds('["a","b"]'), ['a', 'b']);
+  assert.deepEqual(readIds('{oops'), []);
+  assert.deepEqual(readIds(null), []);
+  assert.deepEqual(readIds('[1,"a"]'), ['a']);
 });

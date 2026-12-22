@@ -38,7 +38,8 @@ async function open(ctx, { held = false } = {}) {
       }
     };
   }, held);
-  await page.goto(`${server.url}replay.html?game=${game.id}`);
+  // again=1: the second visit asks the same position on purpose
+  await page.goto(`${server.url}replay.html?game=${game.id}&again=1`);
   await page.waitForSelector('[data-act=start]');
   await page.click('#t-skip');
   await page.waitForSelector('[data-act=hint]');

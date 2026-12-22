@@ -138,3 +138,41 @@ test('a crashed engine is replaced, and its search is run again once', async () 
   await assert.rejects(pool.analyse({ id: 'poison' }), /crashed/);
   assert.equal(await pool.analyse({ id: 4 }), 4);
 });
+
+test('the board\'s own search goes before everything: it passes the queue and stops a less urgent one, not one of its kind', async () => {
+  const f = fakes();
+  const pool = await createPool({ size: 2, start: f.start }).ready;
+  const words = ['w1', 'w2', 'w3'].map((id) => pool.analyse({ id }));
+  await tick();
+  assert.deepEqual([...f.running.keys()], ['w1', 'w2']);
+  const one = pool.analyse({ id: 'one', priority: 'first' });
+  await tick();
+  assert.deepEqual([...f.running.keys()], ['w1', 'one'], 'the later of the two made room, and the queue is passed');
+  const two = pool.analyse({ id: 'two', priority: 'first' });
+  await tick();
+  assert.deepEqual([...f.running.keys()], ['one', 'two']);
+  const three = pool.analyse({ id: 'three', priority: 'first' });
+  await tick();
+  assert.deepEqual([...f.running.keys()], ['one', 'two'], 'equals wait for each other');
+  for (const id of ['one', 'two', 'three']) { await f.end(id); }
+  assert.deepEqual(await Promise.all([one, two, three]), ['answer one', 'answer two', 'answer three']);
+  for (let i = 0; i < 3; i += 1) await f.end([...f.running.keys()][0]);
+  assert.deepEqual(await Promise.all(words), ['answer w1', 'answer w2', 'answer w3'], 'what made room is answered later');
+});
+
+test('a search its caller has just stopped is room enough: nothing else is stopped for the next one', async () => {
+  const f = fakes();
+  const pool = await createPool({ size: 2, start: f.start }).ready;
+  const ctrl = new AbortController();
+  const old = pool.analyse({ id: 'old', priority: 'first', signal: ctrl.signal });
+  const words = pool.analyse({ id: 'words' });
+  await tick();
+  ctrl.abort();
+  const next = pool.analyse({ id: 'next', priority: 'first' });
+  await assert.rejects(old, { name: 'AbortError' });
+  await tick();
+  assert.deepEqual([...f.running.keys()].sort(), ['next', 'words']);
+  assert.deepEqual(f.stopped, ['old']);
+  await f.end('next'); await f.end('words');
+  assert.deepEqual(await Promise.all([next, words]), ['answer next', 'answer words']);
+});
