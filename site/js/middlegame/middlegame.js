@@ -8,12 +8,13 @@ import { Line } from '../gaps/facts.js';
 import { readResultsSoon, sourceNote } from '../plan/stored.js';
 import { buildMiddlegame } from './data.js';
 import { GROUPS, NO_CAUSE, OLD_THEMES, PHASES } from '../report/names.js';
-import { SAMPLE_NOTE } from './copy.js';
+import { SAMPLE_NOTE, GAMES_SUB, BIGGEST } from './copy.js';
+import { changeWords, chanceNote, plainReason } from '../report/words.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const pts = (r) => Math.round(r.drop * 100);
+const change = (r) => changeWords(r.expected_before, r.expected_after);
 
 const stored = await readResultsSoon();
 const results = stored.state === 'real' ? stored.results : null;
@@ -58,8 +59,8 @@ function stages(example) {
 }
 
 function exampleHtml(theme, ex) {
-  return `<p class="mg-reason" data-reason>${esc(ex.gap.reason)}</p>
-  <p class="mg-meta t-caption" title="${esc(ex.label)}: ${esc(ex.record.san)} cost ${pts(ex.record)} points of expected score"><span>Move ${ex.record.move_number}${ex.gap.phase ? `, ${PHASES[ex.gap.phase].short.toLowerCase()}` : ''}</span> <span class="tag tag--danger t-num">\u2212${pts(ex.record)} points</span>${ex.decisive ? ' <span class="tag">Decisive</span>' : ''}</p>
+  return `<p class="mg-reason" data-reason>${esc(plainReason(ex.gap.reason, ex.record))}</p>
+  <div class="mg-meta t-caption has-help"><span>Move ${ex.record.move_number}${ex.gap.phase ? `, ${PHASES[ex.gap.phase].short.toLowerCase()}` : ''}</span> <span class="tag tag--danger">${esc(change(ex.record))}</span>${ex.decisive ? ' <span class="tag">Decisive</span>' : ''}${help('The numbers for this move', `<p>${esc(`${ex.label}, ${ex.record.san}. ${chanceNote(ex.record.expected_before, ex.record.expected_after)}`)}</p>`)}</div>
   <div class="mg-actions">
     <a class="btn btn--primary" href="${esc(ex.replay)}" data-replay>Find the better move</a>
     <a class="btn" href="${esc(ex.play)}" data-play>Play it out</a>
@@ -165,9 +166,7 @@ if (data.themes.length) {
 
 // ---------------------------------------------------------------- lost games
 
-$('#games-sub').textContent = lostN
-  ? 'The move after which the evaluation never came back, with its cause where the board shows one.'
-  : 'Nothing to list.';
+$('#games-sub').textContent = lostN ? GAMES_SUB : 'Nothing to list.';
 $('#game-list').innerHTML = data.lost.map((g) => {
   const d = g.decisive;
   if (!d) return `<li class="mg-row"><span class="mg-row-game">${esc(g.label)}</span><span class="mg-row-main t-subtle">No moves were stored for this game.</span></li>`;
@@ -176,7 +175,7 @@ $('#game-list').innerHTML = data.lost.map((g) => {
   const href = `replay.html?game=${encodeURIComponent(g.id)}&ply=${r.ply}`;
   return `<li class="mg-row">
     <span class="mg-row-game">${esc(g.label)}${g.opponent ? ` <span class="t-caption">v ${esc(g.opponent)}</span>` : ''}</span>
-    <span class="mg-row-main"><span class="t-mono">${r.move_number}${r.color === 'white' ? '.' : '...'} ${esc(r.san)}</span> <span class="t-caption">cost ${pts(r)} points${d.clear ? '' : ', the largest drop'}</span></span>
+    <div class="mg-row-main"><span class="t-mono">${r.move_number}${r.color === 'white' ? '.' : '...'} ${esc(r.san)}</span> <div class="has-help"><span class="t-caption">${esc(change(r).toLowerCase())}${d.clear ? '' : BIGGEST}</span>${help('The numbers for this move', `<p>${esc(chanceNote(r.expected_before, r.expected_after))}</p>`)}</div></div>
     <span class="mg-row-tags">${tags}</span>
     <a class="btn mg-row-go" href="${esc(href)}">Find the better move</a>
   </li>`;

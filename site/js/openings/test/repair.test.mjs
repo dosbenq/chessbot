@@ -127,13 +127,13 @@ test('prepare steps use only known facts, and say less without the engine', () =
   assert.deepEqual(bare.map((x) => x.kind).slice(0, 3), ['line', 'leak', 'fix']);
   assert.equal(bare.at(-1).kind, 'end');
   assert.match(bare[1].say, /you usually play c4, in 2 of your games/);
-  assert.match(bare[1].say, /−0\.9/);
+  assert.match(bare[1].say, /It leaves you worse\./);
   assert.match(bare[2].say, /Play Nc3 instead/);
   assert.equal(bare[1].arrows[0].color, 'red');
   assert.equal(bare[2].arrows[0].color, 'green');
   const full = prepareSteps(s, family, { best: 'b1c3', line: ['b1c3', 'g8f6', 'e1g1', 'g7g6', 'd2d4'], reason: 'It develops a piece.', bestPawns: 0.4, playedPawns: -0.3 });
   assert.match(full[1].say, /It develops a piece\./);
-  assert.match(full[2].say, /\+0\.4/);
+  assert.match(full[2].say, /You are still level, and better placed\./);
   assert.equal(full.filter((x) => x.kind === 'engine').length, 4);
   for (const step of full) new Chess(step.fen); // every step is a real position
 });
@@ -209,8 +209,8 @@ test('a sound move a little behind the best is accepted; a real mistake and a lo
 });
 
 test('the gap finder wording about expected score becomes plain words', () => {
-  assert.equal(plainReason('Nxe4 on move 4 cost 0.18 of the expected score.'), 'Nxe4 on move 4 cost you about 18% of your winning chances.');
-  assert.equal(plainReason('Qh5 took the expected score from 0.62 (winning) to 0.40.'), 'Qh5 took your winning chances from 62% to 40%.');
+  assert.equal(plainReason('Nxe4 on move 4 cost 0.18 of the expected score.'), 'Nxe4 on move 4 made your position worse.');
+  assert.equal(plainReason('Qh5 took the expected score from 0.62 (winning) to 0.40.'), 'Qh5 took you from better to level.');
   assert.equal(plainReason(null), null);
   assert.equal(plainReason('The bishop was left en prise.'), 'The bishop was left en prise.');
 });

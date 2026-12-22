@@ -27,6 +27,7 @@ import { loadResultsSoon, practiseHref, findMoveHref } from './results.js';
 import { groupMistakes, groupPhases, actionsFor, repairFor, repairHref, TYPES } from './mistakes.js';
 import { UNNAMED } from './names.js';
 import { sinceLast } from './since.js';
+import { turnedWorse, lostWin } from './words.js';
 import { miniBoard } from '../review/miniboard.js';
 import { mountNav } from '../nav/nav.js';
 
@@ -92,6 +93,21 @@ function helpToggle(label, paragraphs) {
 const countOf = (row) => `${UNITS[GAPS[row.type].unit].yours(row.games, row.measured)}${
   row.positions.length >= row.games ? `, ${plural(row.positions.length, 'move')} in all` : ''}.`;
 
+/**
+ * The second figure of a gap, in words a player can check: how many of its moves put the player behind (not behind
+ * before the move, behind after it; for wins let slip: gave up a winning position). When none did, just how many moves there are.
+ */
+function harm(row) {
+  const wins = GAPS[row.type].unit === 'wins';
+  const n = row.positions.length;
+  const hit = row.positions.filter((p) => (wins ? lostWin : turnedWorse)(p.record)).length;
+  // The sample keeps only some example moves of each gap.
+  const some = n < row.games ? 'example ' : '';
+  const moves = n === 1 ? `${some}move` : `${some}moves`;
+  if (!hit) return [String(n), `costly ${moves}`];
+  return [`${hit} of ${n}`, wins ? `${moves} let a win slip` : `${moves} put you behind`];
+}
+
 /** Examples of one gap on this page, at most; the plan and the puzzles have them all. */
 const EXAMPLES = 12;
 
@@ -122,8 +138,9 @@ function gapItem(row, rank) {
     d.append(el('dt', 'stat-label', label), el('dd', 'stat-num', num));
     return d;
   };
-  stats.append(stat(`${row.you}%`, unit.tile), stat(`${Math.round(row.cost * 100)}%`, 'expected score lost'));
-  stats.setAttribute('aria-label', `${unit.yours(row.games, row.measured)}, about ${row.you} in every 100. On average it cost you ${Math.round(row.cost * 100)}% of your chance to score.`);
+  const [harmNum, harmLabel] = harm(row);
+  stats.append(stat(`${row.you}%`, unit.tile), stat(harmNum, harmLabel));
+  stats.setAttribute('aria-label', `${unit.yours(row.games, row.measured)}, about ${row.you} in every 100. ${harmNum} ${harmLabel}.`);
   text.appendChild(stats);
 
   // Why it matters and, on few games, how firm the figure is: behind the "?".
@@ -133,6 +150,7 @@ function gapItem(row, rank) {
   why.appendChild(helpToggle(early ? 'About this figure' : 'Why it matters', [
     countOf(row),
     g.means,
+    `On average, each of these moves cost you ${Math.round(row.cost * 100)}% of your chance to score.`,
     ...(early ? [`Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`] : []),
   ]));
   text.appendChild(why);
@@ -261,7 +279,9 @@ function typeCard(row) {
   const h = el('h3', 'type-name', t.name);
   h.id = `type-${row.type}`;
   const meta = el('p', 'type-meta');
-  meta.append(el('b', 't-num', String(row.count)), ` ${row.count === 1 ? 'position' : 'positions'} · `, el('span', 't-num', `${row.points} points`));
+  meta.append(el('b', 't-num', String(row.count)), ` ${row.count === 1 ? 'position' : 'positions'}`);
+  const hit = row.positions.filter((p) => turnedWorse(p.record)).length;
+  if (hit) meta.append(' · ', el('span', 't-num', String(hit)), ' put you behind');
   const actions = el('div', 'type-actions');
   for (const a of actionsFor(row)) {
     const link = el('a', `btn btn--ghost type-link`, a.label);
@@ -320,7 +340,7 @@ function renderTypes(report) {
   const rows = groupMistakes(report.positions);
   if (!rows.length) return;
   $('#types-lead').textContent = `All ${plural(report.positions.length, 'flagged move')}, sorted by what happened on the board. `
-    + 'Points are the percent of your chance to score each one cost, added up; the biggest type comes first, and the moves with no clear cause last.';
+    + 'The type that cost the most of your chance to score, added up, comes first, and the moves with no clear cause last.';
   const line = el('p', 't-body types-unnamed', unnamedLine(report.unnamed));
   $('.types-go').before(line);
   $('#type-grid').replaceChildren(...rows.map((r) => typeCard(r)));

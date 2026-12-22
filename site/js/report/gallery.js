@@ -15,6 +15,7 @@
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
+import { plainReason } from './words.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -141,7 +142,7 @@ function positionItem(p, index, total, hrefFor) {
   }
   const why = el('p', 'pos-why');
   why.appendChild(el('span', 't-overline', 'Checked on the board'));
-  why.appendChild(reasonNodes(gap.reason));
+  why.appendChild(reasonNodes(plainReason(gap.reason, record)));
   answer.appendChild(why);
   const actions = el('div', 'pos-actions');
   if (hrefFor) {
