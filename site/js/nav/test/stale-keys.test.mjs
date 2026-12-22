@@ -20,9 +20,3 @@ test('the header no longer starts any background work', () => {
   const src = readFileSync(new URL('../nav.js', import.meta.url), 'utf8');
   assert.ok(!/background-pill|attachPill|createBackground|bg-pill/.test(src));
 });
-
-test('the Practice menu offers the Lessons page', async () => {
-  const { SECTIONS } = await import('../nav.js');
-  const practice = SECTIONS.find((s) => s.id === 'practice');
-  assert.deepEqual(practice.children.find((c) => c.id === 'lessons'), { id: 'lessons', label: 'Lessons', note: 'Guided openings with a coach', href: 'lessons.html' });
-});

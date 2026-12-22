@@ -18,17 +18,17 @@ export const SECTIONS = [
   { id: 'start', label: 'Start', href: 'index.html' },
   { id: 'report', label: 'Report', href: 'report.html' },
   { id: 'plan', label: 'Your plan', href: 'plan.html' },
-  // Practice is a small menu of pages (pass `child` to mountNav to mark one).
+  // Practice is a small menu of pages (pass `child` to mountNav to mark one). It opens with one button, the
+  // player's biggest gap (practiceLead); a page has the same name here as in its own heading.
   {
     id: 'practice',
     label: 'Practice',
     href: 'replay.html',
     children: [
-      { id: 'lessons', label: 'Lessons', note: 'Guided openings with a coach', href: 'lessons.html' },
-      { id: 'replay', label: 'Replay', note: 'Walk back through a game', href: 'replay.html' },
-      { id: 'puzzles', label: 'Puzzles', note: 'Picked from your mistakes', href: 'puzzles.html' },
+      { id: 'puzzles', label: 'Practice your gaps', note: 'Puzzles picked from your mistakes', href: 'puzzles.html' },
+      { id: 'replay', label: 'Find the move', note: 'Replay your own games', href: 'replay.html' },
       { id: 'play', label: 'Play it out', note: 'Take a position and play on', href: 'play.html' },
-      { id: 'openings', label: 'Openings', note: 'Your lines, and the best ones', href: 'openings.html' },
+      { id: 'openings', label: 'Openings', note: 'Your lines, repairs and lessons', href: 'openings.html' },
       { id: 'middlegame', label: 'Middlegame', note: 'What loses you games', href: 'middlegame.html' },
       { id: 'endgames', label: 'Endgames', note: 'The ideas that matter', href: 'endgames.html' },
     ],
@@ -36,6 +36,55 @@ export const SECTIONS = [
   { id: 'review', label: 'Game review', href: 'review.html' },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
+
+/** Where the player's results are (the contract of issue #230; report/results.js reads them in full). */
+const RESULTS_KEY = 'gapfinder.results.v1';
+
+/**
+ * The button the Practice menu opens with: the player's biggest gap, by the report page's own ranking, going where
+ * its "Practise this" goes. Without results it leads to the start page instead. ``stored`` is the saved text.
+ * The report's modules load only when there is something to rank, so other pages do not pay for them.
+ * @returns {Promise<{kicker: string, title: string, href: string}>}
+ */
+export async function practiceLead(stored) {
+  const none = { kicker: 'Start here', title: 'Find your biggest gap', href: 'index.html' };
+  if (!stored) return none;
+  const [{ parseResults, practiseHref }, { rankByImpact }, { GAPS }] = await Promise.all([
+    import('../report/results.js'), import('../report/data.js'), import('../report/copy.js')]);
+  const got = parseResults(stored);
+  if (got.error) return none;
+  const top = rankByImpact(got.report).find((row) => row.games > 0);
+  if (!top) return { kicker: 'No gap stands out yet', title: 'Analyse more games', href: 'index.html' };
+  return { kicker: 'Your biggest gap', title: GAPS[top.type].short, href: practiseHref(top.type) };
+}
+
+/** The lead button's element and its ``refresh``: called whenever the menu is about to open, it reads the results again only when they changed. */
+function leadButton() {
+  const a = document.createElement('a');
+  a.className = 'nav-lead';
+  a.href = 'report.html'; // until the ranking is in
+  const kicker = document.createElement('span');
+  kicker.className = 'nav-lead-kicker';
+  kicker.textContent = 'Your biggest gap';
+  const title = document.createElement('span');
+  title.className = 'nav-lead-title';
+  title.textContent = '\u00a0'; // keeps its line, so nothing moves when the name arrives
+  a.append(kicker, title, svgElement('arrow-right', { size: 20 }));
+  let last; // the text the button shows
+  async function refresh() {
+    let stored = null;
+    try { stored = localStorage.getItem(RESULTS_KEY); } catch { /* blocked: as without results */ }
+    if (stored === last) return;
+    last = stored;
+    let lead;
+    try { lead = await practiceLead(stored); } catch { last = undefined; lead = { kicker: 'Your biggest gap', title: 'See your report', href: 'report.html' }; }
+    if (last !== undefined && stored !== last) return; // the results changed meanwhile: the newer call fills it in
+    kicker.textContent = lead.kicker;
+    title.textContent = lead.title;
+    a.href = lead.href;
+  }
+  return { el: a, refresh };
+}
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -140,7 +189,7 @@ export function removeStaleKeys(storage = null) {
  * @param {HTMLElement} host
  * @param {{current?: string, child?: string, productName?: string, sections?: typeof SECTIONS}} [options]
  *        current: a section id; its link is highlighted and marked aria-current="page".
- *        child: the page inside a menu section (practice: lessons, replay, puzzles, play, openings, middlegame or endgames).
+ *        child: the page inside a menu section (practice: puzzles, replay, play, openings, middlegame or endgames).
  * @returns {{close(): void, isOpen(): boolean}}
  */
 export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
@@ -193,6 +242,8 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
       const sub = document.createElement('ul');
       sub.className = 'nav-sub';
       sub.id = `nav-sub-${s.id}`;
+      const lead = s.id === 'practice' ? leadButton() : null;
+      if (lead) { const first = document.createElement('li'); first.append(lead.el); sub.append(first); }
       for (const c of s.children) {
         const ci = document.createElement('li');
         const a = document.createElement('a');
@@ -210,7 +261,7 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
         sub.append(ci);
       }
       li.append(btn, sub);
-      menus.push({ li, btn, sub });
+      menus.push({ li, btn, sub, lead });
     }
     list.append(li);
   }
@@ -244,7 +295,7 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
     toggle.setAttribute('aria-expanded', String(open));
     if (!open && restore) toggle.focus();
   }
-  toggle.addEventListener('click', () => set(!isOpen()));
+  toggle.addEventListener('click', () => { for (const m of menus) m.lead?.refresh(); set(!isOpen()); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isOpen()) { e.preventDefault(); set(false, { restore: true }); }
   });
@@ -259,7 +310,10 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   // Arrow Down from the button goes to the first page. A press elsewhere closes it.
   const phone = matchMedia('(max-width: 859.98px)');
   for (const m of menus) {
+    // Read the results as the pointer or the focus arrives, so the button is filled in by the time the menu shows.
+    for (const type of ['pointerenter', 'focus', 'pointerdown']) m.btn.addEventListener(type, () => m.lead?.refresh());
     const setSub = (open, { restore = false } = {}) => {
+      if (open) m.lead?.refresh();
       m.li.classList.toggle('is-open', open);
       m.btn.setAttribute('aria-expanded', String(open));
       if (!open && restore) m.btn.focus();

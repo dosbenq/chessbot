@@ -1,9 +1,12 @@
 <!DOCTYPE html>
 <!--
-  Your openings (#241, story CB-30).
+  Openings (#241, story CB-30; one page for all of them since #369). Four views:
 
-  The openings in the player's own stored games, as White and as Black: how often, how it went,
-  where the games first went wrong, and the engine's best line from there, computed in the browser.
+  Your openings   the openings in the player's own stored games, as White and as Black: how often, how it
+                  went, where the games first went wrong, and the engine's best line from there;
+  Repair          the positions where they go wrong again and again, with drills (#324);
+  Prepare         try an opening on a board with Pip, save a line and drill it (#341);
+  Lessons         guided openings with a coach (#290).
 
   ES modules and web workers do not load from file://. Serve the site folder over HTTP:
 
@@ -17,6 +20,9 @@
       #<id>                  an opening, e.g. #white-sicilian-defense or #black-ruy-lopez--closed
       repair=<id>            the repair view for an opening (#324), e.g. ?repair=white-sicilian-defense;
                              a bare ?repair opens the one that costs most
+      view=prepare           the prepare view; fen=<FEN> starts from a position
+      view=lessons#<lesson>  the lessons: italian-game, queens-gambit, english-opening, london-system,
+                             sicilian-defense or caro-kann; step=4 starts at the fourth step
       theme=light|dark, board=stone|tide, motion=full|reduce
 
   Without stored results the page shows sample games and says so.
@@ -25,8 +31,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Your openings</title>
-<meta name="description" content="The openings you actually play: how they went, where your games first go wrong, and the engine's best line from there.">
+<title>Openings</title>
+<meta name="description" content="The openings you play: how they went, where they go wrong and how to repair them, a board to prepare a line on, and guided lessons with a coach.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -39,6 +45,9 @@
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/arrows.css">
+<link rel="stylesheet" href="css/coach.css">
+<link rel="stylesheet" href="css/analysis.css">
+<link rel="stylesheet" href="css/lessons.css">
 <link rel="stylesheet" href="css/openings.css">
 <link rel="stylesheet" href="css/nav.css">
 <link rel="stylesheet" href="css/settings.css">
@@ -62,32 +71,32 @@
 </head>
 <body class="page-wide">
 
-<a class="skip btn" href="#detail">Skip to the opening</a>
+<a class="skip btn" href="#main">Skip to the openings</a>
 
 <header id="site-header" class="top">
 </header>
 <script type="module">
   import { mountNav } from './js/nav/nav.js';
-  // The Practice menu does not list this page yet (issue #245 adds it), so no child is marked.
-  mountNav(document.getElementById('site-header'), { current: 'practice' });
+  mountNav(document.getElementById('site-header'), { current: 'practice', child: 'openings' });
 </script>
 
-<main id="main" class="op">
+<main id="main" class="op" tabindex="-1">
   <div class="op-head">
-    <p class="t-overline op-kicker">Practice · Openings</p>
-    <h1 class="op-title">Your openings</h1>
-    <div class="op-note has-help"><span id="source-short">Reading your games.</span>
+    <h1 class="op-title">Openings</h1>
+    <div class="op-note has-help" id="source"><span id="source-short">Reading your games.</span>
       <details class="help"><summary aria-label="Where these games come from" title="Where these games come from">?</summary><p class="help-body" id="source-note"></p></details></div>
     <div class="seg op-views" role="group" aria-label="View" id="views">
-      <button type="button" data-view="repertoire" aria-pressed="true">Your repertoire</button>
+      <button type="button" data-view="repertoire" aria-pressed="true">Your openings</button>
       <button type="button" data-view="repair" aria-pressed="false">Repair<span class="op-count t-mono" id="repair-count" hidden></span></button>
+      <button type="button" data-view="prepare" aria-pressed="false">Prepare</button>
+      <button type="button" data-view="lessons" aria-pressed="false">Lessons</button>
     </div>
   </div>
 
   <div class="op-grid" id="repertoire-view">
     <section class="op-side" aria-labelledby="rep-title">
       <div class="op-side-head">
-        <h2 class="sr-only" id="rep-title">Your repertoire</h2>
+        <h2 class="sr-only" id="rep-title">Your openings</h2>
         <div class="seg" role="group" aria-label="Colour" id="colours">
           <button type="button" data-color="white" aria-pressed="true">White</button>
           <button type="button" data-color="black" aria-pressed="false">Black</button>
@@ -128,11 +137,150 @@
       <div class="op-panel card" id="rp-panel"></div>
     </section>
   </div>
+
+  <!-- Prepare (#341, #369): try an opening on the board, see the replies, save the line and drill it. -->
+  <div class="op-grid rp an op-prep" id="prepare-view" hidden>
+    <section class="op-side op-prep-pick" aria-labelledby="pick-title">
+      <h2 class="op-h2" id="pick-title">Prepare a line</h2>
+      <label class="sr-only" for="pick-family">Opening</label>
+      <select class="input" id="pick-family"><option value="">Choose an opening</option></select>
+      <label class="sr-only" for="pick-line">Variation</label>
+      <select class="input" id="pick-line" hidden></select>
+    </section>
+
+    <section class="op-side op-prep-saved" aria-labelledby="h-rep" id="rep">
+      <div class="card-head"><h2 class="op-h3" id="h-rep">Your saved lines</h2><span class="status-line" id="rep-count"></span></div>
+        <ul class="rep-list" id="rep-list"></ul>
+        <div class="drill" id="drill" hidden>
+          <p class="drill-text" id="drill-text"></p>
+          <div class="drill-actions">
+            <button type="button" class="btn btn--sm" id="drill-again">Again</button>
+            <button type="button" class="btn btn--sm btn--ghost" id="drill-stop"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Stop</button>
+          </div>
+        </div>
+    </section>
+
+    <section class="op-detail rp-detail board-fit" id="prep-detail" tabindex="-1" aria-label="The board">
+      <div class="op-stage">
+        <div class="rp-boardwrap">
+          <div class="rp-bar" id="prep-bar" data-on="false" aria-hidden="true" role="img" aria-label="Evaluation bar: waiting for the engine">
+            <div class="pz-bar-white"></div>
+            <span class="pz-bar-label" aria-hidden="true"></span>
+          </div>
+          <div class="op-board" id="prep-board" aria-label="Practice board"></div>
+        </div>
+        <div class="board-nav" role="group" aria-label="Move through the line">
+          <button type="button" class="btn btn--icon" id="prep-start" aria-label="First position" data-tip="First position (Home)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg></button>
+          <button type="button" class="btn btn--icon" id="prep-prev" aria-label="Back one move" data-tip="Back (&larr;)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button type="button" class="btn btn--icon" id="prep-next" aria-label="Forward one move" data-tip="Forward (&rarr;)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button type="button" class="btn btn--icon" id="prep-end" aria-label="Last position" data-tip="Last position (End)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></svg></button>
+          <button type="button" class="btn btn--icon" id="prep-flip" aria-label="Flip the board" data-tip="Flip the board (F)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg></button>
+        </div>
+        <div class="showing" id="prep-showing" hidden>
+          <span class="showing-text" data-showing="text"></span>
+          <button type="button" class="btn btn--sm" data-showing="play">Play it</button>
+          <button type="button" class="btn btn--sm btn--ghost" data-showing="back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Back</button>
+        </div>
+        <p class="op-caption t-caption t-mono" id="prep-line"></p>
+      </div>
+      <div class="panel">
+      <section class="card coach" id="coach" aria-label="Coach" data-open="true">
+        <div class="coach-row">
+          <button type="button" class="coach-face" id="coach-face" aria-expanded="true" aria-controls="coach-body" aria-label="Fold the coach" data-tip="Fold the coach"></button>
+          <div class="coach-body" id="coach-body">
+            <div class="coach-bubble" id="coach-bubble">
+              <div class="coach-title" id="coach-title"></div>
+              <div class="coach-lines" id="coach-lines"></div>
+              <p class="coach-note" id="coach-note" hidden></p>
+              <div class="coach-actions">
+                <button type="button" class="btn btn--sm" id="coach-show" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>Show me</button>
+                <button type="button" class="btn btn--sm" id="coach-why" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Why?</button>
+                <span class="coach-count" id="coach-count" aria-hidden="true"></span>
+                <button type="button" class="btn btn--sm btn--primary" id="coach-next"><span>Next</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+              </div>
+            </div>
+            <div class="sr-only" id="coach-announce" role="status"></div>
+          </div>
+          <button type="button" class="btn btn--icon btn--ghost coach-ask" id="coach-ask" aria-pressed="false" aria-label="Ask about a piece" data-tip="Ask about a piece"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button>
+        </div>
+        <div class="coach-chips" id="coach-chips" role="group" aria-label="What the coach talks about" hidden></div>
+      </section>
+        <section class="card" aria-labelledby="h-prep" id="prep">
+          <div class="card-head"><h2 id="h-prep">Your move</h2><span class="status-line" id="prep-status"></span></div>
+          <div class="prep-move" id="prep-move" hidden></div>
+          <div class="prep-replies" id="prep-replies" hidden></div>
+          <div class="prep-save">
+            <button type="button" class="btn" id="prep-save"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/><path d="M12 7v6"/><path d="M15 10H9"/></svg>Save this line</button>
+            <span class="prep-saved" id="prep-saved" role="status"></span>
+          </div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <!-- Lessons (#290): a library of guided openings, and a lesson with its coach. -->
+  <div class="ls" id="lessons-view" data-view="library" hidden>
+  <section class="ls-library" id="library" aria-label="All lessons">
+    <div class="ls-top has-help"><p class="ls-count t-caption" id="count"></p>
+      <details class="help"><summary aria-label="How a lesson works" title="How a lesson works">?</summary>
+        <p class="help-body">Your coach walks you through an opening one step at a time: what each move does, what the other side usually answers, and what is good and bad about it. Some steps are yours to play.</p></details></div>
+    <ul class="ls-cards" id="cards"></ul>
+  </section>
+
+  <section class="ls-stage board-fit" id="stage" aria-label="Lesson" hidden>
+    <div class="ls-board-col">
+      <div class="ls-board" id="ls-board" aria-label="Lesson board"></div>
+      <p class="ls-line" id="line"><span class="ls-line-label t-overline">Line</span> <span class="ls-line-moves t-mono" id="line-moves"></span></p>
+
+      <div class="ls-controls">
+        <ol class="ls-dots" id="dots" aria-label="Steps"></ol>
+
+        <div class="ls-actions" id="ls-actions">
+          <button type="button" class="btn" id="btn-back">Back</button>
+          <button type="button" class="btn btn--ghost" id="btn-hint" hidden>Hint</button>
+          <button type="button" class="btn btn--ghost" id="btn-show" hidden>Show me</button>
+          <button type="button" class="btn btn--primary" id="btn-next">Next</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ls-coach card" id="ls-coach">
+      <div class="ls-head">
+        <button type="button" class="btn btn--ghost ls-all" id="btn-all"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5"/></svg>All lessons</button>
+        <div class="ls-tags" id="tags"></div>
+      </div>
+      <h2 class="ls-lesson-title" id="lesson-title" tabindex="-1"></h2>
+
+      <div class="ls-talk">
+        <div class="ls-avatar" id="avatar"></div>
+        <div class="ls-bubble" id="bubble"></div>
+      </div>
+      <div class="ls-previews" id="previews" hidden></div>
+      <p class="sr-only" id="announce" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <p class="ls-keys t-caption"><kbd>←</kbd> <kbd>→</kbd> to go back and forward<span id="keys-ask"></span></p>
+      <p class="ls-games"><a class="btn" id="link-games" href="openings.html" title="Your games in this opening">Your games in this opening<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a></p>
+      <p class="ls-saved t-caption" id="saved-note" hidden></p>
+    </div>
+  </section>
+  </div>
 </main>
+<script>
+  // Show the view the address asks for before the first paint, so no other view flashes (views.js reads it in full).
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var view = q.has("repair") ? "repair" : q.get("view");
+    if (["repair", "prepare", "lessons"].indexOf(view) < 0) return;
+    document.getElementById("repertoire-view").hidden = true;
+    document.getElementById("source").hidden = view !== "repair";
+    document.getElementById(view + "-view").hidden = false;
+    document.querySelectorAll("#views button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === view)); });
+  })();
+</script>
 
 <footer class="op-foot">
-  <p class="t-caption" id="engine-note">Looking for the engine.</p>
-  <p class="t-caption">Opening names: <a href="data/openings/README.md">Lichess chess-openings</a>, CC0.</p>
+  <p class="t-caption" id="engine-note"></p>
+  <p class="t-caption">Lessons written for this site. Opening names: <a href="data/openings/README.md">Lichess chess-openings</a>, CC0.</p>
 </footer>
 
 <script type="module" src="js/openings/openings.js"></script>

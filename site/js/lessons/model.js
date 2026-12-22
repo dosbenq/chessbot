@@ -201,8 +201,3 @@ export function lessonProblems(lesson) {
   });
   return bad;
 }
-
-/** The query string of an address without ``step=`` ("?a=1&step=3" gives "?a=1"; "?step=3" gives ""). */
-export function withoutStep(search) {
-  return search.replace(/([?&])step=\d+&?/, '$1').replace(/[?&]$/, '');
-}

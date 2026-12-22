@@ -19,7 +19,7 @@ export const MIN_FAMILY_GAMES = 3;
 export const MIN_REPEATS = 2;
 /** Only positions this far into the game (plies played before the move) can be drilled: the stored moves end there. */
 export const MAX_PLY = NAMING_PLIES;
-/** The most opponent deviations the Prepare walk shows. */
+/** The most opponent deviations the guided walk shows. */
 export const MAX_DEVIATIONS = 3;
 
 /** A position without its move counters, so the same position reached by different move orders is one. */
@@ -267,7 +267,7 @@ const eval1 = (x) => (x === null || x === undefined ? null : `${x > 0 ? '+' : x 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The guided sequence of "Prepare this opening", as steps for the coach to speak:
+ * The guided walk of a repair, as steps for the coach to speak:
  * {kind, fen, lastMove: [from, to] | null, arrows: [{from, to, color}], say, mood}.
  * It uses only what is known: the player's games, and the engine's answer when ``analysis`` has one
  * ({best, line: [uci...], reason, bestPawns, playedPawns}, pawns for the player).

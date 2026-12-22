@@ -1,69 +1,22 @@
 /*
- * The lessons page, story CB-25 (#290).
+ * The Lessons view of the openings page, story CB-25 (#290, #369).
  *
  * Uses only the tokens in tokens.css and the rules in docs/site/design.md. Load after tokens.css, base.css,
- * board.css, arrows.css and shell.css, and before nav.css. Sizes that are not tokens are built from tokens
+ * board.css and arrows.css, and before openings.css. Sizes that are not tokens are built from tokens
  * on the 4 px grid.
  *
- * Two views in one page. The library: six cards. The lesson: the board is the hero on the left; the coach
+ * Two states in one view. The library: six cards. The lesson: the board is the hero on the left; the coach
  * (a drawing and a speech bubble) sits beside it. The step dots and the Back and Next buttons sit right
  * under the board, so a step with more words never moves a button; on a phone the coach follows them.
  */
-
-.ls {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--space-8) var(--gutter) var(--space-16);
-}
-
-.ls[data-view="lesson"] { padding-top: var(--stage-pad-y); }
-
-.skip {
-  position: absolute;
-  left: var(--space-4);
-  top: var(--space-2);
-  z-index: var(--z-popover);
-  transform: translateY(calc(-100% - var(--space-4)));
-}
-
-.skip:focus-visible { transform: none; }
-
-.ls-back { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
-.ls-back:hover { color: var(--ink); text-decoration-color: currentColor; }
-
-.ls-title {
-  font-size: var(--text-3xl);
-  line-height: var(--leading-3xl);
-  text-wrap: balance;
-}
-
-.ls-lead {
-  margin-top: var(--space-3);
-  max-width: var(--prose-max);
-  font-size: var(--text-md);
-  line-height: var(--leading-md);
-  text-wrap: pretty;
-}
-.ls-lead > .t-lead { font-size: var(--text-md); line-height: var(--leading-md); }
-
-/* In a lesson the page title steps back: the lesson's own title is the heading the eye reads. */
-.ls[data-view="lesson"] .ls-intro {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-}
 
 .ls[data-view="lesson"] .ls-library,
 .ls[data-view="library"] .ls-stage { display: none; }
 
 /* ------------------------------------------------------------------ the library */
 
-.ls-library { margin-top: var(--space-8); }
-.ls-count { margin-bottom: var(--space-4); color: var(--ink-subtle); }
+.ls-top { margin-bottom: var(--space-4); }
+.ls-count { color: var(--ink-subtle); }
 
 .ls-cards {
   display: grid;
@@ -382,9 +335,6 @@
 }
 
 @media (max-width: 880px) {
-  .ls { padding: var(--space-6) var(--space-5) var(--space-12); }
-  .ls[data-view="lesson"] { padding-top: var(--space-2); }
-
   .ls-stage { grid-template-columns: minmax(0, 1fr); }
   .ls-board-col { margin-bottom: var(--space-4); }
   /* The board runs edge to edge on a phone; its line and buttons keep the page's margin. */
@@ -403,7 +353,6 @@
 }
 
 @media (max-width: 520px) {
-  .ls-title { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .ls-talk { grid-template-columns: var(--space-12) minmax(0, 1fr); gap: var(--space-3); }
   .ls-avatar { width: var(--space-12); height: var(--space-12); }
   .ls-bubble { padding: var(--space-3) var(--space-4); min-height: calc(var(--leading-md) * 7 + var(--space-3) * 2); }

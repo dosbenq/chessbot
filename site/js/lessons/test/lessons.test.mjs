@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../../../vendor/chess.js/chess.js';
 import { LESSONS, findLesson, nextLesson } from '../catalog.js';
-import { compile, lineOf, lessonProblems, markProblems, reaches, formatLine, between, withoutStep } from '../model.js';
+import { compile, lineOf, lessonProblems, markProblems, reaches, formatLine, between } from '../model.js';
 import { green, red, ring } from '../marks.js';
 import { pieces, sentences, moodFor } from '../coach.js';
 import { Progress, memoryStorage, parse, PROGRESS_KEY } from '../progress.js';
@@ -211,13 +211,6 @@ test('the common replies are shown on the board: the lessons that name replies c
 test('a side line is a legal line: an illegal one is reported', () => {
   const lesson = { id: 'q', side: 'white', steps: [{ moves: ['e4'], say: 'x', previews: [{ label: 'l', say: 's', moves: ['Qh5'], marks: [] }] }] };
   assert.throws(() => compile(lesson), /illegal preview move Qh5/);
-});
-
-test('?step= is dropped from an address, with or without other parts', () => {
-  assert.equal(withoutStep('?step=13'), '');
-  assert.equal(withoutStep('?theme=dark&step=13'), '?theme=dark');
-  assert.equal(withoutStep('?step=13&theme=dark'), '?theme=dark');
-  assert.equal(withoutStep(''), '');
 });
 
 test('the lesson text spells Defense one way', () => {

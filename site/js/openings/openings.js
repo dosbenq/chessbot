@@ -1,20 +1,27 @@
-// The openings page (#241, story CB-30): the repertoire from the player's stored games, one
-// opening at a time with a board walkthrough, the place it usually goes wrong and the engine's
-// best line from there (searched here, at a node limit). The counting is in repertoire.js, the
-// engine side in lines.js, "Practise this line" in practise.js; this file is the DOM. The second view, opening
-// repair (#324), is repair-ui.js; this file only switches between the two and links them.
+// The openings page (#241, story CB-30; one page for everything about openings since #369). Four views share one
+// address (views.js):
+//   your openings   from the player's stored games, one opening at a time with a board walkthrough,
+//                   the place it usually goes wrong and the engine's best line from there (searched here, at a node
+//                   limit). The counting is in repertoire.js, the engine side in lines.js, "Practise" in
+//                   practise.js; the DOM is here;
+//   repair          repair-ui.js (#324);
+//   prepare         prep-view.js (#341) and lessons  ../lessons/lessons.js (#290), loaded when first opened.
+// A view's board and engine searches start when the view is first shown, and stop when another one is.
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { spellLine, parseUci } from '../replay/session.js';
-import { loadEngine } from '../play/engine.js';
+import { startStockfish } from '../engine/stockfish.js';
+import { createPool } from '../engine/pool.js';
+import { CachedEngine } from '../analysis/analysis.js';
 import { buildRepertoire, findOpening, gamesFromStored, usualLine, troubleSpot } from './repertoire.js';
 import { sampleGames } from './sample.js';
 import { bestLine, explainMove, NODES } from './lines.js';
 import { createPractise } from './practise.js';
 import { mountRepair } from './repair-ui.js';
+import { readAddress, addressOf, lessonFor } from './views.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
@@ -24,11 +31,12 @@ const START = new Chess().fen();
 const COLOR = { white: 'White', black: 'Black' };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Lucide icons (ISC licence), inline: repeat, wrench, play.
+// Lucide icons (ISC licence), inline: repeat, wrench, play, book-open.
 const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
   practise: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
   repair: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
+  lesson: svg('<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'),
   play: svg('<polygon points="6 3 20 12 6 21 6 3"/>'),
 };
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -55,55 +63,96 @@ $('#source-note').textContent = own && !usingSample
 // ---------------------------------------------------------------- the engine
 
 let engine = null;
-const engineReady = loadEngine().then((e) => {
-  engine = e;
-  $('#engine-note').textContent = `Engine ready: best lines are searched in your browser, ${NODES.toLocaleString('en-US')} nodes per search.`;
-}).catch((e) => {
-  $('#engine-note').textContent = e && e.code === 'missing'
-    ? 'The engine is not built here, so best lines come from the analysis saved with your games.'
-    : 'The engine did not start, so best lines come from the analysis saved with your games.';
-});
+let engineStart = null;
 
-// ---------------------------------------------------------------- opening repair (#324)
+/** The page's engine, started when a view first needs it and shared by all of them. Rejects when there is none. */
+function pageEngine() {
+  if (!engineStart) {
+    engineStart = createPool({ start: () => startStockfish() }).ready.then((pool) => {
+      engine = new CachedEngine(pool);
+      $('#engine-note').textContent = `Engine ready: best lines are searched in your browser, ${NODES.toLocaleString('en-US')} nodes per search.`;
+      return engine;
+    });
+    engineStart.catch((e) => {
+      $('#engine-note').textContent = e?.code === 'no-engine'
+        ? 'The engine is not built here, so best lines come from the analysis saved with your games.'
+        : 'The engine did not start, so best lines come from the analysis saved with your games.';
+    });
+  }
+  return engineStart;
+}
+/** The same, for the views that go on without one: null when there is none. */
+const engineOrNull = () => pageEngine().catch(() => null);
 
-const getEngine = () => engineReady.then(() => engine);
+// ---------------------------------------------------------------- the views
+
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-const repairHref = (id) => {
-  const q = new URLSearchParams(location.search);
-  q.set('repair', id);
-  return `${location.pathname}?${q}`;
-};
+const repairHref = (id) => location.pathname + addressOf(location.search, { view: 'repair', id });
 const repair = mountRepair({
-  rep, savedGaps, sample: usingSample, getEngine, reduced: prefersReduced, storage,
-  onAddress: (id) => {
-    const q = new URLSearchParams(location.search);
-    q.set('repair', id);
-    history.replaceState(null, '', `${location.pathname}?${q}`);
-  },
+  rep, savedGaps, sample: usingSample, getEngine: engineOrNull, reduced: prefersReduced, storage,
+  onAddress: (id) => { looking = id; history.replaceState(null, '', location.pathname + addressOf(location.search, { view: 'repair', id })); },
+  onRepertoire: (id) => open({ view: 'repertoire', id }, { focus: true }),
 });
-let view0 = 'repertoire';
 
-function showView(v, id = null, { focus = false } = {}) {
-  view0 = v;
-  for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
-  $('#repertoire-view').hidden = v !== 'repertoire';
-  if (v === 'repair') {
-    stopPractise({ keepBoard: true });
-    repair.open(id, { focus });
-    document.title = 'Repair your openings';
+const TITLES = { repertoire: 'Openings', repair: 'Repair · Openings', prepare: 'Prepare · Openings', lessons: 'Lessons · Openings' };
+let current = null; // the view on show
+let turn = 0; // bumped at every change of view, so a view that loads late does not open over another
+let looking = null; // the id of the opening last looked at, which the next view opens on
+let lessons = null;
+let prepare = null;
+const loading = {}; // the views that load when first opened: name -> promise, so none is mounted twice
+
+/** Go to a view: the address first (Back comes back), then the view. */
+function open(to, how = {}) {
+  const other = to.view !== current;
+  history.pushState(null, '', location.pathname + addressOf(location.search, to));
+  show(to, how);
+  if (other && !how.focus) window.scrollTo({ top: 0 });
+}
+
+async function show({ view, id = null, step = 0, fen = null }, { focus = false } = {}) {
+  const mine = ++turn;
+  if (current !== view) {
+    if (current === 'repertoire') { stopPractise({ keepBoard: true }); token += 1; }
+    if (current === 'repair') repair.hide();
+    if (current === 'prepare') prepare?.hide();
+    if (current === 'lessons') lessons?.hide();
+  }
+  current = view;
+  for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  for (const v of Object.keys(TITLES)) $(`#${v}-view`).hidden = v !== view;
+  $('#source').hidden = view !== 'repertoire' && view !== 'repair';
+  // In a lesson the page's heading steps back and the board starts high; "All lessons" brings it back.
+  $('#main').dataset.inLesson = String(view === 'lessons' && !!id);
+  document.title = TITLES[view];
+  if (view === 'repertoire') showRepertoire(id, { focus });
+  else if (view === 'repair') repair.open(id, { focus });
+  else if (view === 'prepare') {
+    prepare ??= await (loading.prepare ??= import('./prep-view.js')
+      .then((m) => m.mountPrepare({ games, mine: usualLines(), getEngine: pageEngine, reduced: prefersReduced })));
+    if (mine === turn) prepare.show({ position: fen, opening: (looking ?? first()?.id ?? '').split('--')[0] || null });
   } else {
-    repair.hide();
-    const q = new URLSearchParams(location.search);
-    q.delete('repair');
-    history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`);
-    document.title = 'Your openings';
+    lessons ??= await (loading.lessons ??= import('../lessons/lessons.js').then((m) => m.mountLessons({
+      gamesIn: (openingId) => (usingSample ? 0 : findOpening(rep, openingId)?.games ?? 0),
+      navigate: (lesson) => open({ view: 'lessons', id: lesson }),
+      onGames: (openingId) => open({ view: 'repertoire', id: openingId }, { focus: true }),
+    })));
+    if (mine === turn) lessons.show(id, { step });
   }
 }
 
-// ---------------------------------------------------------------- state
+/** The player's openings with a usual line, most played first, for the Prepare view. */
+function usualLines() {
+  return [...rep.white.families, ...rep.black.families]
+    .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+    .map((f) => ({ id: f.id, name: f.name, color: f.color, ucis: usualLine(f.games_list) }))
+    .filter((f) => f.ucis.length);
+}
 
-const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', stepKeys: () => !practise, onMove: (m) => onUserMove(m) });
-const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
+// ---------------------------------------------------------------- your openings: state
+
+let board = null; // made when the view is first shown
+let marks = null;
 let color = 'white';
 let sel = null; // the family or variation shown
 let model = null; // what the panel shows, see modelOf()
@@ -259,9 +308,11 @@ function actionsHtml() {
   const canPractise = (eng.state === 'ready' || eng.state === 'saved') && spellLine(model.target.fen, eng.line).length > 0;
   const play = `play.html?fen=${encodeURIComponent(model.target.fen)}&side=${color}`;
   const fix = repair.spotFor(sel.id);
+  const lesson = lessonFor(sel.id);
   return `<div class="op-actions">
     <button type="button" class="btn btn--primary" data-act="practise" aria-label="Practise this line" title="Practise this line" ${canPractise ? '' : 'disabled'}>${ICON.practise}Practise</button>
     ${fix ? `<a class="btn" href="${repairHref(fix.id)}" data-act="repair" data-id="${esc(fix.id)}" aria-label="Repair this opening" title="Repair this opening">${ICON.repair}Repair</a>` : ''}
+    ${lesson ? `<a class="btn" href="${location.pathname + addressOf(location.search, { view: 'lessons', id: lesson })}" data-act="lesson" data-id="${lesson}" aria-label="Lesson on this opening" title="Lesson on this opening">${ICON.lesson}Lesson</a>` : ''}
     <a class="btn" href="${play}" aria-label="Play it out from here" title="Play it out from here">${ICON.play}Play it out</a></div>`;
 }
 
@@ -370,7 +421,8 @@ async function loadLine() {
   const mine = ++token;
   eng = { state: 'working' };
   renderWrong();
-  await engineReady;
+  await engineOrNull();
+  if (mine !== token) return;
   const t = model.target;
   const result = await lineFor(t);
   if (mine !== token) return;
@@ -462,6 +514,7 @@ function select(o, { focus = false } = {}) {
   stopPractise({ keepBoard: true });
   clearTimeout(timer);
   sel = o;
+  looking = o.id;
   color = o.color;
   model = modelOf(o);
   eng = { state: 'idle' };
@@ -479,6 +532,21 @@ function select(o, { focus = false } = {}) {
   }
 }
 
+/** Show the view: the opening asked for, else the one it was left on, else the one that costs most. */
+function showRepertoire(id, { focus = false } = {}) {
+  if (!board) {
+    board = new Board($('#board'), { orientation: 'white', movableColor: 'none', stepKeys: () => !practise, onMove: (m) => onUserMove(m) });
+    marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
+  }
+  const o = (id && findOpening(rep, id)) || findOpening(rep, looking) || first();
+  if (o) { select(o, { focus }); return; }
+  renderTree();
+  $('#panel').innerHTML = '<p class="op-text">There are no games to read openings from yet. Analyse your games on the start page.</p>';
+  board.setPosition(START, { animate: false });
+}
+
+const first = () => defaultFor('white') || defaultFor('black');
+
 function defaultFor(c) {
   const list = rep[c].families;
   return list.find((f) => f.costliest) || list[0] || null;
@@ -487,7 +555,7 @@ function defaultFor(c) {
 function selectColor(c) {
   color = c;
   const o = defaultFor(c);
-  if (o) { history.replaceState(null, '', `#${o.id}`); select(o); return; }
+  if (o) { history.replaceState(null, '', location.pathname + addressOf(location.search, { view: 'repertoire', id: o.id })); select(o); return; }
   stopPractise({ keepBoard: true });
   sel = null;
   renderTree();
@@ -495,11 +563,6 @@ function selectColor(c) {
   board.setOrientation(c);
   board.setPosition(START, { animate: false });
   $('#caption').textContent = '';
-}
-
-function fromHash() {
-  const id = decodeURIComponent(location.hash.slice(1));
-  return id ? findOpening(rep, id) : null;
 }
 
 // ---------------------------------------------------------------- events
@@ -518,7 +581,10 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'repair') { e.preventDefault(); showView('repair', e.target.closest('[data-act]').dataset.id, { focus: true }); }
+  if ((act === 'repair' || act === 'lesson') && !(e.metaKey || e.ctrlKey || e.shiftKey)) {
+    e.preventDefault();
+    open({ view: act === 'lesson' ? 'lessons' : 'repair', id: e.target.closest('[data-act]').dataset.id }, { focus: true });
+  }
   else if (act === 'practise') startPractise();
   else if (act === 'hint') onHint();
   else if (act === 'again') { practise.restart(); marks.clear({ fade: false }); board.setPosition(model.target.fen, { animate: false }); advance(); }
@@ -531,7 +597,7 @@ document.addEventListener('keydown', (e) => {
 
 // Left and Right walk the line on the board, as its chips do.
 document.addEventListener('keydown', (e) => {
-  if (view0 !== 'repertoire' || !model || practise) return;
+  if (current !== 'repertoire' || !model || practise) return;
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
   const len = document.querySelectorAll(`.op-chip[data-src="${view.src}"]:not([data-k="0"])`).length;
@@ -542,26 +608,30 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('#views').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-view]');
-  if (!b || b.dataset.view === view0) return;
-  showView(b.dataset.view, b.dataset.view === 'repair' && sel && repair.spotFor(sel.id) ? sel.id : null);
+  const v = e.target.closest('button[data-view]')?.dataset.view;
+  if (!v || v === current) return;
+  // The view opens on the opening you were looking at (repair: when it has something to repair).
+  const id = v === 'repertoire' || (v === 'repair' && looking && repair.spotFor(looking)) ? looking : null;
+  open({ view: v, id });
+});
+
+// Back and Forward, and a link to another view.
+window.addEventListener('popstate', () => {
+  const to = readAddress(location.search, location.hash);
+  if (to.view === current && (to.view === 'repertoire' || to.view === 'prepare')) return; // an opening of the list: hashchange
+  if (to.view === 'repair' && current === 'repair' && to.id === repair.current?.id) return;
+  show(to);
 });
 
 window.addEventListener('hashchange', () => {
-  const o = fromHash();
-  if (view0 === 'repair' && o) showView('repertoire');
+  if (current !== 'repertoire') return;
+  const o = findOpening(rep, readAddress(location.search, location.hash).id);
   if (o && (!sel || o.id !== sel.id)) select(o, { focus: true });
 });
 
+// The skip link moves the focus and leaves the address alone: here the part after # names an opening or a lesson.
+$('.skip').addEventListener('click', (e) => { e.preventDefault(); $('#main').focus(); });
+
 // ---------------------------------------------------------------- start
 
-const first = fromHash() || defaultFor('white') || defaultFor('black');
-if (first) select(first);
-else {
-  renderTree();
-  $('#panel').innerHTML = '<p class="op-text">There are no games to read openings from yet. Analyse your games on the start page.</p>';
-  board.setPosition(START, { animate: false });
-}
-
-// ?repair=<opening id> opens the repair view (a bare ?repair opens the opening that costs most).
-if (new URLSearchParams(location.search).has('repair')) showView('repair', new URLSearchParams(location.search).get('repair') || null);
+show(readAddress(location.search, location.hash));

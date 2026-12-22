@@ -1,4 +1,5 @@
-/* The analysis board page (#212, story CB-23). Tokens only, except the two literal colours of
+/* The analysis board page (#212, story CB-23), and the Prepare view of the openings page (#369), which has the
+   same coach and buttons. Tokens only, except the two literal colours of
    the evaluation bar, which are the colours of the pieces they stand for. */
 
 .top { border-bottom: var(--border-width) solid var(--divider); }
@@ -50,7 +51,7 @@
 /* ---- controls under the board */
 .board-nav { display: flex; gap: var(--space-2); padding-left: var(--board-aside); }
 .board-nav .btn { flex: 1 1 0; max-width: var(--space-16); }
-.board-nav #flip { margin-left: auto; flex: 0 0 auto; }
+.board-nav :is(#flip, #prep-flip) { margin-left: auto; flex: 0 0 auto; }
 
 /* ---- cards */
 .panel { display: grid; gap: var(--space-4); min-width: 0; }
@@ -202,9 +203,6 @@
 .an [data-tip]:focus-visible::before, .an [data-tip].is-tipping::before { content: attr(data-tip); opacity: 1; }
 @keyframes an-tip { from { opacity: 0; } to { opacity: 1; } }
 
-/* ---- the tabs */
-.tabs { width: 100%; }
-.tabs button { flex: 1 1 0; }
 .tab { display: grid; gap: var(--space-4); min-width: 0; }
 .tab[hidden], .card[hidden] { display: none; }
 
@@ -308,47 +306,7 @@
 .position > summary .status-line { margin-left: auto; }
 .position:not([open]) { gap: 0; }
 
-/* ---- My openings */
-.seg--sm button { height: var(--control-height-sm); padding: 0 var(--space-3); }
-.source { margin: 0; color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
-.op-list { list-style: none; margin: 0 calc(-1 * var(--space-2)); padding: 0; display: grid; }
-.op-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto var(--space-12); gap: var(--space-3); align-items: baseline; width: 100%;
-  padding: var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); text-align: left; cursor: pointer;
-  font-size: var(--text-sm); line-height: var(--leading-sm); transition: background-color var(--dur-hover) var(--ease-standard);
-}
-.op-row:hover { background: var(--surface-hover); }
-.op-row[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
-.op-row.is-sub { padding-left: var(--space-6); color: var(--ink-muted); }
-.op-name { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-games { color: var(--ink-subtle); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.op-score { text-align: right; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
-.op-score.is-good { color: var(--success); }
-.op-score.is-bad { color: var(--danger); }
-.op-score.is-none { color: var(--ink-subtle); }
-
-.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
-.cmp-col { display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
-.cmp-h { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: var(--weight-semibold); }
-.cmp-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mark-blue); }
-.cmp-col--best .cmp-dot { background: var(--mark-green); }
-.cmp-moves { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--space-1); }
-.cmp-mv {
-  display: flex; align-items: baseline; gap: var(--space-1); width: 100%; height: var(--space-8); padding: 0 var(--space-2);
-  border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--ink); cursor: pointer; text-align: left;
-  font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; white-space: nowrap;
-  transition: background-color var(--dur-hover) var(--ease-standard);
-}
-.cmp-mv:hover { background: var(--surface-hover); }
-.cmp-n { color: var(--ink-subtle); font-weight: var(--weight-regular); min-width: var(--space-5); }
-.cmp-mv.is-shared { color: var(--ink-muted); }
-.cmp-mv.is-yours { box-shadow: inset 0 0 0 1.5px var(--mark-red); }
-.cmp-mv.is-best { box-shadow: inset 0 0 0 1.5px var(--mark-green); }
-.cmp-mv[aria-current="step"] { background: var(--accent-soft); color: var(--accent-ink); }
-
-/* ---- Prep */
-.prep-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.prep-pick select { width: 100%; text-overflow: ellipsis; }
+/* ---- the prep card (the Prepare view of the openings page, #369) */
 .prep-move { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; font-size: var(--text-sm); }
 .prep-move[hidden], .prep-replies[hidden], .drill[hidden] { display: none; }
 .pm-label, .reply-h, .reply-who { color: var(--ink-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
@@ -392,13 +350,7 @@
   .coach-bubble { padding: var(--space-3); }
   .coach-say { font-size: var(--text-sm); line-height: var(--leading-sm); }
   .board-nav .btn { max-width: none; }
-  .board-nav #flip { flex: 1 1 0; }
-}
-@media (max-width: 420px) {
-  .cmp { gap: var(--space-2); }
-  .cmp-mv { padding: 0 var(--space-1); }
-  .cmp-n { min-width: var(--space-4); }
-  .prep-pick { grid-template-columns: minmax(0, 1fr); }
+  .board-nav :is(#flip, #prep-flip) { flex: 1 1 0; }
 }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .coach-say.is-new { animation: none; } }
 :root[data-motion="reduce"] .coach-say.is-new { animation: none; }
