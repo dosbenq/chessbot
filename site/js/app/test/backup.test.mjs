@@ -223,17 +223,14 @@ test('a damaged entry is left out of the download and counted', () => {
 /** Knights out and back again: a legal line of any length. */
 const shuffle = (plies) => Array.from({ length: plies }, (_, i) => ['g1f3', 'g8f6', 'f3g1', 'f6g8'][i % 4]);
 
-/** An engine that answers with the first legal move and a score that swings, so moves get flagged. */
-function swinging() {
-  let n = 0;
-  return {
-    async analyse({ fen }) {
-      const best = moveUci(Position.fromFen(fen).legalMoves[0]);
-      n += 1;
-      return { bestmove: best, score: [600, -600, 0][n % 3], mate: null, pv: [best] };
-    },
-  };
-}
+/** An engine that takes whatever it can and always likes the side to move, so every other move is flagged. */
+const greedy = {
+  async analyse({ fen }) {
+    const board = Position.fromFen(fen);
+    const best = moveUci(board.legalMoves.find((m) => board.isCapture(m)) ?? board.legalMoves[0]);
+    return { bestmove: best, score: 600, mate: null, pv: [best] };
+  },
+};
 
 test('what the site\'s own writers store is all backed up, however long or oddly named (#362)', async () => {
   const storage = fake();
@@ -242,7 +239,7 @@ test('what the site\'s own writers store is all backed up, however long or oddly
   const pgn = (day, moves) => `[White "${name.replace(/"/g, '\\"')}"]\n[Black "D'Arcy, Émile"]\n[Date "2026.12.0${day}"]\n[Result "0-1"]\n[TimeControl "600"]\n\n${moves} 0-1\n`;
   const pgns = [pgn(1, '1. f3 {[%clk 0:00:05]} e5 2. g4 {[%clk 0:00:04]} Qh4#'), pgn(2, '1. e4 e5 2. Qh5 Nc6 3. Qxf7+ Kxf7')];
   const player = parsePgn(pgns[0]).headers.White;
-  const run = async (list) => ({ username: player, site: 'pgn', pgns: list, analysis: await analyseGames({ games: list, username: player, engine: swinging(), nodes: 100 }) });
+  const run = async (list) => ({ username: player, site: 'pgn', pgns: list, analysis: await analyseGames({ games: list, username: player, engine: greedy, nodes: 100 }) });
   saveResults(buildResults(await run([pgns[0]])), storage);
   saveResults(buildResults({ ...(await run([pgns[1]])), savedAt: '2027-01-01T00:00:00.000Z' }), storage);
   assert.ok(JSON.parse(storage.getItem(HISTORY_KEY)).players[`pgn:${player.trim().toLowerCase()}`].past.length, 'there is a history to keep');
