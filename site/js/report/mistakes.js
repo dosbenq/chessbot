@@ -115,9 +115,9 @@ export const repairHref = (id) => (id ? `openings.html?repair=${encodeURICompone
  * The opening to repair, {id, name}: the family the player's costly opening moves most
  * often come from. ``id`` is "<colour>-<family slug>" (as js/openings/repertoire.js has it), ``name`` "Caro-Kann Defense as Black". ``namer`` is {lookup(sans) -> {name}|null};
  * ``games`` are the stored games ({index, color, pgn}); ``slug`` and ``familyOf`` are those of js/openings/names.js.
- * Null when no game of a mistake is known or named.
+ * Null when no game of a mistake is known or named, or when no opening has such moves in ``minGames`` games.
  */
-export function openingToRepair(positions, games, namer, { slug, familyOf }, plies = 24) {
+export function openingToRepair(positions, games, namer, { slug, familyOf }, { plies = 24, minGames = 1 } = {}) {
   const inGame = new Map();
   for (const p of positions) inGame.set(p.game.index, (inGame.get(p.game.index) || 0) + 1);
   const counts = new Map();
@@ -130,11 +130,14 @@ export function openingToRepair(positions, games, namer, { slug, familyOf }, pli
     if (!hit) continue;
     const family = familyOf(hit.name);
     const id = `${g.color}-${slug(family)}`;
-    counts.set(id, { id, name: `${family} as ${g.color === 'white' ? 'White' : 'Black'}`, n: (counts.get(id)?.n || 0) + n });
+    counts.set(id, { id, name: `${family} as ${g.color === 'white' ? 'White' : 'Black'}`, n: (counts.get(id)?.n || 0) + n, games: (counts.get(id)?.games || 0) + 1 });
   }
-  const [top] = [...counts.values()].sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+  const [top] = [...counts.values()].filter((c) => c.games >= minGames).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
   return top ? { id: top.id, name: top.name } : null;
 }
+
+/** The repair page (js/openings/repair.js, MIN_FAMILY_GAMES) opens a repair from this many games in the opening (a test holds them equal). */
+export const REPAIR_GAMES = 3;
 
 /** openingToRepair() for the costly opening moves of a report; the table of openings is only loaded when there is one to name. Never throws. */
 export async function repairFor(positions, games) {
@@ -142,7 +145,7 @@ export async function repairFor(positions, games) {
   if (!early.length || !games.length) return null;
   try {
     const names = await import('../openings/names.js');
-    return openingToRepair(early, games, names.defaultNamer, names);
+    return openingToRepair(early, games, names.defaultNamer, names, { minGames: REPAIR_GAMES });
   } catch { return null; }
 }
 

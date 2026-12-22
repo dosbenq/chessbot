@@ -149,10 +149,13 @@ function openingStep(report, { gameBase = 0, repair = null, used = new Set() }) 
   const fresh = mine.filter((p) => !used.has(placeOf(p.game.index, p.record.ply)));
   const sessions = sessionsForGap(OPENING_SET, fresh.length ? fresh : mine, gameBase).map((s, i) => ({ ...s, id: `${OPENING_SET}-${i + 1}` }));
   // Last: the replays and puzzles tick themselves off, and this is where the moves they asked for are drilled.
-  sessions.push({
-    id: `${OPENING_SET}-repair`, kind: 'repair', title: repair ? `Repair the ${repair.name}` : 'Repair your costliest opening',
-    detail: 'Your costly opening moves came from here most often.', href: repairHref(repair?.id),
-  });
+  // Without an opening that has enough games to repair, the repair page would have nothing to show.
+  if (repair) {
+    sessions.push({
+      id: `${OPENING_SET}-repair`, kind: 'repair', title: `Repair the ${repair.name}`,
+      detail: 'Your costly opening moves came from here most often.', href: repairHref(repair.id),
+    });
+  }
   const measured = report.gaps.hung_piece?.measured ?? report.games.analysed; // the games counted, as for the gaps
   return { type: OPENING_SET, phase: 'opening', ...OPENING, you: per100(games, measured), games, measured, sessions };
 }

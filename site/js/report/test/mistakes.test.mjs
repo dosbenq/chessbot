@@ -4,12 +4,13 @@
 //
 // The lines and scores are written by hand (no engine is needed), so they are inputs, not claims about best play.
 
+import { MIN_FAMILY_GAMES } from '../../openings/repair.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sample } from '../results.js';
 import { gapOf } from '../causes.js';
 import {
-  classifyMistake, groupMistakes, groupPhases, actionsFor, openingToRepair, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
+  classifyMistake, groupMistakes, groupPhases, actionsFor, openingToRepair, REPAIR_GAMES, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
 } from '../mistakes.js';
 
 const SAMPLE = sample();
@@ -218,6 +219,8 @@ test('the opening to repair is the family most opening mistakes come from, by co
   const pgn = `[White "A 13. b"]\n\n${Array.from({ length: 20 }, (_, i) => `${i + 1}. ${i % 2 ? 'Ng1' : 'Nf3'} {[%clk 0:09:59]} ${i + 1}... ${i % 2 ? 'Ng8' : 'Nf6'}`).join(' ')} *`;
   openingToRepair([at(0)], [{ index: 0, color: 'white', pgn }], { lookup: (sans) => { seen.push(sans.length); return null; } }, tools);
   assert.deepEqual(seen, [24]);
+  assert.equal(openingToRepair([at(0), at(1), at(1)], games, namer, tools, { minGames: 3 }), null, 'moves in two games are not three games');
+  assert.equal(REPAIR_GAMES, MIN_FAMILY_GAMES);
   assert.equal(openingToRepair([at(7)], games, namer, tools), null);
   assert.equal(openingToRepair([at(2)], [], namer, tools), null);
 });
