@@ -2,7 +2,8 @@
 //   node --test site/js/practice/test/done.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDone, doneFirst, positionKey, puzzleKey, DONE_KEY, KEEP } from '../done.js';
+import { createDone, doneFirst, positionKey, puzzleKey, quietKey, DONE_KEY, KEEP } from '../done.js';
+import { describe, makeBackup, parseBackup } from '../../app/backup.js';
 
 const memory = (init = {}) => {
   const m = new Map(Object.entries(init));
@@ -48,4 +49,15 @@ test('practised ones first, the same position once, and where the first new one 
   assert.deepEqual(doneFirst(items, (x) => x, (k) => k === 'c'), { list: ['c', 'a', 'b', 'd'], from: 1 });
   assert.deepEqual(doneFirst(items, (x) => x, () => true), { list: ['a', 'b', 'c', 'd'], from: 4 });
   assert.deepEqual(doneFirst([], (x) => x, () => true), { list: [], from: 0 });
+});
+
+test('a backup carries the list, and takes it back as it was', () => {
+  const s = memory();
+  const d = createDone(s);
+  for (const key of [positionKey(FEN), quietKey(FEN), puzzleKey('00abc')]) d.add(key);
+  const storage = { ...s, get length() { return s.m.size; }, key: (i) => [...s.m.keys()][i] ?? null };
+  const made = makeBackup(storage);
+  assert.deepEqual([made.count, made.skipped], [1, 0]);
+  assert.deepEqual(describe(parseBackup(made.text).keys), ['Practice: 2 positions done']);
+  assert.equal(parseBackup(made.text).keys.get(DONE_KEY), s.m.get(DONE_KEY));
 });

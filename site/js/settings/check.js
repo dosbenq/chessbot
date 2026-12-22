@@ -111,6 +111,8 @@ const path = obj({
   snapshot: nul(obj({ savedAt: str, games: num })), note: nul(obj({ games: num })),
 });
 const puzzleLog = list((e) => Array.isArray(e) && e.length === 4 && token(e[0]) && num(e[1]) && (e[2] === 0 || e[2] === 1) && list(token)(e[3]));
+// practice/done.js: "#<puzzle id>", or the first three fields of a FEN, with "~" in front when it had nothing to ask.
+const practised = list(re(/^(?:#[\w.:-]{1,80}|~?[1-8pnbrqkPNBRQK/]{15,90} [wb] (?:-|[KQkqA-Ha-h]{1,4}))$/));
 const repair = obj({ v: num, items: map(obj({ box: int, due: int, seen: int, right: int, wrong: int })) });
 const prep = obj({ version: num, lines: list(obj({ id: prepId, name: str, color, ucis: list(uci), savedAt: str })) });
 
@@ -139,7 +141,8 @@ const JSON_KEYS = [
   ['gf-path-', path],
   ['gf-last', obj({ site, username: text })],
   ['gf-puzzle-log', puzzleLog],
-  ['gf-theme-done-', list(token)],
+  ['gf-practised', practised],
+  ['gf-theme-done-', list(token)], // written before #388, still read
 ];
 /** Keys that hold one plain word or number. */
 const WORD_KEY = /^(gf-(pieces|board|theme|motion|sound|depth|site|play-level|coach-comments|coach-folded|theme-level|theme-nudge|theme-climb|puzzle-nudge|puzzle-climb|puzzle-streak|puzzle-best)$|analysis\.coach\.hidden$|(bd|lv|sg)-)/;

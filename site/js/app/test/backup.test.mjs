@@ -15,7 +15,7 @@ import { analyseGames, parsePgn } from '../../gaps/index.js';
 import { saveLine, loadLines, PREP_KEY } from '../../analysis/prep.js';
 import { addLog, LOG_KEY } from '../../puzzles/log.js';
 import { THEMES } from '../../puzzles/themes.js';
-import { addDone, KEEP_DONE } from '../../puzzles/themequeue.js';
+import { createDone, positionKey, puzzleKey, quietKey, DONE_KEY, KEEP } from '../../practice/done.js';
 import { withPlan, writeRoute, ROUTE_KEY } from '../../plan/route.js';
 import { createPathStore } from '../../plan/pathstore.js';
 import { Progress as Lessons, PROGRESS_KEY as LESSONS_KEY } from '../../lessons/progress.js';
@@ -193,6 +193,7 @@ test('markup and prototype keys are refused in every stored value', () => {
     'analysis.prep.v1': JSON.stringify({ version: 1, lines: [{ name: RUNS }] }),
     'gf-puzzle-log': JSON.stringify([['a', RUNS, 1, []]]),
     'gf-theme-done-fork': JSON.stringify([RUNS]),
+    'gf-practised': JSON.stringify([`#${RUNS}`]),
     'gapfinder.review.lines.v1.0': JSON.stringify({ lines: [{ id: RUNS }] }),
     'gf-path-pgn-x': '{"v":2,"done":[],"__proto__":{"a":1}}',
     'gapfinder.more.v1': '{"version":1,"pgns":[],"constructor":{}}',
@@ -254,9 +255,10 @@ test('what the site\'s own writers store is all backed up, however long or oddly
 
   const themes = THEMES.map((t) => t.id);
   storage.setItem(`gf-${LOG_KEY}`, JSON.stringify(addLog([], { id: 'zzzzz', rating: 3200, themes }, false)));
-  let done = [];
-  for (let i = 0; i <= KEEP_DONE; i += 1) done = addDone(done, `own-${i}-599`);
-  storage.setItem('gf-theme-done-fork', JSON.stringify(done));
+  storage.setItem('gf-theme-done-fork', JSON.stringify(['00abc', 'own-1-599'])); // from before #388
+  storage.setItem(DONE_KEY, JSON.stringify(Array.from({ length: KEEP }, (_, i) => puzzleKey(`own-${i}-599`))));
+  const done = createDone(storage);
+  for (const p of report.positions) { done.add(positionKey(p.record.fen)); done.add(quietKey(p.record.fen)); }
 
   const key = `gf-path-pgn-${player}`;
   const path = createPathStore(storage, key);
