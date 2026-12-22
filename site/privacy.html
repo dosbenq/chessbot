@@ -21,8 +21,10 @@
     "Importing sends one request to chess.com/Lichess"  js/app/importers.js (api.chess.com and
                                                         lichess.org/api/games/user; the username is
                                                         in the URL)
-    "No analytics, no cookies, no other requests"       grep: no analytics or tracking script in site/,
-                                                        no document.cookie, no sendBeacon, and no
+    "Counting visits"                                   js/app/measure.js (Vercel's script, the address
+                                                        cut to its path, Do Not Track), and
+                                                        vercel.com/docs/analytics/privacy-policy
+    "No cookies, no advertising, no other requests"     grep: no document.cookie, no sendBeacon, and no
                                                         external src or href in any page
     "Feedback opens GitHub"                             site/index.html (footer link), site/privacy.html
     "Hosted on Vercel"                                  vercel.json, docs/site/hosting.md
@@ -34,7 +36,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Privacy · Gapfinder</title>
-<meta name="description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no analytics.">
+<meta name="description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no cookies.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -93,9 +95,9 @@
 </header>
 
 <main id="main" class="privacy">
-  <p class="t-overline">Last updated 21 December 2026</p>
+  <p class="t-overline">Last updated 22 December 2026</p>
   <h1>Privacy</h1>
-  <p class="t-lead">Gapfinder has no accounts and no analytics. Your games are checked in your browser, and the site keeps what it needs there. This page says what leaves your browser and what does not.</p>
+  <p class="t-lead">Gapfinder has no accounts and sets no cookies. It counts page visits, but not who made them. Your games are checked in your browser, and the site keeps what it needs there. This page says what leaves your browser and what does not.</p>
 
   <div class="privacy-body">
 
@@ -119,6 +121,7 @@
         <li><strong>Importing by username.</strong> Your browser asks chess.com (its public game archives) or Lichess (its games for that user) for your recent games. The requests contain the username you typed. Those sites receive them as they receive any web request, under their own privacy policies.</li>
         <li><strong>The Replay page.</strong> After a chess.com or Lichess import, opening the Replay page asks the same site for your newer games again, unless the list it kept is less than an hour old.</li>
         <li><strong>Loading the site.</strong> Your browser requests the site's files from its hosting provider, Vercel. Like any website, the host receives those ordinary web requests, including the page address. Links inside the site can put details such as a chess position, a game number, an opening or a mistake type in that address, so the page you open knows what to show.</li>
+        <li><strong>Counting visits.</strong> When you open a page, Vercel Web Analytics records which page it was, the time, the address of the site you came from, as far as your browser gives it, your country, region and city, and your type of device, its system and your browser, with their versions. Details in the page address, such as a position or a game number, are removed first. Your username, games and results are never part of it. Vercel <a href="https://vercel.com/docs/analytics/privacy-policy">tells visits apart</a> without cookies and forgets which visits belong together after 24 hours. If your browser sends Do Not Track or Global Privacy Control, your visits are not counted.</li>
         <li><strong>The feedback link.</strong> It opens the project's issue page on GitHub only when you click it. GitHub handles that visit under its own policy.</li>
       </ul>
       <p>A PGN file or pasted games never leave your browser.</p>
@@ -128,7 +131,7 @@
       <h2 id="p-not">What the site does not do</h2>
       <ul>
         <li>It has no accounts and asks for no sign-in.</li>
-        <li>It has no analytics, advertising or tracking code, and it sets no cookies.</li>
+        <li>It shows no advertising, does not follow you to other sites, and sets no cookies.</li>
         <li>It loads its fonts, images and engine from this site, not from third-party servers.</li>
       </ul>
     </section>

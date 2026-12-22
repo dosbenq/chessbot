@@ -146,6 +146,8 @@ export function removeStaleKeys(storage = null) {
 export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
   applySavedSettings();
   removeStaleKeys();
+  // Loaded on the side, so a blocker that refuses the file cannot take the header with it (#390).
+  import('../app/measure.js').then((m) => m.startMeasuring()).catch(() => {});
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
   const ownTheme = host.querySelector('#theme-toggle');
   host.classList.add('top');
