@@ -9,10 +9,14 @@
 // two hundred above that, or null with no rating. ``norms`` are still the sample
 // figures (normsSample: true), keyed 1450/1600 as before, so nothing relabels them
 // as the player's own band; the report page shows none of them.
+// ``player.filter`` is the time control chosen before the import ('all', 'bullet',
+// 'blitz' or 'rapid') and ``player.timeClass`` the one ``player.rating`` comes
+// from (null when the games do not say). Results stored before #367 have neither.
 
 import { SAMPLE } from '../report/sample.js';
 import { bandFor } from '../report/data.js';
 import { flagsOf, rowOf, note, noted, plan, write } from './history.js';
+import { timeClassOf } from './importers.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
 
@@ -40,17 +44,54 @@ export function dateRange(headersList) {
   return { from: text(a, a.y !== b.y), to: text(b, true) };
 }
 
-/** The player's rating in the newest game that has one (games come newest first, so ties go to the lowest index). */
-function latestRating(games) {
+/** The player's rating in a game and the game's date, or null when it has no rating. */
+function ratingIn(g) {
+  const rating = Number(g.headers[g.color === 'white' ? 'WhiteElo' : 'BlackElo']);
+  return Number.isFinite(rating) && rating > 0 ? { rating, date: g.headers.Date || '' } : null;
+}
+
+/** The newest rating among ``games`` (they come newest first, so a tie of dates goes to the earlier one). */
+function newestRating(games) {
   let best = null;
-  let bestDate = '';
-  for (const g of games) {
-    const r = Number(g.headers[g.color === 'white' ? 'WhiteElo' : 'BlackElo']);
-    if (!Number.isFinite(r) || r <= 0) continue;
-    const date = g.headers.Date || '';
-    if (best === null || date > bestDate) { best = r; bestDate = date; }
-  }
+  games.forEach((g, order) => {
+    const r = ratingIn(g);
+    if (r && (!best || r.date > best.date)) best = { ...r, order };
+  });
   return best;
+}
+
+/**
+ * The player's level: which rating, and from which time control.
+ *   With a time control chosen, the newest rating among the games read.
+ *   With 'all', the newest rating of the most played time control that has one. A tie goes to
+ *   the one whose newest rated game is newer. When no game with a known time control has a
+ *   rating, the newest rating of any game, with no time control named.
+ * @returns {{rating: number|null, timeClass: string|null, games: number, total: number,
+ *   tied: string[], unrated: string[]}} ``games`` of ``total`` are of that time control; ``tied``
+ *   names others played as often, ``unrated`` those played more but with no rating.
+ */
+export function levelFrom(games, { site, filter = 'all' } = {}) {
+  const total = games.length;
+  const none = { games: 0, total, tied: [], unrated: [] };
+  if (filter !== 'all') return { ...none, rating: newestRating(games)?.rating ?? null, timeClass: filter, games: total };
+  const by = new Map();
+  for (const g of games) {
+    const c = timeClassOf(g.headers, site);
+    if (c) by.set(c, [...(by.get(c) || []), g]);
+  }
+  const classes = [...by].map(([timeClass, list]) => ({ timeClass, n: list.length, best: newestRating(list), first: games.indexOf(list[0]) }));
+  const rated = classes.filter((c) => c.best).sort((a, b) => b.n - a.n
+    || (a.best.date < b.best.date ? 1 : a.best.date > b.best.date ? -1 : a.first - b.first));
+  const top = rated[0];
+  if (!top) return { ...none, rating: newestRating(games)?.rating ?? null, timeClass: null };
+  return {
+    rating: top.best.rating,
+    timeClass: top.timeClass,
+    games: top.n,
+    total,
+    tied: rated.slice(1).filter((c) => c.n === top.n).map((c) => c.timeClass),
+    unrated: classes.filter((c) => !c.best && c.n > top.n).map((c) => c.timeClass),
+  };
 }
 
 
@@ -61,8 +102,9 @@ function latestRating(games) {
  * @param {string} p.site      'chesscom', 'lichess' or 'pgn'
  * @param {string[]} p.pgns    the games analysed, indexed as ``analysis.games[].index``
  * @param {object} p.analysis  {engine, nodes, games, positions} from analyseGames (indices in ``pgns``)
+ * @param {string} [p.filter]  the time control chosen before the import
  */
-export function buildResults({ username, site, pgns, analysis, savedAt = new Date().toISOString() }) {
+export function buildResults({ username, site, pgns, analysis, filter = 'all', savedAt = new Date().toISOString() }) {
   const games = analysis.games.map((g) => ({
     index: g.index,
     headers: { White: g.headers.White ?? '', Black: g.headers.Black ?? '', Result: g.headers.Result ?? '*', Date: g.headers.Date ?? '', Link: g.headers.Link || g.headers.Site || '' },
@@ -70,7 +112,7 @@ export function buildResults({ username, site, pgns, analysis, savedAt = new Dat
     pgn: pgns[g.index] ?? '',
     records: g.moves,
   }));
-  const rating = latestRating(analysis.games);
+  const { rating, timeClass } = levelFrom(analysis.games, { site, filter });
   const bands = bandFor(rating);
   const n = games.length;
 
@@ -94,7 +136,7 @@ export function buildResults({ username, site, pgns, analysis, savedAt = new Dat
   positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
 
   const report = {
-    player: { username, site, rating, ...bands },
+    player: { username, site, rating, timeClass, filter, ...bands },
     games: { analysed: n, ...(({ from, to }) => ({ from, to }))(dateRange(analysis.games.map((g) => g.headers))) },
     engine: { nodes: analysis.nodes, threshold: 0.15 },
     gaps,
@@ -206,11 +248,17 @@ export function mergeResults(stored, { pgns, analysis, savedAt = new Date().toIS
   positions.sort((a, b) => a.game.index - b.game.index || a.record.ply - b.record.ply);
 
   const { from, to } = dateRange(games.map((g) => g.headers));
-  const rating = player.rating ?? batch.report.player.rating;
+  // The level stays the one the import chose; an added game only fills a missing rating, and never
+  // from another time control than the one asked for.
+  let { rating, timeClass } = player;
+  if (rating === null || rating === undefined) {
+    const added = batch.report.player;
+    if (!player.filter || player.filter === 'all' || added.timeClass === player.filter) ({ rating, timeClass } = added);
+  }
   const bands = bandFor(rating);
   const report = {
     ...stored.report,
-    player: { ...player, rating, ...bands },
+    player: { ...player, rating, ...(timeClass !== undefined && { timeClass }), ...bands },
     games: { analysed: games.length, from, to },
     engine: { ...stored.report.engine, backgroundNodes: analysis.nodes },
     gaps,

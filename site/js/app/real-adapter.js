@@ -21,7 +21,9 @@
 // counted ('finding') and stored only after its second look, so nothing has to be taken back. Results are saved
 // once, when every game has had both: a run that is stopped or left saves nothing.
 //
-// run() options beyond the contract: pgnText (site 'pgn'). The constructor takes
+// run() options beyond the contract: pgnText (site 'pgn') and timeClass ('all', 'bullet', 'blitz' or
+// 'rapid'; chess.com and Lichess only). The summary adds level (results.js levelFrom), timeClass (the
+// choice), found and wanted (games downloaded and asked for) and capped (older months were not read). The constructor takes
 // injectable parts, for tests: fetch, sleep, engine, storage, timer, nodes.
 //
 // The analysis uses analyseGames from site/js/gaps/ over StockfishEngine (site/js/engine/). A search is
@@ -36,7 +38,7 @@ import { NODES_PER_POSITION, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, SEARCHES_PER
 import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
-import { buildResults, saveResults, tally } from './results.js';
+import { buildResults, levelFrom, saveResults, tally } from './results.js';
 
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
@@ -176,7 +178,7 @@ export class RealAdapter {
     }
   }
 
-  async run({ site, username, limit = 100, signal, pgnText = '' }, onEvent) {
+  async run({ site, username, limit = 100, timeClass = 'all', signal, pgnText = '' }, onEvent) {
     const emit = (e) => { if (!signal?.aborted) onEvent(e); };
     const started = this.timer();
     if (signal?.aborted) throw aborted();
@@ -192,19 +194,21 @@ export class RealAdapter {
       try { extras.push(await this.createEngine()); } catch { /* fewer workers */ }
     }));
     try {
-      return await this._run({ site, username, limit, signal, pgnText }, onEvent, { engine, extras, extrasReady, started });
+      return await this._run({ site, username, limit, timeClass: site === 'pgn' ? 'all' : timeClass, signal, pgnText }, onEvent, { engine, extras, extrasReady, started });
     } finally {
       await extrasReady;
       for (const e of extras) { try { e.terminate?.(); } catch { /* already gone */ } }
     }
   }
 
-  async _run({ site, username, limit, signal, pgnText }, onEvent, { engine, extras, extrasReady, started }) {
+  async _run({ site, username, limit, timeClass, signal, pgnText }, onEvent, { engine, extras, extrasReady, started }) {
     const emit = (e) => { if (!signal?.aborted) onEvent(e); };
 
     // ---- download (or read the file)
     let loadedCount = 0;
+    let capped = false;
     const relay = (e) => {
+      if (e.capped) capped = true;
       if (e.type === 'fetch' && e.fresh) {
         const { fresh, ...rest } = e;
         emit(rest);
@@ -216,8 +220,8 @@ export class RealAdapter {
       }
     };
     let pgns;
-    if (site === 'chesscom') pgns = await importChessCom({ username, limit, signal, emit: relay, fetch: this.fetch, sleep: this.sleep });
-    else if (site === 'lichess') pgns = await importLichess({ username, limit, signal, emit: relay, fetch: this.fetch, sleep: this.sleep });
+    if (site === 'chesscom') pgns = await importChessCom({ username, limit, timeClass, signal, emit: relay, fetch: this.fetch, sleep: this.sleep });
+    else if (site === 'lichess') pgns = await importLichess({ username, limit, timeClass, signal, emit: relay, fetch: this.fetch, sleep: this.sleep });
     else if (site === 'pgn') pgns = importPgnText({ text: pgnText, limit, emit: relay });
     else throw new AdapterError('network', `Unknown source ${site}.`);
     if (signal?.aborted) throw aborted();
@@ -429,7 +433,7 @@ export class RealAdapter {
     }
 
     // ---- results
-    const results = buildResults({ username: name, site, pgns, analysis });
+    const results = buildResults({ username: name, site, pgns, analysis, filter: timeClass });
     const saved = this.storage ? saveResults(results, this.storage) : { ok: false, level: -1 };
     const findings = tally(analysis)
       .map((t) => ({ ...t, label: GAP_TYPES[t.type]?.label || t.type }))
@@ -438,6 +442,8 @@ export class RealAdapter {
       site, username: name, games: analysis.games.length, skipped,
       moves: analysis.games.reduce((n, g) => n + g.moves.length, 0),
       findings, elapsedMs: this.timer() - started, results, saved,
+      level: levelFrom(analysis.games, { site, filter: timeClass }),
+      timeClass, found: pgns.length, wanted: limit, capped,
     };
   }
 }

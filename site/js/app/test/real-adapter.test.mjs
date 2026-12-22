@@ -173,7 +173,8 @@ test('the end to end run: events, the contract shape of the stored results, dete
   assert.deepEqual(Object.keys(stored.report).filter((k) => k !== 'normsSample').sort(), Object.keys(sampleShape).sort());
   assert.equal(stored.report.normsSample, true);
   assert.equal('sample' in stored.report, false);
-  assert.deepEqual(Object.keys(stored.report.player), Object.keys(SAMPLE.player));
+  assert.deepEqual(Object.keys(stored.report.player).sort(), [...Object.keys(SAMPLE.player), 'timeClass', 'filter'].sort()); // #367 adds the two
+  assert.equal(stored.report.player.timeClass, 'rapid', 'the fixtures are 10-minute games');
   assert.equal(stored.report.player.username, ME);
   assert.equal(stored.report.player.site, 'chesscom');
   assert.ok(stored.report.player.rating >= 1380);
