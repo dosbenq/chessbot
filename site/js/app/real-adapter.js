@@ -6,16 +6,20 @@
 // Extra events beyond the contract (the shell uses them, others may ignore them):
 //   {type: 'loaded', games}   games just downloaded, for the picture to show while
 //                             the rest comes in: [{index, white, black, moves (SAN), result}]
-//   {type: 'game', game}      one game finished: {index, total, white, black, color,
-//                             result, records (MoveRecord.public()), flagged}. The live
-//                             view plays these records out.
+//   {type: 'game', game}      one game has had its first pass: {index, total, white, black, color,
+//                             result, records (MoveRecord.public()), flagged, confirmed}. The live
+//                             view plays these records out. While `confirmed` is false the moves in doubt
+//                             carry no mark and `flagged` is null; when the second look is done the same
+//                             object gets its marks and its count (a view reads them when it reaches the
+//                             move, and at the end of the game).
 //   'analyse' events also carry recheck: {done, total} while a game's flagged moves are
 //                             looked at again (its `game.ply` is then the move in question).
 //
-// Each game is analysed in two steps by the same worker: a quick first pass over every move
-// (NODES_PER_POSITION), then a second look at depth RECHECK_DEPTH at the moves it flagged (recheck.js,
-// #356). A game is announced ('game', 'finding') only after its second look, so a mistake that does
-// not hold up is never shown, counted or stored: nothing has to be taken back.
+// Each game is analysed in two steps: a quick first pass over every move (NODES_PER_POSITION), by one worker, then
+// a second look at depth RECHECK_DEPTH at the moves it flagged (recheck.js, #356), its searches spread over all the
+// workers and taken before the next game's first pass. A game is shown after its first pass; a mistake is marked,
+// counted ('finding') and stored only after its second look, so nothing has to be taken back. Results are saved
+// once, when every game has had both: a run that is stopped or left saves nothing.
 //
 // run() options beyond the contract: pgnText (site 'pgn'). The constructor takes
 // injectable parts, for tests: fetch, sleep, engine, storage, timer, nodes.
@@ -56,11 +60,23 @@ export function loadEngine() {
   return enginePromise;
 }
 
-/** How many engine workers a run uses: one core is left to the page, at most four, two when the count is unknown. */
-export function poolSize(cores) {
+/** Workers at most, on a computer with cores to spare, and on a phone or tablet (memory, heat). */
+const MAX_WORKERS = 6;
+const MAX_WORKERS_TOUCH = 4;
+
+/**
+ * How many engine workers a run uses: one core is left to the page up to four workers, two cores beyond that.
+ * Two when the count is unknown.
+ */
+export function poolSize(cores, { touch = false } = {}) {
   if (!Number.isFinite(cores) || cores < 1) return 2;
-  return Math.min(4, Math.max(1, Math.floor(cores) - 1));
+  const c = Math.floor(cores);
+  const few = Math.min(MAX_WORKERS_TOUCH, Math.max(1, c - 1));
+  return touch ? few : Math.max(few, Math.min(MAX_WORKERS, c - 2));
 }
+
+/** Is a finger the main pointer here: a phone or a tablet? */
+const touchDevice = () => !!globalThis.matchMedia?.('(pointer: coarse)')?.matches;
 
 /** The moves of a PGN in SAN, for the picture; null when the text is not a game. */
 function summarise(pgn, index) {
@@ -104,6 +120,9 @@ function forLiveView(g, scores) {
   });
 }
 
+/** The same records before the second look: a move in doubt looks like any other. */
+const unmarked = (records) => records.map(({ gap, ...m }) => (m.severity ? { ...m, severity: null, best_line: [], reply_line: [] } : m));
+
 /** Fixed positions timed by calibrate(): the start, a middlegame and a sparse ending. */
 const CALIBRATION_FENS = [
   'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
@@ -123,7 +142,7 @@ export class RealAdapter {
     this.storage = storage === undefined ? (() => { try { return globalThis.localStorage; } catch { return null; } })() : storage;
     this.timer = timer;
     this.nodes = nodes;
-    this.workers = Math.max(1, Math.floor(workers ?? (engine ? 1 : poolSize(globalThis.navigator?.hardwareConcurrency))));
+    this.workers = Math.max(1, Math.floor(workers ?? (engine ? 1 : poolSize(globalThis.navigator?.hardwareConcurrency, { touch: touchDevice() }))));
     this.createEngine = createEngine;
   }
 
@@ -207,7 +226,7 @@ export class RealAdapter {
     const summaries = pgns.map((p, i) => summarise(p, i));
     emit({ type: 'fetched', games: pgns.length });
 
-    // ---- analyse: games go to the workers in order, finished games are handled in game order
+    // ---- analyse: games go to the workers in order, and are shown and counted in game order
     await extrasReady;
     if (signal?.aborted) throw aborted();
     const pool = [engine, ...extras];
@@ -215,10 +234,12 @@ export class RealAdapter {
     let skipped = 0;
     const counts = new Map();
     const total = pgns.length;
-    const outcomes = new Array(total); // by game index: {skip} or {one, g, scores, info}
-    const inflight = new Map(); // game index -> fraction searched
+    const shown = new Array(total); // by game index, after its first pass: the 'game' event's game, or {skip}
+    const finals = new Array(total); // by game index, after its second look: {one, g}, or {skip}
+    const inflight = new Map(); // game index -> fraction done
     let completed = 0; // games finished, in any order
-    let flushed = 0; // games handled so far, in order
+    let announced = 0; // games shown so far, in order
+    let settled = 0; // games counted so far, in order
     let sent = 0;
     const progress = (extra = {}) => {
       let done = completed;
@@ -227,107 +248,165 @@ export class RealAdapter {
       emit({ type: 'analyse', done: sent, total, ...extra });
     };
     const flush = () => {
-      while (flushed < total && outcomes[flushed]) {
-        const i = flushed;
-        const o = outcomes[i];
-        outcomes[i] = null;
-        flushed += 1;
-        if (o.skip) { skipped += 1; continue; }
-        const { one, g, scores, info } = o;
+      for (; announced < total && shown[announced]; announced += 1) {
+        if (!shown[announced].skip) emit({ type: 'game', game: shown[announced] });
+      }
+      for (; settled < announced && finals[settled]; settled += 1) {
+        const i = settled;
+        const { skip, one, g } = finals[i];
+        if (skip) { skipped += 1; continue; }
         analysis.engine = one.engine;
         analysis.games.push(g);
         for (const p of one.positions) analysis.positions.push({ ...p, game: { index: i } });
-        emit({
-          type: 'game',
-          game: { index: i, total, white: info.white, black: info.black, color: g.color, result: g.result, records: forLiveView(g, scores), flagged: g.moves.filter((m) => m.severity).length },
-        });
         for (const { gap, record } of g.gaps) {
           counts.set(gap.label, (counts.get(gap.label) || 0) + 1);
           emit({ type: 'finding', finding: { type: gap.label, label: GAP_TYPES[gap.label]?.label || gap.label, game: i, ply: record.ply, san: record.san } });
         }
       }
-      progress();
     };
 
     const stop = new AbortController(); // ends every search under way, when one worker fails or the visitor cancels
     const cancel = () => stop.abort();
     signal?.addEventListener('abort', cancel, { once: true });
-    let failure = null;
     const stopped = () => signal?.aborted || stop.signal.aborted;
-    let next = 0;
+    let failure = null;
+    const fail = (err) => {
+      if (!failure && !stopped()) failure = err;
+      stop.abort();
+    };
 
-    const analyseOne = async (i, worker) => {
+    // Workers with nothing to do wait here for a search of a second look, or for the end.
+    const idle = [];
+    const wake = () => { for (const go of idle.splice(0)) go(); };
+    const deep = []; // searches of second looks not started yet: {i, args, resolve, reject}
+    stop.signal.addEventListener('abort', () => {
+      for (const job of deep.splice(0)) job.reject(aborted());
+      wake();
+    }, { once: true });
+
+    const ask = async (worker, args) => {
+      if (stopped()) throw aborted();
+      try {
+        return await worker.analyse({ ...args, signal: args?.signal ?? stop.signal }); // Cancel ends the search at once
+      } catch (err) {
+        if (stopped()) throw aborted();
+        throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
+      }
+    };
+    const askAny = (i, args) => new Promise((resolve, reject) => {
+      if (stopped()) { reject(aborted()); return; }
+      deep.push({ i, args, resolve, reject });
+      wake();
+    });
+    /** The next search of a second look: the earliest game's first, so games are finished in order. */
+    const takeDeep = () => {
+      let k = 0;
+      for (let j = 1; j < deep.length; j += 1) if (deep[j].i < deep[k].i) k = j;
+      return deep.splice(k, 1)[0];
+    };
+
+    const show = (i, frac, ply, extra) => {
+      const info = summaries[i];
+      inflight.set(i, frac);
+      progress({ game: { index: i, white: info.white, black: info.black, ply, plies: info.moves.length, moves: info.moves }, ...extra });
+    };
+    /** Game `i` is finished: `final` is {one, g} or {skip: true}. */
+    const settle = (i, final) => {
+      shown[i] ??= { skip: true };
+      finals[i] = final;
+      inflight.delete(i);
+      completed += 1;
+      flush();
+      progress();
+      if (completed === total) wake();
+    };
+
+    /** The first pass of game `i`: {one, g, scores}, or null for a game we cannot read, which is left out, not fatal. */
+    const firstPass = async (i, worker) => {
       const info = summaries[i];
       const parsed = parsePgn(pgns[i]);
       const color = parsed ? playerColor(parsed, name) : null;
-      if (!info || color === null) return { skip: true };
+      if (!info || color === null) return null;
       const expected = Math.max(1, Math.ceil(info.moves.length / 2)) + 1;
       let searches = 0;
       const scores = new Map();
-      const show = (frac, ply, extra) => {
-        inflight.set(i, frac);
-        progress({ game: { index: i, white: info.white, black: info.black, ply, plies: info.moves.length, moves: info.moves }, ...extra });
-      };
-      const ask = async (args) => {
-        if (stopped()) throw aborted();
-        try {
-          return await worker.analyse({ ...args, signal: args?.signal ?? stop.signal }); // Cancel ends the search at once
-        } catch (err) {
-          if (stopped()) throw aborted();
-          throw Object.assign(new AdapterError('engine', `The engine stopped: ${err?.message || err}`), { fromEngine: true });
-        }
-      };
       const watched = {
         engine: worker.engine, // its name, for the report
         analyse: async (args) => {
           if (stopped()) throw aborted();
           searches += 1;
           const frac = Math.min(0.97, searches / expected);
-          show(frac * FIRST_SHARE, Math.round(frac * info.moves.length));
-          const r = await ask(args);
+          show(i, frac * FIRST_SHARE, Math.round(frac * info.moves.length));
+          const r = await ask(worker, args);
           scores.set(keyOf(args.fen), r);
           return r;
         },
       };
-      let one;
       try {
-        one = await analyseGames({ games: [pgns[i]], username: name, engine: watched, nodes: this.nodes, signal: stop.signal });
-        // the second look, before anyone sees the game: flagged moves again at depth 18, those that do not hold up dropped
-        const second = await recheckGame(one, {
-          analyse: ask, signal: stop.signal,
-          onStep: ({ done, total: of, ply }) => show(FIRST_SHARE + (0.99 - FIRST_SHARE) * (done / of), ply + 1, { recheck: { done: Math.floor(done), total: of } }),
-        });
-        one = second.one;
-        for (const m of one.games[0]?.moves ?? []) { // the live view's number after such a move: the deeper one
-          const e = second.evals.get(m.ply); // from the mover's side; the map holds the other side's
-          if (e) scores.set(keyOf(positionAfter(m).fen()), { score: e.mate === null ? -e.score : null, mate: e.mate === null ? null : -e.mate });
-        }
+        const one = await analyseGames({ games: [pgns[i]], username: name, engine: watched, nodes: this.nodes, signal: stop.signal });
+        const g = one.games[0];
+        return g ? { one, g, scores } : null;
       } catch (err) {
         if (stopped() || err?.name === 'AbortError' || err?.code === 'aborted') throw aborted();
         if (err?.fromEngine) throw err;
-        return { skip: true }; // a game we cannot read is left out, not fatal
+        return null;
       }
-      const g = one.games[0];
-      if (!g) return { skip: true };
-      g.index = i;
-      return { one, g, scores, info };
     };
 
+    /** The second look at game `i`, already on show: its marks and count are filled in when every move in doubt has been looked at. */
+    const secondLook = async (i, { one: first, scores }) => {
+      let second;
+      try {
+        second = await recheckGame(first, {
+          analyse: (args) => askAny(i, args), signal: stop.signal,
+          onStep: ({ done, total: of, ply }) => show(i, FIRST_SHARE + (0.99 - FIRST_SHARE) * (done / of), ply + 1, { recheck: { done: Math.floor(done), total: of } }),
+        });
+      } catch (err) {
+        if (stopped()) return;
+        if (err?.fromEngine) fail(err); else settle(i, { skip: true });
+        return;
+      }
+      if (stopped()) return;
+      const { one, evals } = second;
+      const g = one.games[0];
+      g.index = i;
+      for (const m of g.moves) { // the live view's number after such a move: the deeper one
+        const e = evals.get(m.ply); // from the mover's side; the map holds the other side's
+        if (e) scores.set(keyOf(positionAfter(m).fen()), { score: e.mate === null ? -e.score : null, mate: e.mate === null ? null : -e.mate });
+      }
+      const marked = forLiveView(g, scores);
+      shown[i].records.forEach((m, k) => Object.assign(m, marked[k]));
+      Object.assign(shown[i], { flagged: g.gaps.length, confirmed: true });
+      settle(i, { one, g });
+    };
+
+    let next = 0;
     const lane = async (worker) => {
-      while (!stopped() && next < total) {
-        const i = next;
-        next += 1;
-        try {
-          outcomes[i] = await analyseOne(i, worker);
-        } catch (err) {
-          if (!failure && !(signal?.aborted)) failure = err;
-          stop.abort();
-          return;
-        } finally {
-          inflight.delete(i);
+      while (!stopped() && completed < total) {
+        if (deep.length) {
+          const job = takeDeep();
+          await ask(worker, job.args).then(job.resolve, job.reject);
+        } else if (next < total) {
+          const i = next;
+          next += 1;
+          let first;
+          try {
+            first = await firstPass(i, worker);
+          } catch (err) {
+            fail(err);
+            return;
+          }
+          if (!first) { settle(i, { skip: true }); continue; }
+          const { g, scores } = first;
+          const { white, black } = summaries[i];
+          const open = g.gaps.length > 0;
+          const records = forLiveView(g, scores);
+          shown[i] = { index: i, total, white, black, color: g.color, result: g.result, records: open ? unmarked(records) : records, flagged: open ? null : 0, confirmed: !open };
+          g.index = i;
+          if (open) { flush(); secondLook(i, first).catch(fail); } else settle(i, first);
+        } else {
+          await new Promise((go) => { idle.push(go); });
         }
-        completed += 1;
-        flush();
       }
     };
     try {

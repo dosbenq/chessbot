@@ -1,24 +1,36 @@
-// The second look (GF-2, #356): every move the first pass flagged is searched again at depth 18 before
-// anyone sees it, and dropped when it no longer costs enough.
+// The second look (GF-2, #356): every move the first pass flagged is searched again at depth 18 before it
+// counts as a mistake, and dropped when it no longer costs enough.
 //
-// The first pass (12,000 nodes a position, about depth 10) is quick and sometimes wrong. Here each flagged
-// move is compared with the best move by the site's one grading rule (engine/grade.js): both inside one
-// search of the position before the move, at a fixed depth of 18 (the pages go deeper when a class is close; here
-// the depth is the same for every move, so the same games always cost and give the same). What counts as a mistake stays the report's own
-// definition (gaps/analyse.js): the same 400-point curve, the same thresholds, the same endgame guard, and the
-// engine's own choice is never a mistake. A move that still qualifies gets the deeper scores and lines and
-// is labelled again from them; one that does not becomes an ordinary move with the deeper scores.
+// The first pass (12,000 nodes a position, about depth 10) is quick and sometimes wrong. Here the move played is
+// compared with the best move inside one search of just those two, at a fixed depth of 18: the pair search of the
+// site's one grading rule (engine/grade.js; the pages go deeper when a class is close, here the depth is the same for
+// every move, so the same games always cost and give the same). What counts as a mistake stays the report's own
+// definition (gaps/analyse.js): the same 400-point curve, the same thresholds, the same endgame guard. A move that
+// still qualifies gets the deeper scores and lines and is labelled again from them; one that does not becomes an
+// ordinary move with the deeper scores.
 //
-// It works on one analysed game at a time (the output of analyseGames for one PGN), so an importer can do it
-// before the game is announced: what is shown is what is kept. The limit is a depth, never time.
+// The best move to compare with is the first pass's, which saves a search of the whole position: a move that loses
+// clearly to any legal move is a mistake, whichever move is the very best. Only when that comparison is not clearly a
+// mistake (within CLEAR of the threshold, or under it) could another best move change the verdict. Then the position
+// is searched to SCOUT_DEPTH for the engine's choice there, and a new choice gets its own comparison at depth 18,
+// which decides. No verdict ever rests on less than depth 18.
+//
+// It works on one analysed game at a time (the output of analyseGames for one PGN). The searches of its moves are
+// asked for all at once; `analyse` decides how many run together. The limit is a depth, never time.
 // No DOM, no storage, no clock.
 
-import { createGrader } from '../engine/grade.js';
-import { MoveRecord, makeEvaluation, expectedFor, severity, LINE_PLIES } from '../gaps/analyse.js';
+import { createGrader, gradeFromPair } from '../engine/grade.js';
+import { MoveRecord, makeEvaluation, expectedFor, severity, LINE_PLIES, MISTAKE, GUARDED_MISTAKE } from '../gaps/analyse.js';
 import { classifyMove } from '../gaps/classify.js';
 import { WHITE, BLACK } from '../gaps/board.js';
 import { RECHECK_DEPTH } from './depth.js';
 
+/** A move that costs this much more than the threshold (expected points) is a mistake whatever the very best move is. */
+export const CLEAR = 0.03;
+/** How deep the whole position is searched for another best move, when the first comparison is not clear. */
+export const SCOUT_DEPTH = 14;
+
+const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 const has = (x) => x !== null && x !== undefined;
 
 /** An engine that answers without `lines` (one best move and a score) still answers with one line. */
@@ -64,15 +76,60 @@ export function regrade(old, grade, engine = '') {
   };
 }
 
+/** The loss of a grade on the report's curve. */
+function dropOf(grade, color) {
+  const at = (e) => expectedFor(evaluationOf(e, color, { engine: '', pv: [] }), color);
+  return Math.max(0, at(grade.bestEval) - at(grade.eval));
+}
+
+/**
+ * The depth-18 grade of one flagged move (the shape of grade.js), or null when the engine has no answer.
+ * `onStep(fraction)` follows the iterations; it only grows, and a move that needs no more searches ends early.
+ */
+async function lookAgain(record, { analyse, depth, signal, onStep }) {
+  const { fen, move } = record;
+  // the first comparison is nearly all of the work; the searches after it, when there are any, share the rest
+  let base = 0;
+  let share = 0.8;
+  const ask = async (request) => {
+    if (signal?.aborted) throw aborted();
+    const from = base;
+    const width = share;
+    const answer = withLines(await analyse({
+      ...request, signal,
+      until: (view) => {
+        onStep(from + width * Math.min(1, 1.35 ** (view.depth - request.depth))); // each iteration costs about a third more than the last
+        return request.until ? request.until(view) : false;
+      },
+    }));
+    base = from + width;
+    share = (1 - base) / 2;
+    return answer;
+  };
+  const against = async (best) => gradeFromPair((await ask({ fen, depth, multipv: 2, searchmoves: [best, move] }))?.lines, best, move, { depth });
+  // An engine that does not know `searchmoves`, or a record without a best move: the shared grader, which copes with both.
+  const whole = () => createGrader(ask, { multipv: 1, limit: { depth, maxDepth: depth } }).grade(fen, move);
+
+  if (!record.best || record.best === move) return whole();
+  const first = await against(record.best);
+  if (!first) return whole();
+  const color = record.color === 'white' ? WHITE : BLACK;
+  if (dropOf(first, color) >= (record.endgame_guard ? GUARDED_MISTAKE : MISTAKE) + CLEAR) return first;
+  const choice = (await ask({ fen, depth: Math.min(SCOUT_DEPTH, depth), multipv: 1 }))?.lines?.[0]?.pv?.[0];
+  if (!choice || choice === record.best || choice === move) return first;
+  return (await against(choice)) ?? first;
+}
+
 /**
  * Look again at every flagged move of one analysed game.
  * @param {object} one  analyseGames() of a single game: {games: [g], positions, ...}; not changed
  * @param {object} o
- * @param {(request: object) => Promise<object>} o.analyse  StockfishEngine.analyse, or anything that takes its requests
+ * @param {(request: object) => Promise<object>} o.analyse  StockfishEngine.analyse, or anything that takes its requests.
+ *   Called for several moves at once: one engine queues them, a pool runs them side by side.
  * @param {number} [o.depth]
  * @param {AbortSignal} [o.signal]
  * @param {(at: {done: number, total: number, ply: number}) => void} [o.onStep]  `done` moves of `total`, fractional
- *   while a search deepens (a share for each finished iteration)
+ *   while searches deepen (a share for each finished iteration)
  * @returns {Promise<{one: object, dropped: number, evals: Map<number, {score, mate}>}>}  the same shape with the
  *   deeper answers; `evals` has the score after each move looked at, by ply, from the mover's side
  */
@@ -81,32 +138,25 @@ export async function recheckGame(one, { analyse, depth = RECHECK_DEPTH, signal,
   const total = g?.gaps.length ?? 0;
   const evals = new Map();
   if (!total) return { one, dropped: 0, evals };
+  if (signal?.aborted) throw aborted();
 
   const again = new Map(); // ply -> regrade()
-  for (const [k, { record }] of g.gaps.entries()) {
-    if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    let at = k;
-    const step = (done) => { at = Math.max(at, done); onStep({ done: at, total, ply: record.ply }); };
-    step(k);
-    let search = 0;
-    const grader = createGrader(async (request) => {
-      const base = k + Math.min(search, 1) / 2; // two searches a move: the position, then the best move against the one played
-      search += 1;
-      const until = request.until && ((view) => {
-        step(base + 0.5 * Math.min(1, 1.35 ** (view.depth - depth))); // each iteration costs about a third more than the last
-        return request.until(view);
-      });
-      return withLines(await analyse({ ...request, until, signal }));
-    }, { multipv: 1, limit: { depth, maxDepth: depth } }); // one line: only the best move is wanted, the pair search does the comparing
-    const grade = await grader.grade(record.fen, record.move);
+  const parts = new Array(total).fill(0);
+  await Promise.all(g.gaps.map(async ({ record }, k) => {
+    const step = (part) => {
+      parts[k] = Math.max(parts[k], part);
+      onStep({ done: Math.min(total, parts.reduce((a, b) => a + b, 0)), total, ply: record.ply });
+    };
+    step(0);
+    const grade = await lookAgain(record, { analyse, depth, signal, onStep: step });
     if (grade) {
       again.set(record.ply, regrade(record, grade, g.engine));
       evals.set(record.ply, grade.eval);
     } else { // the engine had no answer: a mistake that cannot be confirmed is not reported
       again.set(record.ply, { record: { ...record, severity: null, best_line: [], reply_line: [] }, gap: null, exact: null });
     }
-    step(k + 1);
-  }
+    step(1);
+  }));
 
   const keep = (x) => { const r = again.get(x.record.ply); return r.gap ? { ...x, record: r.record, gap: r.gap } : null; };
   const gaps = g.gaps.map(keep).filter(Boolean);
