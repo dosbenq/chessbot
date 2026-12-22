@@ -25,8 +25,10 @@ const STORE = 'searches';
 /** What decides the iterations: the engine's version, the position with its history, the number of lines, and the moves searched. */
 export const memoryKey = ({ fen, moves = [], multipv = 1, searchmoves }) => [STOCKFISHJS_VERSION, multipv, (searchmoves ?? []).join(','), fen, moves.join(' ')].join('|');
 
-const viewOf = (its, i) => ({
+/** Iteration `i` as an answer. A search ended by `until` counts the nodes of its first line, one that ran out those of its last (stockfish.js). */
+const viewOf = (its, i, ended = false) => ({
   depth: its[i].depth,
+  nodes: (ended ? its[i].lines.at(-1) : its[i].lines[0]).nodes,
   lines: its[i].lines,
   tops: its.slice(0, i + 1).map((it) => ({ depth: it.depth, move: it.lines[0].pv[0], score: it.lines[0].score, mate: it.lines[0].mate })),
 });
@@ -45,7 +47,7 @@ export function answerFrom(its, { depth = Infinity, until }, asked = 0) {
       try { enough = !!until(viewOf(its, i)); } catch { enough = false; }
       if (enough) return { view: viewOf(its, i), asked };
     }
-    if (it.depth === depth) return { view: viewOf(its, i), asked };
+    if (it.depth === depth) return { view: viewOf(its, i, true), asked };
   }
   return { view: null, asked };
 }

@@ -141,9 +141,6 @@ in the run.
 NODE_PATH="$(npm root -g)" node site/js/app/test/time-import.mjs --games 50 --preset standard
 ```
 
-The replay page judges one answer with three searches of 20,000 nodes (about a tenth of a second
-each); the analysis board keeps its own 100,000-node budget.
-
 ## Licence
 
 Stockfish is GPL-3.0. The site credits it in the footer (or, on the analysis board, in the

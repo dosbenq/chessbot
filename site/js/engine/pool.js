@@ -92,7 +92,11 @@ export function createPool({ size = poolSize(), start = startStockfish } = {}) {
       const answer = await w.engine.analyse({ ...req, signal: job.control.signal });
       job.resolve(answer);
     } catch (error) {
-      if (job.yielding && error?.name === 'AbortError' && !job.done) jobs.unshift(job); // it had to make room: again later
+      if (w.engine.dead && !ended) { // the worker crashed: another takes its place, and the search gets one more go
+        workers.splice(workers.indexOf(w), 1);
+        w.engine.terminate?.();
+        if (!job.done && !job.retried) { job.retried = true; jobs.unshift(job); } else job.reject(error);
+      } else if (job.yielding && error?.name === 'AbortError' && !job.done) jobs.unshift(job); // it had to make room: again later
       else job.reject(error);
     }
     w.job = null;

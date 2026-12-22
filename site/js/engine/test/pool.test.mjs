@@ -126,3 +126,15 @@ test('an answer the page already has takes no engine; ending the pool ends every
   await assert.rejects(pool.analyse({ id: 1 }), { code: 'terminated' });
   assert.equal(f.ended, 1);
 });
+
+test('a crashed engine is replaced, and its search is run again once', async () => {
+  let n = 0;
+  const pool = await createPool({ size: 2, start: async () => {
+    n += 1;
+    const e = { bad: n === 1, dead: null, async analyse(r) { if (e.bad || r.id === 'poison') { e.dead = new Error('crashed'); throw e.dead; } return r.id; }, terminate() {} };
+    return e;
+  } }).ready;
+  assert.deepEqual(await Promise.all([1, 2, 3].map((id) => pool.analyse({ id }))), [1, 2, 3]);
+  await assert.rejects(pool.analyse({ id: 'poison' }), /crashed/);
+  assert.equal(await pool.analyse({ id: 4 }), 4);
+});

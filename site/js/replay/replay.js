@@ -423,16 +423,17 @@ function markPlanDone(m) {
 
 // ---------------------------------------------------------------- panel: ask
 
+const FINISHING = 'Stockfish is finishing its look at this position.';
+
 /** Is the deep search of this position done (or is there no engine to wait for)? */
 const ready = (m) => !useEngine || deepOf.has(m.ply);
 
 /** Wait for the deep search of the question, and say so. False when the player has moved on meanwhile. */
 async function whenReady(m) {
-  setNote('Stockfish is finishing its look at this position.');
+  setNote(FINISHING);
   for (const b of panel.querySelectorAll('[data-act=hint], [data-act=giveup]')) b.disabled = true;
   await deepFor(m);
   if (mode !== 'ask' || session.current !== m || judging) return false;
-  setNote('');
   for (const b of panel.querySelectorAll('[data-act=hint], [data-act=giveup]')) b.disabled = false;
   return true;
 }
@@ -455,8 +456,13 @@ async function enterAsk() {
   drawTrack();
   const m = session.current;
   // The player thinks while the position is searched in depth (#385): only the answer, the hints and the coach need it.
-  coach.setEnabled(ready(m));
-  if (!ready(m)) deepFor(m).then(() => { if (mode === 'ask' && session.current === m && !judging) coach.setEnabled(true); });
+  if (!ready(m)) {
+    deepFor(m).then(() => {
+      if (session.current !== m || !['ask', 'peek'].includes(mode)) return;
+      if (note === FINISHING) setNote('');
+      if (!judging) coach.setEnabled(true); // else once the verdict is in (renderAsk)
+    });
+  }
   board.setMovableColor(color);
   renderAsk();
   panel.focus({ preventScroll: true });
@@ -495,6 +501,7 @@ function wrongHtml() {
 
 function renderAsk() {
   const m = session.current;
+  coach.setEnabled(ready(m) && !judging);
   const { record } = m;
   const side = record.color === 'white' ? 'White' : 'Black';
   panel.innerHTML = `

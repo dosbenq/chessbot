@@ -101,14 +101,14 @@ test('a store that is blocked, broken or silent only means a new search', async 
 });
 
 const FENS = ['r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 9', '8/5pk1/3r2p1/p1p4p/P1P1R2P/5PP1/5K2/8 w - - 0 40',
-  'r2q1rk1/1b2bppp/p1n1pn2/1p6/3P4/P1NB1N2/1P3PPP/R1BQR1K1 b - - 0 13', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', '7k/8/5K2/6Q1/8/8/8/8 w - - 0 1'];
+  'r2q1rk1/1b2bppp/p1n1pn2/1p6/3P4/P1NB1N2/1P3PPP/R1BQR1K1 b - - 0 13', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', '7k/8/5K2/6Q1/8/8/8/8 w - - 0 1', '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'];
 
 test('with the real engine: every remembered answer is what a fresh search gives', { skip: SKIP, timeout: 120000 }, async () => {
   const fresh = new StockfishEngine({ createWorker: nodeWorker });
   let searches = 0;
   const memory = new SearchMemory();
   const kept = new StockfishEngine({ memory, createWorker: (u) => { const w = nodeWorker(u); const post = w.postMessage; w.postMessage = (c) => { if (c.startsWith('go')) searches += 1; post(c); }; return w; } });
-  const same = (a, b, what) => { assert.deepEqual([a.bestmove, a.score, a.mate, a.depth, a.lines, a.tops], [b.bestmove, b.score, b.mate, b.depth, b.lines, b.tops], what); };
+  const same = (a, b, what) => { assert.deepEqual([a.bestmove, a.score, a.mate, a.depth, a.nodes, a.lines, a.tops], [b.bestmove, b.score, b.mate, b.depth, b.nodes, b.lines, b.tops], what); };
   try {
     for (const fen of FENS) {
       for (const multipv of [1, 3]) {
@@ -121,7 +121,7 @@ test('with the real engine: every remembered answer is what a fresh search gives
         for (const request of [{ depth: 13 }, { depth: 8 }, { depth: 11 }, { nodes: 40000 }, { depth: 22, until: (v) => v.depth >= 12 }]) {
           same(await kept.analyse({ fen, multipv, ...request }), await fresh.analyse({ fen, multipv, ...request }), `${fen} ${multipv} ${JSON.stringify(request)}`);
         }
-        assert.equal(searches, before, 'and none of them was searched');
+        if (!fen.startsWith('7k/5Q2')) assert.equal(searches, before, 'and none of them was searched'); // stalemate: nothing to remember
       }
     }
     // grades, too: the same class, loss and lines with and without the memory
@@ -135,4 +135,15 @@ test('with the real engine: every remembered answer is what a fresh search gives
     fresh.terminate();
     kept.terminate();
   }
+});
+
+test('taking the memory away while a search runs leaves that search whole', async () => {
+  const w = { postMessage(c) { const say = (data) => queueMicrotask(() => w.onmessage({ data })); if (c === 'uci') say('uciok'); if (c === 'isready') say('readyok'); if (c.startsWith('go')) w.go = say; }, terminate() {} };
+  const e = new StockfishEngine({ createWorker: () => w, memory: new SearchMemory() });
+  const first = e.analyse({ fen: 'f', depth: 1 });
+  while (!w.go) await new Promise((r) => { setTimeout(r, 1); });
+  e.memory = null;
+  w.go('info depth 1 multipv 1 score cp 10 nodes 10 pv e2e4');
+  w.go('bestmove e2e4');
+  assert.equal((await first).bestmove, 'e2e4');
 });

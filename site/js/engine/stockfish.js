@@ -256,7 +256,8 @@ export class StockfishEngine {
     return new Promise((resolve, reject) => {
       const job = { fen: fen.trim(), moves, multipv, go, until, resolve, reject, signal, infos: [], started: false, open: 0, asked: 0, cut: null,
         want: Math.min(multipv, searchmoves?.length || multipv),
-        request: { depth: depth ?? undefined, nodes: nodes ?? undefined, until }, key: this.memory ? memoryKey({ fen: fen.trim(), moves, multipv, searchmoves }) : null };
+        request: { depth: depth ?? undefined, nodes: nodes ?? undefined, until },
+        memory: this.memory, key: this.memory ? memoryKey({ fen: fen.trim(), moves, multipv, searchmoves }) : null }; // the job keeps its memory: the engine's may be taken away meanwhile
       if (this._recall(job)) return; // known on this page already: no turn in the queue
       if (signal) {
         job.onAbort = () => this._abort(job);
@@ -342,13 +343,13 @@ export class StockfishEngine {
 
   _answer(view) {
     const [top] = view.lines;
-    return { bestmove: top.pv[0], engineBestmove: top.pv[0], score: top.score, mate: top.mate, depth: view.depth, nodes: top.nodes, pv: top.pv, lines: view.lines, tops: view.tops, engine: this.name };
+    return { bestmove: top.pv[0] ?? null, engineBestmove: top.pv[0] ?? null, score: top.score, mate: top.mate, depth: view.depth, nodes: view.nodes, pv: top.pv, lines: view.lines, tops: view.tops, engine: this.name };
   }
 
   /** Answer `job` from the memory when it can be. */
   _recall(job) {
     if (!job.key) return false;
-    const { view, asked } = this.memory.recall(job.key, job.request, job.asked);
+    const { view, asked } = job.memory.recall(job.key, job.request, job.asked);
     job.asked = asked; // iterations already shown to `until` are not shown again
     if (view) this._settle(job, null, this._answer(view));
     return !!view;
@@ -356,7 +357,7 @@ export class StockfishEngine {
 
   async _run(job) {
     if (job.key && SearchMemory.worthStoring(job.request)) {
-      await this.memory.load(job.key);
+      await job.memory.load(job.key);
       if (job.aborted) { this._settle(job, abortError()); return; }
     }
     if (this._recall(job)) return; // the browser had it, or another engine of the page has searched it meanwhile
@@ -387,13 +388,13 @@ export class StockfishEngine {
     const { nodes } = job.request;
     // Also for a search that was stopped: what it finished is right, and coming back to the position starts from it.
     if (job.key) {
-      this.memory.save(job.key, iterationsOf(job.infos, job.multipv, job.cut
+      job.memory.save(job.key, iterationsOf(job.infos, job.multipv, job.cut
         ? { to: job.cut.depth } : { cutShort: job.aborted || nodes !== undefined }), job.infos.at(-1)?.nodes ?? 0);
     }
     if (job.aborted) { this._settle(job, abortError()); return; }
     const lines = job.cut ? job.cut.lines : collectLines(job.infos, job.multipv);
     const top = lines[0];
-    if (job.key && nodes !== undefined && !job.cut && top) this.memory.saveNodes(job.key, job.request, { depth: top.depth, lines, tops: topsOf(job.infos, top.depth) });
+    if (job.key && nodes !== undefined && !job.cut && top) job.memory.saveNodes(job.key, job.request, { depth: top.depth, nodes: job.infos.at(-1).nodes ?? 0, lines, tops: topsOf(job.infos, top.depth) });
     const last = job.infos.length ? job.infos[job.infos.length - 1] : null;
     this._settle(job, null, bestmove === null && !top
       ? { bestmove: null, engineBestmove: null, score: 0, mate: null, depth: 0, nodes: 0, pv: [], lines: [], engine: this.name }

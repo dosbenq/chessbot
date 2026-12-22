@@ -74,6 +74,8 @@ test('the pieces can be moved and a verdict is asked for while the deep search s
   const { page, problems } = await open(ctx, { held: true });
   const { bad } = await question(page);
   assert.equal(await page.locator('[data-act=hint]').isEnabled(), true);
+  const guide = page.locator('#coach .gc-ask');
+  assert.equal(await guide.isDisabled(), true, 'the coach waits for the search too');
   await page.click('[data-act=hint]');
   assert.match(await page.textContent('#note'), /finishing its look/);
   assert.equal(await page.locator('.rp-hint.is-open').count(), 0, 'no hint from a search that is not finished');
@@ -84,6 +86,8 @@ test('the pieces can be moved and a verdict is asked for while the deep search s
   await page.waitForSelector('.rp-result--bad');
   await page.waitForFunction(() => document.querySelector('.rp-evs'), null, { timeout: 30000 });
   assert.equal(await page.locator('.rp-result .rp-spin').count(), 0, 'the words have come in');
+  assert.equal(await guide.isDisabled(), false, 'and is there again after a try made before it was done');
+  assert.equal(await page.textContent('#note'), '');
   await page.click('[data-act=hint]');
   assert.equal(await page.locator('.rp-hint.is-open').count(), 1);
   assert.deepEqual(problems, []);
