@@ -647,7 +647,7 @@ for (const [id, key] of [['#tog-best', 'best'], ['#tog-threat', 'threat']]) {
 
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey && e.key.startsWith('Arrow')) return;
-  if (e.target.closest('input, textarea, select')) return;
+  if (e.target.closest('input, textarea, select, dialog')) return;
   if (state.preview && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
   if (state.preview && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepPreview(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(state.ply - 1); }

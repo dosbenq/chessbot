@@ -148,6 +148,55 @@ test('the coach\'s idea on the analysis board: the arrows step through it, and b
   await ctx.close();
 });
 
+test('the arrows do nothing behind the promotion picker or the settings window', { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const fen = encodeURIComponent('7k/P7/8/8/8/8/8/K7 w - - 0 1');
+  await page.goto(`${server.url}analysis.html?fen=${fen}&coach=off&motion=reduce`);
+  await page.waitForSelector('#board .cb-piece:not(.cb-ghost)');
+  await play(page, '#board', 'a1b1', 'h8h7');
+  const start = await position(page, '#board');
+  for (const focusPicker of [false, true]) {
+    await press(page, '#board', 'e4'); // nothing is picked up
+    await press(page, '#board', 'a7');
+    await press(page, '#board', 'a8');
+    await page.waitForSelector('.cb-promo__option');
+    if (focusPicker) await page.focus('.cb-promo__option');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.cb-promo__option').first().isVisible(), true, 'the picker stays');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    assert.equal(await position(page, '#board'), start, 'no move was taken back');
+  }
+  await page.evaluate(() => document.activeElement.blur());
+  await page.evaluate(async () => (await import('./js/settings/settings.js')).openSettings());
+  await page.locator('dialog[open] button').first().focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(300);
+  assert.equal(await position(page, '#board'), start);
+  await ctx.close();
+});
+
+test('find the move: a key pressed before the engine is there does no harm', { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route(/\.wasm/, async (route) => { await held; await route.continue().catch(() => {}); });
+  await page.goto(`${server.url}replay.html?motion=reduce`, { waitUntil: 'commit' });
+  await page.waitForSelector('#board .cb-piece:not(.cb-ghost)');
+  await page.locator('#board').evaluate((el) => el.focus({ focusVisible: true }));
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(200);
+  release();
+  await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('a board with no moves to step through keeps the arrows for its focus square', { skip }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();

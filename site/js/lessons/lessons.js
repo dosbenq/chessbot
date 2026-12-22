@@ -515,7 +515,7 @@ document.addEventListener('keydown', (e) => {
   if (!S.lesson || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   const t = e.target;
-  if (t.closest?.('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+  if (t.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
   e.preventDefault();
   if (e.key === 'ArrowRight') { if (!$('#btn-next').disabled) next(); } else back();
 });

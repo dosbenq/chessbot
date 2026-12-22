@@ -449,10 +449,11 @@ export function createLiveView(container, options = {}) {
   const onKey = (ev) => {
     if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; } // the page took the view down
     if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey && ev.key.startsWith('Arrow')) return;
-    if (ev.target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]') || !root.offsetParent) return;
+    if (ev.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]') || !root.offsetParent) return;
     const k = ev.key;
     if (k === 'ArrowLeft') step(-1);
     else if (k === 'ArrowRight') step(1);
+    else if (!root.contains(ev.target)) return; // the rest only from inside the view: the page scrolls with them
     else if (k === 'Home') jump(-1);
     else if (k === 'End') goLive();
     else if (k === 'f' || k === 'F') ref.flip.click();

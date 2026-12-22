@@ -595,7 +595,7 @@ function renderFree() {
 // Once the puzzle is over the arrows step through the free line, wherever the focus is.
 document.addEventListener('keydown', (e) => {
   if (!S.free || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (e.target.closest?.('input, textarea, select, dialog, [contenteditable]')) return;
   const to = { ArrowLeft: S.free.index - 1, ArrowRight: S.free.index + 1, Home: 0, End: S.free.length }[e.key];
   if (to === undefined) return;
   e.preventDefault();

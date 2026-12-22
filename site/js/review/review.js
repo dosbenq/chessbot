@@ -546,7 +546,7 @@ $('#t-flip').addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return; // the board used it (keyboard play)
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select, dialog')) return;
   if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); gotoGame(e.key === 'ArrowLeft' ? where.prev : where.next); return; }
   const key = { '[': () => gotoGame(where.prev), ']': () => gotoGame(where.next), ArrowLeft: back, ArrowRight: forward, Home: toStart, End: toEnd,
     Escape: () => { if (!onMain()) backToGame(); },

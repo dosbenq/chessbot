@@ -213,6 +213,10 @@ export function attachInput(board) {
 
   // Escape while dragging, or with the promotion picker open, works wherever focus is.
   const onDocKey = (e) => {
+    if (board.picker.open && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { // a piece is being chosen: the page must not step on behind it
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape' && board.picker.open) { // a picker opened by pointer has no focus inside it
       e.preventDefault();
       board.picker.close(null);

@@ -523,10 +523,10 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (view0 !== 'repertoire' || !model || practise) return;
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (e.target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
   const len = document.querySelectorAll(`.op-chip[data-src="${view.src}"]:not([data-k="0"])`).length;
   const to = { ArrowLeft: view.k - 1, ArrowRight: view.k + 1, Home: 0, End: len }[e.key];
-  if (to === undefined) return;
+  if (to === undefined || !len) return;
   e.preventDefault();
   if (to >= 0 && to <= len && to !== view.k) setView(view.src, to);
 });
