@@ -100,7 +100,7 @@ function mountTheme(li, t) {
   let idx = 0;
   let stage = 0;
   let list = stages(t.examples[0]);
-  const board = new Board(el, { fen: list[0].fen, orientation: side(), movableColor: 'none' });
+  const board = new Board(el, { fen: list[0].fen, orientation: side(), movableColor: 'none', stepKeys: true });
   const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
   const buttons = [...li.querySelectorAll('[data-stage]')];
   const show = (k, animate = true) => {
@@ -112,6 +112,14 @@ function mountTheme(li, t) {
     el.setAttribute('aria-label', `${s.label}. ${s.caption} ${side() === 'white' ? 'White' : 'Black'} at the bottom.`);
   };
   buttons.forEach((b, i) => b.addEventListener('click', () => show(i)));
+  // Several boards share the page, so the arrows act on the one that was clicked or focused.
+  li.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const to = { ArrowLeft: stage - 1, ArrowRight: stage + 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    if (to >= 0 && to < list.length) show(to);
+  });
   const pick = (n) => {
     idx = (n + t.examples.length) % t.examples.length;
     list = stages(t.examples[idx]);

@@ -56,7 +56,7 @@
   display: grid;
   gap: var(--space-5);
 }
-.st-pair { display: grid; grid-template-columns: auto 1fr; gap: var(--space-5); align-items: start; }
+.st-pair { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-3); align-items: start; }
 
 .st-group { margin: 0; padding: 0; border: 0; min-width: 0; }
 .st-legend {
@@ -178,7 +178,6 @@
 }
 
 @media (max-width: 480px) {
-  .st-pair { grid-template-columns: 1fr; }
   .st-head { padding-left: var(--space-5); }
   .st-body { padding-left: var(--space-5); padding-right: var(--space-5); }
   .st-foot { padding-left: var(--space-5); padding-right: var(--space-5); }

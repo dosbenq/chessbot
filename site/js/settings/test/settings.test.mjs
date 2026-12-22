@@ -95,3 +95,11 @@ test('Stone and Tide boards get the stock last-move tint and arrow green back, a
   assert.ok(css.includes('--board-coord-on-dark: color-mix(in oklab, var(--cb-light), white 12%)'));
   assert.ok(css.includes('--board-coord-on-light: color-mix(in oklab, var(--cb-dark), black 18%)'));
 });
+
+test('sound is on until it is turned off, and the choice is kept (#372)', () => {
+  reset();
+  assert.equal(currentSettings().sound, 'on');
+  store.set('gf-sound', 'off');
+  applySavedSettings();
+  assert.equal(currentSettings().sound, 'off');
+});

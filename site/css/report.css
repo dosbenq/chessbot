@@ -557,6 +557,7 @@
 .types { margin-top: var(--space-20); }
 .types[hidden] { display: none; }
 
+.types-go { margin-top: var(--space-4); }
 .type-grid {
   list-style: none;
   display: grid;

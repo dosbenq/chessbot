@@ -12,6 +12,10 @@
 // [name, value] pairs (levels.js), and sends them before the search. Searches are chained one after
 // the other, so an option is never sent while a search runs. Without `options` a search is at full
 // strength, so the page's scores never depend on the opponent's level.
+//
+// With `opponent` (a function that starts another engine) the searches with options run there, so the reply never
+// waits for a score or for the coach's look at the position (#385). That engine has no memory of finished searches:
+// a weakened answer must not be taken for a real one.
 
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { FULL_STRENGTH, optionCommands } from './levels.js';
@@ -20,13 +24,23 @@ export { FETCH_COMMAND };
 export const BUILD_COMMAND = 'sh scripts/build_wasm.sh site/engine';
 
 /** Wrap a ready StockfishEngine so that each search can carry strength options. */
-export function withOptions(engine) {
+export function withOptions(engine, opponent = null) {
+  let second = null; // the opponent's own engine, wrapped, started with its first move
   let chain = Promise.resolve();
   let applied = null; // the commands last sent, so an unchanged level sends nothing
   return {
     kind: 'stockfish',
     get name() { return engine.name; },
-    analyse({ options = FULL_STRENGTH, ...request }) {
+    analyse(asked) {
+      if (asked.options && opponent) {
+        second ??= Promise.resolve(opponent()).then((e) => withOptions(e));
+        return second.then((e) => e.analyse(asked), () => { // no room for a second engine: take turns on this one
+          opponent = null;
+          engine.memory = null;
+          return this.analyse(asked);
+        });
+      }
+      const { options = FULL_STRENGTH, ...request } = asked;
       const commands = optionCommands(options);
       const key = commands.join('\n');
       const run = chain.then(async () => {
@@ -40,13 +54,13 @@ export function withOptions(engine) {
       chain = run.catch(() => {});
       return run;
     },
-    terminate: () => engine.terminate(),
+    terminate: () => { engine.terminate(); second?.then((e) => e.terminate(), () => {}); },
   };
 }
 
 async function loadStockfish() {
   try {
-    return withOptions(await startStockfish());
+    return withOptions(await startStockfish(), () => startStockfish({ memory: null }));
   } catch (e) {
     throw fail(e.code === 'no-engine' ? 'missing' : 'failed', e.message);
   }

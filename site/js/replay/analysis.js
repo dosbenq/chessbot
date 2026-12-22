@@ -31,8 +31,11 @@ export const NODES = 20000;
 export const DEEP_LIMIT = Object.freeze({ depth: GRADE_DEPTH });
 /** Lines of the search of the position itself: the best move and its closest rivals. */
 export const MULTIPV = 5;
-/** The same for the deep search: the best move and up to three other good moves to show. */
-export const DEEP_MULTIPV = 4;
+/**
+ * The same for the deep search: the best move and up to two other good moves to show. As many as the explorer and the
+ * coach ask for, so the three are one search (#385).
+ */
+export const DEEP_MULTIPV = 3;
 /** A deep search skips a candidate the root search rates this far (expected points) below its best: it cannot be the best move. */
 export const PRUNE_LOSS = 0.15;
 /** A move is correct when it gives up no more than this much expected score against the best move ("good" or better). */
@@ -127,10 +130,14 @@ export function createAnalysis(analyse, { nodes = NODES, limit = null, multipv =
       return { best, line: top.line, gap, loss, ranked, critical: clear || wrong, why: clear && wrong ? 'both' : clear ? 'gap' : wrong ? 'loss' : null };
     },
 
-    /** Is ``uci`` correct in ``fen``? The best move always is; any other when it is within GOOD_LOSS of it. */
+    /**
+     * Is ``uci`` correct in ``fen``? The best move always is; any other when it is within GOOD_LOSS of it. A move that
+     * is far off is told so before its grade is finished (``early``): the grading search goes on for its numbers.
+     */
     async judge(fen, best, uci) {
       if (uci === best) return { accepted: true, best: true, loss: 0, engine: true };
-      const g = await gradeOf(fen, uci);
+      const g = await Promise.race([gradeOf(fen, uci), grader.farOff(fen, uci)]);
+      if (g.farOff) return { accepted: false, best: false, loss: g.loss, engine: true, early: true };
       if (g.class === 'best') return { accepted: true, best: true, loss: 0, engine: true }; // the engine's own first choice
       return { accepted: g.loss <= GOOD_LOSS + EPS, best: false, loss: g.loss, engine: true };
     },
