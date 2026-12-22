@@ -49,7 +49,7 @@ export const TYPES = {
     explain: 'One move attacks two things at once and the other side can only save one. The fork was on the board and was not played.',
   },
   missed_pin: {
-    name: 'Missed pins', theme: THEMES_TAB,
+    name: 'Missed pins', theme: 'pin',
     explain: 'A piece cannot move without exposing something worth more behind it. The pin was there, and the move played did not use it.',
   },
   missed_skewer: {
@@ -65,7 +65,7 @@ export const TYPES = {
     explain: 'The move let the other side attack two of your pieces with one move. Ask where their knights, queen and pawns could land.',
   },
   allowed_pin: {
-    name: 'Walked into pins', theme: THEMES_TAB,
+    name: 'Walked into pins', theme: 'pin',
     explain: 'The move left a piece lined up with something worth more behind it, and the other side pinned it and won material.',
   },
   allowed_skewer: {
@@ -135,8 +135,8 @@ function mateIn(line, mater) {
   return { length, back };
 }
 
-/** The puzzle theme of a mate in ``length`` moves (Lichess mateIn1..3); the themes tab for a longer one. */
-const mateTheme = (length) => (length >= 1 && length <= 3 ? `mateIn${length}` : THEMES_TAB);
+/** The puzzle theme of a mate in ``length`` moves (Lichess mateIn1..4); the themes tab for a longer one. */
+const mateTheme = (length) => (length >= 1 && length <= 4 ? `mateIn${length}` : THEMES_TAB);
 
 /** The endgame theme the pieces on ``board`` fit (pawn, rook, bishop, knight, queen, queen and rook); else the themes tab. */
 export function endgameTheme(board) {
