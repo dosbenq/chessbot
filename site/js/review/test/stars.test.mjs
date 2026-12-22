@@ -63,6 +63,7 @@ test('one engine failing stops the others too', async () => {
   const slow = { analyse: async () => { calls += 1; await new Promise((r) => setTimeout(r, 20)); return { score: 0, mate: null, lines: [{ score: 0, mate: null, pv: ['a1a1'] }] }; } };
   const broken = { analyse: async () => { throw new Error('gone'); } };
   await assert.rejects(findStars({ moves: OPERA, side: 'white', engines: [slow, broken] }), /gone/);
+  await new Promise((r) => setTimeout(r, 100)); // time for the other to go on, if it would
   assert.equal(calls, 1);
 });
 

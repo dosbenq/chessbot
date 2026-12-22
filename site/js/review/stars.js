@@ -58,7 +58,7 @@ export async function findStars({ moves, side, engines, namer = defaultNamer, on
           await job(e, queue.shift());
         }
       } catch (error) {
-        queue.length = 0; // one failed: the others stop after the search they are in
+        queue.length = 0; // one failed: the others finish the move they are on and stop
         throw error;
       }
     }));
@@ -118,7 +118,7 @@ export async function findStars({ moves, side, engines, namer = defaultNamer, on
       if (k && boards[k].isCapture(move) && exchangeGain(boards[k], move) > 0) await deep(e, k - 1);
     }
     done += 1;
-    onProgress(0.4 + (done / maybe.length) * 0.6);
+    onProgress(0.4 + (done / maybe.length) * 0.5);
   });
   const starred = () => classifyGame({ moves, positions, grades, namer }).moves
     .filter((m) => marked.has(m.index) && (m.class === 'brilliant' || m.class === 'great'));
