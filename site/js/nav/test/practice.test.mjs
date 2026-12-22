@@ -29,6 +29,7 @@ test('results without any gap claim none', async () => {
   const results = storedResults();
   for (const row of Object.values(results.report.gaps)) row.games = 0;
   results.report.positions = [];
+  for (const g of results.games) g.records = [];
   const lead = await practiceLead(JSON.stringify(results));
   assert.equal(lead.kicker, 'No gap stands out yet');
   assert.equal(lead.href, 'index.html');

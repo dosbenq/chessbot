@@ -87,6 +87,13 @@ function helpToggle(label, paragraphs) {
   return d;
 }
 
+/** "Showed up in 9 of your 24 games, 11 moves in all." The sample has fewer example moves than games, so it leaves them out. */
+const countOf = (row) => `${UNITS[GAPS[row.type].unit].yours(row.games, row.measured)}${
+  row.positions.length >= row.games ? `, ${plural(row.positions.length, 'move')} in all` : ''}.`;
+
+/** Examples of one gap on this page, at most; the plan and the puzzles have them all. */
+const EXAMPLES = 12;
+
 function gapItem(row, rank) {
   const g = GAPS[row.type];
   const unit = UNITS[g.unit];
@@ -123,7 +130,7 @@ function gapItem(row, rank) {
   const why = el('div', 'gap-why has-help');
   why.appendChild(early ? el('span', 'tag tag--warning', 'Early signal') : el('span', 'gap-why-label', 'Why it matters'));
   why.appendChild(helpToggle(early ? 'About this figure' : 'Why it matters', [
-    `${unit.yours(row.games, row.measured)}, ${plural(row.positions.length, 'move')} in all.`,
+    countOf(row),
     g.means,
     ...(early ? [`Measured on ${row.measured} games, fewer than ${EARLY_GAMES}, so this figure may still move as more games come in.`] : []),
   ]));
@@ -131,7 +138,7 @@ function gapItem(row, rank) {
   body.appendChild(text);
 
   // The clearest example: the position where this gap cost the most, always in view.
-  const [clearest, ...others] = row.positions;
+  const [clearest, ...others] = row.positions.slice(0, EXAMPLES);
   if (clearest) {
     const example = el('section', 'example');
     example.setAttribute('aria-label', `The clearest example: ${g.short.toLowerCase()}`);
@@ -208,11 +215,9 @@ function gapItem(row, rank) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function alsoItem(row) {
-  const g = GAPS[row.type];
-  const unit = UNITS[g.unit];
   const li = el('li', 'also-item');
-  li.appendChild(el('span', 'also-name', g.short));
-  li.appendChild(el('p', 'also-text', row.games ? `${unit.yours(row.games, row.measured)}, ${plural(row.positions.length, 'move')} in all.` : 'Not seen in these games.'));
+  li.appendChild(el('span', 'also-name', GAPS[row.type].short));
+  li.appendChild(el('p', 'also-text', row.games ? countOf(row) : 'Not seen in these games.'));
   return li;
 }
 
