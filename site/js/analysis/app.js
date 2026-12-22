@@ -59,7 +59,7 @@ function rememberShown(update) {
   shownBest.set(key, [...(shownBest.get(key) ?? []), ...list]);
 }
 
-const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both' });
+const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both', stepKeys: true });
 const marks = createMarks(board, { clearOnPress: false });
 window.board = board; // for the screenshot script and the console
 
@@ -255,15 +255,26 @@ function preview(script) {
   marks.set([]);
   $('#showing').hidden = false;
   $('#showing-play').hidden = !(script.uci || script.show);
+  p.show = (at) => {
+    const s = steps[at - 1];
+    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
+    p.at = at;
+    $('#showing-text').textContent = steps.slice(0, at).map((x) => x.label).join(' ');
+  };
   const next = () => {
     if (state.preview !== p) return;
-    const s = steps[p.at];
-    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
-    p.at += 1;
-    $('#showing-text').textContent = steps.slice(0, p.at).map((x) => x.label).join(' ');
+    p.show(p.at + 1);
     if (p.at < steps.length) p.timer = setTimeout(next, reduce ? 900 : 700);
   };
   p.timer = setTimeout(next, 120);
+}
+
+/** Left and Right take over the idea on show: it stops playing by itself, and going back past its first move ends it. */
+function stepPreview(by) {
+  const p = state.preview;
+  clearTimeout(p.timer);
+  const at = p.at + by;
+  if (at < 1) { showPosition(); syncMarks(); } else if (at <= p.steps.length) p.show(at);
 }
 
 function endPreview() {
@@ -635,9 +646,10 @@ for (const [id, key] of [['#tog-best', 'best'], ['#tog-threat', 'threat']]) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target.closest('input, textarea, select, #board')) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey && e.key.startsWith('Arrow')) return;
+  if (e.target.closest('input, textarea, select')) return;
   if (state.preview && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
+  if (state.preview && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepPreview(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(state.ply - 1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); go(state.ply + 1); }
   else if (e.key === 'Home') { e.preventDefault(); go(0); }

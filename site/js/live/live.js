@@ -134,7 +134,7 @@ export function createLiveView(container, options = {}) {
     note: '',
   };
 
-  const board = new Board(ref.board, { orientation: state.orientation, movableColor: 'none' });
+  const board = new Board(ref.board, { orientation: state.orientation, movableColor: 'none', stepKeys: true });
   board.el.setAttribute('aria-label', 'Chess board for the game being analysed');
 
   // ------------------------------------------------------------ drawing
@@ -446,9 +446,10 @@ export function createLiveView(container, options = {}) {
   });
   ref.graph.addEventListener('pointerleave', () => { ref.graphRead.textContent = readout(state.view); });
 
-  root.addEventListener('keydown', (ev) => {
-    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.target.closest && ev.target.closest('.cb-board')) return; // the board has its own keys
+  const onKey = (ev) => {
+    if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; } // the page took the view down
+    if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey && ev.key.startsWith('Arrow')) return;
+    if (ev.target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]') || !root.offsetParent) return;
     const k = ev.key;
     if (k === 'ArrowLeft') step(-1);
     else if (k === 'ArrowRight') step(1);
@@ -457,9 +458,11 @@ export function createLiveView(container, options = {}) {
     else if (k === 'f' || k === 'F') ref.flip.click();
     else return;
     ev.preventDefault();
-  });
+  };
+  document.addEventListener('keydown', onKey);
 
   function destroy() {
+    document.removeEventListener('keydown', onKey);
     board.destroy();
     root.remove();
   }

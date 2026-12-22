@@ -102,7 +102,7 @@ function showView(v, id = null, { focus = false } = {}) {
 
 // ---------------------------------------------------------------- state
 
-const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', onMove: (m) => onUserMove(m) });
+const board = new Board($('#board'), { orientation: 'white', movableColor: 'none', stepKeys: () => !practise, onMove: (m) => onUserMove(m) });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
 let color = 'white';
 let sel = null; // the family or variation shown
@@ -517,6 +517,18 @@ $('#panel').addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && practise) { stopPractise(); $('#actions [data-act=practise]')?.focus({ preventScroll: true }); }
+});
+
+// Left and Right walk the line on the board, as its chips do.
+document.addEventListener('keydown', (e) => {
+  if (view0 !== 'repertoire' || !model || practise) return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+  const len = document.querySelectorAll(`.op-chip[data-src="${view.src}"]:not([data-k="0"])`).length;
+  const to = { ArrowLeft: view.k - 1, ArrowRight: view.k + 1, Home: 0, End: len }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  if (to >= 0 && to <= len && to !== view.k) setView(view.src, to);
 });
 
 $('#views').addEventListener('click', (e) => {

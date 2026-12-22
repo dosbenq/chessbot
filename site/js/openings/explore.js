@@ -168,7 +168,7 @@ export function createExplore({ board, marks, bar, host, getEngine, reduced }) {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!on || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!on || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.target.closest && e.target.closest('input, textarea, select')) return;
     if (e.key === 'ArrowLeft' && line.canBack) { e.preventDefault(); go(line.index - 1); }
     else if (e.key === 'ArrowRight' && line.canForward) { e.preventDefault(); go(line.index + 1); }

@@ -592,17 +592,15 @@ function renderFree() {
   }));
 }
 
-// Capture phase: when the board has the focus from a click (not the keyboard's own square cursor), the arrows are ours.
+// Once the puzzle is over the arrows step through the free line, wherever the focus is.
 document.addEventListener('keydown', (e) => {
-  if (!S.free || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (!S.free || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (S.board.cursor && S.board.el.contains(e.target)) return; // the board's cursor uses the arrows
   const to = { ArrowLeft: S.free.index - 1, ArrowRight: S.free.index + 1, Home: 0, End: S.free.length }[e.key];
   if (to === undefined) return;
   e.preventDefault();
-  e.stopPropagation();
   freeGo(to);
-}, true);
+});
 
 $('#free-back').addEventListener('click', () => freeGo(S.free.index - 1));
 $('#free-fwd').addEventListener('click', () => freeGo(S.free.index + 1));
@@ -1237,7 +1235,7 @@ S.b = newBand({ rating: rated, nudge: savedInt('puzzle-nudge'), climb: savedInt(
 
 S.tb = newThemeBand();
 
-S.board = new Board($('#board'), { movableColor: 'none', onMove });
+S.board = new Board($('#board'), { movableColor: 'none', stepKeys: () => !!S.free, onMove });
 window.puzzles = { S }; // for the browser checks and the console
 coachEngine = createCoachEngine((req) => getEngine().then((e) => e.analyse(req)));
 S.board.el.setAttribute('aria-label', 'Puzzle board');
