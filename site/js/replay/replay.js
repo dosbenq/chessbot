@@ -827,6 +827,7 @@ async function explainGame(moment) {
   const { ply, record } = moment;
   if (!useEngine || gameWhy.has(ply)) return gameWhy.get(ply) ?? '';
   try {
+    await deepFor(moment); // the reason is told against the best move
     const ev = await engine.deep.evaluate(record.fen, record.move);
     const top = deepOf.get(ply)?.ranked?.[0];
     const why = top && top.points - ev.points <= GOOD_LOSS + 1e-9 ? 'It was a good move too.' : await reasonAgainst(moment, record.move, ev);
@@ -836,7 +837,10 @@ async function explainGame(moment) {
 }
 
 /** The same for a summary or a review: what the board shows, else the reason stored with the game unless it is only a number. */
-const gameReason = (moment) => gameWhy.get(moment.ply) || plainReason(moment.gap.reason);
+const gameReason = (moment) => {
+  const why = gameWhy.get(moment.ply); // a sentence about the position; the stored reason names the move itself
+  return why ? `${sanOf(moment.record.fen, moment.record.move)} was played. ${why}` : plainReason(moment.gap.reason);
+};
 
 const gameRow = (moment) => {
   const { record } = moment;
@@ -1190,7 +1194,7 @@ async function reviewRows(moment, entry) {
   const ranked = p?.ranked || [];
   const asEv = (c) => (c ? { cp: c.cp, mate: c.mate } : null);
   const threat = await threatIn(moment);
-  const withWhy = (row, ev) => { row.why = whyGood({ fen, line: row.ucis, ev, threat }); return row; };
+  const withWhy = (row, ev) => { row.why = whyGood({ fen, line: row.ucis, ev, threat, best: row.id === 'best' }); return row; };
 
   const bestUcis = cut(p?.line?.length ? p.line : record.best_line || []);
   const bestRow = withWhy({ id: 'best', kind: 'best', tag: 'Best', uci: best, ucis: bestUcis[0] === best ? bestUcis : [best, ...bestUcis] }, asEv(ranked[0]));
@@ -1264,8 +1268,7 @@ function actionsHtml(v) {
 /** What was wrong with the move of the game. */
 function gameHtml(moment) {
   const text = gameReason(moment);
-  const known = gameWhy.has(moment.ply); // the board's own sentence does not name the move; the stored reason does
-  return text ? `<h3 class="rp-h3">In the game</h3><p class="rp-text rp-reason">${known ? `<span class="t-mono">${esc(sanOf(moment.record.fen, moment.record.move))}</span> was played. ` : ''}${esc(text)}</p>` : '';
+  return text ? `<h3 class="rp-h3">In the game</h3><p class="rp-text rp-reason">${esc(text)}</p>` : '';
 }
 
 /** The review of one moment: right after answering it, or from the summary (``back``). */

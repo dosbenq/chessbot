@@ -43,6 +43,10 @@ const inPawns = (text) => text
 function taken(board, move, reply, best, swing) {
   const after = board.pushed(move);
   if (!reply || !after.isLegal(reply) || !after.isCapture(reply) || after.isEnPassant(reply)) return null;
+  if (board.isCapture(move) && reply.to === move.to) { // it took something too: said as what was given for what
+    const given = trade(board, move, [reply]);
+    return given?.startsWith('This gives up') ? given : null;
+  }
   const gain = exchangeGain(after, reply);
   if (gain < 1 || swing < 75 * gain) return null;
   const other = best && board.isLegal(best) ? board.pushed(best) : null;
@@ -58,21 +62,26 @@ function leftAlone(board, move, reply, best) {
   let b = board.pushed(move);
   for (const m of reply) {
     if (!b.isLegal(m)) break;
-    if (b.turn === board.turn && m.to === best.to) return null;
+    if (b.turn === board.turn && m.to === best.to && b.isCapture(m)) return null;
     b = b.pushed(m);
   }
   return `This leaves the ${NAME[board.pieceTypeAt(best.to)]} on ${squareName(best.to)}, which could be taken.`;
 }
 
-/** The reply trades on its square: it takes, and is taken back at once. "This only trades" when the move itself began it. */
+/** Pieces that go off on one square: an even trade, or one that costs the mover the better piece. Null when it favours the mover. */
 function trade(board, move, reply) {
   const after = board.pushed(move);
   const [first, second] = reply;
   if (!first || !after.isLegal(first) || !after.isCapture(first) || after.isEnPassant(first)) return null;
   const san = sanOf(after, first);
-  if (board.isCapture(move) && first.to === move.to) return `This only trades: ${san} takes back.`;
+  if (board.isCapture(move) && first.to === move.to) {
+    const [got, gave] = [board.isEnPassant(move) ? PAWN : board.pieceTypeAt(move.to), after.pieceTypeAt(move.to)];
+    if (VALUE[got] === VALUE[gave]) return `This only trades: ${san} takes back.`;
+    return VALUE[got] < VALUE[gave] ? `This gives up a ${NAME[gave]} for a ${NAME[got]}: ${san} takes back.` : null;
+  }
   const next = after.pushed(first);
   if (!second || second.to !== first.to || !next.isLegal(second)) return null;
+  if (VALUE[after.pieceTypeAt(first.to)] !== VALUE[after.pieceTypeAt(first.from)]) return null;
   const [mine, theirs] = [NAME[after.pieceTypeAt(first.to)], NAME[after.pieceTypeAt(first.from)]];
   return `This allows a trade: ${san} takes the ${mine}, and ${sanOf(next, second)} takes the ${theirs} back.`;
 }
@@ -86,6 +95,10 @@ export function whyWrong({ fen, uci, line, ev, bestLine = [], evBest = null, thr
   const bestSan = best && board.isLegal(best) ? board.san(best) : null;
   const reply = line.slice(1);
   const replies = reply.map(moveFromUci);
+  const steps = playLine(board.pushed(move).fen(), reply);
+  // where the line itself plays the better move (the same move, or one written the same): it is not shown from there on
+  const plain = (san) => san?.replace(/[+#]$/, '');
+  const shows = steps.findIndex((s, i) => i % 2 === 1 && (s.uci === bestLine[0] || plain(s.san) === plain(bestSan)));
   const [played] = factsFor({
     fen, uci, best: bestLine[0] ?? null, bestLine, replyLine: reply, before: asEval(evBest ?? ev), after: asEval(ev, true), serious: true,
   });
@@ -100,23 +113,18 @@ export function whyWrong({ fen, uci, line, ev, bestLine = [], evBest = null, thr
   // The review's sentence quotes the promotion itself, which can be the answer.
   if (kind === 'misses_promotion') return 'This misses a chance to promote a pawn.';
   const cause = playedSentence(causes);
-  if (cause) return inPawns(cause);
+  const quoted = causes.find((f) => f.data?.line && cause?.includes(f.data.line))?.data.line;
+  if (cause) return inPawns(quoted && shows >= 0 ? cause.replace(`: ${quoted}`, '') : cause);
   if (threat && reply[0] === threat.uci && !stopsThreat(fen, uci, threat)) return `${sideName(!board.turn)} was threatening ${threat.san}, and this does not stop it.`;
   const left = leftAlone(board, move, replies, best);
   if (left) return left;
   const traded = trade(board, move, replies);
   const answer = traded ?? replySentence(fen, uci, reply);
   if (answer && !traded && !/is the strongest reply\.$/.test(answer)) return answer;
-  // Nothing concrete: what follows, up to where it would show the better move, and where that leaves the player.
-  const change = causes.length < played.length ? played.find((f) => f.kind === 'change').data : {};
-  const steps = playLine(board.pushed(move).fen(), reply.slice(0, FOLLOW_PLIES - 1));
-  const shows = steps.findIndex((s) => s.san.replace(/[+#]$/, '') === bestSan?.replace(/[+#]$/, ''));
-  const shown = numberLine(board.pushed(move).fen(), shows < 0 ? steps : steps.slice(0, shows)).map((s) => s.label).join(' ');
-  return [
-    traded,
-    shown && !traded ? `The trouble is in what follows: ${shown}.` : null,
-    change.from && change.from !== change.to ? `${change.side} goes from ${change.from} to ${change.to}.` : null,
-  ].filter(Boolean).join(' ');
+  if (traded) return `${traded} ${sideName(board.turn)} comes out of it worse.`;
+  // Nothing concrete: what follows, up to where it would show the better move.
+  const shown = numberLine(board.pushed(move).fen(), steps.slice(0, shows < 0 ? FOLLOW_PLIES - 1 : Math.min(shows, FOLLOW_PLIES - 1))).map((s) => s.label).join(' ');
+  return shown ? `The trouble is in what follows: ${shown}.` : '';
 }
 
 /** What a quiet move does on the board: what it attacks now, the file it takes. As the end of a sentence, or null. */
@@ -127,7 +135,7 @@ function quietIdea(board, move) {
   const hits = attackedTargets(after, move.to).filter((t) => {
     const victim = after.pieceAt(t);
     if (before.has(t) || victim.type === KING || victim.type === PAWN) return false;
-    return VALUE[victim.type] > VALUE[piece] || !after.attackers(victim.color, t).length;
+    return (piece !== KING && VALUE[victim.type] > VALUE[piece]) || !after.attackers(victim.color, t).length;
   });
   if (hits.length) return `attacks ${listOf(hits.map((t) => `the ${NAME[after.pieceTypeAt(t)]} on ${squareName(t)}`))}`;
   const file = squareFile(move.to);
@@ -141,14 +149,15 @@ function quietIdea(board, move) {
   return null;
 }
 
-/** Why the first move of `line` is good. One or two short sentences that begin with the move; '' without a line. */
-export function whyGood({ fen, line, ev = null, threat = null }) {
+/** Why the first move of `line` is good. One or two short sentences that begin with the move; '' without a line. `best: false` for another good move. */
+export function whyGood({ fen, line, ev = null, threat = null, best = true }) {
   const steps = playLine(fen, line ?? []);
   if (!steps.length) return '';
   const [first] = steps;
   const { san, uci } = first;
   if (first.mate) return `${san} is checkmate.`;
   if (ev?.mate > 0) return `${san} forces mate in ${ev.mate}.`;
+  if (ev?.mate < 0 && !best) return `${san} does not stop the mate either.`;
   if (ev?.mate < 0) return `${san} is the stubborn defence: every move loses to mate, and this one holds out longest.`;
   const board = Position.fromFen(fen);
   const move = moveFromUci(uci);

@@ -30,7 +30,7 @@ test('a quiet move is explained by what follows, a capture is never called quiet
 const FEN = 'r1bqk2r/ppp2ppp/2n2n2/3pp3/1bB1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 6';
 const BEST = ['e4d5', 'f6d5', 'c4d5', 'd8d5'];
 test('a wrong move is explained by what it allows', () => {
-  assert.equal(whyWrong({ fen: FEN, uci: 'f3e5', line: ['f3e5', 'c6e5', 'e4d5', 'e8g8'], ev: cp(-560), bestLine: BEST, evBest: cp(15) }), 'The knight on e5 can be taken: ...Nxe5 wins it.');
+  assert.equal(whyWrong({ fen: FEN, uci: 'f3e5', line: ['f3e5', 'c6e5', 'e4d5', 'e8g8'], ev: cp(-560), bestLine: BEST, evBest: cp(15) }), 'This gives up a knight for a pawn: ...Nxe5 takes back.');
   assert.match(whyWrong({ fen: FEN, uci: 'h2h3', line: ['h2h3', 'd5c4', 'e1g1', 'c4d3', 'c2d3'], ev: cp(-618), bestLine: BEST, evBest: cp(15) }), /bishop on c4.*\.\.\.dxc4 wins it/);
   assert.equal(whyWrong({ fen: '6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1', uci: 'g1h1', line: ['g1h1', 'g8f8'], ev: { cp: null, mate: -2 }, evBest: cp(0) }), 'This allows mate in 2, starting with ...Kf8.');
 });
@@ -75,4 +75,25 @@ test('the coach leaves the score out of the move it shows when asked to', () => 
   const says = (showEval) => stepAt(3, { fen: FEN, view, showEval }).items.map((i) => i.text).join(' ');
   assert.doesNotMatch(says(false), NUMBER);
   assert.match(says(true), /engine rates the line/);
+});
+
+test('found in review: what is left alone, uneven trades, kings, and the better move inside a quoted line', () => {
+  const knight = 'r2q1rk1/ppp2ppp/5n2/1B2p3/P3P1b1/2B2n2/1PP2PPP/R2Q1RK1 w - - 0 12';
+  assert.match(whyWrong({ fen: knight, uci: 'g1h1', line: ['g1h1', 'd8d1', 'a1d1', 'f3d4', 'f2f3'], ev: cp(-558), bestLine: ['g2f3', 'd8d1', 'f1d1', 'g4f3'], evBest: cp(-43) }), /knight on f3, which could be taken/);
+  const uneven = whyWrong({ fen: '2kr4/5ppp/2p5/6B1/8/8/5PPP/6K1 w - - 0 1', uci: 'g5d8', line: ['g5d8', 'c8d8'], ev: cp(150), bestLine: ['g1f1'], evBest: cp(350) });
+  assert.doesNotMatch(uneven, /only trades/);
+  const gives = whyWrong({ fen: '6k1/5ppp/3p4/4p3/8/5N2/5PPP/6K1 w - - 0 1', uci: 'f3e5', line: ['f3e5', 'd6e5'], ev: cp(0), bestLine: ['g1f1'], evBest: cp(200) });
+  assert.match(gives, /knight/);
+  assert.doesNotMatch(gives, /only trades/);
+  assert.doesNotMatch(whyGood({ fen: '7k/8/8/5p2/6r1/8/4K3/8 w - - 0 1', line: ['e2f3', 'h8g8'], ev: cp(-300) }), /attacks/);
+  assert.doesNotMatch(whyGood({ fen: '6k1/5ppp/8/8/8/8/r4PPP/1R4K1 b - - 0 1', line: ['g8f8', 'b1b8', 'f8e7'], ev: { cp: null, mate: -3 }, best: false }), /every move/);
+  const pinned = whyWrong({ fen: 'r2qk2r/ppp2ppp/2n2n2/1B1pp3/1b2P1b1/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 2 7', uci: 'a2a3', line: ['a2a3', 'b4c3', 'b2c3', 'd5e4', 'h2h3', 'e4f3', 'h3g4', 'f3g2'], ev: cp(-250), bestLine: ['h2h3', 'g4f3', 'd1f3'], evBest: cp(20) });
+  assert.ok(pinned);
+  assert.doesNotMatch(pinned, /h3/);
+});
+
+test('a piece that took one of the same worth is traded, not lost', () => {
+  const fen = 'r2q1rk1/ppp2ppp/5n2/1B1pp3/Pb1nP1b1/2NP1N2/1PPB1PPP/R2Q1RK1 b - - 0 9';
+  const text = whyWrong({ fen, uci: 'b4c3', line: ['b4c3', 'b2c3', 'd4f3', 'g2f3', 'g4h3'], ev: cp(405), bestLine: ['c7c6', 'b5c4', 'd5c4'], evBest: cp(648) });
+  assert.equal(text, 'This only trades: bxc3 takes back. Black comes out of it worse.');
 });

@@ -145,7 +145,7 @@ export function moveComment({ fen, uci, before, after = null, graded = null, sco
   const numbers = `${evalText(best.score)} with the best move, ${evalText(afterScore)} after ${san}`;
   /** A White's side score as {cp, mate} for the mover, for the reasons of ../replay/why.js. */
   const own = (s) => ({ cp: cpFor(s, mover) ?? 0, mate: s.mate ? (mover === WHITE ? s.mate : -s.mate) : null });
-  const reasonFor = () => whyGood({ fen, line: [uci, ...(uci === bestUci ? best.ucis.slice(1) : replyLineOf())], ev: own(afterScore) });
+  const reasonFor = () => whyGood({ fen, line: [uci, ...(uci === bestUci ? best.ucis.slice(1) : replyLineOf())], ev: own(afterScore), best: uci === bestUci });
   const replyLineOf = () => (graded ? graded.line.slice(1) : null) ?? after?.lines?.[0]?.ucis ?? [];
   if (!scores && (uci === bestUci || graded?.class === 'best')) {
     return { grade: 'best', san, text: `${san} is the best move here.`, why: [reasonFor()].filter(Boolean), mood: 'cheer', takeBack: false, bestSan, bestUci, drop: 0 };
