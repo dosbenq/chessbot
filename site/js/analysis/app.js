@@ -1,10 +1,10 @@
-// The analysis board page (#212, story CB-23; tabs and Pip, #341): wires the board, the move list, the engine
-// in its worker, the coach and the three tabs (Analyse, My openings, Prep). The pure parts are in helpers.js,
-// analysis.js, explain.js, scripts.js, myopenings.js and prep.js (all tested in Node).
+// The analysis board page (#212, story CB-23; Pip, #341): wires the board, the move list, the engine in its
+// worker and the coach. The pure parts are in helpers.js, analysis.js, explain.js and scripts.js (all tested in
+// Node). Openings are studied on the openings page (#369): its Prepare view uses the coach and the prep card here.
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
-import { Position, moveFromUci } from '../gaps/board.js';
+import { Position } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { createPool } from '../engine/pool.js';
 import { runAnalysis, CachedEngine, numberedLine, MULTIPV } from './analysis.js';
@@ -16,8 +16,7 @@ import { STEPS, parseSteps, evalText, evalSpoken, nodesText, progressText, barTe
 import { createCoachPanel } from './coach-panel.js';
 import { createCoachFlow } from './coach-flow.js';
 import { scriptFrom } from './scripts.js';
-import { mountMyOpenings, playerGames } from './openings-ui.js';
-import { mountPrep } from './prep-ui.js';
+import { createPreview, sameSpot } from './preview.js';
 import { pieceFacts, listenForPiece } from '../coach/pieceinfo.js';
 import { squareSpot } from '../coach/pointing.js';
 
@@ -37,10 +36,7 @@ const state = {
   steps: parseSteps(q.get('steps')) ?? STEPS, // the node limits searched in turn; only the address can shorten them
   abort: null,             // stops the search in progress when the position changes
   lastBar: null,           // the last score on the bar, kept (dimmed) while the next one is searched
-  tab: 'analyse',          // analyse | openings | prep
-  preview: null,           // "Show me": {timer} while the board plays an idea that is not the game's
 };
-const TABS = ['analyse', 'openings', 'prep'];
 
 /**
  * The "why" card's grader (#347): the shared rule of ../engine/grade.js over the page's engine, at depth 18 and
@@ -174,7 +170,7 @@ function analyse() {
 // ------------------------------------------------------------------ the board
 
 function showPosition({ animate = true } = {}) {
-  endPreview();
+  preview.end();
   const { game, ply } = state;
   const last = ply > 0 ? game.moves[ply - 1] : null;
   board.setPosition(game.fens[ply], { animate, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : null });
@@ -200,105 +196,33 @@ function playMove(uci) {
 $('#board').addEventListener('board:move', (e) => {
   const m = e.detail.move;
   const uci = m.from + m.to + (m.promotion || '');
-  const before = state.game.fens[state.ply];
   playMove(uci);
   render();
   analyse();
-  if (state.tab === 'prep') {
-    if (!prep.drillMove(uci, before)) prep.positionChanged({ fen: before, uci });
-  }
 });
 
 /** A move chosen on the page (a line, the coach's "Play it"): the board slides to it. */
 function playOnBoard(uci) {
-  const before = state.game.fens[state.ply];
   playMove(uci);
   showPosition({ animate: true });
-  render();
-  analyse();
-  if (state.tab === 'prep' && !prep.drilling) prep.positionChanged({ fen: before, uci });
-}
-
-/** Put a line on the board at `ply` (My openings, Prep), `color` at the bottom. */
-function loadLine(ucis, ply, color = board.orientation) {
-  state.game = buildGame(START_FEN, ucis);
-  state.ply = Math.min(ply, state.game.moves.length);
-  board.setOrientation(color);
-  showPosition({ animate: false });
   render();
   analyse();
 }
 
 // ------------------------------------------------------------------ "Show me"
 
-/** Play an idea on the board, one move after another, without changing the game; anything else ends it. */
-function preview(script) {
-  endPreview();
-  const fen = state.game.fens[state.ply];
-  if (!script.show?.length || !sameSpot(script.fen, fen)) return;
-  let position = Position.fromFen(fen);
-  const steps = [];
-  for (const uci of script.show) {
-    let m;
-    try { m = moveFromUci(uci); } catch { break; }
-    if (!position.isLegal(m)) break;
-    const san = position.san(m);
-    steps.push({ uci, label: position.turn ? `${position.fullmoveNumber}.${san}` : (steps.length ? san : `${position.fullmoveNumber}...${san}`) });
-    position = position.pushed(m);
-    steps[steps.length - 1].fen = position.fen();
-  }
-  if (!steps.length) return;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce';
-  const p = { timer: 0, steps, at: 0, movable: board.movableColor };
-  state.preview = p;
-  board.setMovableColor('none');
-  marks.set([]);
-  $('#showing').hidden = false;
-  $('#showing-play').hidden = !(script.uci || script.show);
-  p.show = (at) => {
-    const s = steps[at - 1];
-    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
-    p.at = at;
-    $('#showing-text').textContent = steps.slice(0, at).map((x) => x.label).join(' ');
-  };
-  const next = () => {
-    if (state.preview !== p) return;
-    p.show(p.at + 1);
-    if (p.at < steps.length) p.timer = setTimeout(next, reduce ? 900 : 700);
-  };
-  p.timer = setTimeout(next, 120);
-}
-
-/** Left and Right take over the idea on show: it stops playing by itself, and going back past its first move ends it. */
-function stepPreview(by) {
-  const p = state.preview;
-  clearTimeout(p.timer);
-  const at = p.at + by;
-  if (at < 1) { showPosition(); syncMarks(); } else if (at <= p.steps.length) p.show(at);
-}
-
-function endPreview() {
-  const p = state.preview;
-  if (!p) return;
-  clearTimeout(p.timer);
-  state.preview = null;
-  $('#showing').hidden = true;
-  board.setMovableColor(p.movable);
-}
-
-$('#showing-back').addEventListener('click', () => { showPosition({ animate: false }); syncMarks(); });
-$('#showing-play').addEventListener('click', () => {
-  const p = state.preview;
-  if (!p) return;
-  const ucis = p.steps.map((s) => s.uci);
-  endPreview();
-  let { game, ply } = state;
-  for (const uci of ucis) ({ game, ply } = withMove(game, ply, uci));
-  state.game = game;
-  state.ply = state.ply + 1; // the idea's first move is played; the rest stays ahead on the move list
-  showPosition({ animate: false });
-  render();
-  analyse();
+const preview = createPreview({
+  board, root: $('#showing'),
+  restore: (how) => { showPosition(how); syncMarks(); },
+  onPlay: (ucis) => {
+    let { game, ply } = state;
+    for (const uci of ucis) ({ game, ply } = withMove(game, ply, uci));
+    state.game = game;
+    state.ply += 1; // the idea's first move is played; the rest stays ahead on the move list
+    showPosition({ animate: false });
+    render();
+    analyse();
+  },
 });
 
 // ------------------------------------------------------------------ arrows
@@ -311,12 +235,10 @@ function bestPick() {
   return severalWords(verdict.moves).arrow ? verdict.moves[0] : null; // several mates: draw the first
 }
 
-/** Two FENs of the same position (placement, side to move, castling, en passant). */
-const sameSpot = (a, b) => !!a && !!b && a.split(' ').slice(0, 4).join(' ') === b.split(' ').slice(0, 4).join(' ');
-const coachDraws = () => !coach.hidden && (state.tab !== 'analyse' || !!coach.step || coach.asking);
+const coachDraws = () => !coach.hidden && (!!coach.step || coach.asking);
 
 function syncMarks() {
-  if (state.preview) return;
+  if (preview.active) return;
   if (coachDraws()) { // the coach draws what the sentence on show is about, on the position it is about
     const m = coach.marks;
     marks.set(sameSpot(m.fen, state.game.fens[state.ply]) ? m.list : []);
@@ -342,7 +264,6 @@ function render() {
   $('#nav-end').disabled = $('#nav-next').disabled = state.ply >= state.game.moves.length;
   const turn = Position.fromFen(state.game.fens[state.ply]);
   $('#turn').textContent = `${sideName(turn.turn)} to move`;
-  mine?.refresh();
 }
 
 function renderBoardChrome() {
@@ -541,13 +462,13 @@ const COACH_KEY = 'analysis.coach.hidden';
 let stopAsking = null;
 const coach = createCoachPanel($('#coach'), {
   onSelect: () => syncMarks(),
-  onShow: (script) => preview(script),
+  onShow: (script) => { if (preview.start(script, state.game.fens[state.ply])) marks.set([]); },
   pointAt: (square) => squareSpot($('#board'), square, null) ?? $('#board'),
   onAsk: (on) => {
     stopAsking?.();
     stopAsking = null;
     if (on) {
-      if (state.tab === 'analyse') flow.cancel();
+      flow.cancel();
       stopAsking = listenForPiece((square) => {
         stopAsking?.();
         stopAsking = null;
@@ -566,8 +487,7 @@ const coach = createCoachPanel($('#coach'), {
     syncMarks();
   },
 });
-/** The engine-driven walk runs on the Analyse tab (explain) and the Prep tab (opening replies), not while drilling. */
-const flowOn = () => !coach.hidden && !coach.asking && (state.tab === 'analyse' || (state.tab === 'prep' && !prep.drilling));
+const flowOn = () => !coach.hidden && !coach.asking;
 const flow = createCoachFlow({
   panel: coach, coachEngine: pageEngine,
   ctx: () => ({
@@ -577,48 +497,12 @@ const flow = createCoachFlow({
   }),
 });
 
-/** Give the coach back its words for the tab on show (after a piece question, unfolding, a tab change). */
+/** Give the coach back its words (after a piece question, unfolding). */
 function resumeCoach() {
   if (coach.hidden || coach.asking) return;
-  if (state.tab === 'openings') { flow.cancel(); mine.activated(); return; }
-  if (state.tab === 'prep' && prep.drilling) return;
-  coach.setMode(state.tab === 'prep' ? 'opening' : 'explain');
+  coach.setMode('explain');
   flow.modeChanged();
-  if (state.tab === 'prep' && prep.verdict) coach.setLead(prep.verdict);
 }
-
-const games = playerGames();
-const mine = mountMyOpenings({
-  coach, coachEngine: pageEngine,
-  load: (ucis, ply, color) => loadLine(ucis, ply, color),
-  shown: () => ({ moves: state.game.moves, ply: state.ply }),
-  isActive: () => state.tab === 'openings' && !coach.hidden && !coach.asking,
-});
-const prep = mountPrep({
-  coach, coachEngine: pageEngine, games: games.games,
-  load: (ucis, ply, color) => { loadLine(ucis, ply, color); if (state.tab === 'prep') prep.positionChanged(); },
-  shown: () => ({ moves: state.game.moves, ply: state.ply, fens: state.game.fens, start: state.game.start }),
-  play: (uci) => playOnBoard(uci),
-  orientation: () => board.orientation,
-  setMovable: (color) => board.setMovableColor(color),
-  isActive: () => state.tab === 'prep' && !coach.hidden && !coach.asking,
-});
-
-function setTab(tab) {
-  if (!TABS.includes(tab) || tab === state.tab) return;
-  if (state.tab === 'prep') prep.stopDrill();
-  if (state.tab === 'openings') mine.cancel();
-  state.tab = tab;
-  coach.setLead(null);
-  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
-  for (const p of document.querySelectorAll('.tab[data-panel]')) p.hidden = p.dataset.panel !== tab;
-  if (coach.asking) { stopAsking?.(); stopAsking = null; coach.setAsking(false); }
-  resumeCoach();
-  if (tab === 'prep') prep.positionChanged();
-  renderEngine();
-  syncMarks();
-}
-$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
 
 // ------------------------------------------------------------------ input
 
@@ -648,8 +532,8 @@ for (const [id, key] of [['#tog-best', 'best'], ['#tog-threat', 'threat']]) {
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey && e.key.startsWith('Arrow')) return;
   if (e.target.closest('input, textarea, select, dialog')) return;
-  if (state.preview && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
-  if (state.preview && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepPreview(e.key === 'ArrowLeft' ? -1 : 1); return; }
+  if (preview.active && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
+  if (preview.active && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); preview.step(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(state.ply - 1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); go(state.ply + 1); }
   else if (e.key === 'Home') { e.preventDefault(); go(0); }
@@ -693,6 +577,5 @@ if (q.get('fen')) { $('#paste').value = q.get('fen'); load(q.get('fen')); } else
   coach.setHidden(hidden);
 }
 render();
-if (TABS.includes(q.get('tab')) && q.get('tab') !== 'analyse') setTab(q.get('tab'));
-else resumeCoach();
+resumeCoach();
 startEngine();

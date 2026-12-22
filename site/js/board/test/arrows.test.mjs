@@ -63,9 +63,10 @@ const PAGES = {
       await page.click('#free-back');
     },
   },
-  lessons: { path: 'lessons.html#italian-game', first: 'ArrowRight' },
+  lessons: { path: 'lessons.html#italian-game', board: '#ls-board', first: 'ArrowRight' },
   openings: { path: 'openings.html', first: 'ArrowLeft', results: true },
   'openings, prepare': { path: 'openings.html', board: '#rp-board', first: 'ArrowRight', results: true, open: ['[data-view="repair"]', '[data-r="prepare"]', '[data-p="next"]', '[data-p="next"]'] }, // the first three steps show the same position
+  'openings, the Prepare view': { path: 'openings.html?view=prepare', board: '#prep-board', first: 'ArrowLeft', results: true },
   middlegame: { path: 'middlegame.html', board: '.mg-board', first: 'ArrowRight' },
   live: { path: 'live.html?pause=1&upto=12', board: '.lv .cb-board, #view .cb-board', first: 'ArrowLeft' },
 };

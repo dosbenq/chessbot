@@ -1,4 +1,4 @@
-// "My openings" on the analysis board (#341). Pure: the player's stored games and the engine's answers go
+// The player's own openings against the engine (#341), for the Your openings and Prepare views of the openings page (#369). Pure: the player's stored games and the engine's answers go
 // in; the openings they play, their usual line, where the engine's line leaves it, and why, come out.
 //
 //   openingRows(rep, color)                  the openings of one colour, most played first, with their numbers

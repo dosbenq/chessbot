@@ -702,6 +702,41 @@
 
 .depth { margin-top: var(--space-4); }
 
+/* ------------------------------------------------------------ time control */
+
+.time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.time-note {
+  flex-basis: 100%;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-subtle);
+  text-wrap: pretty;
+}
+
+.time-switch button:disabled { opacity: 0.6; cursor: default; }
+
+/* The level, under the line that sums the run up. */
+.result-level {
+  margin-top: var(--space-4);
+  max-width: calc(var(--space-16) * 8);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+/* A phone gives the four choices the whole row, each an equal share. */
+@media (max-width: 520px) {
+  .time-switch { flex: 1 0 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+}
+
 /* ------------------------------------------------- real games (CB-26, #229) */
 
 /* The line under the field, with the quiet "different account" link beside it. */

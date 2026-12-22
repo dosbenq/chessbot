@@ -4,7 +4,7 @@
 // keyboard path through the moves, 390 px without horizontal overflow, and the polite message when
 // the engine files are absent. For #341: Pip (moods, reduced motion), one sentence at a time with its marks,
 // Why?, Show me, asking about a piece, the bar number on a flipped board, no window scroll while moving,
-// My openings (with the stored-results fixture) and Prep (verdict, replies, save, drill). Then writes
+// Preparing an opening is on the openings page now (../../openings/test/page.test.mjs). Then writes
 // screenshots (light/dark, 390 and 1440 px, at 2x) and a frame sequence and GIF of Pip explaining into
 // site/analysis-shots/ (review only).
 //
@@ -254,7 +254,7 @@ await check('coach, explain: one sentence at a time, marks in step, Why?, Show m
   await page.waitForFunction((f) => window.board.fen() !== f, fen);
   assert.equal(await page.isVisible('#showing'), true);
   assert.equal(await page.locator('#moves button').count(), 0, 'the game is not changed');
-  await page.click('#showing-back');
+  await page.click('#showing [data-showing=back]');
   assert.equal(await page.evaluate(() => window.board.fen()), fen);
   // Folded to the face: no coach arrows, the engine's own toggles are back.
   await page.click('#coach-face');
@@ -294,19 +294,6 @@ await check('Pip: tall beside the board, says the mate threat first and points h
   await page.click('#coach-next');
   assert.match(await page.textContent('#coach-lines .is-now'), /^It stops Qxf7#, the mate White threatened\.$/);
   assert.deepEqual(page.errors, []);
-  await context.close();
-});
-
-await check('My openings: the list of openings stays above the fold at 1440x900 once one is open', async () => {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await context.addInitScript((text) => localStorage.setItem('gapfinder.results.v1', text), storedText());
-  const page = await context.newPage();
-  await page.goto(`${server.url}analysis.html?steps=100000&tab=openings`);
-  await page.waitForSelector('#mine-list button');
-  await page.click('#mine-list button');
-  await page.waitForFunction(() => !document.querySelector('#compare').hidden);
-  const list = await page.locator('#mine-list').boundingBox();
-  assert.ok(list.y + list.height <= 900, `the list ends at ${Math.round(list.y + list.height)} px`);
   await context.close();
 });
 
@@ -370,61 +357,6 @@ await check('no window scroll while moving (10 moves, 1440x900 and 390x844)', as
   }
 });
 
-await check('My openings: the usual line against the best line, why, and a click jumps the board', async () => {
-  const context = await browser.newContext(DEVICES.desktop);
-  await context.addInitScript((text) => localStorage.setItem('gapfinder.results.v1', text), storedText());
-  const page = await context.newPage();
-  page.errors = [];
-  page.on('pageerror', (e) => page.errors.push(String(e)));
-  await page.goto(`${server.url}analysis.html?steps=100000&tab=openings`);
-  await page.waitForSelector('#mine-list button');
-  assert.match(await page.textContent('#mine-source'), /From your 4 analysed games/);
-  for (const color of ['white', 'black']) {
-    await page.click(`#mine-color [data-color=${color}]`);
-    if (!(await page.locator('#mine-list button').count())) continue;
-    await page.click('#mine-list button');
-    await page.waitForFunction(() => /part at move|No clear improvement|Needs/.test(document.querySelector('#compare-status').textContent), null, { timeout: 120000 });
-    assert.equal(await page.locator('.cmp-col').count(), 2);
-    assert.match(await page.textContent('#coach-bubble'), /In your games you played|holds up/);
-    await page.click('.cmp-col--best .cmp-mv >> nth=1');
-    assert.equal(await page.locator('#moves [aria-current]').getAttribute('data-ply'), '2', 'the board jumped to the best line');
-    await page.keyboard.press('ArrowLeft');
-    assert.equal(await page.locator('.cmp-col--best [aria-current]').count(), 1, 'the arrow keys step through the line');
-  }
-  assert.deepEqual(page.errors, []);
-  await context.close();
-});
-
-await check('Prep: a move gets a verdict and replies; save a line and drill it', async () => {
-  const page = await open('desktop', '?tab=prep&coach=on');
-  await page.evaluate(() => localStorage.removeItem('analysis.prep.v1'));
-  await page.selectOption('#pick-family', { label: 'Italian Game' });
-  await page.selectOption('#pick-line', { index: 1 });
-  await page.waitForFunction(() => document.querySelectorAll('#moves button').length === 5);
-  await page.evaluate(() => window.board.move('g8', 'f6'));
-  await page.waitForFunction(() => !document.querySelector('#prep-move').hidden, null, { timeout: 60000 });
-  assert.match(await page.textContent('#prep-move'), /Nf6/);
-  await page.waitForFunction(() => !document.querySelector('#prep-replies').hidden);
-  assert.ok(await page.locator('#prep-replies .reply').count() >= 1);
-  assert.match(await page.textContent('#coach-title'), /Your move: Nf6/);
-  await page.click('#prep-save');
-  assert.equal(await page.locator('#rep-list .rep-row').count(), 1);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('analysis.prep.v1')).lines[0].ucis.length), 6);
-  // Drill as White: the line's own moves are right, another one is put back with the line's move shown.
-  await page.click('#rep-list [data-drill]');
-  assert.equal(await page.locator('#moves button').count(), 0);
-  await page.evaluate(() => window.board.move('d2', 'd4'));
-  await page.waitForFunction(() => /your line goes e4/.test(document.querySelector('#coach-lines').textContent), null, { timeout: 5000 });
-  for (const [ply, uci] of [[0, 'e2e4'], [2, 'g1f3'], [4, 'f1c4']]) {
-    await page.waitForFunction((n) => document.querySelectorAll('#moves button').length === n, ply);
-    await page.evaluate((u) => window.board.move(u.slice(0, 2), u.slice(2, 4)), uci);
-  }
-  await page.waitForFunction(() => /Line done/.test(document.querySelector('#coach-lines').textContent), null, { timeout: 5000 });
-  assert.match(await page.textContent('#drill-text'), /Done/);
-  assert.deepEqual(page.errors, []);
-  await page.context().close();
-});
-
 await check('phone: the coach fits and nothing overflows', async () => {
   const page = await open('phone', '?coach=on');
   await settled(page);
@@ -467,19 +399,6 @@ if (shots) {
   const seed = (context) => context.addInitScript((text) => { localStorage.setItem('gapfinder.results.v1', text); localStorage.removeItem('analysis.prep.v1'); }, storedText());
   const SCENES = [
     ['explain', `?coach=on&steps=100000,500000,2000000&fen=${FEN3}`, async (page) => { await settled(page); await page.click('#coach-chips .chip:nth-child(2)'); await page.click('#coach-why'); }],
-    ['openings', '?tab=openings&steps=100000', async (page) => {
-      await page.click('#mine-list button');
-      await page.waitForFunction(() => /part at move|No clear/.test(document.querySelector('#compare-status').textContent), null, { timeout: 120000 });
-      await page.click('#coach-next');
-    }],
-    ['prep', '?tab=prep&steps=100000', async (page) => {
-      await page.selectOption('#pick-family', { label: 'Italian Game' });
-      await page.selectOption('#pick-line', { index: 1 });
-      await page.waitForFunction(() => document.querySelectorAll('#moves button').length === 5);
-      await page.evaluate(() => window.board.move('g8', 'f6'));
-      await page.waitForFunction(() => !document.querySelector('#prep-replies').hidden, null, { timeout: 60000 });
-      await page.click('#prep-save');
-    }],
     ['piece', `?coach=on&steps=100000&fen=${FEN3}`, async (page) => {
       await settled(page);
       await page.click('#coach-ask');
@@ -524,9 +443,8 @@ if (shots) {
   const context = await browser.newContext({ ...SIZES[1440] });
   await seed(context);
   const page = await context.newPage();
-  await page.goto(`${server.url}analysis.html?tab=openings&steps=100000&theme=light`);
-  await page.click('#mine-list button');
-  await page.waitForFunction(() => /part at move|No clear/.test(document.querySelector('#compare-status').textContent), null, { timeout: 120000 });
+  await page.goto(`${server.url}analysis.html?coach=on&steps=100000,500000&fen=${FEN3}&theme=light`);
+  await settled(page);
   const clip = await page.evaluate(() => { const a = document.querySelector('.board-col').getBoundingClientRect(); const b = document.querySelector('#coach').getBoundingClientRect(); return { x: a.left, y: Math.min(a.top, b.top), width: b.right - a.left, height: Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top) }; });
   let n = 0;
   const frame = async () => { await page.waitForTimeout(700); await page.screenshot({ path: join(frames, `frame-${String(n++).padStart(2, '0')}.png`), clip }); };

@@ -33,7 +33,7 @@ const PAGES = {
   board: { path: 'board.html', ready: '.cb-board' },
   openings: { path: 'openings.html', ready: '.op-name-h', results: true },
   lessons: { path: 'lessons.html', ready: '.ls-card' },
-  'lessons-lesson': { path: 'lessons.html', ready: '[data-open]', open: '[data-open]' },
+  'lessons-lesson': { path: 'lessons.html', ready: '.ls-card [data-open]', open: '.ls-card [data-open]' },
   middlegame: { path: 'middlegame.html', ready: '.mg-theme', results: true },
   endgames: { path: 'endgames.html', ready: '.cb-board, .eg-card' },
   report: { path: 'report.html?open=none', ready: '.gap .pos .cb-board' },

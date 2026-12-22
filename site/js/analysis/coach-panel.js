@@ -37,10 +37,11 @@ const MOOD_OF_TONE = { good: 'pleased', bad: 'concerned' };
  *   onShow(script)    "Show me": play script.show from script.fen on the board
  *   onHide(hidden)    folded to the face, or opened
  *   onAsk(on)         the "ask about a piece" button was pressed (the page listens for the piece)
+ *   ids               what the ids inside the card begin with, when a page has two cards ("coach": #coach-face)
  *   pointAt(square)   what Pip points at for a square ("e4", or null): an element or a function giving a point
  */
-export function createCoachPanel(root, { onSelect = () => {}, onShow = () => {}, onHide = () => {}, onAsk = () => {}, pointAt = () => null }) {
-  const $ = (s) => root.querySelector(s);
+export function createCoachPanel(root, { onSelect = () => {}, onShow = () => {}, onHide = () => {}, onAsk = () => {}, pointAt = () => null, ids = 'coach' }) {
+  const $ = (s) => root.querySelector(s.replace('#coach-', `#${ids}-`));
   const pip = createCharacter();
   $('#coach-face').append(pip.el);
   const model = { topics: [], lead: null, index: 0, at: 0, deep: false, mode: 'explain', hidden: false, note: null, busy: false, asking: false, fresh: false };

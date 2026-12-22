@@ -176,6 +176,9 @@ test('a missing rating and empty dates leave their clause out, never "null" or "
   assert.equal(nowLabel({ rating: 1478 }), 'now · rating 1478');
   assert.equal(nowLabel({ rating: null }), 'now');
   assert.equal(nowLabel({}), 'now');
+  assert.equal(nowLabel({ rating: 1478, timeClass: 'rapid' }), 'now · rapid rating 1478');
+  assert.equal(nowLabel({ rating: 1478, timeClass: null }), 'now · rating 1478');
+  assert.equal(nowLabel({ rating: null, timeClass: 'blitz' }), 'now');
   assert.equal(gamesSpan({ analysed: 3, from: '2 October', to: '15 December 2026' }, 'Lichess'), 'Your last 3 games on Lichess, from 2 October to 15 December 2026,');
   assert.equal(gamesSpan({ analysed: 3, from: '', to: '' }, 'Lichess'), 'Your last 3 games on Lichess');
 });

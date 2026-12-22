@@ -141,6 +141,16 @@
           <p class="entry-message" id="entry-message" aria-live="polite" data-tone="hint">Or paste a link to your profile.</p>
           <button type="button" class="link-btn" id="use-other" hidden>Use a different account</button>
         </div>
+        <div class="time" id="time-box">
+          <span class="entry-label" id="time-label">Time control</span>
+          <div class="seg time-switch" role="group" aria-labelledby="time-label" aria-describedby="time-note" id="time-switch">
+            <button type="button" data-time-class="all" aria-pressed="true">All</button>
+            <button type="button" data-time-class="bullet" aria-pressed="false">Bullet</button>
+            <button type="button" data-time-class="blitz" aria-pressed="false">Blitz</button>
+            <button type="button" data-time-class="rapid" aria-pressed="false">Rapid</button>
+          </div>
+          <p class="time-note" id="time-note" aria-live="polite">All includes daily games.</p>
+        </div>
         <fieldset class="depth" id="depth" data-status="measuring">
           <legend class="entry-label">Games to read</legend>
           <div class="depth-options">
@@ -215,7 +225,7 @@
             <svg class="m-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.25" fill="currentColor"/><path class="tick" d="M5 8.25l2 2 4-4.25" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <svg class="m-failed" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.75v4M8 11.1v.15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           </span>
-          <span class="step-name">Download recent games</span>
+          <span class="step-name" id="fetch-name">Download recent games</span>
           <span class="step-value t-mono" data-out="fetch"></span>
         </li>
         <li class="step" data-step="analyse" data-state="pending">
@@ -249,6 +259,7 @@
         <h1 id="outcome-title" class="title" tabindex="-1"></h1>
       </div>
       <p class="t-lead lead" id="outcome-lead"></p>
+      <p class="result-level" id="result-level" hidden></p>
       <ol class="result-list" id="result-list" role="list" hidden></ol>
       <p class="t-small t-subtle result-meta" id="result-meta" hidden></p>
       <pre class="outcome-code t-mono t-code" id="outcome-code" hidden></pre>
