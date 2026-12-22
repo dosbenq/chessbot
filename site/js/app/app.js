@@ -477,7 +477,9 @@ function onEvent(run, ev) {
       c.fetchDone = ev.done;
       c.fetchTotal = ev.total;
       c.games = ev.games;
-      stepState('fetch', 'active', ev.games ? plural(ev.games, 'game') : '');
+      if (ev.interrupted) run.interrupted = true;
+      // A filtered walk back can pass many months with nothing to count: say which one is being read.
+      stepState('fetch', 'active', [ev.month && `Month ${ev.month} of ${ev.months}`, ev.games && plural(ev.games, 'game')].filter(Boolean).join(' \u00b7 '));
       break;
     case 'fetched':
       c.fetched = true;
@@ -490,7 +492,8 @@ function onEvent(run, ev) {
       run.estimator.add(run.now(), 0, ev.games);
       run.first = Math.min(run.first, ev.games);
       setBatch(run, 'analysing');
-      announce(run.timeClass !== 'all' && ev.games < run.limit
+      announce(run.interrupted ? `The download was cut off after ${plural(ev.games, 'game')}. Checking every move.`
+        : run.timeClass !== 'all' && ev.games < run.limit
         ? `Only ${plural(ev.games, `${run.timeClass} game`)} found; you asked for ${run.limit}. Checking every move.`
         : `${plural(ev.games, 'game')} downloaded. Checking every move.`);
       break;
@@ -760,14 +763,16 @@ const controls = (list) => list.map((c) => c.toLowerCase()).join(' and ');
 
 /**
  * The level and where it comes from, in the words the stored results back up, and a plain line when
- * the chosen time control had fewer games than the depth asks for. '' for the mock, which has no level.
+ * the download broke off or the chosen time control had fewer games than the depth asks for. '' for the mock, which has no level.
  */
 function levelText(run, summary) {
   const level = summary.level;
   if (!level) return '';
   const said = [];
   const only = summary.timeClass === 'all' ? null : summary.timeClass;
-  if (only && summary.found < summary.wanted) {
+  if (summary.interrupted) {
+    said.push(`The download was cut off, so this covers only the ${plural(summary.found, only ? `${only} game` : 'game')} that arrived. Run it again to get the rest.`);
+  } else if (only && summary.found < summary.wanted) {
     said.push(`We found ${plural(summary.found, `${only} game`)}, fewer than the ${summary.wanted} asked for${summary.capped ? ', and did not look further back' : ''}.`);
   }
   const control = level.timeClass && controls([level.timeClass]);

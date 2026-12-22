@@ -4,7 +4,11 @@
 //   {version: 1, players: {"<site>:<name>": {current, past: [newest first]}}}
 // ``current`` summarises the report now shown (or last shown) for that player, ``past`` the ones
 // it replaced. A summary is
-//   {savedAt, games, from, to, rating, nodes, newest, partial, gaps: {type: {measured, games, cost}}}
+//   {savedAt, games, from, to, rating, nodes, newest, partial, gaps: {type: {measured, games, cost}},
+//    filter?, timeClass?}
+// ``filter`` and ``timeClass`` are those of report.player (#367); older summaries have neither. Two
+// reports read with another choice, or whose levels are from another time control, are not compared:
+// the difference would be the time control's as much as the player's.
 // ``current`` also has ``rows``, one [id, day, flags] per game, so the games that are new since the
 // last report can be counted on their own; the newest of ``past`` has only the ``ids``. ``partial``
 // says that some ids are missing (the stored games had been slimmed to fit).
@@ -112,10 +116,14 @@ function summarise(results, known = null) {
     rating: report.player.rating ?? null, nodes: report.engine?.nodes ?? null,
     newest: Math.max(0, ...(rows ? rows.map((r) => r[1]) : games.map((g) => dayOf(g.headers?.Date)))),
     partial: ids.length < report.games.analysed,
+    ...(report.player.filter && { filter: report.player.filter }),
+    ...(report.player.timeClass && { timeClass: report.player.timeClass }),
     gaps, ...(rows ? { rows } : { ids }),
   };
 }
 
+/** Whether two summaries are known to be of different time controls. What a summary does not say is no difference. */
+const differ = (a, b) => ['filter', 'timeClass'].some((k) => a[k] && b[k] && a[k] !== b[k]);
 const idsOf = (s) => s.ids || (s.rows || []).map((r) => r[0]);
 const within = (a, b) => { const have = new Set(idsOf(b)); return idsOf(a).every((id) => have.has(id)); };
 const without = (s, ...keys) => Object.fromEntries(Object.entries(s).filter(([k]) => !keys.includes(k)));
@@ -129,7 +137,7 @@ function push(entry, next) {
   const past = entry?.past || [];
   if (!old) return { current: next, past };
   const again = !old.partial && !next.partial && within(old, next) && within(next, old);
-  if (again || (past[0] && !old.partial && within(old, past[0]))) return { current: next, past };
+  if (again || (past[0] && !old.partial && !differ(old, past[0]) && within(old, past[0]))) return { current: next, past };
   const kept = { ...without(old, 'rows', 'ids'), ids: idsOf(old) };
   return { current: next, past: [kept, ...past.map((p) => without(p, 'ids'))].slice(0, KEEP_REPORTS) };
 }
@@ -211,13 +219,13 @@ export function write(planned, storage) {
 
 /**
  * The report on show and the one before it, or null when there is none to compare with (the first
- * report, or no usable history). ``savedAt`` must be that of the results on show.
+ * report, one of another time control, or no usable history). ``savedAt`` must be that of the results on show.
  * @returns {{current: object, last: object}|null}
  */
 export function lastReport(player, savedAt, storage) {
   try {
     const entry = read(storage === undefined ? globalThis.localStorage : storage)[playerKey(player)];
-    if (!entry || !entry.current.rows || entry.current.savedAt !== savedAt || !entry.past.length) return null;
+    if (!entry || !entry.current.rows || entry.current.savedAt !== savedAt || !entry.past.length || differ(entry.current, entry.past[0])) return null;
     return { current: entry.current, last: entry.past[0] };
   } catch {
     return null;

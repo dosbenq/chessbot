@@ -8,6 +8,9 @@ import { importChessCom, importLichess, timeClassOf, FILTER_MONTHS } from '../im
 import { RealAdapter } from '../real-adapter.js';
 import { buildResults, mergeResults, levelFrom, loadResults, RESULTS_KEY } from '../results.js';
 import { entryIsSafe } from '../../settings/check.js';
+import { saveResults } from '../results.js';
+import { lastReport, HISTORY_KEY } from '../history.js';
+import { loadMoreGames, MORE_KEY, MORE_MONTHS, MORE_TTL } from '../background.js';
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 const pgn = (id) => `[White "me"]\n[Black "them"]\n[Round "${id}"]\n\n1. e4 e5 *`;
@@ -161,4 +164,108 @@ test('a filtered run reads only that time control and reports the level and how 
   assert.deepEqual([summary.games, summary.found, summary.wanted, summary.timeClass, summary.capped], [1, 1, 50, 'blitz', false]);
   assert.deepEqual([summary.level.rating, summary.level.timeClass], [1250, 'blitz']);
   assert.equal(summary.results.report.player.filter, 'blitz');
+});
+
+test('All: a time control with no rating played as often as the rated one is named, not passed over', () => {
+  const l = level([game('60', null), game('60', null), game('600', 1500), game('600', 1480)]);
+  assert.deepEqual([l.timeClass, l.tied, l.unrated], ['rapid', [], ['bullet']]);
+});
+
+/** A Lichess reply that breaks after ``text``. */
+const broken = (text) => async () => {
+  let sent = false;
+  return new Response(new ReadableStream({
+    pull(c) {
+      if (sent) c.error(new TypeError('network error'));
+      else c.enqueue(new TextEncoder().encode(text));
+      sent = true;
+    },
+  }));
+};
+
+test('Lichess: a dropped download keeps the whole games, drops the half one, and says it was cut off', async () => {
+  const events = [];
+  const run = (text) => importLichess({ username: 'me', limit: 50, timeClass: 'rapid', emit: (e) => events.push(e), fetch: broken(text) });
+  const games = await run(`${pgn(1)}\n\n${pgn(2)}\n\n[White "me"]\n[Black "them"]\n\n1. e4 e5 2. N`);
+  assert.deepEqual(games, [pgn(1), pgn(2)]);
+  assert.equal(events.at(-1).interrupted, true);
+  await assert.rejects(run('[White "me"]\n\n1. e4 '), { code: 'network' });
+  events.length = 0;
+  await importLichess({ username: 'me', limit: 50, emit: (e) => events.push(e), fetch: async () => new Response(pgn(1)) });
+  assert.ok(!events.some((e) => e.interrupted), 'a short but complete reply is not one');
+});
+
+test('a run over a dropped download reports it', async () => {
+  const engine = { async analyse() { return { bestmove: '0000', score: 0, mate: null, depth: 1, pv: [] }; } };
+  const fetch = broken('[White "me"]\n[Black "them"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[White "me"]');
+  const summary = await new RealAdapter({ fetch, engine, storage: null }).run({ site: 'lichess', username: 'me', limit: 50 }, () => {});
+  assert.deepEqual([summary.found, summary.interrupted], [1, true]);
+});
+
+test('chess.com: a filtered walk says which month it is reading', async () => {
+  const events = [];
+  await importChessCom({ username: 'me', limit: 1, timeClass: 'rapid', emit: (e) => events.push(e), fetch: chesscom([['bullet'], ['bullet'], ['rapid']]) });
+  assert.deepEqual(events.filter((e) => e.month).map((e) => [e.month, e.months]), [[1, 3], [2, 3], [3, 3]]);
+});
+
+const memory = () => {
+  const m = new Map();
+  return { setItem: (k, v) => m.set(k, String(v)), getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) };
+};
+
+test('the list of more games keeps to the chosen time control, a few months back, and caches per choice', async () => {
+  const storage = memory();
+  saveResults(build('rapid', game('600', 1500)), storage);
+  const months = Array.from({ length: 30 }, () => ['bullet']);
+  months[1] = ['rapid', 'blitz'];
+  const log = [];
+  const more = (now = 1000) => loadMoreGames({ storage, fetch: chesscom(months, log), now: () => now });
+  const first = await more();
+  assert.deepEqual(first.games.map((g) => g.pgn), [pgn('1-0')]);
+  assert.equal(log.length, 1 + MORE_MONTHS);
+  assert.ok(entryIsSafe(MORE_KEY, storage.getItem(MORE_KEY)));
+  assert.equal((await more()).cached, true);
+  saveResults(build('blitz', game('180', 1200)), storage);
+  const other = await more();
+  assert.equal(other.cached, false, 'a list of another time control is not shown');
+  assert.deepEqual(other.games.map((g) => g.pgn), [pgn('1-1')]);
+  // none of the chosen one in the months read: an empty list, not an error
+  saveResults(build('rapid', game('600', 1500)), storage);
+  months[1] = ['bullet'];
+  assert.deepEqual((await more(MORE_TTL * 3)).games, []);
+});
+
+/** Two reports of one player, saved in turn; the comparison the report page would get. */
+function compared(storage, ...reports) {
+  reports.forEach(([filter, TimeControl, ids], i) => {
+    const games = ids.map((id, k) => ({ ...game(TimeControl, 1500, '2026.12.01', k), headers: { ...game(TimeControl, 1500).headers, White: 'me', Black: `them${id}` } }));
+    saveResults(buildResults({ username: 'me', site: 'chesscom', filter, pgns: games.map((_, k) => pgn(ids[k])), analysis: { nodes: 1000, games, positions: [] }, savedAt: `2026-12-0${i + 1}T10:00:00.000Z` }), storage);
+  });
+  const now = loadResults(storage);
+  return lastReport(now.report.player, now.savedAt, storage);
+}
+
+test('reports of another choice or time control are not compared; the same ones are', () => {
+  assert.ok(compared(memory(), ['rapid', '600', [1, 2]], ['rapid', '600', [3]]));
+  assert.equal(compared(memory(), ['all', '600', [1, 2]], ['rapid', '600', [3]]), null, 'All against rapid');
+  assert.equal(compared(memory(), ['all', '600', [1, 2]], ['all', '180', [3]]), null, 'another level');
+  // an All report does not stop two later rapid ones from being compared, though it holds their games
+  const pair = compared(memory(), ['all', '600', [1, 2, 3]], ['rapid', '600', [1]], ['rapid', '600', [4]]);
+  assert.equal(pair?.last.filter, 'rapid');
+});
+
+test('a summary from before the time control was kept is still compared, and a backup takes both', () => {
+  const storage = memory();
+  compared(storage, ['all', '600', [1]]);
+  const history = JSON.parse(storage.getItem(HISTORY_KEY));
+  const [entry] = Object.values(history.players);
+  assert.deepEqual([entry.current.filter, entry.current.timeClass], ['all', 'rapid']);
+  assert.ok(entryIsSafe(HISTORY_KEY, JSON.stringify(history)));
+  delete entry.current.filter;
+  delete entry.current.timeClass;
+  storage.setItem(HISTORY_KEY, JSON.stringify(history));
+  storage.removeItem(RESULTS_KEY);
+  assert.ok(compared(storage, ['rapid', '600', [2]]));
+  entry.current.filter = '<img>';
+  assert.equal(entryIsSafe(HISTORY_KEY, JSON.stringify(history)), false);
 });

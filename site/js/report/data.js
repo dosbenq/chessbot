@@ -73,9 +73,10 @@ export function scaleMax(rows) {
   return Math.max(50, Math.ceil(most / 10) * 10);
 }
 
-/** The small label under the band: "now", plus the rating only when there is one. */
+/** The small label under the band: "now", plus the rating only when there is one, with its time control when known. */
 export function nowLabel(player) {
-  return Number.isFinite(player.rating) ? `now · rating ${player.rating}` : 'now';
+  if (!Number.isFinite(player.rating)) return 'now';
+  return `now · ${player.timeClass ? `${player.timeClass.toLowerCase()} ` : ''}rating ${player.rating}`;
 }
 
 /** "Your last N games on Site" with the date span only when both dates are known. */

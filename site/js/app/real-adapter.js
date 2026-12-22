@@ -23,7 +23,8 @@
 //
 // run() options beyond the contract: pgnText (site 'pgn') and timeClass ('all', 'bullet', 'blitz' or
 // 'rapid'; chess.com and Lichess only). The summary adds level (results.js levelFrom), timeClass (the
-// choice), found and wanted (games downloaded and asked for) and capped (older months were not read). The constructor takes
+// choice), found and wanted (games downloaded and asked for), capped (older months were not read) and
+// interrupted (the download broke off, so there may be more games). The constructor takes
 // injectable parts, for tests: fetch, sleep, engine, storage, timer, nodes.
 //
 // The analysis uses analyseGames from site/js/gaps/ over StockfishEngine (site/js/engine/). A search is
@@ -207,8 +208,10 @@ export class RealAdapter {
     // ---- download (or read the file)
     let loadedCount = 0;
     let capped = false;
+    let interrupted = false;
     const relay = (e) => {
       if (e.capped) capped = true;
+      if (e.interrupted) interrupted = true;
       if (e.type === 'fetch' && e.fresh) {
         const { fresh, ...rest } = e;
         emit(rest);
@@ -443,7 +446,7 @@ export class RealAdapter {
       moves: analysis.games.reduce((n, g) => n + g.moves.length, 0),
       findings, elapsedMs: this.timer() - started, results, saved,
       level: levelFrom(analysis.games, { site, filter: timeClass }),
-      timeClass, found: pgns.length, wanted: limit, capped,
+      timeClass, found: pgns.length, wanted: limit, capped, interrupted,
     };
   }
 }

@@ -6,7 +6,9 @@
 //   * loadMoreGames: for a chess.com or Lichess import (report.player.site and .username, stored by
 //     the start page) fetch the newest games up to the "deep" depth (200) with the start page's
 //     importers and keep them in localStorage with a timestamp (MORE_KEY). A cached list younger than
-//     MORE_TTL is used as it is, so a visit does not fetch again; `force` refreshes. The games already
+//     MORE_TTL is used as it is, so a visit does not fetch again; `force` refreshes. The list holds only
+//     the time control chosen for the import (report.player.filter), a cached list counts only for that
+//     choice, and a filtered chess.com read goes back MORE_MONTHS months at most. The games already
 //     stored are left out each time the list is read, so the cache stays right after one is analysed.
 //     A PGN upload has no more games: the list is empty and nothing is fetched.
 //   * createAnalyser: analyses one chosen game in the engine worker at NODES_PER_POSITION (the
@@ -26,6 +28,8 @@ export const MORE_KEY = 'gapfinder.more.v1';
 export const MORE_TTL = 60 * 60 * 1000;
 /** How many of the newest games the list holds at most: the "deep" depth. */
 export const MORE_LIMIT = PRESETS.deep.limit;
+/** With a time control chosen, the most chess.com months this list reads: opening Replay stays light. */
+export const MORE_MONTHS = 6;
 /** The node count of a click-to-analyse run: the same as the start page's. */
 export const ANALYSE_NODES = NODES_PER_POSITION;
 
@@ -75,27 +79,35 @@ export async function loadMoreGames({
   const none = { applicable: false, games: [], fetchedAt: null, cached: false, stale: false };
   const results = storage ? loadResults(storage) : null;
   if (!results) return none;
-  const { site, username } = results.report.player;
+  const { site, username, filter = 'all' } = results.report.player;
   if (site !== 'chesscom' && site !== 'lichess') return none;
 
   const have = new Set(results.games.map((g) => g.pgn.trim()));
   const rows = (pgns) => pgns.filter((p) => !have.has(p.trim())).map((p) => describeGame(p, username));
   const c = readJson(storage, MORE_KEY);
-  const mine = c && c.version === 1 && c.site === site && fold(c.username) === fold(username) && Array.isArray(c.pgns) ? c : null;
+  const mine = c && c.version === 1 && c.site === site && fold(c.username) === fold(username)
+    && (c.filter || 'all') === filter && Array.isArray(c.pgns) ? c : null;
   if (mine && !force && now() - mine.fetchedAt < MORE_TTL && now() >= mine.fetchedAt) {
     return { applicable: true, games: rows(mine.pgns), fetchedAt: mine.fetchedAt, cached: true, stale: false };
   }
   const importer = site === 'chesscom' ? importChessCom : importLichess;
   let pgns;
+  let interrupted = false;
+  const emit = (e) => { if (e.interrupted) interrupted = true; };
   try {
-    pgns = await importer({ username, limit, signal, emit: () => {}, fetch, sleep });
+    pgns = await importer({ username, limit, timeClass: filter, months: MORE_MONTHS, signal, emit, fetch, sleep });
   } catch (err) {
-    if (mine && !signal?.aborted) return { applicable: true, games: rows(mine.pgns), fetchedAt: mine.fetchedAt, cached: true, stale: true };
-    throw err;
+    // Nothing of the chosen time control in the months read is an empty list, not a failure.
+    if (filter !== 'all' && err?.code === 'no-games') pgns = [];
+    else if (mine && !signal?.aborted) return { applicable: true, games: rows(mine.pgns), fetchedAt: mine.fetchedAt, cached: true, stale: true };
+    else throw err;
   }
   const fetchedAt = now();
   // No room for the list is not an error: it is fetched again next time.
-  try { storage.setItem(MORE_KEY, JSON.stringify({ version: 1, site, username, fetchedAt, pgns })); } catch { /* quota or blocked */ }
+  // A list cut off by a dropped download is shown but not kept, so the next visit asks again.
+  if (!interrupted) {
+    try { storage.setItem(MORE_KEY, JSON.stringify({ version: 1, site, username, filter, fetchedAt, pgns })); } catch { /* quota or blocked */ }
+  }
   return { applicable: true, games: rows(pgns), fetchedAt, cached: false, stale: false };
 }
 

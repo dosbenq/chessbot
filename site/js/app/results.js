@@ -68,7 +68,7 @@ function newestRating(games) {
  *   rating, the newest rating of any game, with no time control named.
  * @returns {{rating: number|null, timeClass: string|null, games: number, total: number,
  *   tied: string[], unrated: string[]}} ``games`` of ``total`` are of that time control; ``tied``
- *   names others played as often, ``unrated`` those played more but with no rating.
+ *   names others played as often, ``unrated`` those played as often or more but with no rating.
  */
 export function levelFrom(games, { site, filter = 'all' } = {}) {
   const total = games.length;
@@ -90,7 +90,7 @@ export function levelFrom(games, { site, filter = 'all' } = {}) {
     games: top.n,
     total,
     tied: rated.slice(1).filter((c) => c.n === top.n).map((c) => c.timeClass),
-    unrated: classes.filter((c) => !c.best && c.n > top.n).map((c) => c.timeClass),
+    unrated: classes.filter((c) => !c.best && c.n >= top.n).map((c) => c.timeClass),
   };
 }
 

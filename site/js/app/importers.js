@@ -158,9 +158,10 @@ const filtered = (timeClass) => timeClass !== 'all' && TIME_CHOICES.includes(tim
  * The public API: the list of monthly archives, then the months newest first,
  * one request at a time, until ``limit`` standard games are in hand. With a time
  * control, only games of that ``time_class`` count, and at most FILTER_MONTHS
- * months are read; the last 'fetch' event says ``capped`` when that stopped it.
+ * months are read (``months``); the last 'fetch' event says ``capped`` when that stopped it. During
+ * such a read a 'fetch' event before each request says which ``month`` of ``months`` it is.
  */
-export async function importChessCom({ username, limit, timeClass = 'all', signal, emit, fetch, sleep: wait = sleep }) {
+export async function importChessCom({ username, limit, timeClass = 'all', months: cap = FILTER_MONTHS, signal, emit, fetch, sleep: wait = sleep }) {
   const ctx = { fetch, sleep: wait, signal, site: 'chesscom' };
   const name = encodeURIComponent(username.toLowerCase());
   emit({ type: 'checking' });
@@ -177,10 +178,11 @@ export async function importChessCom({ username, limit, timeClass = 'all', signa
 
   const games = [];
   const only = filtered(timeClass) ? timeClass : null;
-  const months = only ? Math.min(archives.length, FILTER_MONTHS) : archives.length;
+  const months = only ? Math.min(archives.length, cap) : archives.length;
   let total = Math.min(months, Math.max(1, Math.ceil(limit / 25)));
   emit({ type: 'fetch', done: 0, total, games: 0 });
   for (let i = 0; i < months && games.length < limit; i += 1) {
+    if (only) emit({ type: 'fetch', done: i, total, games: games.length, month: i + 1, months });
     const r = await get(archives[i], { ...ctx, onWait: () => emit({ type: 'fetch', done: i, total, games: games.length, waiting: true }) });
     if (!r.ok) throw failed(r, 'chesscom', username);
     let month;
@@ -207,7 +209,10 @@ export async function importChessCom({ username, limit, timeClass = 'all', signa
 
 // ------------------------------------------------------------------ Lichess
 
-/** One request: the newest ``limit`` games as a stream of PGN, used as it arrives. */
+/**
+ * One request: the newest ``limit`` games as a stream of PGN, used as it arrives. When the stream
+ * breaks, the games that arrived whole are kept and a last 'fetch' event says ``interrupted``.
+ */
 export async function importLichess({ username, limit, timeClass = 'all', signal, emit, fetch, sleep: wait = sleep }) {
   const ctx = { fetch, sleep: wait, signal, site: 'lichess', headers: { Accept: 'application/x-chess-pgn' } };
   emit({ type: 'checking' });
@@ -224,6 +229,7 @@ export async function importLichess({ username, limit, timeClass = 'all', signal
     games.push(...fresh);
     emit({ type: 'fetch', done: games.length, total: limit, games: games.length, fresh });
   };
+  let cut = false;
   try {
     if (res.body?.getReader) {
       const reader = res.body.getReader();
@@ -239,9 +245,14 @@ export async function importLichess({ username, limit, timeClass = 'all', signal
     }
   } catch (err) {
     if (signal?.aborted || err?.name === 'AbortError') throw aborted();
-    if (!games.length) throw new AdapterError('network', 'The connection to Lichess dropped while downloading your games.');
+    cut = games.length < limit;
   }
-  take(splitter.end());
+  // After a break the last game may be half there: it counts only if its moves reach a result.
+  take(splitter.end().filter((g) => !cut || /(?:1-0|0-1|1\/2-1\/2|\*)$/.test(g)));
+  if (cut) {
+    if (!games.length) throw new AdapterError('network', 'The connection to Lichess dropped while downloading your games.');
+    emit({ type: 'fetch', done: games.length, total: limit, games: games.length, interrupted: true });
+  }
   if (!games.length) {
     throw new AdapterError('no-games', filtered(timeClass) ? `${username} has no finished ${timeClass} games on Lichess.` : `${username} has no finished games on Lichess yet.`);
   }
