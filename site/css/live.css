@@ -53,9 +53,10 @@
 
 .lv-count-label { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); }
 
+/* Under the board, so nothing that is said about the game can push the board down. */
+.lv-caption { grid-column: 2; display: grid; gap: var(--space-1); align-content: start; padding-top: var(--space-2); min-height: calc(var(--leading-sm) + var(--leading-xs) + var(--space-3)); }
+
 .lv-game {
-  justify-self: end;
-  text-align: right;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--ink-muted);
@@ -65,12 +66,11 @@
 .lv-game.is-error { color: var(--danger); }
 
 .lv-pace {
-  grid-column: 1 / -1;
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   color: var(--ink-subtle);
 }
-.lv-pace { visibility: hidden; } /* holds its line from the start, so the board never moves when it shows */
+.lv-pace { visibility: hidden; }
 .lv-pace.is-on { visibility: visible; }
 
 .lv-progress {
@@ -305,7 +305,6 @@
   .lv-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .lv-count-num { font-size: var(--text-2xl); line-height: var(--leading-2xl); }
   .lv-head { grid-template-columns: minmax(0, 1fr); }
-  .lv-game { justify-self: start; text-align: left; }
   /* A thin bar, and the board reaches nearly to the screen's edges: the page tells the view
      how wide its side margin is with --lv-bleed. */
   .lv-stage { --lv-bar: calc(var(--space-6) + var(--space-1)); gap: var(--space-1); width: auto; justify-self: stretch; margin: 0 calc(var(--space-2) - var(--lv-bleed, var(--space-2))); }

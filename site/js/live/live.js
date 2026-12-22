@@ -78,8 +78,6 @@ export function createLiveView(container, options = {}) {
         <p class="lv-count-label">games analysed</p>
       </div>
       <div class="lv-progress" aria-hidden="true"><i data-ref="progress"></i></div>
-      <p class="lv-game" data-ref="game"></p>
-      <p class="lv-pace" data-ref="pace" aria-hidden="true">Analysis is ahead of the board, so some games are skipped here. Every game is in your report.</p>
     </header>
     <div class="lv-body">
       <div class="lv-stage">
@@ -88,6 +86,10 @@ export function createLiveView(container, options = {}) {
           <b class="lv-bar-label t-mono" data-ref="barLabel"></b>
         </div>
         <div class="lv-board" data-ref="board"></div>
+        <div class="lv-caption">
+          <p class="lv-game" data-ref="game"></p>
+          <p class="lv-pace" data-ref="pace" aria-hidden="true">Analysis is ahead of the board, so some games are skipped here. Every game is in your report.</p>
+        </div>
       </div>
       <div class="lv-side">
         <div class="lv-now">
@@ -473,7 +475,7 @@ export function createLiveView(container, options = {}) {
   const onKey = (ev) => {
     if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; } // the page took the view down
     if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey && ev.key.startsWith('Arrow')) return;
-    if (ev.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]') || !root.offsetParent) return;
+    if (ev.target.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]') || !ref.board.offsetParent) return; // the board, not the root: a page may lay the root out with display: contents
     const k = ev.key;
     if (k === 'ArrowLeft') step(-1);
     else if (k === 'ArrowRight') step(1);

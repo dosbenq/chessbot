@@ -5,12 +5,14 @@ runner of CB-34 (#245) is gone, and with it the header pill. The Replay page lis
 the player's other recent games and analyses one only when the player clicks it
 (#273). Code: `site/js/app/background.js`, used by `site/js/replay/replay.js`.
 
-## The list ("More of your games")
+## The list ("Not checked yet", under "Practise another game")
 
 - Shown for an account import (chess.com or Lichess), taken from `report.player.site`
   and `.username` in the stored results. A PGN upload shows nothing and fetches nothing.
 - The newest games up to the deep depth (200), fetched with the start page's importers,
-  minus the games already stored. Each row shows date, opponent, colour and result.
+  minus the games already stored. Each card shows how the game ended, opponent, date and
+  colour (`site/js/gamelist/cards.js`, shared with the game review). A game whose tags do not
+  say how it ended is read from its last position (`site/js/gamelist/result.js`), else it is "Unfinished".
 - Cached in `localStorage["gapfinder.more.v1"]` as `{version, site, username, fetchedAt, pgns}`.
   A list younger than one hour is used as it is; an older one, or the Refresh button,
   fetches again. If a refresh fails the older list is shown with a note. If the browser

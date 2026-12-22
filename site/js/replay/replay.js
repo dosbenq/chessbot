@@ -19,6 +19,12 @@ import { readResults, sourceNote } from '../plan/stored.js';
 import { gamesFromStored, replayGame } from './stored.js';
 import { loadMoreGames, createAnalyser } from '../app/background.js';
 import { loadResults } from '../app/results.js';
+import { createGameList } from '../gamelist/cards.js';
+import { outcomeFor } from '../gamelist/result.js';
+import { finalFen } from '../review/games.js';
+import { miniBoard } from '../review/miniboard.js';
+import { parsePgn } from '../gaps/pgn.js';
+import { moveUci } from '../gaps/board.js';
 import { EvalBar, terminalScore } from '../puzzles/evalbar.js';
 import { FreeLine } from '../puzzles/free.js';
 import { ExploreSearch, seedLine, playEngineLine } from './explore.js';
@@ -83,7 +89,8 @@ const otherGames = (except = null) => {
   const fresh = all.filter(hasNew);
   return fresh.length ? fresh : all;
 };
-const gameList = (except = null) => `<ul class="rp-games" role="list">${otherGames(except).map((g) => `<li><a href="?game=${g.id}" class="rp-game"><span class="t-mono">${esc(gameLabel(g))}</span><span>${esc(g.white.name)} v ${esc(g.black.name)}</span></a></li>`).join('')}</ul>`;
+/** In the panel: the way to the list of games under the board. */
+const gameList = () => `<div class="rp-actions"><a class="btn" href="#more-games">Pick another ${own ? '' : 'sample '}game</a></div>`;
 $('#sample-short').textContent = own ? 'From your games' : 'Sample games';
 const noteEl = $('#sample-note');
 noteEl.textContent = sourceNote(stored, {
@@ -91,46 +98,91 @@ noteEl.textContent = sourceNote(stored, {
   sampleNote: 'Sample games: the players, ratings and dates are made up. The positions and their checked reasons are real output of the gap classifier.',
 });
 
-// ---------------------------------------------------------------- more of your games (#273)
-// Other recent games of an account import, listed from a cached list; one is analysed only when it is clicked.
+// ---------------------------------------------------------------- other games (#273, #408)
+// Under the board, two lists in the page's full width: the games that can be practised now (analysed, with a
+// flagged moment), and for an account import its other recent games, which are checked first, one when it is
+// clicked. Cards are ../gamelist/cards.js, the same as on the review page.
 
 const dateText = (d) => (d ? niceDate(d.replace(/-/g, '.')) : 'No date');
-const RESULT_WORD = { win: 'Won', loss: 'Lost', draw: 'Drew', unknown: 'No result' };
+const OUTCOME = { win: 'won', loss: 'lost', draw: 'drawn', unknown: 'unknown' };
+const LISTED = 6; // cards of each list before "Show more"
 const sectionEl = $('#more-games');
 const analyser = createAnalyser();
 let more = null; // {games, fetchedAt, stale}
 let moreProblem = '';
 let loading = false;
-let rowNote = new Map(); // pgn -> message under a row
-const analysedHere = new Set(); // games added on this visit that have nothing to replay: the row stays, marked
+let rowNote = new Map(); // pgn -> message under a card
+const analysedHere = new Set(); // games added on this visit that have nothing to replay: the card stays, marked
+let lists = null; // {ready, more}: the two lists once they are on the page
 
-function renderMore() {
-  if (!more && !loading && !moreProblem) { sectionEl.hidden = true; return; }
-  sectionEl.hidden = false;
+/** The position a game ended in as a small board, or nothing when its moves cannot be read. */
+function lastPosition(moves, side) {
+  if (!moves.length) return '';
+  const last = moves[moves.length - 1];
+  return miniBoard(finalFen(moves), { orientation: side === 'black' ? 'black' : 'white', marks: [last.slice(0, 2), last.slice(2, 4)] });
+}
+
+/** A game that can be practised now. The line names its gaps; how many positions it asks is only known once they are checked. */
+function readyCard(g) {
+  const opponent = g.player === 'black' ? g.white : g.black;
+  const gaps = [...new Set(g.moments.map((m) => GAPS[m.gap.label]?.short).filter(Boolean))];
+  return {
+    key: g.id, cls: 'rp-game', href: `?game=${encodeURIComponent(g.id)}`,
+    opponent: opponent.name, rating: opponent.rating, date: g.date, color: g.player, plies: g.moves.length,
+    outcome: outcomeFor(g.result, g.player), action: 'Practise',
+    info: () => esc(gaps.slice(0, 2).join(', ') || 'Mistakes'),
+    thumb: () => lastPosition(g.moves, g.player),
+  };
+}
+
+/** One of the account's other recent games: its moves are only read for the small board. */
+function moreCard(g) {
   const s = analyser.state;
-  const busy = analyser.busy;
-  const rows = (more?.games || []).map((g, i) => {
-    const mine = busy && s.pgn === g.pgn;
-    const note = rowNote.get(g.pgn) || '';
-    const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-    const label = `${esc(g.opponent)}${g.color ? `, you played ${g.color}` : ''}`;
-    return `<li><button type="button" class="rp-more-row${mine ? ' is-running' : ''}" data-i="${i}" ${busy || analysedHere.has(g.pgn) ? 'disabled' : ''} aria-label="Analyse the game against ${label}">
-      <span class="rp-more-date t-mono">${esc(dateText(g.date))}</span>
-      <span class="rp-more-opp">${esc(g.opponent)}<span class="rp-more-colm">${g.color ? ` · ${g.color === 'white' ? 'White' : 'Black'}` : ''}</span></span>
-      <span class="rp-more-col t-subtle">${g.color ? (g.color === 'white' ? 'White' : 'Black') : ''}</span>
-      <span class="rp-more-res rp-more-res--${g.result}">${RESULT_WORD[g.result]}</span>
-      <span class="rp-more-act">${mine ? `Move ${Math.max(1, s.done)} of ${s.total}` : analysedHere.has(g.pgn) ? 'Analysed' : 'Analyse'}</span>
-      ${mine ? `<span class="rp-more-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.total}" aria-valuenow="${s.done}"><span style="width:${pct}%"></span></span>` : ''}
-    </button>${note ? `<p class="rp-more-note t-caption" role="status">${esc(note)}</p>` : ''}</li>`;
-  }).join('');
-  const status = loading ? 'Looking for more of your games.'
+  const mine = analyser.busy && s.pgn === g.pgn;
+  const done = analysedHere.has(g.pgn);
+  return {
+    key: g.pgn, game: g, cls: 'rp-more-row',
+    opponent: g.opponent, date: dateText(g.date), color: g.color, outcome: OUTCOME[g.result],
+    action: done ? 'Checked' : 'Check and practise',
+    disabled: analyser.busy || done, busy: mine ? { done: s.done, total: s.total || 1 } : null, note: rowNote.get(g.pgn),
+    thumb: () => { try { return lastPosition(parsePgn(g.pgn).moves.map((m) => moveUci(m.move)), g.color); } catch { return ''; } },
+  };
+}
+
+function mountGames() {
+  sectionEl.innerHTML = `<h2 class="rp-h2" id="more-h">Practise another game</h2>
+    <section class="rp-group" id="ready-games" aria-labelledby="ready-h"><h3 class="rp-h3" id="ready-h">Ready to practise</h3>
+      <p class="rp-text">${own ? 'Your games that are already checked and have a mistake to work on.' : 'Sample games with a mistake to work on.'}</p><div></div></section>
+    <section class="rp-group" id="unchecked-games" aria-labelledby="unchecked-h" hidden><div class="rp-more-head"><h3 class="rp-h3" id="unchecked-h">Not checked yet</h3>
+      <button type="button" class="btn btn--ghost" data-act="refresh">Refresh</button></div>
+      <p class="rp-text" id="more-status" role="status"></p><div></div></section>`;
+  const [ready, unchecked] = sectionEl.querySelectorAll('.rp-group > div:last-child');
+  lists = {
+    ready: createGameList(ready, { page: LISTED }),
+    more: createGameList(unchecked, { page: LISTED, onPick: (c) => checkGame(c.game) }),
+  };
+}
+
+function renderReady() {
+  if (!lists) mountGames();
+  const cards = otherGames(choice.game?.id ?? null).map(readyCard);
+  $('#ready-games').hidden = !cards.length;
+  lists.ready.set(cards);
+  sectionEl.hidden = $('#ready-games').hidden && $('#unchecked-games').hidden;
+}
+
+function renderMore({ only = null } = {}) {
+  if (!lists) mountGames();
+  $('#unchecked-games').hidden = !more && !loading && !moreProblem;
+  sectionEl.hidden = $('#ready-games').hidden && $('#unchecked-games').hidden;
+  const left = (more?.games.length ?? 0) - analysedHere.size;
+  $('#more-status').textContent = loading ? 'Looking for more of your games.'
     : moreProblem ? moreProblem
-    : !more.games.length ? 'No other recent games to add.'
-    : `${more.games.length - analysedHere.size} more ${more.games.length - analysedHere.size === 1 ? 'game' : 'games'}, newest first. Pick one to analyse it; it joins your path and opens here.${more.stale ? ' Could not refresh just now, so this list may be out of date.' : ''}`;
-  sectionEl.innerHTML = `<div class="rp-more-head"><h2 class="rp-h2" id="more-h">More of your games</h2>
-    <button type="button" class="btn btn--ghost" data-act="refresh" ${loading || busy ? 'disabled' : ''}>Refresh</button></div>
-    <p class="rp-text" id="more-status" role="status">${esc(status)}</p>
-    ${rows ? `<ul class="rp-more-list" role="list">${rows}</ul>` : ''}`;
+    : !more?.games.length ? 'No other recent games to add.'
+    : `${left} more recent ${left === 1 ? 'game' : 'games'} from your account. Pick one: it is checked for mistakes first, then it opens here.${more.stale ? ' Could not refresh just now, so this list may be out of date.' : ''}`;
+  sectionEl.querySelector('[data-act=refresh]').disabled = loading || analyser.busy;
+  if (only) lists.more.update(moreCard(only)); // each checked move: one card changes, not the list
+  else lists.more.set((more?.games || []).map(moreCard));
 }
 
 async function refreshMore(force = false) {
@@ -147,16 +199,14 @@ async function refreshMore(force = false) {
   renderMore();
 }
 
-sectionEl.addEventListener('click', async (e) => {
-  if (e.target.closest('[data-act=refresh]')) return refreshMore(true);
-  const row = e.target.closest('.rp-more-row');
-  if (!row || analyser.busy || !more) return;
-  const g = more.games[Number(row.dataset.i)];
-  if (!g) return;
+sectionEl.addEventListener('click', (e) => { if (e.target.closest('[data-act=refresh]')) refreshMore(true); });
+
+async function checkGame(g) {
+  if (analyser.busy || !more) return;
   rowNote.delete(g.pgn);
-  const unsub = analyser.subscribe(renderMore);
   const run = analyser.analyse(g.pgn);
   renderMore();
+  const unsub = analyser.subscribe(() => renderMore({ only: g }));
   try {
     const r = await run;
     const results = loadResults();
@@ -170,8 +220,9 @@ sectionEl.addEventListener('click', async (e) => {
   }
   unsub();
   renderMore();
-});
+}
 
+renderReady();
 if (own) refreshMore(false);
 
 if (!choice.game) {
@@ -180,7 +231,7 @@ if (!choice.game) {
   $('#kicker').textContent = 'Replay';
   new Board($('#board'), { movableColor: 'none' });
   const left = replayable().length;
-  panel.innerHTML = `<h2 class="rp-h2">Nothing to replay here</h2><p class="rp-text">${esc(choice.problem || 'No game was chosen.')} ${left ? `Pick one of ${own ? 'your' : 'the sample'} games.` : 'None of the games analysed has a moment to replay.'}</p>${left ? gameList() : ''}`;
+  panel.innerHTML = `<h2 class="rp-h2">Nothing to replay here</h2><p class="rp-text">${esc(choice.problem || 'No game was chosen.')} ${left ? `Pick one of ${own ? 'your' : 'the sample'} games below.` : 'None of the games analysed has a moment to replay.'}</p>${left ? gameList() : ''}`;
   $('#engine-note').textContent = '';
   await new Promise(() => {}); // nothing else to set up; the page is complete
 }
@@ -279,7 +330,7 @@ if (!chosen.length) {
   $('#transport').hidden = true;
   $('#track').hidden = true;
   const left = otherGames(game.id).length;
-  panel.innerHTML = `<h2 class="rp-h2">Nothing critical in this game</h2><p class="rp-text">None of the flagged positions needs a find-the-move question: there are several good moves in each, or the move played was fine.${left ? ' Try another game.' : ''}</p>${left ? gameList(game.id) : ''}`;
+  panel.innerHTML = `<h2 class="rp-h2">Nothing critical in this game</h2><p class="rp-text">None of the flagged positions needs a find-the-move question: there are several good moves in each, or the move played was fine.${left ? ' Try another game.' : ''}</p>${left ? gameList() : ''}`;
   $('#engine-note').textContent = '';
   await new Promise(() => {});
 }
@@ -1359,6 +1410,7 @@ function enterDone() {
       </span></button></li>`;
   };
   const next = nextGame();
+  renderReady(); // some games may have nothing new left
   panel.innerHTML = `
     <p class="t-overline rp-over">Summary</p>
     <h2 class="rp-h2">${s.found + s.hinted === s.total ? 'Every moment found' : `${s.found + s.hinted} of ${s.total} found`}</h2>
@@ -1374,7 +1426,7 @@ function enterDone() {
       ${own ? `<a class="btn" href="review.html?game=${encodeURIComponent(game.id)}">Full game review</a>` : ''}
       <a class="btn btn--ghost" href="report.html">Back to the report</a>
     </div>
-    ${otherGames(game.id).length ? `<details class="rp-more"><summary>${own ? 'Other games of yours' : 'Other sample games'}</summary>${gameList(game.id)}</details>` : ''}`;
+    ${otherGames(game.id).length ? `${gameList()}` : ''}`;
   for (const m of minis) m.destroy();
   minis = [];
   for (const el of panel.querySelectorAll('.rp-mini')) {

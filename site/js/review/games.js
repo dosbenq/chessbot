@@ -5,6 +5,7 @@ import { readResults } from '../plan/stored.js';
 import { gamesFromStored } from '../replay/stored.js';
 import { SAMPLE_GAMES } from '../replay/sample.js';
 import { Position, moveFromUci } from '../gaps/board.js';
+import { outcomeFor, OUTCOME_WORD } from '../gamelist/result.js';
 
 /** {read, own, games}: `games` have id, white/black {name, rating}, player, date, result, moves (UCI). */
 export function loadGames(storage) {
@@ -20,12 +21,26 @@ export function resultWords(result) {
   return { '1-0': 'White won', '0-1': 'Black won', '1/2-1/2': 'Drawn' }[result] || '';
 }
 
-/** The player's result in words: "Won", "Lost", "Drawn"; '' when the game has no result or no known side. */
-export function outcomeWords(game) {
-  if (game.result === '1/2-1/2') return 'Drawn';
-  if (game.player !== 'white' && game.player !== 'black') return '';
-  const won = (game.result === '1-0') === (game.player === 'white');
-  return game.result === '1-0' || game.result === '0-1' ? (won ? 'Won' : 'Lost') : '';
+/** The player's result in words: "Won", "Lost", "Draw", or "Unfinished" when the game does not say how it ended. */
+export const outcomeWords = (game) => OUTCOME_WORD[outcomeFor(game.result, game.player)];
+
+/**
+ * The mistakes the import found in the player's moves, by game: Map(id -> {blunders, mistakes}). They are in the
+ * stored results, so a game that was never reviewed still has something to say.
+ */
+export function mistakesByGame(results) {
+  const out = new Map();
+  for (const g of results?.games || []) {
+    const n = (severity) => (g.records || []).filter((r) => r.severity === severity).length;
+    out.set(String(g.index), { blunders: n('blunder'), mistakes: n('mistake') });
+  }
+  return out;
+}
+
+/** "2 blunders, 1 mistake", or "No big mistakes". */
+export function mistakeWords({ blunders, mistakes }) {
+  const many = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+  return [many(blunders, 'blunder'), many(mistakes, 'mistake')].filter(Boolean).join(', ') || 'No big mistakes';
 }
 
 /** The side the player had (white when the game does not say). */
@@ -41,22 +56,21 @@ export function finalFen(moves) {
 /**
  * What one row of the game list shows. ``accuracy`` is the accuracy of both sides once the game has been
  * reviewed ({white, black}, numbers), else null. Games come newest first, so the list keeps their order.
- * Returns {id, opponent, rating, outcome, tone, date, accuracy}; tone is 'won', 'lost', 'drawn' or '';
+ * Returns {id, opponent, rating, outcome, tone, date, accuracy}; tone is 'won', 'lost', 'drawn' or 'unknown';
  * accuracy is {you, opp} (the player's first) or null.
  */
 export function listRow(game, accuracy = null) {
   const side = sideOf(game);
   const other = side === 'white' ? 'black' : 'white';
   const opp = game[other];
-  const outcome = outcomeWords(game);
   const you = accuracy?.[side];
   const them = accuracy?.[other];
   return {
     id: game.id,
     opponent: opp.name,
     rating: opp.rating || null,
-    outcome,
-    tone: outcome.toLowerCase() || '',
+    outcome: outcomeWords(game),
+    tone: outcomeFor(game.result, game.player),
     date: game.date || '',
     accuracy: Number.isFinite(you) ? { you, opp: Number.isFinite(them) ? them : null } : null,
   };

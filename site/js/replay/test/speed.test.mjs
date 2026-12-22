@@ -47,6 +47,7 @@ async function open(ctx, { held = false } = {}) {
 }
 
 async function move(page, uci) {
+  await page.locator('#board').evaluate((b) => b.scrollIntoView({ block: 'nearest', behavior: 'instant' })); // clicking a button may have scrolled the board off
   const box = await page.locator('#board').boundingBox();
   const black = game.player === 'black';
   for (const sq of [uci.slice(0, 2), uci.slice(2, 4)]) {
