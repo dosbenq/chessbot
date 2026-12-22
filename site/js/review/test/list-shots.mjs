@@ -53,14 +53,15 @@ for (const theme of ['light', 'dark']) {
       page.on('pageerror', (e) => problems.push(e.message));
       await page.goto(`${server.url}review.html?theme=${theme}`);
       await page.waitForSelector('.rv-game');
-      assert.equal(await page.locator('.rv-game').count(), 200);
+      assert.equal(await page.locator('.rv-game').count(), 12, 'a page of cards');
+      for (let k = 0; k < 4; k += 1) { await page.click('.glist-more'); await page.waitForTimeout(100); }
+      assert.equal(await page.locator('.rv-game').count(), 60);
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(500);
-      const drawn = await page.locator('.rv-thumb .mb').count();
-      assert.ok(drawn >= 1 && drawn < 60, `only the rows near the screen are drawn (${drawn})`);
-      assert.match(await page.locator('.rv-game-acc').first().innerText(), /Not reviewed/);
+      assert.ok((await page.locator('.gcard-result').allInnerTexts()).every((t) => /^(Won|Lost|Draw|Unfinished)$/.test(t)), 'every card says how the game ended');
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForTimeout(400);
-      assert.ok((await page.locator('.rv-thumb .mb').count()) > drawn, 'scrolling draws more');
+      assert.ok(await page.locator('.rv-game .mb').count() >= 12, 'the cards that came near the screen have their boards');
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(OUT, `list-200-${theme}-${device}.png`) });
@@ -73,6 +74,7 @@ for (const theme of ['light', 'dark']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: theme });
       await ctx.addInitScript(([key, s]) => { try { if (!localStorage.getItem(key)) localStorage.setItem(key, s); } catch {} }, [KEY, stored(4, { full: true })]);
       const page = await ctx.newPage();
+      page.setDefaultTimeout(240000); // looking for brilliant moves is no full review: each game opened below is reviewed then
       const problems = [];
       page.on('pageerror', (e) => problems.push(e.message));
       await page.goto(`${server.url}review.html?theme=${theme}`);
@@ -88,13 +90,10 @@ for (const theme of ['light', 'dark']) {
       await page.click('[data-act=stop]');
       await page.waitForSelector('[data-act=find]');
       assert.match(await page.locator('.bf-line').first().innerText(), /Stopped/);
-      const reviewedAfterStop = await page.locator('.rv-acc-pair').count();
-      assert.ok(reviewedAfterStop >= 1, 'a game finished before stopping is kept and shown');
+      assert.ok(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('gapfinder.stars.v1')).games).length) >= 1, 'a game finished before stopping is kept');
       await page.click('[data-act=find]');
-      await page.waitForFunction(() => /All 4 games are reviewed/.test(document.querySelector('.bf-line')?.textContent || ''), null, { timeout: 300000 });
+      await page.waitForFunction(() => /All 4 games checked/.test(document.querySelector('.bf-line')?.textContent || ''), null, { timeout: 300000 });
       await page.waitForTimeout(500);
-      assert.equal(await page.locator('.rv-acc-pair').count(), 4, 'both accuracies in every reviewed row');
-      assert.equal(await page.locator('.rv-acc-who').first().innerText(), 'You');
       await page.screenshot({ path: join(OUT, `list-done-${theme}-${device}.png`), fullPage: true });
       const cards = await page.locator('.bf-card').count();
       console.log(theme, device, 'brilliant or great moves found:', cards);
@@ -112,7 +111,7 @@ for (const theme of ['light', 'dark']) {
 
       // move between reviews
       await page.locator('.rv-game').nth(1).click();
-      await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 60000 });
+      await page.waitForSelector('.sm-table:not(.is-provisional)');
       assert.match(await page.locator('.rv-gn-pos').getAttribute('aria-label'), /Game 2 of 4/);
       await page.screenshot({ path: join(OUT, `review-nav-${theme}-${device}.png`) });
       await page.click('.rv-gn[rel=next]');

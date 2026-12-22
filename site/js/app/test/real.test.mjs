@@ -44,6 +44,32 @@ async function open({ stub = {}, query = '', width = 1280, height = 800, cores =
 const waitState = (page, s, timeout = 120000) => page.waitForFunction((x) => document.body.dataset.state === x, s, { timeout });
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('gapfinder.results.v1')));
 
+test('the board keeps its place and size from the start of the run to the end (#408)', { skip }, async () => {
+  for (const [width, height] of [[1440, 900], [1000, 760]]) {
+    const page = await open({ width, height });
+    await page.evaluate(() => { // every frame: where the board on show is
+      window.places = {};
+      const look = () => {
+        const board = [...document.querySelectorAll('.cb-board')].map((b) => b.getBoundingClientRect()).find((r) => r.width);
+        const key = board ? [board.left, board.top + scrollY, board.width].map(Math.round).join(',') : 'no board';
+        const when = document.body.dataset.live === 'on' ? 'live' : document.body.dataset.state;
+        (window.places[key] ??= new Set()).add(when);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.fill('#username', FIXTURE_USER);
+    await page.check('#depth input[value="quick"]', { force: true });
+    await page.press('#username', 'Enter');
+    await waitState(page, 'done');
+    await page.waitForTimeout(300);
+    const places = await page.evaluate(() => Object.entries(window.places).map(([k, v]) => [k, [...v]]));
+    assert.ok(places.some(([, when]) => when.includes('live')), 'the analysis was shown');
+    assert.equal(places.length, 1, `one place at ${width} px: ${JSON.stringify(places)}`);
+    await page.context().close();
+  }
+});
+
 test('a chess.com run: real import, live view of the real games, results saved, done leads on', { skip }, async () => {
   const page = await open();
   assert.match(await page.textContent('#depth-note'), /a game on this device/);

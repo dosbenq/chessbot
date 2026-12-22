@@ -137,11 +137,13 @@ export function createCoach(root, opts) {
   (dock ?? root).append(fab);
   if (typeof IntersectionObserver === 'function') {
     // A docked copy keeps its place and stands in until the card's button is wholly on the screen.
+    // The margin counts everything above the screen as seen, so a jump from below the card to the top of the page
+    // is noticed as well: without it the button goes from above the screen to below it and nothing is reported.
     const whole = dock ? 1 : 0;
     new IntersectionObserver(([e]) => {
       const seen = e.isIntersecting && e.intersectionRatio >= whole * 0.99;
       (dock ? fab : root).classList.toggle('is-below', !seen && e.boundingClientRect.top > 0);
-    }, { threshold: [0, whole] }).observe(ask);
+    }, { threshold: [0, whole], rootMargin: '1000000px 0px 0px 0px' }).observe(ask);
   }
 
   function paintLadder() {

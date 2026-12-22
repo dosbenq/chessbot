@@ -714,43 +714,12 @@
 
 /* ---------------------------------------------------------- game list */
 
-.rv-list { max-width: calc(var(--space-16) * 10); display: grid; gap: var(--space-4); }
-.rv-games { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.rv-item { content-visibility: auto; contain-intrinsic-size: auto calc(var(--space-24) + var(--space-3) * 2 + var(--border-width) * 2); }
-.rv-game {
-  display: grid;
-  grid-template-columns: var(--space-24) minmax(0, 1fr) auto auto;
-  grid-template-areas: "thumb main result acc" "thumb date result acc";
-  column-gap: var(--space-4);
-  row-gap: 2px;
-  align-items: center;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  min-height: var(--target-min);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: var(--text-sm);
-  transition: background-color var(--dur-hover) var(--ease-standard);
-}
-.rv-game:hover { background: var(--surface-hover); }
-.rv-game:active { background: var(--surface-pressed); }
-.rv-thumb { grid-area: thumb; display: block; width: var(--space-24); aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
-.rv-game-main { grid-area: main; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; align-self: end; }
-.rv-game-opp { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-game-rating { color: var(--ink-subtle); font-size: var(--text-xs); }
-.rv-game-date { grid-area: date; font-size: var(--text-xs); line-height: var(--leading-xs); align-self: start; }
-.rv-game-result { grid-area: result; justify-self: end; text-align: right; font-weight: var(--weight-medium); min-width: calc(var(--space-6) * 2); }
-.rv-game-result[data-tone="won"] { color: var(--success); }
-.rv-game-result[data-tone="lost"] { color: var(--danger); }
-.rv-game-result[data-tone="drawn"] { color: var(--ink-muted); }
-.rv-game-acc { grid-area: acc; justify-self: end; text-align: right; min-width: calc(var(--space-12) * 3); font-size: var(--text-sm); }
-.rv-game-acc .t-subtle { font-family: var(--font-sans); font-size: var(--text-xs); }
-.rv-acc-pair { display: inline-flex; align-items: baseline; gap: var(--space-3); }
-.rv-acc-who { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--ink-subtle); }
-.rv-acc b { font-weight: var(--weight-semibold); }
-.rv-acc:first-child b { color: var(--ink); }
-.rv-acc + .rv-acc b { color: var(--ink-muted); font-weight: var(--weight-medium); }
+/* The cards are css/games.css. The list takes the page's width; the brilliant moves come first, in a band. */
+.rv-pick .rv-text { max-width: none; }
+.rv-list { display: grid; gap: var(--space-8); }
+.rv-pick { display: grid; gap: var(--space-1); }
+.rv-pick .rv-h2, .rv-pick .rv-text { margin: 0; }
+.rv-pick + .rv-games { margin-top: calc(var(--space-4) - var(--space-8)); }
 
 /* ---------------------------------------------------------- brilliant moves */
 
@@ -839,8 +808,6 @@
   .ml { max-height: calc(var(--space-12) * 5); }
   .ml { grid-template-columns: var(--space-10) minmax(0, 1fr) minmax(0, 1fr); }
   .ml-m { max-width: none; }
-  .rv-game { grid-template-columns: var(--space-24) minmax(0, 1fr) auto; grid-template-areas: "thumb main result" "thumb date result" "thumb acc acc"; row-gap: var(--space-1); }
-  .rv-game-acc { min-width: 0; justify-self: start; }
   .bf { padding: var(--space-4); }
 
   /* a game on a phone: the header card, then the board right under it; the way between games goes to the end */

@@ -9,6 +9,7 @@
 import { parsePgn } from '../gaps/pgn.js';
 import { moveUci } from '../gaps/board.js';
 import { derived } from '../app/derived.js';
+import { resultOfParsed } from '../gamelist/result.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -26,7 +27,8 @@ function baseGame(stored) {
   let parsed;
   try { parsed = parsePgn(stored.pgn); } catch { return null; }
   if (!parsed || !parsed.moves.length) return null;
-  const h = stored.headers || {};
+  // The stored headers are a short list; the ratings and the ending are read from the game's own tags.
+  const h = { ...parsed.headers, ...Object.fromEntries(Object.entries(stored.headers || {}).filter(([, v]) => v)) };
   return {
     id: String(stored.index),
     white: { name: h.White || 'White', rating: rating(h.WhiteElo) },
@@ -34,7 +36,7 @@ function baseGame(stored) {
     player: stored.color,
     date: niceDate(h.Date),
     link: typeof h.Link === 'string' && /^https:\/\//.test(h.Link) ? h.Link : null,
-    result: h.Result && h.Result !== '*' ? h.Result : null,
+    result: resultOfParsed({ ...parsed, headers: h }),
     moves: parsed.moves.map((m) => moveUci(m.move)),
   };
 }
@@ -60,7 +62,7 @@ export function replayGame(stored, positions) {
 export function gamesFromStored(results) {
   // Reading the moves is the slow part and only changes with the analysis, so it is kept (see ../app/derived.js);
   // the flagged moments are the report's own records and are attached each time.
-  const bases = derived('replay.games', results, (r) => r.games.map(baseGame));
+  const bases = derived('replay.games.2', results, (r) => r.games.map(baseGame));
   const positions = results.report.positions;
   const out = [];
   results.games.forEach((g, i) => {

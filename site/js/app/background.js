@@ -22,6 +22,7 @@ import { importChessCom, importLichess, sleep as realSleep } from './importers.j
 import { loadResults, saveResults, mergeResults, RESULTS_KEY } from './results.js';
 import { PRESETS, NODES_PER_POSITION } from './depth.js';
 import { analyseGames, parsePgn } from '../gaps/index.js';
+import { resultOfPgn, outcomeFor } from '../gamelist/result.js';
 
 export const MORE_KEY = 'gapfinder.more.v1';
 /** A cached list older than this is fetched again (ms). */
@@ -36,15 +37,12 @@ export const ANALYSE_NODES = NODES_PER_POSITION;
 const tagOf = (pgn, tag) => new RegExp(`^\\[${tag}\\s+"([^"]*)"\\]`, 'm').exec(pgn)?.[1] ?? '';
 const fold = (s) => String(s).trim().toLowerCase();
 
-/** What a row shows for a game: {pgn, date, opponent, color, result ('win'|'loss'|'draw'|'unknown'), link}. Reads tags only, no moves. */
+/** What a row shows for a game: {pgn, date, opponent, color, result ('win'|'loss'|'draw'|'unknown'), link}. Reads the tags, and the moves only when no tag says how the game ended. */
 export function describeGame(pgn, username) {
   const white = tagOf(pgn, 'White');
   const black = tagOf(pgn, 'Black');
   const color = fold(white) === fold(username) ? 'white' : fold(black) === fold(username) ? 'black' : null;
-  const res = tagOf(pgn, 'Result');
-  let result = 'unknown';
-  if (res === '1/2-1/2') result = 'draw';
-  else if ((res === '1-0' || res === '0-1') && color) result = (res === '1-0') === (color === 'white') ? 'win' : 'loss';
+  const result = { won: 'win', lost: 'loss', drawn: 'draw', unknown: 'unknown' }[outcomeFor(resultOfPgn(pgn), color)];
   const date = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(tagOf(pgn, 'Date'));
   const link = tagOf(pgn, 'Link') || tagOf(pgn, 'Site');
   return {
