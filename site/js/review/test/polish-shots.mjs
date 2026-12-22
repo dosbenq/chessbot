@@ -48,7 +48,7 @@ for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: join(OUT, `polish-${name}-${theme}-${width}.png`), fullPage: full });
     };
     await page.goto(`${server.url}review.html?game=sample-1&theme=${theme}`);
-    await page.waitForSelector('.sm-table', { timeout: 180000 });
+    await page.waitForSelector('.sm-table:not(.is-provisional)', { timeout: 180000 });
     const words = await wordsAboveFold(page);
     const boardTop = await page.evaluate(() => Math.round(document.querySelector('#board').getBoundingClientRect().top));
     console.log(theme, width, 'words above the fold', words, 'board top', boardTop);

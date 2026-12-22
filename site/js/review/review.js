@@ -15,7 +15,7 @@ import { whiteScore, barView } from '../puzzles/evalbar.js';
 import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
-import { walk, reviewGame, readCache, MULTIPV, QUICK_DEPTH } from './analyse.js';
+import { walk, reviewGame, readCache, engineCount, MULTIPV, QUICK_DEPTH } from './analyse.js';
 import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
@@ -27,12 +27,21 @@ import {
 } from './tree.js';
 import { classifySide, explainSide, retryVerdict, RETRY } from './sideline.js';
 import { SideEvals, DeepestLines, bestFirst, fenKey } from './sideengine.js';
-import { icon, listBadge, shouldReveal, resultMark } from './ui.js';
+import { icon, listBadge, shouldReveal, resultMark, finalMoves, reviewStatus } from './ui.js';
+import { defaultNamer } from '../openings/names.js';
 import { openSettings } from '../settings/settings.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** Set an element's markup only when it changed, so a redraw never takes a button from under the pointer or the focus. */
+const drawn = new WeakMap();
+function setHtml(el, html) {
+  if (drawn.get(el) === html) return false;
+  drawn.set(el, html);
+  el.innerHTML = html;
+  return true;
+}
 const prefersReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'reduce';
 /** Time between moves when the game plays itself. */
 export const STEP_MS = 500;
@@ -44,6 +53,8 @@ const HAS_BETTER = new Set(['excellent', 'good', 'inaccuracy', 'mistake', 'miss'
 const GRAPH_DOTS = new Set(['brilliant', 'great', 'mistake', 'miss', 'blunder']);
 /** Where the side lines of a game are kept between visits. */
 const LINES_KEY = (id) => `gapfinder.review.lines.v1.${id}`;
+
+const QUICK_TIP = `quick look, depth ${QUICK_DEPTH}`;
 
 for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
 document.title = `${document.title} · ${PRODUCT_NAME}`;
@@ -97,16 +108,22 @@ const state = {
   bestShown: false,
   playedShown: false,
   playing: false,
-  review: null, // classifyGame() of the moves graded so far (all of them once `done`)
+  // classifyGame() of the game as far as it is known: the grades, and the quick look where there is no grade yet.
+  // `final[i]` says that the mark of move i + 1 rests on grading searches only; the rest is provisional.
+  review: null,
+  final: [],
+  mixed: [], // the positions `review` was made from
   positions: new Array(N + 1).fill(null), // the grading search of each position, as it comes in
   grades: new Array(N).fill(null), // the grade of each game move, as it comes in
-  // The quick look (QUICK_DEPTH) a first review starts with: provisional marks for the move list and the board
-  // badge only, each replaced by its grade. The engine lines, arrows, graph, summary and commentary wait for grades.
+  // The quick look (QUICK_DEPTH) a first review starts with. It fills the summary, the graph, the accuracy and the
+  // marks, all shown as provisional, and each grade replaces its part. The engine lines, the arrows, the sentences
+  // about a move and the side lines wait for grades.
   quick: { positions: new Array(N + 1).fill(null), grades: new Array(N).fill(null), seen: 0, done: false },
-  marks: null, // classifyGame() of the quick look and the grades together, while the review runs
   done: false, // every move is graded
   progress: { done: 0, total: N + 1 },
   problem: '',
+  stopped: false, // the engine stopped halfway (else it never started)
+  kept: false, // opened from the kept answers, nothing to wait for
   engineName: '',
   liveFailed: false,
   retry: null, // {ply, from, tries: Map(id -> 'found' | 'wrong' | null)} while a game move is retried
@@ -114,6 +131,10 @@ const state = {
 let timer = 0;
 const cur = () => node(state.at);
 const onMain = () => cur().main;
+/** Every move has a mark, so the numbers of the whole game can be shown (as provisional until `done`). */
+const filled = () => state.review?.moves.length === N;
+/** The opening comes from the table, not the engine: it is there from the start. */
+const opening = N ? defaultNamer.lookup(steps.slice(1).map((s) => s.san)) : null;
 
 // ---- the header card: both players with their accuracy, the result and the opening, on one line
 
@@ -130,14 +151,14 @@ $('#match').addEventListener('click', toggleNote);
 
 function drawMatch() {
   const side = (c) => {
-    const acc = state.done ? state.review?.accuracy[c] : null;
+    const acc = filled() ? state.review.accuracy[c] : null;
     const known = acc !== null && acc !== undefined;
     const rating = names[c].rating ? ` (${names[c].rating})` : '';
-    return `<span class="rv-pl rv-pl--${c}" title="${esc(names[c].name)}${rating}"><span class="rv-disc rv-disc--${c}" aria-hidden="true"></span><span class="rv-pl-name">${esc(names[c].name)}</span><span class="rv-pacc rv-pacc--${c}${known ? '' : ' is-wait'}" aria-label="${known ? `accuracy ${acc.toFixed(1)}` : 'accuracy not known yet'}">${known ? acc.toFixed(1) : ''}</span></span>`;
+    return `<span class="rv-pl rv-pl--${c}" title="${esc(names[c].name)}${rating}"><span class="rv-disc rv-disc--${c}" aria-hidden="true"></span><span class="rv-pl-name">${esc(names[c].name)}</span><span class="rv-pacc rv-pacc--${c}${known ? '' : ' is-wait'}${known && !state.done ? ' is-provisional' : ''}"${known && !state.done ? ` title="Provisional accuracy: ${QUICK_TIP}, until every move is checked"` : ''} aria-label="${known ? `${state.done ? '' : 'provisional '}accuracy ${acc.toFixed(1)}` : 'accuracy not known yet'}">${known ? acc.toFixed(1) : ''}</span></span>`;
   };
   const res = resultMark(game.result);
-  const open = state.review?.opening;
-  $('#match').innerHTML = `${side('white')}<span class="rv-res"${res ? '' : ' aria-hidden="true"'}>${res || 'v'}</span>${side('black')}${open ? `<span class="rv-open" title="${esc(open.name)} (${esc(open.eco)})">${esc(open.name)}</span>` : ''}`;
+  const open = opening;
+  setHtml($('#match'), `${side('white')}<span class="rv-res"${res ? '' : ' aria-hidden="true"'}>${res || 'v'}</span>${side('black')}${open ? `<span class="rv-open" title="${esc(open.name)} (${esc(open.eco)})">${esc(open.name)}</span>` : ''}`);
   const full = (c) => `${names[c].name}${names[c].rating ? ` (${names[c].rating})` : ''}`;
   $('#match-full').textContent = `${full('white')} v ${full('black')}${res ? `, ${res}` : ''}${open ? `. ${open.name} (${open.eco})` : ''}`;
 }
@@ -170,10 +191,10 @@ setBoardLabel();
 const moveNo = (ply) => Math.ceil(ply / 2);
 const moveLabel = (ply) => `${moveNo(ply)}${ply % 2 ? '.' : '...'} ${steps[ply].san}`;
 const nodeLabel = (id) => { const n = node(id); return `${moveNo(n.ply)}${n.ply % 2 ? '.' : '...'} ${n.san}`; };
-const classOf = (ply) => state.review?.moves[ply - 1] || null;
+/** A game move's grade ({class, loss, best, ...}), or null until the grading searches it rests on are done. */
+const classOf = (ply) => (state.final[ply - 1] ? state.review.moves[ply - 1] : null);
 /** The mark shown for a game move in the list and on the board: its grade, else its quick look ({provisional: true}), else null. */
-const markOf = (ply) => classOf(ply) || (state.marks?.moves[ply - 1] ? { ...state.marks.moves[ply - 1], provisional: true } : null);
-const QUICK_TIP = `quick look, depth ${QUICK_DEPTH}`;
+const markOf = (ply) => classOf(ply) || (state.review?.moves[ply - 1] ? { ...state.review.moves[ply - 1], provisional: true } : null);
 const className = (id) => CLASS_BY_ID[id].label;
 const pct = (w) => `${Math.round(w)}%`;
 const arrowOf = (uci, color) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
@@ -378,10 +399,11 @@ function drawStrips() {
 
 const graphEl = $('#graph');
 function drawGraph() {
-  if (!state.done) { $('#graph-art').innerHTML = ''; $('#graph-dots').innerHTML = ''; graphEl.hidden = true; return; }
-  graphEl.hidden = false;
-  $('#graph-art').innerHTML = graphSvg(state.review.whiteWin);
-  $('#graph-dots').innerHTML = state.review.moves.filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%"></span>`).join('');
+  // its place is kept from the start; the quick look draws it from the left, the grades correct it
+  graphEl.hidden = !!state.problem && !state.review;
+  graphEl.classList.toggle('is-provisional', !state.done);
+  setHtml($('#graph-art'), state.review ? graphSvg(state.review.whiteWin, N) : '');
+  setHtml($('#graph-dots'), (state.review?.moves ?? []).filter((m) => GRAPH_DOTS.has(m.class)).map((m) => `<span class="rv-dot is-${m.class}${state.final[m.index] ? '' : ' is-provisional'}" style="left:${(m.ply / N) * 100}%;top:${100 - m.winAfter}%"></span>`).join(''));
   drawNow();
 }
 
@@ -389,22 +411,22 @@ function drawNow() {
   const k = state.cursor;
   $('#graph-now').style.left = `${(k / N) * 100}%`;
   const pt = $('#graph-pt');
-  const w = state.done ? state.review?.whiteWin[k] : undefined;
+  const w = state.review?.whiteWin[k];
   pt.hidden = w === undefined;
   if (w !== undefined) { pt.style.left = `${(k / N) * 100}%`; pt.style.top = `${100 - w}%`; }
   graphEl.classList.toggle('is-side', !onMain());
   graphEl.setAttribute('aria-valuenow', String(k));
   graphEl.setAttribute('aria-valuemax', String(N));
-  graphEl.setAttribute('aria-valuetext', k ? `${moveLabel(k)}${classOf(k) ? `, ${className(classOf(k).class).toLowerCase()}` : ''}` : 'Start position');
+  graphEl.setAttribute('aria-valuetext', k ? `${moveLabel(k)}${markOf(k) ? `, ${className(markOf(k).class).toLowerCase()}${markOf(k).provisional ? ' (quick look)' : ''}` : ''}` : 'Start position');
 }
 
 /** The move under the pointer, as a small label over the graph: "23. Qxf7 · +1.2 · Blunder". */
 function graphTip(k) {
   const tip = $('#graph-tip');
-  if (k === null || !state.done) { tip.hidden = true; return; }
-  const p = state.positions?.[k];
+  if (k === null) { tip.hidden = true; return; }
+  const p = state.mixed[k];
   const score = p ? barView(whiteOf(p, steps[k].fen), 'white').text : '';
-  const m = classOf(k);
+  const m = markOf(k);
   const cls = m && GRAPH_DOTS.has(m.class) ? `<span class="is-${m.class}">${className(m.class)}</span>` : '';
   tip.innerHTML = [k ? `<b>${esc(moveLabel(k))}</b>` : '<b>Start</b>', score && esc(score), cls].filter(Boolean).join('<span class="rv-graph-sep" aria-hidden="true">·</span>');
   tip.hidden = false;
@@ -416,7 +438,7 @@ function graphTip(k) {
 let scrubbing = false;
 const plyOf = (e) => { const r = graphEl.getBoundingClientRect(); return plyAt(e.clientX - r.left, r.width, N); };
 graphEl.addEventListener('pointerdown', (e) => {
-  if (!state.done || e.button > 0) return;
+  if (e.button > 0) return;
   scrubbing = true;
   graphEl.setPointerCapture(e.pointerId);
   pause();
@@ -425,7 +447,6 @@ graphEl.addEventListener('pointerdown', (e) => {
   graphTip(state.cursor);
 });
 graphEl.addEventListener('pointermove', (e) => {
-  if (!state.done) return;
   const k = plyOf(e);
   if (scrubbing && k !== state.cursor) go(k, { animate: false });
   if (scrubbing || e.pointerType === 'mouse') graphTip(k);
@@ -618,31 +639,29 @@ function settleRetry() {
 
 // ---- the summary
 
-function summaryHtml() {
-  if (state.problem) return `<div class="rv-wait"><h2 class="rv-h2">The analysis engine is not here</h2><p class="rv-text">${esc(state.problem)}</p></div>`;
-  if (!state.done) {
-    const { done, total } = state.progress;
-    const looking = state.quick.seen && !state.quick.done;
-    const text = looking
-      ? `A quick look first (depth ${QUICK_DEPTH}): ${state.quick.seen} of ${total - done} positions.`
-      : `Every move at depth ${GRADE_DEPTH} or more: ${done} of ${total} positions. ${state.quick.done ? 'Faded marks are the quick look, replaced as each move is checked.' : 'Marks fill in as they come.'}`;
-    return `<div class="rv-wait" role="status"><h2 class="rv-h2">Reviewing the game</h2>
-      <p class="rv-text">${text}</p>
-      <div class="rv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="transform:scaleX(${(done / total).toFixed(3)})"></span></div></div>`;
-  }
-  const r = state.review;
-  const open = r.opening;
+const WAIT_CARD = `<div class="tp is-wait" aria-hidden="true"><span class="tp-ghost"></span><span class="tp-body"><span class="tp-bar"></span><span class="tp-bar"></span></span></div>`;
+
+function countsHtml() {
   const order = orientation === 'white' ? ['white', 'black'] : ['black', 'white'];
   const rows = CLASSES.map((c) => `<tr><td><span class="sm-cls">${badge(c.id, { label: false })}<span>${c.label}</span></span></td>${order.map((s) => {
-    const n = r.counts[s][c.id];
+    const n = state.review?.counts[s][c.id] ?? 0;
     return `<td class="${n ? `is-${c.id}` : 'is-zero'}"><b>${n}</b></td>`;
   }).join('')}</tr>`).join('');
-  const turning = r.turning.length ? r.turning.map((m) => tpHtml(m)).join('') : '<p class="rv-text">No moment decided this game: both sides stayed close to the engine\'s choices.</p>';
-  return `
-    ${open ? `<p class="sm-open"><b>${esc(open.name)}</b> <span class="sm-eco">${esc(open.eco)}</span></p>` : ''}
-    <div class="rv-actions"><button type="button" class="btn btn--primary" data-act="start">Start review</button><button type="button" class="btn btn--ghost" data-act="watch">${icon('play')}Watch</button></div>
-    <table class="sm-table"><thead><tr><th scope="col"><span class="sr-only">Move class</span></th>${order.map((s) => `<th scope="col"><span class="sm-who"><span class="rv-disc rv-disc--${s}" aria-hidden="true"></span><span class="sr-only">${s === 'white' ? 'White' : 'Black'}</span></span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
-    <div class="tp-wrap"><h3 class="rv-h3">Turning points</h3><div class="tp-list">${turning}</div></div>`;
+  return `<thead><tr><th scope="col"><span class="sr-only">Move class</span></th>${order.map((s) => `<th scope="col"><span class="sm-who"><span class="rv-disc rv-disc--${s}" aria-hidden="true"></span><span class="sr-only">${s === 'white' ? 'White' : 'Black'}</span></span></th>`).join('')}</tr></thead><tbody>${rows}</tbody>`;
+}
+
+/** The turning points: the cards are kept while the game is graded, only the ones that changed are drawn again. */
+function drawTurning(host) {
+  const turning = state.review?.turning ?? [];
+  const cards = !filled() ? [WAIT_CARD, WAIT_CARD, WAIT_CARD]
+    : turning.length ? turning.map((m) => tpHtml(m))
+      : [`<p class="rv-text">No moment ${state.done ? 'decided this game' : 'stands out so far'}: both sides stayed close to the engine's choices.</p>`];
+  while (host.children.length > cards.length) host.lastElementChild.remove();
+  cards.forEach((html, i) => {
+    const slot = host.children[i] ?? host.appendChild(Object.assign(document.createElement('div'), { className: 'tp-slot' }));
+    const held = slot.contains(document.activeElement);
+    if (setHtml(slot, html) && held) slot.querySelector('.tp')?.focus({ preventScroll: true });
+  });
 }
 
 const explainCache = new Map();
@@ -653,20 +672,54 @@ function explain(ply) {
 }
 
 function tpHtml(m) {
-  const ex = explain(m.ply);
+  // a quick look says how the chances moved, and no more: the reason and the better move wait for the grade
+  const sure = !!classOf(m.ply);
   const bad = SHOW_BEST.has(m.class) || m.class === 'miss';
-  const reason = reasonFor(m, ex);
+  const reason = sure ? reasonFor(m, explain(m.ply)) : '';
   const mover = m.color === 'white' ? 'White' : 'Black';
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
-  const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : '';
-  return `<button type="button" class="tp is-${m.class}" data-ply="${m.ply}" aria-label="Go to ${esc(moveLabel(m.ply))}, ${className(m.class).toLowerCase()}">
+  const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : sure ? '' : `Being checked at depth ${GRADE_DEPTH}.`;
+  return `<button type="button" class="tp is-${m.class}${sure ? '' : ' is-provisional'}" data-ply="${m.ply}" aria-label="Go to ${esc(moveLabel(m.ply))}, ${className(m.class).toLowerCase()}${sure ? '' : ' (quick look)'}">
     ${miniBoard(m.fenAfter, { orientation, marks: [m.uci.slice(0, 2), m.uci.slice(2, 4)], badge: { square: m.uci.slice(2, 4), html: badge(m.class, { label: false }) } })}
-    <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="tp-move">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span>${bad && m.bestSan ? `<span class="tp-best">Best <b>${esc(m.bestSan)}</b></span>` : ''}</span>
+    <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="tp-move">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span>${sure && bad && m.bestSan ? `<span class="tp-best">Best <b>${esc(m.bestSan)}</b></span>` : ''}</span>
       <span class="tp-line">${esc(reason || chance)}</span></span></button>`;
 }
 
 function drawSummary() {
-  $('#view-summary').innerHTML = summaryHtml();
+  const host = $('#view-summary');
+  if (!host.childElementCount) {
+    host.innerHTML = `<div id="sm-problem" class="rv-wait" role="alert" hidden></div>
+    <div id="sm-body" class="sm-body">${opening ? `<p class="sm-open"><b>${esc(opening.name)}</b> <span class="sm-eco">${esc(opening.eco)}</span></p>` : ''}
+    <div class="rv-actions"><button type="button" class="btn btn--primary" data-act="start">Start review</button><button type="button" class="btn btn--ghost" data-act="watch">${icon('play')}Watch</button></div>
+    <table class="sm-table" id="sm-table"></table>
+    <div class="tp-wrap"><h3 class="rv-h3">Turning points</h3><div class="tp-list" id="tp-list"></div></div></div>`;
+  }
+  $('#sm-problem').hidden = !state.problem;
+  if (state.problem) setHtml($('#sm-problem'), `<h2 class="rv-h2">${state.stopped ? 'The review stopped' : 'The analysis engine is not here'}</h2><p class="rv-text">${esc(state.problem)}</p>`);
+  $('#sm-body').hidden = !!state.problem && !filled(); // the numbers of the quick look stay, marked as provisional
+  $('#sm-table').classList.toggle('is-provisional', !state.done);
+  setHtml($('#sm-table'), countsHtml());
+  drawTurning($('#tp-list'));
+  drawStatus();
+}
+
+let lastPhase = '';
+/** Beside the tabs: how far the review is. The place is kept, so nothing moves when it ends. */
+function drawStatus() {
+  const s = reviewStatus({ done: state.done, problem: !!state.problem, kept: state.kept, quickSeen: state.quick.seen, quickDone: state.quick.done, filled: filled(), progress: state.progress });
+  $('#status').hidden = !s;
+  if (!s) {
+    $('#status-said').textContent = lastPhase === 'grading' && state.done ? 'Every move is checked. The review is finished.' : '';
+    lastPhase = '';
+    return;
+  }
+  $('#status-text').textContent = s.text;
+  $('#status').title = s.title;
+  const bar = $('#status-bar');
+  bar.setAttribute('aria-valuenow', String(Math.round(s.share * 100)));
+  bar.setAttribute('aria-valuetext', s.text);
+  bar.firstElementChild.style.transform = `scaleX(${s.share.toFixed(3)})`;
+  if (s.phase !== lastPhase) { lastPhase = s.phase; $('#status-said').textContent = s.said; } // said once a phase, not once a move
 }
 
 $('#view-summary').addEventListener('click', (e) => {
@@ -688,7 +741,7 @@ $('#view-summary').addEventListener('click', (e) => {
 function mainCommentaryHtml() {
   const k = state.cursor;
   if (!k) {
-    const open = state.review?.opening;
+    const open = opening;
     return `<div class="cm-head"><span class="cm-title"><b>Start position</b><span>${open ? esc(open.name) : `${N} moves to step through`}. Move a piece to try a line of your own.</span></span></div>`;
   }
   const m = classOf(k);
@@ -867,11 +920,11 @@ function listHtml() {
 }
 
 function drawCommentary() {
-  $('#cm').innerHTML = commentaryHtml();
+  setHtml($('#cm'), commentaryHtml());
 }
 
 let moveSkeleton = false;
-function drawMoves() {
+function drawMoves({ follow = true } = {}) {
   const host = $('#view-moves');
   if (!moveSkeleton) {
     host.innerHTML = `<div class="el" id="el" aria-label="Engine lines"><div class="el-head"><span class="rv-h3">Engine</span><span class="el-depth t-mono"></span></div><ul class="el-list" role="list"></ul></div>
@@ -880,7 +933,7 @@ function drawMoves() {
       <div class="cm-keys"><button type="button" class="rv-tool rv-keys-btn" aria-expanded="false" aria-controls="keys" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts">${icon('keyboard')}</button>
         <dl class="rv-keys" id="keys" hidden><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step</dd><dt><kbd>Space</kbd></dt><dd>Play, pause</dd><dt><kbd>B</kbd></dt><dd>Better move</dd><dt><kbd>Esc</kbd></dt><dd>Back to the game</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Other games</dd></dl></div>`;
     moveSkeleton = true;
-    $('#ml').innerHTML = listHtml();
+    setHtml($('#ml'), listHtml());
     $('#ml').addEventListener('click', (e) => {
       const del = e.target.closest('.ml-x');
       if (del) { deleteLine(del.dataset.del); return; }
@@ -929,8 +982,8 @@ function drawMoves() {
   const at = list.querySelector(`[data-id="${state.at}"]`);
   if (at) {
     at.setAttribute('aria-current', 'true');
-    keepInView(at, list);
-  } else list.scrollTop = 0;
+    if (follow) keepInView(at, list);
+  } else if (follow) list.scrollTop = 0;
 }
 
 /** Scroll `box` (and the panel around it, where the panel scrolls) so `el` is in view, without moving the page. */
@@ -963,41 +1016,35 @@ function deleteLine(start) {
   $('#ml').focus?.({ preventScroll: true });
 }
 
-function refreshMoves() {
+/** `follow`: keep the move on the board in view (not while marks come in: the list stays where it was scrolled to). */
+function refreshMoves({ follow = true } = {}) {
   if (moveSkeleton) {
     const list = $('#ml');
     const top = list.scrollTop;
-    list.innerHTML = listHtml();
-    list.scrollTop = top;
+    if (setHtml(list, listHtml())) list.scrollTop = top;
   }
-  drawMoves();
+  drawMoves({ follow });
 }
 
 // ---------------------------------------------------------------- the engine
 
-/** Classify the moves graded so far: the game from its start up to the first move still being searched. */
+/** Classify the game as far as it is known: its grades, and the quick look where there is none yet. */
 function reclassify() {
+  const positions = state.positions.map((p, k) => p ?? state.quick.positions[k]);
+  const grades = state.grades.map((g, k) => g ?? state.quick.grades[k]);
   let m = 0;
-  while (m < N && state.positions[m + 1] && (state.grades[m] || state.positions[m]?.terminal)) m += 1;
-  state.review = state.done
-    ? classifyGame({ moves, positions: state.positions, grades: state.grades })
-    : (m ? classifyGame({ moves: moves.slice(0, m), positions: state.positions.slice(0, m + 1), grades: state.grades.slice(0, m) }) : null);
+  while (m < N && positions[m + 1] && (grades[m] || positions[m]?.terminal)) m += 1;
+  state.review = m || (!N && positions[0]) ? classifyGame({ moves: moves.slice(0, m), positions: positions.slice(0, m + 1), grades: grades.slice(0, m) }) : null;
+  state.final = finalMoves(state.positions, state.grades).map((f, i) => f && i < m);
+  state.mixed = positions;
   explainCache.clear();
-  // the quick look and the grades together, for the marks of the moves not graded yet
-  state.marks = null;
-  if (state.done || !state.quick.seen) return;
-  const pos = state.positions.map((p, k) => p ?? state.quick.positions[k]);
-  const grd = state.grades.map((g, k) => g ?? state.quick.grades[k]);
-  let q = 0;
-  while (q < N && pos[q + 1] && (grd[q] || pos[q]?.terminal)) q += 1;
-  if (q > m) state.marks = classifyGame({ moves: moves.slice(0, q), positions: pos.slice(0, q + 1), grades: grd.slice(0, q) });
 }
 
 let positionsQueued = false;
 /** A position (and the grade of the move from it) came in: mark it in the list, at most once a frame. */
 function onPosition(k, position, grade, { provisional = false } = {}) {
   if (provisional) {
-    // a quick look: a mark only, never an engine line or a search the side lines are graded by
+    // a quick look: marks and numbers only, never an engine line or a search the side lines are graded by
     state.quick.positions[k] = position;
     if (k < N) state.quick.grades[k] = grade;
     state.quick.seen += 1;
@@ -1013,8 +1060,10 @@ function onPosition(k, position, grade, { provisional = false } = {}) {
     positionsQueued = false;
     if (state.done) return;
     reclassify();
+    drawMatch();
+    drawGraph();
     drawSummary();
-    refreshMoves();
+    refreshMoves({ follow: false });
     drawBoard({ animate: false, keep: true });
   });
 }
@@ -1030,8 +1079,8 @@ function finish(engineName) {
   drawStrips();
   drawGraph();
   drawSummary();
-  refreshMoves();
-  drawBoard({ animate: false });
+  refreshMoves({ follow: false });
+  drawBoard({ animate: false, keep: true });
 }
 
 async function start() {
@@ -1045,13 +1094,17 @@ async function start() {
     onProgress: (done, total) => { state.progress = { done, total }; },
   });
   try {
-    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
     // a review kept from an earlier visit needs no engine
     const kept = readCache(game.id, moves);
-    if (kept?.done) { const r = await run(); finish(r.engine); return; }
-    engines = await Promise.all(Array.from({ length: n }, () => startStockfish()));
+    if (kept?.done) { state.kept = true; const r = await run(); finish(r.engine); return; }
+    const n = engineCount(navigator.hardwareConcurrency, { touch: matchMedia('(pointer: coarse)').matches });
+    // an engine that does not start (no memory left, say) only makes the review slower, as long as one does
+    const started = await Promise.allSettled(Array.from({ length: n }, () => startStockfish()));
+    engines = started.filter((x) => x.status === 'fulfilled').map((x) => x.value);
+    if (!engines.length) throw started[0].reason;
   } catch (error) {
     state.problem = error?.message || 'Stockfish could not start.';
+    drawGraph();
     drawSummary();
     drawMoves();
     return;
@@ -1060,7 +1113,8 @@ async function start() {
     const r = await run();
     finish(r.engine || engines[0].engine);
   } catch (error) {
-    state.problem = `The review stopped: ${error?.message || error}`;
+    state.problem = error?.message || String(error);
+    state.stopped = true;
     drawSummary();
   } finally {
     for (const e of engines) e.terminate?.();
