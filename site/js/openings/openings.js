@@ -427,6 +427,9 @@ function showBetter() {
   stopPractise({ keepBoard: true });
   revealLine();
   setView('best', 0, { animate: false });
+  // On a phone the board is a screen above the button: bring it back, or the line plays unseen.
+  const box = $('#board').getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight) $('#board').scrollIntoView({ block: 'center', behavior: prefersReduced() ? 'auto' : 'smooth' });
   const last = spellLine(model.target.fen, eng.line).length;
   const next = () => {
     const k = view.k + 1;

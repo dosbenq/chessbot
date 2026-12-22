@@ -153,6 +153,8 @@ test('Your openings: the weak move of the usual line is named, marked, explained
     await page.click('#line-coach-show');
     await page.waitForFunction(() => /engine line, after/.test(document.querySelector('#caption').textContent));
     assert.match(await page.locator('.op-chip[data-src=best]').nth(1).textContent(), /d6/);
+    // The whole board is on screen while the line plays.
+    await page.waitForFunction(() => { const r = document.querySelector('#board').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }, null, { timeout: 5000 });
     await page.click('#line-coach-next'); // the next reason: the board is back at the position it is about
     assert.match(await page.textContent('#caption'), /^Move 3/);
     await page.waitForTimeout(900);
@@ -195,7 +197,8 @@ test('the Practice menu opens with the biggest gap, on a wide screen and a phone
       if (width === 390) await page.click('.nav-toggle');
       const lead = page.locator('.nav-lead');
       if (!(await lead.isVisible())) { await page.focus('.nav-menu-btn'); await page.keyboard.press('ArrowDown'); }
-      await page.waitForFunction((k) => document.querySelector('.nav-lead-kicker').textContent === k, kicker);
+      await page.waitForFunction(([k, h]) => document.querySelector('.nav-lead-kicker').textContent === k
+        && new RegExp(h).test(document.querySelector('.nav-lead').getAttribute('href')), [kicker, href.source]);
       assert.ok(await lead.isVisible());
       assert.match(await lead.getAttribute('href'), href);
       assert.ok((await lead.boundingBox()).height >= 44);
