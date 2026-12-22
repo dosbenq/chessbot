@@ -709,6 +709,9 @@ function doneLead(summary, top, seen) {
   const across = plural(summary.games, 'game');
   if (!top.length) return `Nothing stood out across ${across}.`;
   const habit = (r) => r.games >= HABIT_GAMES;
+  if (summary.games < HABIT_GAMES) {
+    return `With only ${across}, it is too soon to call anything a habit: that takes the same gap in ${HABIT_GAMES} games.`;
+  }
   if (!seen.some(habit)) {
     return `Nothing repeated enough to call a habit: no gap showed up in ${HABIT_GAMES} or more of your ${across}.`;
   }

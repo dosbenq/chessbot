@@ -112,3 +112,11 @@ test('finish screen: a one-off that cost a lot is listed first but not called th
   assert.match(r.blurbs[0], /^Not a habit yet\./);
   assert.doesNotMatch(r.blurbs[1], /habit/);
 });
+
+test('finish screen: 1 or 2 games are too few to call a habit, and it says so plainly', { skip }, async () => {
+  for (const [total, across] of [[1, '1 game'], [2, '2 games']]) {
+    const r = await finishAndReport(total, { opening_trouble: [total, 0.3] });
+    assert.equal(r.lead, `With only ${across}, it is too soon to call anything a habit: that takes the same gap in 3 games.`);
+    assert.match(r.blurbs[0], /^Not a habit yet\./);
+  }
+});
