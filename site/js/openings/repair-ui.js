@@ -6,10 +6,11 @@
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
-import { EvalBar } from '../puzzles/evalbar.js';
 import { spellLine, parseUci } from '../replay/session.js';
 import { findRepairs, spotFor, walkOf, sameMove, prepareSteps, pathText, MIN_FAMILY_GAMES, MIN_REPEATS } from './repair.js';
 import { analyseSpot, povText, judgeMove, plainReason } from './repair-engine.js';
+import { chanceOf, standing, bothWords, compareMoves, capital } from '../report/words.js';
+import { WordBar } from './wordbar.js';
 import { createExplore } from './explore.js';
 import { createPrepare, speech } from './prepare.js';
 import { NODES } from './lines.js';
@@ -42,7 +43,7 @@ export function mountRepair(ctx) {
   const spots = findRepairs(rep);
   for (const s of spots) {
     const hit = ctx.savedGaps.find((p) => p.record.fen === s.fen && p.record.move === s.played);
-    s.saved.reason = hit && hit.gap ? hit.gap.reason : null;
+    s.saved.reason = hit && hit.gap ? plainReason(hit.gap.reason, hit.record) : null;
   }
   const familyOf = (spot) => rep[spot.color].families.find((f) => f.id === spot.id);
   const today = () => dayNumber();
@@ -52,7 +53,7 @@ export function mountRepair(ctx) {
   const panel = $('#rp-panel');
   panel.innerHTML = '<div id="rp-main" class="rp-main"></div><div id="rp-free" class="rp-section" hidden></div><div id="rp-prep" class="rp-section" hidden></div>';
   const main = $('#rp-main');
-  const bar = new EvalBar($('#rp-bar'));
+  const bar = new WordBar($('#rp-bar'));
   let board = null;
   let marks = null;
   let explore = null;
@@ -98,7 +99,7 @@ export function mountRepair(ctx) {
   // ------------------------------------------------------------ the engine's view of a position
 
   const savedView = (s) => ({
-    state: 'saved', best: s.best, line: s.saved.bestLine.length ? s.saved.bestLine : [s.best], reason: plainReason(s.saved.reason), weak: false, same: false,
+    state: 'saved', best: s.best, line: s.saved.bestLine.length ? s.saved.bestLine : [s.best], reason: s.saved.reason, weak: false, same: false,
     accept: [s.best], bestText: s.saved.bestPawns === null ? null : povText(s.saved.bestPawns * 100, null),
     playedText: s.saved.playedPawns === null ? null : povText(s.saved.playedPawns * 100, null),
     bestPawns: s.saved.bestPawns, playedPawns: s.saved.playedPawns,
@@ -185,6 +186,20 @@ export function mountRepair(ctx) {
     }
   }
 
+  // ------------------------------------------------------------ the two moves in words
+
+  /** The usual move and the better one: what each leaves you with, in words, and the numbers for the "?". */
+  function verdictOf(a) {
+    const chance = (text, pawns) => (/^mate(d)? /.test(text || '') ? (text.startsWith('mated') ? 0 : 1) : pawns === null || pawns === undefined ? null : chanceOf({ cp: pawns * 100 }));
+    const played = chance(a.playedText, a.playedPawns);
+    const best = chance(a.bestText, a.bestPawns);
+    const word = (e, text) => (e === null ? '\u2014' : /^mate/.test(text || '') ? capital(text) : capital(standing(e)));
+    const shared = played !== null && best !== null && standing(played) === standing(best) ? standing(best) : null;
+    return { played: word(played, a.playedText), best: word(best, a.bestText), shared, chances: played === null || best === null ? null : { played, best } };
+  }
+
+  const numbersHelp = (a, betterSan) => `<details class="help"><summary aria-label="The engine's numbers" title="The engine's numbers">?</summary><div class="help-body"><p>In pawns, from ${COLOR[spot.color]}'s side (yours): ${esc(betterSan)} ${esc(a.bestText || '\u2014')}, ${esc(spot.playedSan)} ${esc(a.playedText || '\u2014')}.</p><p>${a.state === 'ready' ? `Searched in your browser at ${NODES.toLocaleString('en-US')} nodes.` : 'From the analysis saved with your games. The engine is not available here.'}</p></div></details>`;
+
   // ------------------------------------------------------------ overview
 
   function figures(s) {
@@ -198,14 +213,17 @@ export function mountRepair(ctx) {
     const s = spot;
     if (!a) return '<p class="op-status op-working" role="status">The engine is looking at this position.</p>';
     const betterSan = a.best ? (spellLine(s.fen, [a.best])[0]?.san || s.bestSan) : s.bestSan;
+    const v = verdictOf(a);
     const rows = a.same
-      ? `<p class="op-text">The engine agrees with <span class="t-mono">${esc(s.playedSan)}</span> at this search, so treat the earlier flag with care.</p>`
+      ? `<p class="op-text">The engine agrees with <span class="t-mono">${esc(s.playedSan)}</span> on a second look, so treat the earlier flag with care.</p>`
       : `<p class="op-text rp-verdict">You usually play <span class="t-mono">${esc(s.playedSan)}</span> here; better is <span class="t-mono">${esc(betterSan)}</span>.</p>
         <dl class="rp-evals">
-          <div><dt><span class="t-mono">${esc(s.playedSan)}</span> <small>you play</small></dt><dd class="t-mono is-bad">${esc(a.playedText || '\u2014')}</dd></div>
-          <div><dt><span class="t-mono">${esc(betterSan)}</span> <small>engine's choice</small></dt><dd class="t-mono is-good">${esc(a.bestText || '\u2014')}</dd></div></dl>
-        <p class="op-status t-caption">${a.state === 'ready' ? `Evaluations from ${COLOR[s.color]}'s side (yours), searched in your browser at ${NODES.toLocaleString('en-US')} nodes.` : `Evaluations from ${COLOR[s.color]}'s side (yours), from the analysis saved with your games. The engine is not available here.`}</p>`;
-    const weak = !a.same && a.weak ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(s.playedSan)}</span> and <span class="t-mono">${esc(betterSan)}</span>${a.drop >= 0.005 ? ` (about ${Math.round(a.drop * 100)}% of your winning chances)` : ''}, so treat the earlier flag with care.</p>` : '';
+          <div><dt><span class="t-mono">${esc(s.playedSan)}</span> <small>you play</small></dt><dd class="is-bad">${esc(v.played)}</dd></div>
+          <div><dt><span class="t-mono">${esc(betterSan)}</span> <small>engine's choice</small></dt><dd class="is-good">${esc(v.best)}</dd></div></dl>
+        <div class="has-help"><p class="op-status t-caption">Where each move leaves you.</p>${numbersHelp(a, betterSan)}</div>
+        ${!a.weak && v.shared ? `<p class="op-text">${esc(bothWords(v.shared, betterSan))}</p>` : ''}
+        ${a.state === 'ready' ? '' : '<p class="op-status t-caption">From the analysis saved with your games. The engine is not available here.</p>'}`;
+    const weak = !a.same && a.weak ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(s.playedSan)}</span> and <span class="t-mono">${esc(betterSan)}</span>, so treat the earlier flag with care.</p>` : '';
     return `${rows}${weak}${a.reason ? `<p class="op-text op-reason">${esc(a.reason)}</p>` : ''}`;
   }
 
@@ -396,6 +414,14 @@ export function mountRepair(ctx) {
     finishDrill({ move: m, answer: m.from + m.to + (m.promotion || ''), shown: true });
   }
 
+  /** The found move against the usual one, in one sentence; nothing when they are the same move. */
+  function resultLine(a, bestSan) {
+    const v = verdictOf(a);
+    if (!v.chances) return '';
+    return compareMoves({ ...v.chances, same: a.same, weak: a.weak }, bestSan)
+      ?? `With ${bestSan}: ${v.best.toLowerCase()}. With ${spot.playedSan}: ${v.played.toLowerCase()}.`;
+  }
+
   /** The better move is on the board (found, or shown): record it, say why, and open the free board. */
   async function finishDrill({ move, answer, shown = false, also = false }) {
     const mine = D;
@@ -421,7 +447,7 @@ export function mountRepair(ctx) {
       <p class="op-text">${shown ? 'Shown, so it comes back later today.' : first ? `First time right. Next drill ${esc(whenText(memory, spot.key, today()))}.` : `${hinted && D0miss === 0 ? 'Found with a hint' : 'Found after a miss'}, so it comes back later today.`}</p>
       ${also && !shown ? `<p class="op-text">Also good: the engine slightly prefers <span class="t-mono">${esc(bestSan)}</span>.</p>` : ''}
       ${a.reason ? `<p class="op-text op-reason">${esc(a.reason)}</p>` : ''}
-      ${a.bestText ? `<p class="op-text">For ${COLOR[spot.color]}, the engine has ${esc(bestSan)} at <span class="t-mono">${esc(a.bestText)}</span> and ${esc(spot.playedSan)} at <span class="t-mono">${esc(a.playedText || '\u2014')}</span>. The numbers beside the board are from White's side.</p>` : ''}
+      ${a.bestText && resultLine(a, bestSan) ? `<div class="has-help"><p class="op-text">${esc(resultLine(a, bestSan))}</p>${numbersHelp(a, bestSan)}</div>` : ''}
       <div class="op-actions">
         ${others ? `<button type="button" class="btn btn--primary" data-r="next" data-id="${esc(next.id)}">Next position</button>` : '<button type="button" class="btn btn--primary" data-r="drill">Drill it again</button>'}
         ${others ? '<button type="button" class="btn" data-r="drill">Drill it again</button>' : ''}
