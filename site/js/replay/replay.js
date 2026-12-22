@@ -10,20 +10,22 @@ import { SAMPLE_GAMES } from './sample.js';
 import { niceDate } from './stored.js';
 import { createSession, chooseFromQuery, listMoments, nearestMoment, spellLine, parseUci } from './session.js';
 import { GOOD_LOSS, CRITICAL_GAP } from './analysis.js';
-import { GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
-import { playLine, fmtEval, bestWhy, wrongWhy, numberedLine } from './explain.js';
+import { GRADE_DEPTH } from '../engine/grade.js';
+import { numberedLine } from './explain.js';
+import { whyGood, whyWrong, plainReason } from './why.js';
 import { createBadges, ICONS } from './badge.js';
 import { loadEngine } from './engine.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { gamesFromStored, replayGame } from './stored.js';
 import { loadMoreGames, createAnalyser } from '../app/background.js';
 import { loadResults } from '../app/results.js';
-import { EvalBar } from '../puzzles/evalbar.js';
+import { EvalBar, terminalScore } from '../puzzles/evalbar.js';
 import { FreeLine } from '../puzzles/free.js';
 import { ExploreSearch, seedLine, playEngineLine } from './explore.js';
-import { createEngineLines, waitingInfo } from './lines.js';
+import { createEngineLines, insteadOfLines, waitingInfo } from './lines.js';
 import { createCoach } from '../coach/panel.js';
 import { createCoachEngine } from '../coach/engine.js';
+import { threatOf } from '../coach/guide.js';
 import { pageDone, positionKey, quietKey } from '../practice/done.js';
 
 const $ = (s) => document.querySelector(s);
@@ -447,7 +449,6 @@ const triesByPly = new Map(); // ply -> the wrong tries of that moment, newest l
 const triesFor = (ply) => { if (!triesByPly.has(ply)) triesByPly.set(ply, []); return triesByPly.get(ply); };
 
 const sanOf = (fen, uci) => spellLine(fen, [uci])[0]?.san || uci;
-const evText = (ev) => (ev ? fmtEval(ev) : '');
 
 // The hand-off from the plan (#308): "Next: <exercise>" after an answer. The module may not exist yet.
 const params = new URLSearchParams(location.search);
@@ -503,6 +504,7 @@ async function enterAsk() {
   drawTrack();
   const m = session.current;
   // The player thinks while the position is searched in depth (#385): only the answer, the hints and the coach need it.
+  deepFor(m).then(() => threatIn(m)); // looked up while the player thinks: the words on a try may need it
   if (!ready(m)) {
     deepFor(m).then(() => {
       if (session.current !== m || !['ask', 'peek'].includes(mode)) return;
@@ -530,9 +532,7 @@ function hintsHtml() {
   </div>`;
 }
 
-const evLine = (w) => `<p class="rp-evs t-mono">${esc(w.san)} <b>${esc(evText(w.ev))}</b>${w.evBest ? ` · the best move <b>${esc(evText(w.evBest))}</b>` : ''}</p>`;
-
-/** The feedback card of a wrong try: a cross, what goes wrong, the numbers, and a way to see it on the board. */
+/** The feedback card of a wrong try: a cross, what goes wrong, and a way to see it on the board. Never a score (#405). */
 function wrongHtml() {
   if (!lastWrong) return '';
   const w = lastWrong;
@@ -541,7 +541,6 @@ function wrongHtml() {
     <div class="rp-result-body">
       <p class="rp-result-h">Not quite</p>
       <p class="rp-text">${w.played ? 'This is the move that was played. ' : ''}${w.pending ? '<span class="rp-wait"><span class="rp-spin" aria-hidden="true"></span><span>Looking at why.</span></span>' : esc(w.text)}</p>
-      ${w.ev ? evLine(w) : ''}
       ${w.line && w.line.length > 1 ? '<button type="button" class="btn" data-act="refute">Show what happens</button>' : ''}
     </div></div>`;
 }
@@ -586,17 +585,37 @@ async function onHint() {
   panel.querySelector('[data-act=hint]').focus({ preventScroll: true });
 }
 
-/** What a wrong try is worth and why it fails, from the deep search (cached by the judge already). */
+/** The best move's evaluation in the deep search, from White's side; null before it is done. */
+function bestScore(m) {
+  const top = deepOf.get(m.ply)?.ranked?.[0];
+  if (!top) return null;
+  const sign = m.record.color === 'white' ? 1 : -1;
+  return top.mate !== null && top.mate !== undefined ? { cp: null, mate: sign * top.mate } : { cp: sign * top.cp, mate: null };
+}
+
+/** What the other side threatens in an asked position, or null: a short search, remembered by the coach's engine. */
+async function threatIn(m) {
+  const { fen } = m.record;
+  const best = deepOf.get(m.ply)?.line;
+  if (!coachEngine || !best?.length) return null;
+  try { return threatOf(fen, { fen, lines: [{ ucis: best, score: bestScore(m) }] }, await coachEngine.threat(fen)); } catch { return null; }
+}
+
+/** Why ``uci`` is not good enough in the position of ``m``, given what the deep search found after it. */
+async function reasonAgainst(m, uci, ev) {
+  const p = deepOf.get(m.ply);
+  return whyWrong({ fen: m.record.fen, uci, line: ev.line, ev, bestLine: p?.line || m.record.best_line || [], evBest: p?.ranked?.[0] || null, threat: await threatIn(m) });
+}
+
+/** Why a wrong try fails, from the deep search (cached by the judge already). */
 async function describeTry(m, uci, verdict) {
   const fen = m.record.fen;
   const base = { uci, san: sanOf(fen, uci), played: verdict === 'played' };
   if (!useEngine) return { ...base, text: 'That is not the move the analysis found.' };
   try {
     const ev = await engine.deep.evaluate(fen, uci);
-    const evBest = deepOf.get(m.ply)?.ranked?.[0] || null;
-    const bestLine = deepOf.get(m.ply)?.line || m.record.best_line || [];
-    const text = wrongWhy({ steps: playLine(fen, cut(ev.line)), ev, evBest, bestSteps: playLine(fen, bestLine), fen });
-    return { ...base, ev, evBest, line: cut(ev.line), text };
+    const text = await reasonAgainst(m, uci, ev) || 'There is a better move here. Look at what the other side can answer.';
+    return { ...base, line: cut(ev.line), text };
   } catch {
     return { ...base, text: 'That is not good enough here.' };
   }
@@ -706,7 +725,7 @@ function renderRows() {
     el.innerHTML = view.rows.map((r) => {
       const on = r === view.row && !view.detached;
       return `<li><button type="button" class="rp-row rp-row--${r.kind}${on ? ' is-on' : ''}" data-row="${esc(r.id)}" aria-pressed="${on}">
-        <span class="rp-row-tag rp-row-tag--${r.kind}">${esc(r.tag)}</span><span class="rp-row-san t-mono">${esc(sanOf(view.fen0, r.uci))}</span><span class="rp-row-ev t-mono" data-ev="${esc(r.id)}">${esc(evText(r.ev) || (r.pending ? '…' : ''))}</span></button>
+        <span class="rp-row-tag rp-row-tag--${r.kind}">${esc(r.tag)}</span><span class="rp-row-san t-mono">${esc(sanOf(view.fen0, r.uci))}</span></button>
         ${on && r.why && !r.primary ? `<p class="rp-row-why">${esc(r.why)}</p>` : ''}</li>`;
     }).join('');
   });
@@ -801,20 +820,32 @@ document.addEventListener('keydown', (e) => {
   setView(to);
 });
 
-/** Fill in a row's evaluation when the search for it finishes (the game move is searched only when it is looked at). */
-async function fillEval(row, moment) {
-  if (row.ev || !useEngine) return;
-  row.pending = true;
-  try { row.ev = await engine.deep.evaluate(moment.record.fen, row.uci); } catch { row.ev = null; }
-  row.pending = false;
-  const at = document.querySelector(`[data-ev="${CSS.escape(row.id)}"]`);
-  if (at && view?.rows.includes(row)) { at.textContent = evText(row.ev); at.classList.add('is-in'); }
+const gameWhy = new Map(); // ply -> what the move of the game did wrong, or that it was fine
+
+/** Say why the move of the game was wrong, or that it was fine (it is searched only when it is looked at). '' when unknown. */
+async function explainGame(moment) {
+  const { ply, record } = moment;
+  if (!useEngine || gameWhy.has(ply)) return gameWhy.get(ply) ?? '';
+  try {
+    await deepFor(moment); // the reason is told against the best move
+    const ev = await engine.deep.evaluate(record.fen, record.move);
+    const top = deepOf.get(ply)?.ranked?.[0];
+    const why = top && top.points - ev.points <= GOOD_LOSS + 1e-9 ? 'It was a good move too.' : await reasonAgainst(moment, record.move, ev);
+    if (why) gameWhy.set(ply, why);
+    return why;
+  } catch { return ''; }
 }
+
+/** The same for a summary or a review: what the board shows, else the reason stored with the game unless it is only a number. */
+const gameReason = (moment) => {
+  const why = gameWhy.get(moment.ply); // a sentence about the position; the stored reason names the move itself
+  return why ? `${sanOf(moment.record.fen, moment.record.move)} was played. ${why}` : plainReason(moment.gap.reason);
+};
 
 const gameRow = (moment) => {
   const { record } = moment;
   const reply = record.reply_line || [];
-  return { id: 'game', kind: 'game', tag: 'In the game', uci: record.move, ucis: [record.move, ...reply], ev: null, pending: useEngine };
+  return { id: 'game', kind: 'game', tag: 'In the game', uci: record.move, ucis: [record.move, ...reply] };
 };
 
 // ---------------------------------------------------------------- the explorer (#325)
@@ -842,6 +873,32 @@ const exSearch = useEngine ? new ExploreSearch({
   onUnavailable: () => { exInfo = { ...exInfo, failed: true, waiting: false }; renderLines(); },
 }) : null;
 
+// The scores are off unless the player asks for them (#405): the page is about why a move works, not what it is worth.
+// The choice is kept in this browser.
+const SCORES_KEY = 'gf-replay-scores';
+let showScores = false;
+try { showScores = localStorage.getItem(SCORES_KEY) === 'on'; } catch { /* private mode */ }
+const scoresButton = $('#ex-scores');
+scoresButton.hidden = !useEngine;
+
+/** The bar, the lines and their button follow the choice. */
+function syncScores() {
+  bar.setVisible(useEngine && showScores);
+  scoresButton.textContent = showScores ? 'Hide engine scores' : 'Show engine scores';
+}
+function searchHere() {
+  if (showScores) exSearch?.explore(ex.line.fen);
+  else exSearch?.stop();
+}
+scoresButton.addEventListener('click', () => {
+  showScores = !showScores;
+  try { localStorage.setItem(SCORES_KEY, showScores ? 'on' : 'off'); } catch { /* not kept */ }
+  exInfo = waitingInfo();
+  syncScores();
+  renderLines();
+  searchHere();
+});
+
 function enterExplore(v) {
   ex.on = true;
   ex.free = false;
@@ -850,7 +907,7 @@ function enterExplore(v) {
   exInfo = waitingInfo();
   exEl.hidden = false;
   $('#transport').hidden = true;
-  bar.setVisible(useEngine);
+  syncScores();
   board.setMovableColor('both');
   renderExplore();
 }
@@ -874,7 +931,7 @@ function exPositionChanged() {
   // once the player moves on their own, guidance about another position goes.
   if (ex.free) coach.reset(ex.line.fen);
   renderExplore();
-  exSearch?.explore(ex.line.fen);
+  searchHere();
 }
 
 /** The review's line is being stepped through: the explorer stands on the same moves. */
@@ -974,7 +1031,10 @@ const engineLines = createEngineLines({
   onPlay: playEngineTo, onHover: hoverLine, onLeave: hoverClear,
 });
 function renderLines() {
-  if (useEngine) engineLines.show(ex.line.fen, exInfo);
+  if (useEngine && !showScores) {
+    const over = terminalScore(ex.line.fen);
+    engineLines.none(over ? insteadOfLines({ over: true, score: over }) : '');
+  } else if (useEngine) engineLines.show(ex.line.fen, exInfo);
   else engineLines.none('Stockfish is not fetched here, so there is no evaluation or engine lines. The pieces can still be moved.');
 }
 
@@ -995,18 +1055,15 @@ $('#ex-next').addEventListener('click', () => (ex.back || session.last ? enterDo
 const coachEngine = useEngine ? createCoachEngine((req) => engine.search(req)) : null;
 const coach = createCoach($('#coach'), {
   engine: () => coachEngine,
+  scores: false, // reasons, not evaluations (#405)
   context: () => {
     if (mode === 'ask' && !judging && session.current) {
       const m = session.current;
       const deep = deepOf.get(m.ply);
       const line = deep?.line || m.record.best_line || (m.record.best ? [m.record.best] : null);
-      // The deep search's value of its best move (the mover's side), so the coach quotes the verdict's number.
-      const top = deep?.ranked?.[0];
-      const sign = m.record.color === 'white' ? 1 : -1;
-      const score = top ? (top.mate !== null && top.mate !== undefined ? { cp: null, mate: sign * top.mate } : { cp: sign * top.cp, mate: null }) : null;
-      return { fen: m.record.fen, showEval: false, line: line?.length ? line : null, score, solving: true };
+      return { fen: m.record.fen, showEval: false, line: line?.length ? line : null, score: bestScore(m), solving: true };
     }
-    if (ex.on) return { fen: ex.line.fen, showEval: true };
+    if (ex.on) return { fen: ex.line.fen, showEval: false };
     return null;
   },
   setMarks: (list) => marks.set(list),
@@ -1034,7 +1091,7 @@ function enterPeek(kind) {
   const { record } = m;
   const row = kind === 'game' ? gameRow(m) : (() => {
     const w = lastWrong;
-    return { id: `try-${w.uci}`, kind: 'try', tag: 'Your try', uci: w.uci, ucis: cut(w.line), ev: w.ev, why: w.text };
+    return { id: `try-${w.uci}`, kind: 'try', tag: 'Your try', uci: w.uci, ucis: cut(w.line), why: w.text };
   })();
   mode = 'peek';
   setPlaying(false);
@@ -1051,9 +1108,9 @@ function enterPeek(kind) {
   panel.querySelector('[data-act=back]').addEventListener('click', leavePeek);
   selectRow(row.id);
   if (kind === 'game') {
-    fillEval(row, m).then(() => {
+    explainGame(m).then((why) => {
       const el = $('#peek-text');
-      if (el && view?.rows[0] === row && row.ev) el.innerHTML += ` The engine rates it <b class="t-mono">${esc(evText(row.ev))}</b>.`;
+      if (why && el && view?.rows[0] === row) el.innerHTML += ` ${esc(why)}`;
     });
   }
   panel.focus({ preventScroll: true });
@@ -1136,30 +1193,29 @@ async function reviewRows(moment, entry) {
   const answer = entry.answer;
   const ranked = p?.ranked || [];
   const asEv = (c) => (c ? { cp: c.cp, mate: c.mate } : null);
-  const stepsOf = (ucis) => playLine(fen, ucis);
+  const threat = await threatIn(moment);
+  const withWhy = (row, ev) => { row.why = whyGood({ fen, line: row.ucis, ev, threat, best: row.id === 'best' }); return row; };
 
   const bestUcis = cut(p?.line?.length ? p.line : record.best_line || []);
-  const bestRow = { id: 'best', kind: 'best', tag: 'Best', uci: best, ucis: bestUcis[0] === best ? bestUcis : [best, ...bestUcis], ev: asEv(ranked[0]) };
+  const bestRow = withWhy({ id: 'best', kind: 'best', tag: 'Best', uci: best, ucis: bestUcis[0] === best ? bestUcis : [best, ...bestUcis] }, asEv(ranked[0]));
   const rows = [bestRow];
-  const withWhy = (row, rank) => { if (useEngine || row.ucis.length > 1) row.why = bestWhy({ steps: stepsOf(row.ucis), ev: row.ev, rank, fen }); return row; };
-  withWhy(bestRow, 'best');
 
   let yours = null;
   if (answer && answer !== best) {
     let ev = null;
     if (useEngine) { try { ev = await engine.deep.evaluate(fen, answer); } catch { ev = null; } }
-    yours = withWhy({ id: 'answer', kind: 'yours', tag: 'Your move', uci: answer, ucis: ev?.line?.length ? cut(ev.line) : [answer], ev: ev ? { cp: ev.cp, mate: ev.mate } : null }, 'good');
+    yours = withWhy({ id: 'answer', kind: 'yours', tag: 'Your move', uci: answer, ucis: ev?.line?.length ? cut(ev.line) : [answer] }, asEv(ev));
     rows.unshift(yours);
   }
   const top = ranked[0];
   for (const c of ranked.slice(1)) {
     if (!top || top.points - c.points > GOOD_LOSS + 1e-9 || c.uci === answer || rows.filter((r) => r.kind === 'alt').length >= 3) continue;
-    rows.push(withWhy({ id: `alt-${c.uci}`, kind: 'alt', tag: 'Also good', uci: c.uci, ucis: cut(c.line), ev: asEv(c) }, 'good'));
+    rows.push(withWhy({ id: `alt-${c.uci}`, kind: 'alt', tag: 'Also good', uci: c.uci, ucis: cut(c.line) }, asEv(c)));
   }
   for (const t of triesFor(moment.ply)) {
     if (t.uci === answer || rows.some((r) => r.uci === t.uci)) continue;
     const row = { id: `try-${t.uci}`, kind: 'try', tag: 'Your try', uci: t.uci };
-    const fill = () => Object.assign(row, { ucis: t.line?.length ? cut(t.line) : [t.uci], ev: t.ev ? { cp: t.ev.cp, mate: t.ev.mate } : null, why: t.text, pending: t.pending });
+    const fill = () => Object.assign(row, { ucis: t.line?.length ? cut(t.line) : [t.uci], why: t.text });
     fill();
     if (t.pending) t.done.then(() => { fill(); if (view?.rows.includes(row)) renderRows(); }); // still being worked out
     rows.push(row);
@@ -1184,13 +1240,8 @@ function resultHtml(v, rows) {
   const how = missed ? 'Not found' : entry.outcome === 'found' ? 'No hints' : `${hints} ${hints === 1 ? 'hint' : 'hints'}`;
   const tone = missed ? 'warning' : entry.outcome === 'found' ? 'success' : 'warning';
   let text;
-  if (missed) text = `The best move was ${bestSan}${best.ev ? ` (${evText(best.ev)})` : ''}. ${best.why || ''}`;
-  else if (equal) {
-    // the row's own sentence only when it adds something (material, check); a quiet one repeats the numbers
-    const adds = primary.why && !/keeps (almost )?the (same|best) evaluation/.test(primary.why) ? ` ${primary.why}` : '';
-    text = `${sanOf(record.fen, entry.answer)}${primary.ev ? ` (${evText(primary.ev)})` : ''} gives up almost nothing against ${bestSan}${best.ev ? ` (${evText(best.ev)})` : ''}.${adds}`;
-  }
-  else text = best.why || `${bestSan} is the best move found when this position was checked.`;
+  if (equal) text = `${primary.why || `${sanOf(record.fen, entry.answer)} works.`} It is about as good as ${bestSan}, the first choice.`;
+  else text = best.why || `The best move here is ${bestSan}.`;
   const icon = missed ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"/></svg>' : ICONS.good;
   return `<div class="rp-result rp-result--${missed ? 'info' : 'good'}">
     <span class="rp-result-icon" aria-hidden="true">${icon}</span>
@@ -1214,6 +1265,12 @@ function actionsHtml(v) {
   </div>`;
 }
 
+/** What was wrong with the move of the game. */
+function gameHtml(moment) {
+  const text = gameReason(moment);
+  return text ? `<h3 class="rp-h3">In the game</h3><p class="rp-text rp-reason">${esc(text)}</p>` : '';
+}
+
 /** The review of one moment: right after answering it, or from the summary (``back``). */
 async function openReview(v) {
   viewing = v;
@@ -1234,8 +1291,7 @@ async function openReview(v) {
     <h3 class="rp-h3">Look at it on the board</h3>
     <ul class="rp-rows" id="rows" role="list"></ul>
     <div id="viewer"></div>
-    <h3 class="rp-h3">Why it mattered</h3>
-    <p class="rp-text rp-reason">${esc(g.reason)}</p>
+    <div class="rp-ingame" id="in-game">${useEngine && !gameWhy.has(moment.ply) ? '' : gameHtml(moment)}</div>
     ${actionsHtml(v)}`;
   const primary = rows.find((r) => r.primary);
   view = { fen0: record.fen, ply0: record.ply, rows, row: null, steps: [], k: 0, timer: null, badge: fresh && answerBadge?.ply === moment.ply ? { rowId: primary.id, square: answerBadge.square } : null };
@@ -1246,7 +1302,9 @@ async function openReview(v) {
   else if (prefersReduced()) selectRow(primary.id, { k: 1 });
   else { selectRow(primary.id, { k: 0, settle: false }); setTimeout(() => { if (view?.row === primary && view.k === 0 && mode !== 'done') setView(1); }, 380); }
   if (fresh) say(`${primary.tag === 'Best' ? 'Best move' : 'Good move'}. ${rows.find((r) => r.id === 'best')?.why || ''}`);
-  for (const r of rows) if (r.kind === 'game' || r.pending) fillEval(r, moment);
+  // the move found is the one that was played: nothing was wrong with it
+  if (moment.record.move === moment.record.best) $('#in-game').replaceChildren();
+  else explainGame(moment).then(() => { const el = $('#in-game'); if (viewing === v && el) el.innerHTML = gameHtml(moment); });
   panel.focus({ preventScroll: true });
 }
 
@@ -1290,14 +1348,14 @@ function enterDone() {
   const s = session.summary();
   const word = { found: 'Found', hinted: 'With hints', missed: 'Missed', open: 'Not answered' };
   const card = (it, i) => {
-    const { record, gap: g } = it.moment;
+    const { record } = it.moment;
     const open = it.outcome === 'open'; // not answered yet: the card asks the question and gives nothing away
     return `<li><button type="button" class="rp-card" data-i="${i}" aria-label="${open ? `Find the move at moment ${i + 1}` : `Look at moment ${i + 1} again: the best move was ${esc(sanOf(record.fen, record.best))}`}">
       <span class="rp-mini" data-i="${i}" aria-hidden="true"></span>
       <span class="rp-card-body">
         <span class="rp-card-top"><span class="rp-dot rp-mark--${it.outcome}" aria-hidden="true"></span><span class="rp-res-word">${word[it.outcome]}</span></span>
         <span class="rp-card-best">${open ? 'Find the move' : `Best: <span class="t-mono">${record.move_number}${record.color === 'white' ? '.' : '...'} ${esc(sanOf(record.fen, record.best))}</span>`}</span>
-        ${open ? '' : `<span class="rp-card-why">${esc(g.reason)}</span>`}
+        ${open || !gameReason(it.moment) ? '' : `<span class="rp-card-why">${esc(gameReason(it.moment))}</span>`}
       </span></button></li>`;
   };
   const next = nextGame();
@@ -1351,7 +1409,7 @@ function enterDone() {
 // ---------------------------------------------------------------- engine note
 
 $('#engine-note').textContent = useEngine
-  ? `Stockfish on: any move within ${Math.round(GOOD_LOSS * 100)} points of expected score of the best is accepted. Positions are screened at ${engine.nodes.toLocaleString('en')} nodes; the ones asked are searched to depth ${GRADE_DEPTH} (deeper, up to ${MAX_DEPTH}, when a verdict is close), and that search gives the verdict, the evaluations and the lines. Every move is compared with the best one inside that one search. Only positions with one clear best move, or where a mistake was made, are asked.`
+  ? `Stockfish checks every answer, to depth ${GRADE_DEPTH} or deeper. The best move is right, and so is any move about as good. Only positions with one clear best move, or where a mistake was made, are asked.`
   : 'Stockfish is not fetched here, so only the recorded best move is accepted as an answer. Fetch it with sh scripts/fetch_stockfish.sh to accept other good moves.';
 
 // ---------------------------------------------------------------- start
