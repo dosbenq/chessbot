@@ -97,6 +97,11 @@ struct Board {
     std::vector<Move> legal_moves() const;
     bool has_legal_move() const;
     std::vector<Move> tactical_moves() const; // captures, then quiet promotions
+    // The same moves in the same order, replacing the contents of a list the caller reuses.
+    void legal_moves(std::vector<Move>& moves) const;
+    void tactical_moves(std::vector<Move>& moves) const;
+    // The rooks, bishops and queens of both colours that attack `square` when `occupied` is the set of blockers.
+    Bits slider_attackers(int square, Bits occupied) const;
 };
 
 } // namespace core

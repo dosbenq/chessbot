@@ -122,6 +122,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `KeepHash` | check | false | **Lichess mode** (AGENTS.md): with `Hash` above 0, the fixed table is kept from one `go` to the next instead of starting empty, and entries of older searches are replaced first. `ucinewgame` and every `setoption` empty it. The result depends on the searches before it |
 | `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
 | `Threads` | spin 1..16 | 1 | **Lichess mode**: search threads (Lazy SMP, see below). 1 is the deterministic single-threaded search; above 1 results depend on timing. Never used for measurements |
+| `OrderFile` | string | empty | a small network that adds to the ordering score of quiet moves at plies 0 to 2; format and arithmetic in `core/order_net.hpp` |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).

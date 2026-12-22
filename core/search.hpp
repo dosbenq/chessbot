@@ -13,6 +13,8 @@ struct Result {
     std::uint64_t nodes;
 };
 
+class OrderNet; // core/order_net.hpp
+
 int evaluate(const Board& board);
 
 // The largest magnitude a *static* evaluation may report to the search. It is
@@ -204,6 +206,9 @@ struct SearchOptions {
     // KeepHash ("Lichess mode"): when set and hash_mb > 0, the search uses this memory's table instead of an empty one,
     // so its result depends on the searches before it. Entries of older searches are replaced first. Null: off.
     SearchMemory* memory = nullptr;
+    // OrderFile: a network that adds to the ordering score of quiet moves at plies 0 to 2 (core/order_net.hpp). It must
+    // outlive the search. Null: off.
+    const OrderNet* order_net = nullptr;
     // Null selects classic_evaluator(). The evaluator must outlive the search.
     const Evaluator* evaluator = nullptr;
 };

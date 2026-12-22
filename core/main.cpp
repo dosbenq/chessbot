@@ -1,4 +1,5 @@
 #include "network_evaluator.hpp"
+#include "order_net.hpp"
 #include "search.hpp"
 #include "timeman.hpp"
 
@@ -146,6 +147,8 @@ struct Engine {
     // The network of the EvalFile option, or none (the classic evaluation): the exact network
     // (nnue.hpp, a "CBNN" file) or the integer one (nnue_int.hpp, a "CBNI" file).
     std::unique_ptr<Evaluator> network;
+    // The network of the OrderFile option (order_net.hpp), or none.
+    std::unique_ptr<OrderNet> order_net;
     // Speed estimate for timed searches: measured by the benchmark, or set by Nps.
     std::uint64_t measured_nps = 0;
     // `go infinite` computes its result at once but may only announce it on `stop`.
@@ -190,6 +193,7 @@ struct Engine {
             {Option::Check, "ClockSearch", &clock_search, 0, 0, 1},
             {Option::Spin, "Threads", &threads, 1, 1, 16},
             {Option::String, "EvalFile", nullptr, 0, 0, 0},
+            {Option::String, "OrderFile", nullptr, 0, 0, 0},
         };
     }
 
@@ -226,6 +230,7 @@ struct Engine {
         options.deep_prune = deep_prune != 0;
         options.threads = static_cast<int>(threads);
         options.evaluator = network.get();
+        options.order_net = order_net.get();
         return options;
     }
 
@@ -258,7 +263,8 @@ struct Engine {
         for (const Option& o : options()) {
             if (!same_name(o.name, name)) continue;
             if (o.kind == Option::String) {
-                set_eval_file(value);
+                if (same_name(o.name, "OrderFile")) set_order_file(value);
+                else set_eval_file(value);
                 return;
             }
             std::int64_t v = 0;
@@ -292,6 +298,14 @@ struct Engine {
         if (!path.empty() && path != "<empty>") next = load_network_evaluator(path);  // throws on a bad file
         network = std::move(next);
         measured_nps = static_cast<std::uint64_t>(nps);  // the speed changes with the evaluator
+    }
+
+    // OrderFile: as EvalFile, a file that cannot be loaded is refused and the previous network stays.
+    void set_order_file(const std::string& path) {
+        std::unique_ptr<OrderNet> next;
+        if (!path.empty() && path != "<empty>") next = OrderNet::load(path);
+        order_net = std::move(next);
+        measured_nps = static_cast<std::uint64_t>(nps);
     }
 
     Speed speed() const {

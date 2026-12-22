@@ -1,5 +1,6 @@
 #include "search.hpp"
 
+#include "order_net.hpp"
 #include "see.hpp"
 #include "endgame_scale.hpp"
 #include "stopwatch.hpp"
@@ -471,6 +472,7 @@ public:
           see_prune_(options.see_prune),
           hist_prune_(options.hist_prune && options.history_malus),
           deep_prune_(options.deep_prune),
+          order_net_(options.order_net),
           qs_tt_(options.hash_mb > 0 && options.qs_tt),
           eval_(options.evaluator ? *options.evaluator : classic_evaluator()),
           node_limit_(nodes ? nodes : std::numeric_limits<std::uint64_t>::max()),
@@ -567,6 +569,7 @@ private:
     bool cutnode_, see_prune_;
     bool hist_prune_;
     bool deep_prune_;
+    const OrderNet* order_net_;
     std::array<bool, max_ply + 4> cut_{}; // CutNode: the node at each ply is searched as an expected cut node
     std::array<Move, max_ply + 4> excluded_{}; // Singular: the move left out of the verification search running at each ply
     static constexpr int eval_none = 32'000; // evals_ entry of a node in check (and of unset plies)
@@ -592,6 +595,10 @@ private:
     std::unique_ptr<EvalState> state_;
     bool can_abort_ = false;
     std::unordered_map<Key, Entry, KeyHash> table_;
+    // Move lists by ply, reused from node to node. The capture search passes max_ply only by check evasions (at most
+    // max_qcheck_plies in a row) and then stands pat, so the margin of 16 is never reached.
+    std::array<std::vector<Move>, max_ply + 16> moves_;
+    std::array<std::vector<OrderedMove>, max_ply + 16> ordered_;
     std::array<std::array<Move, 2>, max_ply + 2> killers_{};
     std::array<std::array<int, 64 * 64>, 2> history_{};
     // Stage 3 tables, per search. prev_[p] is the move that led to the node at ply p.
@@ -879,20 +886,44 @@ private:
         return std::min(score, history_cap);
     }
 
-    std::vector<OrderedMove> order_moves(const Board& board, const std::vector<Move>& moves,
-                                         Move tt_move, int ply) const {
+    // The moves of a node with their scores, in generator order, in the buffer of `slot` (the node's ply; `ply` is -1
+    // in the capture search). The caller takes them in search order with next_move. Scores are frozen here, before
+    // any child is searched.
+    std::vector<OrderedMove>& score_moves(const Board& board, const std::vector<Move>& moves, Move tt_move, int ply,
+                                          int slot) {
         const OrderContext context = order_context(board, ply);
-        std::vector<OrderedMove> ordered;
-        ordered.reserve(moves.size());
+        std::vector<OrderedMove>& ordered = ordered_[slot];
+        ordered.clear();
         for (Move move : moves) {
             ordered.push_back({move, move_score(board, move, tt_move, ply, context), ordered.size()});
         }
-        std::sort(ordered.begin(), ordered.end(), [](const OrderedMove& a, const OrderedMove& b) {
-            // The generator supplies the reference's tie-break order. Freeze
-            // history scores before searching any children.
-            return a.score != b.score ? a.score > b.score : a.index < b.index;
-        });
+        if (order_net_ && ply >= 0 && ply <= OrderNet::last_ply && ordered.size() > 1) {
+            const OrderNet::Hidden h = order_net_->encode(board);
+            for (OrderedMove& entry : ordered) {
+                if (entry.score <= history_cap && !board.is_capture(entry.move) && !entry.move.promotion) {
+                    entry.score = std::min(history_cap, entry.score + order_net_->bonus(board, entry.move, h));
+                }
+            }
+        }
         return ordered;
+    }
+
+    // The generator supplies the reference's tie-break order, so the search order is total.
+    static bool searched_before(const OrderedMove& a, const OrderedMove& b) {
+        return a.score != b.score ? a.score > b.score : a.index < b.index;
+    }
+    static void sort_moves(std::vector<OrderedMove>& list) { std::sort(list.begin(), list.end(), searched_before); }
+    // Brings the move at `position` of the search order into place, given that the earlier ones are. Most nodes end
+    // after their first move or two, so the first moves are selected one at a time and the rest is sorted at once.
+    static const OrderedMove& next_move(std::vector<OrderedMove>& list, std::size_t position) {
+        constexpr std::size_t selected = 2;
+        if (position < selected) {
+            std::iter_swap(list.begin() + static_cast<std::ptrdiff_t>(position),
+                           std::min_element(list.begin() + static_cast<std::ptrdiff_t>(position), list.end(), searched_before));
+        } else if (position == selected) {
+            std::sort(list.begin() + static_cast<std::ptrdiff_t>(position), list.end(), searched_before);
+        }
+        return list[position];
     }
 
     // A quiet move caused a cut-off at `ply`. `tried` are the quiet moves (from * 64 + to) searched
@@ -966,7 +997,8 @@ private:
         int best_score = -inf;
         Move best_move = no_move;
         bool first = true;
-        const auto ordered_list = order_moves(board, moves, pv_move, 0);
+        auto& ordered_list = score_moves(board, moves, pv_move, 0, 0);
+        sort_moves(ordered_list);
         trace_enter(0, depth, ordered_list);
         for (const OrderedMove& ordered : ordered_list) {
             const Move move = ordered.move;
@@ -1126,7 +1158,8 @@ private:
             && __builtin_popcountll(board.all()) <= 3) {
             return 0;
         }
-        if (check_ext_ && ply < 2 * iter_depth_ && ply + depth + 1 <= ext_sum_cap && board.in_check()) {
+        const bool checked = board.in_check();
+        if (check_ext_ && ply < 2 * iter_depth_ && ply + depth + 1 <= ext_sum_cap && checked) {
             ++depth;
         }
         if (depth <= 0) {
@@ -1191,13 +1224,9 @@ private:
             --depth;
         }
 
-        const auto moves = board.legal_moves();
-        if (moves.empty()) {
-            return board.in_check() ? -(mate - ply) : 0;
-        }
-
-        // Checkmate and stalemate are scored above, before any pass is tried.
-        const bool in_check = selective_ && board.in_check();
+        // The moves are generated only after the two rules that can end the node without one (reverse futility
+        // and the null move). Neither acts in check, so they only have to rule out stalemate.
+        const bool in_check = selective_ && checked;
         // The static evaluation of this node, taken at most once and before any move is made
         // (the evaluator state is at this node only until then).
         bool have_eval = false;
@@ -1212,7 +1241,7 @@ private:
         // Improving: the static evaluation is above that of two plies earlier (same side to move).
         bool improving = false;
         if (improving_) {
-            if (board.in_check()) {
+            if (checked) {
                 evals_[ply] = eval_none;
             } else {
                 evals_[ply] = node_eval();
@@ -1220,17 +1249,20 @@ private:
             }
         }
         // Shallow pruning: not on the principal line, not in check, no mate-score bounds.
-        const bool prunable = (rfp_ || futility_ || lmp_ || deep_prune_) && !pv && !board.in_check()
+        const bool prunable = (rfp_ || futility_ || lmp_ || deep_prune_) && !pv && !checked
             && not_mate_bound(alpha) && not_mate_bound(beta);
         if (rfp_ && prunable && excluded == no_move && depth <= (deep_prune_ ? deep_rfp_max_depth : rfp_max_depth) && -mate_bound < beta && beta < mate_bound) {
             const int margin = (deep_prune_ ? deep_rfp_margin_per_depth : rfp_margin_per_depth) * (depth - (improving ? 1 : 0));
             if (node_eval() - margin >= beta) {
-                return eval - margin;
+                return board.has_legal_move() ? eval - margin : 0;
             }
         }
         if (selective_ && allow_null && excluded == no_move && depth >= null_min_depth && !in_check
             && -mate_bound < beta && beta < mate_bound && has_pieces(board)
             && node_eval() >= beta) {
+            if (!board.has_legal_move()) {
+                return 0;
+            }
             keys_.push_back(key);
             const std::size_t saved_floor = rep_floor_;
             rep_floor_ = keys_.size(); // a pass is not part of any repetition
@@ -1268,6 +1300,12 @@ private:
             }
         }
 
+        std::vector<Move>& moves = moves_[ply];
+        board.legal_moves(moves);
+        if (moves.empty()) {
+            return checked ? -(mate - ply) : 0;
+        }
+
         // Singular extension (see SearchOptions::singular): the verification search is a node of this
         // very position, so it runs before this node's key goes on the repetition stack.
         int singular_ext = 0;
@@ -1286,6 +1324,7 @@ private:
             } else if (tt_value >= beta) {
                 singular_ext = -1;
             }
+            // The verification search was a node of this ply and position: `moves` holds the same list again.
         }
 
         const int original_alpha = alpha;
@@ -1298,18 +1337,23 @@ private:
             && -mate_bound < alpha && alpha < mate_bound
             && node_eval() + futility_base + (deep_prune_ ? deep_futility_per_depth : futility_per_depth) * depth <= alpha;
         const bool late = (lmp_ || deep_prune_) && prunable && depth <= (deep_prune_ ? deep_lmp_max_depth : lmp_max_depth);
-        const bool hist_prunable = hist_prune_ && !pv && depth <= hp_max_depth && !board.in_check()
+        const bool hist_prunable = hist_prune_ && !pv && depth <= hp_max_depth && !checked
             && not_mate_bound(alpha) && not_mate_bound(beta);
-        const bool see_prunable = (see_prune_ || deep_prune_) && !pv && depth <= sp_max_depth && !board.in_check()
+        const bool see_prunable = (see_prune_ || deep_prune_) && !pv && depth <= sp_max_depth && !checked
             && not_mate_bound(alpha) && not_mate_bound(beta);
         const int quiet_limit = (lmp_base + depth * depth) / (improving_ && !improving ? 2 : 1);
         int quiet_seen = 0;
         std::array<std::uint16_t, tried_max> tried; // HistoryMalus: quiet moves searched, no cut-off yet
         int tried_count = 0;
-        const auto ordered_list = order_moves(board, moves, tt_move, ply);
+        auto& ordered_list = score_moves(board, moves, tt_move, ply, ply);
+#ifdef CORE_ORDER_STATS
+        if (order_trace_on) {
+            sort_moves(ordered_list); // the trace shows the whole order
+        }
+#endif
         trace_enter(ply, depth, ordered_list);
-        for ([[maybe_unused]] std::size_t position = 0; position < ordered_list.size(); ++position) {
-            const OrderedMove& ordered = ordered_list[position];
+        for (std::size_t position = 0; position < ordered_list.size(); ++position) {
+            const OrderedMove ordered = next_move(ordered_list, position);
             const Move move = ordered.move;
             if (move == excluded) {
                 ++index;
@@ -1520,12 +1564,12 @@ private:
                 }
             }
         }
-        std::vector<Move> moves;
+        std::vector<Move>& moves = moves_[ply];
         int best_score;
         int stand_eval = tt_no_eval;
         if (in_check && checks < max_qcheck_plies) {
             // Standing pat is unavailable in check, so search every evasion.
-            moves = board.legal_moves();
+            board.legal_moves(moves);
             if (moves.empty()) {
                 return -(mate - ply);
             }
@@ -1549,7 +1593,7 @@ private:
                 return best_score;
             }
             alpha = std::max(alpha, best_score);
-            moves = board.tactical_moves();
+            board.tactical_moves(moves);
             checks = 0;
         }
 
@@ -1557,7 +1601,9 @@ private:
         const bool prune = (qs_see_ || qs_delta_) && !in_check;
         const int stand_pat = best_score;
         Move best_move = no_move;
-        for (const OrderedMove& ordered : order_moves(board, moves, tt_move, -1)) {
+        auto& ordered_list = score_moves(board, moves, tt_move, -1, ply);
+        for (std::size_t position = 0; position < ordered_list.size(); ++position) {
+            const OrderedMove ordered = next_move(ordered_list, position);
             const Move move = ordered.move;
             if (prune && board.is_capture(move)) {
                 // A pruned move costs no node.
