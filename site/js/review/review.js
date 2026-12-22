@@ -15,7 +15,7 @@ import { whiteScore, barView } from '../puzzles/evalbar.js';
 import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, mistakesByGame, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
-import { walk, reviewGame, readCache, engineCount, MULTIPV, QUICK_DEPTH } from './analyse.js';
+import { walk, reviewGame, readCache, loadReviews, engineCount, MULTIPV, QUICK_DEPTH } from './analyse.js';
 import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
@@ -64,6 +64,7 @@ document.title = `${document.title} · ${PRODUCT_NAME}`;
 const { read, own, games } = loadGames();
 const query = new URLSearchParams(location.search);
 const game = games.find((g) => g.id === query.get('game'));
+await loadReviews(game?.id); // the kept reviews this page shows: this game's, or those of the whole list
 $('#source-text').textContent = sourceNote(read, {
   what: 'the games on this page',
   sampleNote: 'Sample games: the players, ratings and dates are made up.',

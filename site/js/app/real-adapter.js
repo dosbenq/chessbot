@@ -40,7 +40,8 @@ import { NODES_PER_POSITION, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, SEARCHES_PER
 import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
-import { buildResults, levelFrom, prepareSave, saveResults, tally } from './results.js';
+import { buildResults, levelFrom, prepareSave, saveResultsSoon, tally } from './results.js';
+import { browser } from './store.js';
 
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
@@ -147,7 +148,7 @@ export class RealAdapter {
     this.fetch = fetch;
     this.sleep = wait;
     this.injected = engine;
-    this.storage = storage === undefined ? (() => { try { return globalThis.localStorage; } catch { return null; } })() : storage;
+    this.storage = storage === undefined ? browser : storage;
     this.timer = timer;
     this.nodes = nodes;
     this.workers = Math.max(1, Math.floor(workers ?? (engine ? 1 : poolSize(globalThis.navigator?.hardwareConcurrency, { touch: touchDevice() }))));
@@ -444,7 +445,9 @@ export class RealAdapter {
     const results = buildResults({ username: name, site, pgns, analysis, filter: timeClass });
     if (this.storage) await prepareSave(results, this.storage);
     if (signal?.aborted) throw aborted();
-    const saved = this.storage ? saveResults(results, this.storage) : { ok: false, level: -1 };
+    // Resolves when the browser has them, so the finish screen can say so and the player can go on at once.
+    const saved = this.storage ? await saveResultsSoon(results, this.storage, { signal }) : { ok: false, level: -1 };
+    if (saved.why === 'aborted') throw aborted();
     const findings = tally(analysis)
       .map((t) => ({ ...t, label: GAP_TYPES[t.type].label }))
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));

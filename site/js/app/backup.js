@@ -2,32 +2,31 @@
 //
 // A backup is one JSON file:
 //   { "app": "gapfinder", "kind": "backup", "version": 1, "savedAt": ISO, "keys": { name: text } }
-// ``keys`` holds every localStorage entry whose name starts with one of OWNED_PREFIXES, as the
-// exact text stored, so a key added later under one of these prefixes is backed up with no change
-// here. A new prefix must be added to the list. sessionStorage only holds results worked out from
+// ``keys`` holds every entry of localStorage and of the site's database (store.js) whose name starts with one of
+// OWNED_PREFIXES, as the exact text stored, so a key added later under one of these prefixes is backed up with no change
+// here, and the file does not say in which of the two a thing was. A new prefix must be added to the list. sessionStorage only holds results worked out from
 // the stored analysis (derived.js), so it is not backed up, and is emptied after a restore. CAUSES_KEY
-// holds the same kind of thing in localStorage: it is left out of the file, refused in one, and removed by a restore.
+// holds the same kind of thing: it is left out of the file, refused in one, and removed by a restore.
 //
 // The file is untrusted: parseBackup checks all of it (../settings/check.js) before anything is
 // touched, and restore is all or nothing. Nothing here sends anything anywhere. No DOM, so Node can test it.
 
 import { DERIVED_PREFIX } from './derived.js';
+import { browser, isMoved, CAUSES_KEY, RESULTS_KEY } from './store.js';
 import { entryIsSafe } from '../settings/check.js';
 
 export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', 'sg-'];
 export const VERSION = 1;
-/** results.js's RESULTS_KEY, repeated so that opening Settings does not load the report's code (a test holds them equal). */
-export const RESULTS_KEY = 'gapfinder.results.v1';
-/** The key of ../report/causes.js, repeated for the same reason (and held equal by a test). */
-export const CAUSES_KEY = 'gapfinder.causes.v1';
-/** A browser keeps about 5 million characters per site, so no real backup comes near this. */
-export const MAX_BYTES = 20 * 1024 * 1024;
+export { CAUSES_KEY, RESULTS_KEY };
+/** Room for 200 games, each with its review: about MEASURED MB. Anything larger is not read at all. */
+export const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_KEYS = 5000;
 
 export const isOwned = (name) => typeof name === 'string' && OWNED_PREFIXES.some((p) => name.startsWith(p));
 
-/** Every entry of ``storage`` that is the site's, as a Map. Throws when storage cannot be read. */
+/** Every entry of ``storage`` (or of a Map) that is the site's, as a Map. Throws when storage cannot be read. */
 export function readAll(storage) {
+  if (storage instanceof Map) return new Map([...storage].filter(([k]) => isOwned(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
   const names = [];
   for (let i = 0; i < storage.length; i += 1) names.push(storage.key(i));
   return new Map(names.filter(isOwned).sort().map((k) => [k, storage.getItem(k)]));
@@ -48,6 +47,9 @@ const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 function usable(all) {
   return new Map([...all].filter(([k, v]) => k !== CAUSES_KEY && entryIsSafe(k, v) && (k !== RESULTS_KEY || analysisOf(v))));
 }
+
+/** Everything the site keeps in this browser, wherever it is, as a Map. Rejects when it cannot all be read. */
+export const readEverything = async (store = browser) => readAll(await store.all());
 
 /** {name, text, count, skipped} for the file to download; count 0 means there is nothing to back up. */
 export function makeBackup(storage, now = new Date()) {
@@ -154,15 +156,45 @@ export function restore(keys, storage, session = null) {
       clear();
       for (const [k, v] of old) storage.setItem(k, v);
     } catch {
-      const file = { app: 'gapfinder', kind: 'backup', version: VERSION, savedAt: new Date().toISOString(), keys: Object.fromEntries(usable(old)) };
-      return { ok: false, intact: false, old: JSON.stringify(file) };
+      return { ok: false, intact: false, old: makeBackup(old).text };
     }
     return { ok: false, intact: true };
   }
+  forgetDerived(session);
+  return { ok: true };
+}
+
+function forgetDerived(session) {
   try {
     const stale = [];
     for (let i = 0; i < session.length; i += 1) if (session.key(i)?.startsWith(DERIVED_PREFIX)) stale.push(session.key(i));
     for (const k of stale) session.removeItem(k);
   } catch { /* no session storage: nothing was kept there */ }
-  return { ok: true };
+}
+
+/**
+ * restore() for all of the site's data: the analysis and the reviews go into the database, the rest into localStorage. Still
+ * all or nothing. The database's half is one transaction, which also notes the other half, so a page closed in between leaves
+ * a restore that the next page completes (store.js). Without a database everything goes to localStorage.
+ */
+export async function restoreEverything(keys, store = browser, session = null) {
+  const big = new Map([...keys].filter(([k]) => isMoved(k)));
+  const small = new Map([...keys].filter(([k]) => !isMoved(k)));
+  let old;
+  let half;
+  try {
+    old = await readEverything(store);
+    half = await store.swap(big, { remove: [...readAll(store.fallback).keys()], set: [...small] });
+  } catch { return { ok: false, intact: true }; }
+  if (!half) return restore(keys, store.fallback, session);
+  const done = restore(small, store.fallback, session);
+  if (done.ok) {
+    await half.finish();
+    return done;
+  }
+  try {
+    await half.undo();
+    if (done.intact) return done;
+  } catch { /* the database would not take its old half back */ }
+  return { ok: false, intact: false, old: makeBackup(old).text };
 }

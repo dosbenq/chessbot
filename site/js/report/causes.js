@@ -31,12 +31,13 @@ import { CAUSES, WON, diagnose } from '../gaps/diagnose.js';
 import { parsePgn } from '../gaps/pgn.js';
 import { moveUci } from '../gaps/board.js';
 import { DERIVED_PREFIX } from '../app/derived.js';
+import { browser } from '../app/store.js';
 import { GROUPS, PHASES, UNNAMED } from './names.js';
 
 export const CAUSES_KEY = 'gapfinder.causes.v1';
 /** Raise this when js/gaps/ gives another answer for a record: the answers saved before are then not used (a test says when). */
 export const RULES = 1;
-/** The same answers for this tab only, when localStorage has no room. */
+/** The same answers for this tab only, when the browser has no room. */
 const TAB_KEY = `${DERIVED_PREFIX}causes`;
 
 const memo = new Map(); // what a record says -> its gap, for this page
@@ -126,7 +127,10 @@ export function notePrevious(positions) {
 // ------------------------------------------------------------------ the answers kept in the browser
 
 const held = new WeakMap(); // storage -> savedAt of the results whose answers it is known to hold
-const storeOf = (name, storage) => { try { return storage === undefined ? globalThis[name] ?? null : storage; } catch { return null; } };
+/** Where the answers are: ``storage``, or the browser's (../app/store.js, which keeps them in its database). */
+const storeOf = (storage) => (storage === undefined ? browser : storage);
+/** This tab's own storage, which only stands in for the browser's. */
+const tabFor = (storage) => { try { return storeOf(storage) === browser ? globalThis.sessionStorage ?? null : null; } catch { return null; } };
 
 /** An answer as it is stored, back in shape, or null when it is not one. */
 function readEntry(e) {
@@ -142,7 +146,7 @@ function recall(results, storage) {
   const positions = flaggedMoves(results);
   const open = () => positions.some((p) => !memo.has(textOf(p.record)) || lacksPrevious(p));
   if (!open()) return true;
-  for (const [store, key] of [[storeOf('localStorage', storage), CAUSES_KEY], [storage === undefined || storage === storeOf('localStorage') ? storeOf('sessionStorage') : null, TAB_KEY]]) {
+  for (const [store, key] of [[storeOf(storage), CAUSES_KEY], [tabFor(storage), TAB_KEY]]) {
     let kept = null;
     try { kept = JSON.parse(store.getItem(key)); } catch { /* none, blocked or damaged */ }
     if (!isObj(kept) || kept.rules !== RULES || typeof kept.savedAt !== 'string' || kept.savedAt !== results.savedAt || !isObj(kept.moves)) continue;
@@ -156,7 +160,7 @@ function recall(results, storage) {
       if (!memo.has(text)) remember(memo, text, answer.gap);
       if (lacksPrevious(p)) remember(earlier, placeOf(p), answer.previous);
     }
-    if (!open()) { held.set(storeOf('localStorage', storage), results.savedAt); return true; }
+    if (!open()) { held.set(storeOf(storage), results.savedAt); return true; }
   }
   return false;
 }
@@ -175,16 +179,15 @@ export function keepCauses(results, storage) {
     }
     text = JSON.stringify({ rules: RULES, savedAt: results.savedAt, moves });
   } catch { return null; }
-  const store = storeOf('localStorage', storage);
+  const store = storeOf(storage);
   if (!store) return null;
   held.set(store, results.savedAt); // one try is enough, also when it fails
   try {
     store.setItem(CAUSES_KEY, text);
     return 'browser';
   } catch { /* full, blocked or read-only */ }
-  if (store !== storeOf('localStorage')) return null;
   try {
-    storeOf('sessionStorage').setItem(TAB_KEY, text);
+    tabFor(storage).setItem(TAB_KEY, text);
     return 'tab';
   } catch { return null; }
 }
@@ -192,7 +195,7 @@ export function keepCauses(results, storage) {
 /** Forget the kept answers, so that the results being saved have all the room there is. */
 export function dropCauses(storage) {
   try {
-    const store = storeOf('localStorage', storage);
+    const store = storeOf(storage);
     held.delete(store);
     store.removeItem(CAUSES_KEY);
   } catch { /* nothing kept */ }
@@ -237,7 +240,7 @@ export async function prepareCauses(results, storage) {
  */
 export function storedCauses(results, storage) {
   recall(results, storage);
-  const store = storeOf('localStorage', storage);
+  const store = storeOf(storage);
   if (store && held.get(store) !== results.savedAt) keepCauses(results, storage);
   return withCauses(results);
 }

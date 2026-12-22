@@ -13,13 +13,14 @@
 //     A PGN upload has no more games: the list is empty and nothing is fetched.
 //   * createAnalyser: analyses one chosen game in the engine worker at NODES_PER_POSITION (the
 //     foreground node count, a node count and never time), merges it into the stored results with
-//     mergeResults and writes them once with saveResults. Only one game runs at a time.
+//     mergeResults and writes them once with saveResultsSoon. Only one game runs at a time.
 //
 // DOM-free, with storage, fetch, engine and the clock as options, so tests drive it with fakes.
 
 import { AdapterError } from './adapter.js';
 import { importChessCom, importLichess, sleep as realSleep } from './importers.js';
-import { loadResults, saveResults, mergeResults, RESULTS_KEY } from './results.js';
+import { loadResults, saveResultsSoon, mergeResults, RESULTS_KEY } from './results.js';
+import { browser, CAUSES_KEY } from './store.js';
 import { PRESETS, NODES_PER_POSITION } from './depth.js';
 import { analyseGames, parsePgn } from '../gaps/index.js';
 import { resultOfPgn, outcomeFor } from '../gamelist/result.js';
@@ -71,10 +72,11 @@ const readJson = (storage, key) => { try { return JSON.parse(storage.getItem(key
  *   Throws the importer's AdapterError when the fetch fails and there is no cached list.
  */
 export async function loadMoreGames({
-  storage = (() => { try { return globalThis.localStorage; } catch { return null; } })(),
+  storage = browser,
   fetch = globalThis.fetch?.bind(globalThis), now = () => Date.now(), force = false, signal, sleep = realSleep, limit = MORE_LIMIT,
 } = {}) {
   const none = { applicable: false, games: [], fetchedAt: null, cached: false, stale: false };
+  await storage?.load?.(RESULTS_KEY, CAUSES_KEY);
   const results = storage ? loadResults(storage) : null;
   if (!results) return none;
   const { site, username, filter = 'all' } = results.report.player;
@@ -120,16 +122,26 @@ async function defaultEngine() {
 }
 
 /**
- * Keep the merged results without losing a game that was stored: one saveResults, and when it had to
- * drop games to fit (or stored nothing) the previous results are put back and false is returned.
+ * Keep the merged results without losing a game that was stored. Resolves to 'saved', to 'changed' when another tab
+ * saved since they were read, or to 'space'. The database takes all of it or leaves the old results; localStorage may have to
+ * drop games to fit (or store nothing), and then what it held before is put back.
  */
-function persist(merged, storage) {
-  const prev = storage.getItem(RESULTS_KEY);
-  const saved = saveResults(merged, storage);
-  if (saved.ok && saved.games === merged.games.length) return true;
-  try { if (prev !== null) storage.setItem(RESULTS_KEY, prev); } catch { /* it fitted before */ }
-  return false;
+async function persist(merged, storage) {
+  const slim = storage.save ? storage.fallback : storage; // where games may be dropped
+  const prev = slim?.getItem(RESULTS_KEY) ?? null;
+  const saved = await saveResultsSoon(merged, storage, { ifSame: true });
+  if (saved.why === 'changed') return 'changed';
+  if (saved.ok && saved.games === merged.games.length) return 'saved';
+  try {
+    if (prev !== null) slim.setItem(RESULTS_KEY, prev); // it fitted before
+    else if (storage.save) slim?.removeItem(RESULTS_KEY); // the database still has the old results
+  } catch { /* blocked */ }
+  await storage.load?.(RESULTS_KEY, CAUSES_KEY);
+  return 'space';
 }
+
+/** How often to start again when other tabs keep saving in between. */
+const TRIES = 5;
 
 /**
  * The runner for one game at a time.
@@ -139,7 +151,7 @@ function persist(merged, storage) {
  * @param {number} [o.nodes]
  */
 export function createAnalyser({
-  storage = (() => { try { return globalThis.localStorage; } catch { return null; } })(),
+  storage = browser,
   engine = null, nodes = ANALYSE_NODES,
 } = {}) {
   let busy = false;
@@ -161,6 +173,7 @@ export function createAnalyser({
       if (busy) throw new AdapterError('busy', 'Another game is being analysed.');
       busy = true;
       try {
+        await storage?.load?.(RESULTS_KEY, CAUSES_KEY);
         const results = storage ? loadResults(storage) : null;
         if (!results) throw new AdapterError('no-results', 'There are no stored results to add this game to.');
         const { username } = results.report.player;
@@ -179,12 +192,18 @@ export function createAnalyser({
         };
         const analysis = await analyseGames({ games: [pgn], username, engine: counting, nodes, signal });
         if (!analysis.games.length) throw new AdapterError('unreadable', 'That game could not be read.');
-        // Another tab may have saved meanwhile: merge into what is stored now.
-        const fresh = loadResults(storage) || results;
-        let savedAt = new Date().toISOString();
-        if (savedAt <= fresh.savedAt) savedAt = new Date(Date.parse(fresh.savedAt) + 1).toISOString();
-        const merged = mergeResults(fresh, { pgns: [pgn], analysis, savedAt });
-        if (!persist(merged, storage)) throw new AdapterError('space', 'The browser has no room left to keep another game.');
+        // Another tab may have saved meanwhile: merge into what is stored now, and again if one saves in between.
+        let merged;
+        let kept = 'changed';
+        for (let i = 0; i < TRIES && kept === 'changed'; i += 1) {
+          await storage.load?.(RESULTS_KEY, CAUSES_KEY);
+          const fresh = loadResults(storage) || results;
+          let savedAt = new Date().toISOString();
+          if (savedAt <= fresh.savedAt) savedAt = new Date(Date.parse(fresh.savedAt) + 1).toISOString();
+          merged = mergeResults(fresh, { pgns: [pgn], analysis, savedAt });
+          kept = await persist(merged, storage);
+        }
+        if (kept !== 'saved') throw new AdapterError('space', 'The browser has no room left to keep another game.');
         set({ phase: 'done', done: total });
         return { index: merged.games[merged.games.length - 1].index, games: merged.games.length, flagged: analysis.positions.length };
       } catch (err) {

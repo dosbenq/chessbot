@@ -1,6 +1,6 @@
 // The finished analysis, in the shape the report and the plan read (CB-26, #229).
 //
-// Stored in localStorage under RESULTS_KEY as
+// Stored in the browser's database (store.js) under RESULTS_KEY as
 //   {version: 1, savedAt, report, games: [{index, headers, color, pgn, records}]}
 // where ``report`` has exactly the shape of SAMPLE in site/js/report/sample.js
 // (without sample: true) and ``records`` are MoveRecord.public() for the
@@ -24,8 +24,9 @@ import { WON } from '../gaps/diagnose.js';
 import { GROUPS, UNNAMED } from '../report/names.js';
 import { flagsOf, rowOf, note, noted, plan, write } from './history.js';
 import { timeClassOf } from './importers.js';
+import { browser, RESULTS_KEY, CAUSES_KEY } from './store.js';
 
-export const RESULTS_KEY = 'gapfinder.results.v1';
+export { RESULTS_KEY };
 
 /** The labels the classifier stores with a position, but for its "other". The pages show the groups of names.js instead. */
 export const REPORT_TYPES = ['hung_piece', 'missed_tactic', 'king_safety', 'threw_away_win', 'opening_trouble', 'time_trouble'];
@@ -167,7 +168,8 @@ export function tally(analysis) {
 }
 
 /**
- * Write the results. Browsers keep a few megabytes per site, so when the full
+ * Write the results to ``storage``, localStorage or something like it. saveResultsSoon() is the way into the browser's
+ * database; this one is for a browser without. localStorage keeps a few megabytes per site, so when the full
  * thing does not fit, the stored games are slimmed down step by step: first the
  * records of moves that were not flagged go, then games are dropped from the
  * end (half at a time) until the rest fit. Every stored game keeps its PGN
@@ -180,7 +182,11 @@ export function tally(analysis) {
  * the moves (../report/causes.js) are kept for the pages to come, last of all and only if there is room.
  */
 export function saveResults(results, storage = globalThis.localStorage) {
-  const history = remember(results, storage); // while the old report is still there
+  return saveWith(remember(results, storage), results, storage); // while the old report is still there
+}
+
+/** saveResults() once the history is worked out. */
+function saveWith(history, results, storage) {
   dropCauses(storage);
   const saved = store(results, storage);
   // Games added to a report are only kept when all of them fit (background.js puts the old report back).
@@ -190,9 +196,33 @@ export function saveResults(results, storage = globalThis.localStorage) {
   return saved;
 }
 
+/**
+ * Write the results to the browser's database, in full, and resolve when the browser has them: whatever the player does next
+ * cannot lose them. When the database does not take them (none, blocked, no room) they go to localStorage as saveResults()
+ * writes them, slimmed if need be. Resolves to what saveResults() returns. A database that did not take them still has the old report.
+ *   ifSame   only when the stored results are still those this page loaded; {ok: false, why: 'changed'} when another tab saved
+ *   signal   stops a save that is not complete yet: {ok: false, why: 'aborted'}
+ * A ``storage`` without save() (tests) is written with saveResults().
+ */
+export async function saveResultsSoon(results, storage = browser, { ifSame = false, signal } = {}) {
+  if (!storage.save) return saveResults(results, storage);
+  const history = remember(results, storage);
+  const state = await storage.save(RESULTS_KEY, JSON.stringify(results), { ifSame, signal });
+  if (state === 'saved') {
+    write(history, storage);
+    keepCauses(results, storage);
+    return { ok: true, level: 0, games: results.games.length };
+  }
+  if (state !== 'failed' || !storage.fallback) return { ok: false, level: -1, why: state };
+  const saved = saveWith(history, results, storage.fallback);
+  await storage.load(RESULTS_KEY, CAUSES_KEY); // so that this page reads what was kept
+  return saved;
+}
+
 /** Do the slow part of saveResults() first, in short slices, so that saving does not hold the page up. */
 export async function prepareSave(results, storage) {
   try {
+    await storage.load?.(RESULTS_KEY, CAUSES_KEY); // the report before, for the comparison
     await prepareCauses(results, storage);
     const old = loadResults(storage);
     if (old && !countedByCause(old.report.gaps)) await prepareCauses(old, storage); // remember() counts it again
@@ -241,8 +271,8 @@ function store(results, storage) {
   return { ok: false, level: -1 };
 }
 
-/** Read the results back; null when missing, blocked or damaged. */
-export function loadResults(storage = globalThis.localStorage) {
+/** Read the results back; null when missing, blocked or damaged. The browser's own must have been loaded (store.js). */
+export function loadResults(storage = browser) {
   try {
     const r = JSON.parse(storage.getItem(RESULTS_KEY));
     if (r && r.version === 1 && r.report && r.report.player && Array.isArray(r.games)) return r;

@@ -11,6 +11,7 @@
 // Pair it with css/nav.css and css/settings.css. From 860 px up the sections sit in a row; below that
 // they fold into a menu button that opens a panel under the header.
 
+import { browser, RESULTS_KEY, CAUSES_KEY } from '../app/store.js';
 import { openSettings, applySavedSettings } from '../settings/settings.js';
 import { svgElement } from './icons.js';
 
@@ -36,9 +37,6 @@ export const SECTIONS = [
   { id: 'review', label: 'Game review', href: 'review.html' },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
-
-/** Where the player's results are (the contract of issue #230; report/results.js reads them in full). */
-const RESULTS_KEY = 'gapfinder.results.v1';
 
 /**
  * The button the Practice menu opens with: the player's biggest gap, by the report page's own ranking, going where
@@ -73,7 +71,10 @@ function leadButton() {
   let last; // the text the button shows
   async function refresh() {
     let stored = null;
-    try { stored = localStorage.getItem(RESULTS_KEY); } catch { /* blocked: as without results */ }
+    try {
+      await browser.load(RESULTS_KEY, CAUSES_KEY);
+      stored = browser.getItem(RESULTS_KEY);
+    } catch { /* blocked: as without results */ }
     if (stored === last) return;
     last = stored;
     let lead;
