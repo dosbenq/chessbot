@@ -15,6 +15,8 @@ import { Chess } from '../../vendor/chess.js/chess.js';
 import { readResults, sourceNote } from '../plan/stored.js';
 import { spellLine, parseUci } from '../replay/session.js';
 import { startStockfish } from '../engine/stockfish.js';
+import { standing, capital, changeWords, chanceNote, plainReason } from '../report/words.js';
+import { coachTopic } from './coachwords.js';
 import { createPool } from '../engine/pool.js';
 import { CachedEngine } from '../analysis/analysis.js';
 import { buildRepertoire, findOpening, gamesFromStored, usualLine, troubleSpot } from './repertoire.js';
@@ -76,7 +78,7 @@ function pageEngine() {
   if (!engineStart) {
     engineStart = createPool({ start: () => startStockfish() }).ready.then((pool) => {
       engine = new CachedEngine(pool);
-      $('#engine-note').textContent = `Engine ready: it runs in your browser, ${JUDGE_NODES.toLocaleString('en-US')} nodes for each check of your usual line, ${NODES.toLocaleString('en-US')} for other lines.`;
+      $('#engine-note').innerHTML = `<span class="has-help">The engine is ready. It runs in your browser. ${help('How hard the engine looks', `<p>It searches ${JUDGE_NODES.toLocaleString('en-US')} nodes for each check of your usual line and ${NODES.toLocaleString('en-US')} for other lines.</p>`)}</span>`;
       return engine;
     });
     engineStart.catch((e) => {
@@ -264,11 +266,11 @@ function help(label, html) {
 
 // Three stat tiles: a figure over a short label. Wins, draws and losses are the bar under the games.
 function figures(o) {
-  const evTitle = o.eval.pawns === null ? 'Not in the saved records' : o.eval.from === o.games ? 'For you, all games' : `For you, ${o.eval.from} of ${o.games} games`;
+  const left = o.eval.expected === null ? null : capital(standing(o.eval.expected));
   return `<dl class="op-figures">
     <div class="op-figure"><dt>Games</dt><dd class="t-num">${o.games}</dd>${figureBar(o)}</div>
     <div class="op-figure"><dt>Your score</dt><dd class="t-num" title="${o.scored ? `${plural(o.scored, 'game')} with a result` : 'Unfinished games'}">${o.score === null ? '\u2014' : pct(o.score)}</dd></div>
-    <div class="op-figure"><dt>Your eval on leaving</dt><dd class="t-num" title="${esc(evTitle)}">${o.eval.pawns === null ? '\u2014' : signed(o.eval.pawns)}</dd></div></dl>`;
+    <div class="op-figure"><dt>After opening</dt><dd>${left ?? '\u2014'}</dd></div></dl>`;
 }
 
 function usualHtml() {
@@ -277,6 +279,13 @@ function usualHtml() {
   const all = sel.games_list.length;
   const note = followed === all ? '' : `<p class="op-text op-sub">${followed} of ${plural(all, 'game')} follow it.</p>`;
   return `${note}${chips('usual', START, steps, 'Start', model.weak?.ply ?? null)}`;
+}
+
+/** The "?" of the figures, beside the line they are about: what "After opening" means, with the engine's number. */
+function leftHelp(o) {
+  const { pawns, from } = o.eval;
+  return help('About "After opening"', pawns === null ? '<p>Where you stood after the opening is not in the saved records.</p>'
+    : `<p>"After opening" is where you stood, on average, as your games left the named line (${from === o.games ? 'all games' : `${from} of ${o.games} games`}).</p><p>The engine\u2019s figure is ${signed(pawns)} pawns for you.</p>`);
 }
 
 /** The weak move of the usual line: Pip's card (put in by renderWrong), the better line once it is asked for. */
@@ -302,10 +311,10 @@ function wrongHtml() {
   let headHelp;
   let body;
   if (spot) {
-    const dropPts = Math.round(spot.record.drop * 100);
+    const change = changeWords(spot.record.expected_before, spot.record.expected_after);
     head = 'Where it goes wrong';
-    headHelp = help('About this move', `<p>${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move or big drop was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? `, which cost ${dropPts} points of expected score` : ''}.</p>`);
-    body = `<p class="op-text op-move">Move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>${dropPts ? ` <span class="tag tag--danger t-num">\u2212${dropPts} points</span>` : ''}</p>`;
+    headHelp = help('About this move', `<p>${spot.count === 1 ? 'In one game' : `In ${spot.count} of ${plural(spot.total, 'game')}`} your first flagged move or big drop was at move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span>. ${chanceNote(spot.record.expected_before, spot.record.expected_after)}</p>`);
+    body = `<p class="op-text op-move">Move ${target.moveNumber}: <span class="t-mono">${esc(target.san)}</span> <span class="tag tag--danger">${change}</span></p>`;
   } else {
     head = 'What to play next';
     headHelp = help('Why this position', `<p>None of your games here had a flagged move or a big drop before move 15.${model.held ? ' The engine found nothing clearly better than your own moves in the usual line.' : ''} This is the end of that line.</p>`);
@@ -322,11 +331,11 @@ function wrongHtml() {
       ? `The engine agrees with <span class="t-mono">${esc(target.san)}</span>; its line continues:`
       : target.played ? `${eng.weak ? 'The engine would play' : 'Better is'} <span class="t-mono">${esc(bestSan)}</span>.` : `${model.held ? 'Your usual line holds up. ' : ''}The engine's line from here:`;
     const little = !eng.same && eng.state === 'ready' && eng.weak
-      ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(target.san)}</span> and <span class="t-mono">${esc(bestSan)}</span>${eng.drop >= 0.005 ? ` (${Math.round(eng.drop * 100)} points of expected score)` : ''}, so treat the earlier flag with care.</p>` : '';
+      ? `<p class="op-text op-reason">The search here finds little or no difference between <span class="t-mono">${esc(target.san)}</span> and <span class="t-mono">${esc(bestSan)}</span>, so treat the earlier flag with care.</p>` : '';
     engineHtml = `${little}${eng.reason ? `<p class="op-text op-reason">${esc(eng.reason)}</p>` : ''}
       <p class="op-text">${lead}</p>
       ${chips('best', target.fen, line, target.played ? 'The position' : 'From here')}
-      <p class="op-status t-caption">${eng.state === 'ready' ? `<span class="t-code" title="Searched in your browser, ${NODES.toLocaleString('en-US')} nodes per move">${NODES.toLocaleString('en-US')} nodes</span>` : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
+      <p class="op-status t-caption">${eng.state === 'ready' ? 'Searched in your browser.' : 'The engine is not available here: this is the line saved with your analysis.'}</p>`;
   } else engineHtml = '';
   const back = model.weak ? `<p class="op-text op-sub"><button type="button" class="op-link" data-act="weak">Back to your usual move, <span class="t-mono">${esc(model.weak.san)}</span></button></p>` : '';
   return `<div class="op-h3row has-help"><h3 class="op-h3">${head}</h3>${headHelp}</div>${body}${engineHtml}${back}`;
@@ -366,7 +375,7 @@ function renderPanel() {
     <div><p class="t-overline op-over">${COLOR[o.color]} \u00b7 <span class="t-mono">${esc(o.eco)}</span></p>
     <h2 class="op-name-h">${esc(name)}</h2></div>
     ${figures(o)}
-    <section class="op-sec" aria-labelledby="h-usual"><h3 class="op-h3" id="h-usual">Your usual line</h3><div id="usual">${usualHtml()}</div></section>
+    <section class="op-sec" aria-labelledby="h-usual"><div class="op-h3row has-help"><h3 class="op-h3" id="h-usual">Your usual line</h3>${leftHelp(o)}</div><div id="usual">${usualHtml()}</div></section>
     <section class="op-sec" id="wrong">${wrongHtml()}</section>
     <div id="actions">${actionsHtml()}</div>`;
 }
@@ -513,7 +522,7 @@ async function lineFor(t) {
   if (!engine) {
     if (t.savedLine && t.savedLine.length) {
       const saved = savedGaps.find((p) => p.record.fen === t.fen && p.record.move === t.played);
-      out = { state: 'saved', best: t.savedBest, line: t.savedLine, reason: saved ? saved.gap.reason : null, same: false };
+      out = { state: 'saved', best: t.savedBest, line: t.savedLine, reason: saved ? plainReason(saved.gap.reason, saved.record) : null, same: false };
     } else out = { state: 'none' };
     return out; // not cached: the engine may still arrive
   }
@@ -525,7 +534,7 @@ async function lineFor(t) {
       const b = await bestLine(engine, t.fen, { nodes: NODES });
       r = b ? { best: b.best, line: b.line, reason: null } : null;
     }
-    out = r ? { state: 'ready', best: r.best, line: r.line, reason: r.reason || null, same, weak: !!r.weak, drop: r.drop } : { state: 'none' };
+    out = r ? { state: 'ready', best: r.best, line: r.line, reason: plainReason(r.reason, { expected_before: r.before, expected_after: r.after }) || null, same, weak: !!r.weak, drop: r.drop } : { state: 'none' };
   } catch {
     out = { state: 'failed' };
   }
@@ -585,7 +594,7 @@ async function loadLine() {
   if (t === model.weak) {
     speaking = true;
     lineCoach().setHidden(false);
-    pip.speak([t.script], { key: t.script.key });
+    pip.speak([coachTopic(t.script)], { key: t.script.key });
     speaking = false;
   }
   renderWrong();

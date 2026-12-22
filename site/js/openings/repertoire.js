@@ -92,9 +92,9 @@ export function leaveEval(games) {
     inside.sort((a, b) => b.ply - a.ply);
     values.push(inside[0].expected_after);
   }
-  if (!values.length) return { pawns: null, from: 0 };
+  if (!values.length) return { pawns: null, expected: null, from: 0 };
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  return { pawns: pawnsOf(mean), from: values.length };
+  return { pawns: pawnsOf(mean), expected: mean, from: values.length };
 }
 
 // ------------------------------------------------------------------ the tree

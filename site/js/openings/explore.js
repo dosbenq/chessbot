@@ -5,6 +5,7 @@
 import { FreeLine } from '../puzzles/free.js';
 import { terminalScore } from '../puzzles/evalbar.js';
 import { evalText } from '../analysis/depth.js';
+import { sideWords } from '../report/words.js';
 import { lookAt, lineLabels, EXPLORE_NODES, LINES } from './repair-engine.js';
 import { parseUci } from '../replay/session.js';
 
@@ -134,9 +135,12 @@ export function createExplore({ board, marks, bar, host, getEngine, reduced }) {
       lines = `<ol class="rp-lines" aria-label="The engine's best lines">${state.lines.map((l, k) => {
         const labels = lineLabels(state.fen, l.pv);
         return `<li><button type="button" class="rp-line" data-x="play" data-k="${k}" title="Play ${esc(labels[0]?.san || '')} on the board">
-          <span class="rp-ev t-mono">${esc(evalText(l.white))}</span><span class="rp-pv t-mono">${labels.map((x) => esc(x.label)).join(' ')}</span></button></li>`;
+          <span class="rp-ev">${esc(sideWords(l.white))}</span><span class="rp-pv t-mono">${labels.map((x) => esc(x.label)).join(' ')}</span></button></li>`;
       }).join('')}</ol>
-      <p class="op-status t-caption">Numbers are from White's side, like the bar. Searched in your browser, ${EXPLORE_NODES.toLocaleString('en-US')} nodes a position. Press a line to play its first move.</p>`;
+      <div class="has-help"><p class="op-status t-caption">Press a line to play its first move.</p>
+        <details class="help"><summary aria-label="The engine's numbers" title="The engine's numbers">?</summary><div class="help-body">
+          <p>In pawns, from White's side: ${state.lines.map((l) => `${esc(lineLabels(state.fen, l.pv)[0]?.label || '')} ${esc(evalText(l.white))}`).join(', ')}.</p>
+          <p>Searched in your browser, ${EXPLORE_NODES.toLocaleString('en-US')} nodes a position.</p></div></details></div>`;
     } else lines = '';
     const turn = here().split(' ')[1] === 'b' ? 'Black' : 'White';
     host.innerHTML = `<h3 class="op-h3">Move the pieces, for either side</h3>
