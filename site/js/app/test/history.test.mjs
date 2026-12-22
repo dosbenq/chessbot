@@ -8,6 +8,7 @@ import { compareReports, clearlyDiffers } from '../../report/data.js';
 import { sinceLast } from '../../report/since.js';
 import { withCauses } from '../../report/causes.js';
 import { recordOf } from '../../report/test/records.mjs';
+import { entryIsSafe } from '../../settings/check.js';
 
 function memory({ fail = () => false } = {}) {
   const m = new Map();
@@ -159,6 +160,29 @@ test('the first import after the change of rules compares like with like: the ol
   assert.deepEqual(since.last.gaps.hung_piece, { measured: 40, games: 20, cost: 0.3 });
   assert.equal(since.last.gaps.opening_trouble, undefined);
   assert.deepEqual(since.diff.gaps.map((g) => [g.type, g.verdict]), [['hung_piece', 'less']]);
+});
+
+test('when the browser had kept only a part of the old games, the new count is of that part and says so', () => {
+  const s = memory();
+  const one = results(1, 40, half);
+  before366(one, s);
+  const old = JSON.parse(s.getItem(RESULTS_KEY));
+  old.games = old.games.slice(0, 10);
+  s.setItem(RESULTS_KEY, JSON.stringify(old));
+  const two = results(41, 80, (n) => n % 10 === 0);
+  saveResults(two, s);
+  const { last } = lastReport(two.report.player, two.savedAt, s);
+  assert.deepEqual([last.games, last.counted, last.gaps.hung_piece.measured], [40, 10, 10]);
+  assert.equal(entryIsSafe(HISTORY_KEY, s.getItem(HISTORY_KEY)), true, 'a backup takes it');
+  // A report that was counted by cause when it was made keeps its own counts, whatever was dropped since.
+  const whole = memory();
+  saveResults(one, whole);
+  const less = JSON.parse(whole.getItem(RESULTS_KEY));
+  less.games = less.games.slice(0, 10);
+  whole.setItem(RESULTS_KEY, JSON.stringify(less));
+  saveResults(two, whole);
+  const kept = lastReport(two.report.player, two.savedAt, whole).last;
+  assert.deepEqual([kept.counted, kept.gaps.hung_piece.measured], [undefined, 40]);
 });
 
 test('two reports that were both saved before the change are not compared by the new causes', () => {

@@ -8,7 +8,9 @@ import { buildResults, loadResults as loadRaw, mergeResults, saveResults, tally 
 import { GAP_TYPES } from '../../app/adapter.js';
 import { CAUSES, PARENTS } from '../../gaps/diagnose.js';
 import { buildMiddlegame } from '../../middlegame/data.js';
-import { buildPlan } from '../../plan/build.js';
+import { OPENING_GAMES, buildPlan } from '../../plan/build.js';
+import { buildPath } from '../../plan/path.js';
+import { planSteps } from '../../plan/steps.js';
 import { createPathStore } from '../../plan/pathstore.js';
 import { memoryStorage } from '../../plan/progress.js';
 import { parseRoute } from '../../plan/route.js';
@@ -16,7 +18,7 @@ import { readResults } from '../../plan/stored.js';
 import { GAP_ORDER, readParams, setInfo } from '../../puzzles/data.js';
 import { ownFromStored } from '../../puzzles/own.js';
 import { gamesFromStored } from '../../replay/stored.js';
-import { countedByCause, withCauses } from '../causes.js';
+import { CAUSES_KEY, clearCauseMemory, countedByCause, withCauses } from '../causes.js';
 import { GAPS } from '../copy.js';
 import { rankByImpact } from '../data.js';
 import { classifyMistake, groupMistakes, groupPhases } from '../mistakes.js';
@@ -43,6 +45,12 @@ const LONG = `${Array.from({ length: 16 }, (_, i) => `${i + 1}. ${i % 2 ? 'Ng1 N
 const pgns = (n) => Array.from({ length: n }, () => LONG);
 const imported = (n, savedAt = '2026-12-01T00:00:00.000Z') => buildResults({ username: 'me', site: 'chesscom', pgns: pgns(n), analysis: analysis(n), savedAt });
 const holding = (results) => ({ getItem: (k) => (k === RESULTS_KEY ? JSON.stringify(results) : null) });
+
+/** The steps of the plan that are gaps, and its opening step (or null). */
+function planOf(report) {
+  const { gaps } = buildPlan(report, { start: '2026-12-01' });
+  return { all: gaps, gaps: gaps.filter((g) => !g.phase), opening: gaps.find((g) => g.phase) ?? null };
+}
 
 /** {group: [games, moves]} as each page has it. */
 function everyPage(results) {
@@ -77,14 +85,22 @@ function allAgree(results, why) {
   for (const [page, got] of Object.entries(counts)) assert.deepEqual(got, counts.report, `${why}: ${page}`);
   assert.equal(own[UNNAMED].length, report.unnamed.moves);
   assert.equal(groupMistakes(report.positions).reduce((n, r) => n + r.count, 0), report.unnamed.total);
-  assert.equal(groupPhases(report.positions).reduce((n, r) => n + r.count, 0), report.unnamed.total);
+  const phases = groupPhases(report.positions);
+  assert.equal(phases.reduce((n, r) => n + r.count, 0), report.unnamed.total);
+  // The opening is counted once, beside the gaps: the same on the report, in the plan and in the puzzles.
+  const [early] = phases;
+  assert.deepEqual([early.count, early.games], [report.phases.opening.moves, report.phases.opening.games]);
+  assert.equal(own[OPENING_SET].length, early.count);
+  assert.ok(!Object.keys(counts.report).includes(OPENING_SET), 'and it is not a gap');
+  const { gaps, opening } = planOf(report);
+  assert.deepEqual(gaps.map((g) => [g.type, g.games]), rankByImpact(report).slice(0, 3).map((r) => [r.type, r.games]), 'the plan takes the report\'s first three');
+  if (early.games >= OPENING_GAMES) assert.deepEqual([opening.type, opening.games, opening.measured], [OPENING_SET, early.games, report.gaps.hung_piece.measured]);
+  else assert.equal(opening, null);
   return { counts, report };
 }
 
 test('the same games give the same counts on the report, by type, on the Middlegame page, in the puzzles and in the replay', () => {
   const { counts, report } = allAgree(imported(60), 'a new import');
-  const plan = buildPlan(report, { start: '2026-12-01' });
-  assert.deepEqual(plan.gaps.map((g) => [g.type, g.games]), rankByImpact(report).slice(0, 3).map((r) => [r.type, r.games]), 'the plan takes the report\'s first three');
   // The start page counts the same moves before anything is stored.
   const seen = tally(analysis(60)).filter((t) => t.type !== UNNAMED);
   assert.deepEqual(Object.fromEntries(seen.map((t) => [t.type, [t.games, t.count]]).sort(([a], [b]) => (a < b ? -1 : 1))), counts.report);
@@ -101,6 +117,49 @@ test('they still agree when games were added later, and when the browser had no 
     assert.equal(saved.level, level);
     allAgree(JSON.parse(kept), `level ${level}`);
   }
+});
+
+test('they agree when the causes come from the browser\'s own store, and after damaged ones were thrown away', () => {
+  const s = memoryStorage();
+  saveResults(imported(60), s);
+  const text = s.getItem(RESULTS_KEY);
+  const worked = allAgree(JSON.parse(text), 'worked out');
+  for (const causes of [s.getItem(CAUSES_KEY), '{"rules":']) {
+    clearCauseMemory();
+    const page = { getItem: (k) => ({ [RESULTS_KEY]: text, [CAUSES_KEY]: causes })[k] ?? null };
+    assert.deepEqual(loadResults(page).report, worked.report);
+    clearCauseMemory();
+    assert.deepEqual(readResults(page).results.report.gaps, worked.report.gaps);
+  }
+});
+
+test('the plan has an opening step from three games on: what was ticked stays ticked, and its place follows its games', () => {
+  const early = (games) => {
+    const r = imported(60);
+    r.games.forEach((g, i) => { for (const m of g.records) if (m.severity) m.move_number = i < games ? 6 : 20; });
+    r.report.positions = [];
+    return withCauses(r).report;
+  };
+  assert.equal(planOf(early(OPENING_GAMES - 1)).opening, null);
+  for (const games of [OPENING_GAMES, 11, 60]) {
+    const report = early(games);
+    const { all, opening } = planOf(report);
+    assert.equal(opening.games, report.phases.opening.games);
+    const at = all.indexOf(opening);
+    assert.ok(all.slice(0, at).every((g) => g.games >= opening.games), `${games}: after the gaps of as many games`);
+    assert.ok(at === all.length - 1 || all[at + 1].games < opening.games, `${games}: before the next smaller one`);
+  }
+  const report = early(60);
+  const path = buildPath({ report, repair: { id: 'black-caro-kann-defense', name: 'Caro-Kann Defense as Black' } });
+  const step = planSteps(path, new Set([`gaps:${OPENING_SET}-1`]), { positions: report.positions }).find((x) => x.id === OPENING_SET);
+  assert.equal(step.title, 'Repair your openings');
+  assert.deepEqual(step.items.map((x) => [x.id, x.done]), [[1, true], [2, false], [3, false], [4, false], ['repair', false]].map(([k, d]) => [`gaps:${OPENING_SET}-${k}`, d]));
+  assert.deepEqual([step.items[4].title, step.items[4].href], ['Repair the Caro-Kann Defense as Black', 'openings.html?repair=black-caro-kann-defense']);
+  for (const x of step.items.filter((y) => y.kind === 'replay')) assert.match(x.href, /^replay\.html\?game=\d+&ply=\d+$/, 'the replay page knows no phase');
+  assert.equal(step.items[2].href, `puzzles.html?gap=${OPENING_SET}`);
+  // Another step's position is not asked for again.
+  const asked = path.stages[0].steps.filter((x) => x.position).map((x) => `${x.gap === OPENING_SET ? 'o' : 'g'} ${x.position.game}:${x.position.ply}`);
+  assert.ok(!asked.some((x) => x[0] === 'o' && asked.includes(`g${x.slice(1)}`)));
 });
 
 test('results stored before #366 open without errors, with their labels, counts and reasons replaced', () => {

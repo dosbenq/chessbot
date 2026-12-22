@@ -10,7 +10,7 @@
 // Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so
 // every failure falls back to the sample report and says why in ``reason``.
 
-import { withCauses } from './causes.js';
+import { prepareCauses, storedCauses, withCauses } from './causes.js';
 import { SAMPLE } from './sample.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
@@ -39,23 +39,41 @@ export function problemWith(report) {
   return null;
 }
 
-/**
- * Parse stored text. Returns ``{report, games, savedAt}`` or ``{error}``.
- * Never throws.
- */
-export function parseResults(text) {
+/** Stored text as a results object whose shape was checked: {data}, or {error}. */
+function read(text) {
   if (text === null || text === undefined || text === '') return { error: 'missing' };
   let data;
   try { data = JSON.parse(text); } catch { return { error: 'corrupt' }; }
   if (!isObj(data) || data.version !== 1) return { error: 'version' };
   const bad = problemWith(data.report);
   if (bad) return { error: `invalid: ${bad}` };
-  const { report, games } = withCauses({ ...data, games: Array.isArray(data.games) ? data.games : [] });
+  return { data: { ...data, games: Array.isArray(data.games) ? data.games : [] } };
+}
+
+function shown(data, storage) {
+  const { report, games } = storedCauses(data, storage);
   return {
     report: { ...report, sample: false },
     games,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : null,
   };
+}
+
+/**
+ * Parse stored text. Returns ``{report, games, savedAt}`` or ``{error}``.
+ * Never throws. ``storage`` is where the causes are kept (causes.js; default: localStorage).
+ */
+export function parseResults(text, storage) {
+  const { data, error } = read(text);
+  return error ? { error } : shown(data, storage);
+}
+
+/** The same without holding the page up when the causes still have to be worked out (results of an older version, a restored backup). */
+export async function parseResultsSoon(text, storage) {
+  const { data, error } = read(text);
+  if (error) return { error };
+  await prepareCauses(data, storage);
+  return shown(data, storage);
 }
 
 /** The sample report, its positions with their causes. */
@@ -67,14 +85,26 @@ export const sample = () => withCauses({ report: SAMPLE, games: [] }).report;
  * @returns {{real: boolean, report: object, games: object[], savedAt: string|null, reason: string|null}}
  */
 export function loadResults(storage) {
-  let text = null;
+  const { text, blocked } = textIn(storage);
+  return toShow(blocked ? { error: 'blocked' } : parseResults(text, storage));
+}
+
+/** loadResults() without holding the page up (parseResultsSoon). */
+export async function loadResultsSoon(storage) {
+  const { text, blocked } = textIn(storage);
+  return toShow(blocked ? { error: 'blocked' } : await parseResultsSoon(text, storage));
+}
+
+function textIn(storage) {
   try {
     const s = storage === undefined ? globalThis.localStorage : storage;
-    text = s ? s.getItem(RESULTS_KEY) : null;
+    return { text: s ? s.getItem(RESULTS_KEY) : null };
   } catch {
-    return { real: false, report: sample(), games: [], savedAt: null, reason: 'blocked' };
+    return { blocked: true };
   }
-  const got = parseResults(text);
+}
+
+function toShow(got) {
   if (got.error) return { real: false, report: sample(), games: [], savedAt: null, reason: got.error };
   return { real: true, report: got.report, games: got.games, savedAt: got.savedAt, reason: null };
 }

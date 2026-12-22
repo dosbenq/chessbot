@@ -334,6 +334,7 @@ test('every flagged move is counted by type and by phase, and the share without 
   const phases = await page.$$eval('#phases .also-item', (els) => els.map((e) => [e.dataset.phase, Number(/^\d+/.exec(e.querySelector('.also-text').textContent)[0]), e.querySelector('a').getAttribute('href').split('?')[0]]));
   assert.deepEqual(phases.map(([id, , href]) => [id, href]), [['opening', 'openings.html'], ['middlegame', 'middlegame.html'], ['ending', 'endgames.html']]);
   assert.equal(phases.reduce((n, [, count]) => n + count, 0), 118);
+  assert.equal(await page.locator('#gaps + #phases').count(), 1, 'directly under the ranked gaps');
   assert.deepEqual(problems, []);
   await ctx.close();
 });

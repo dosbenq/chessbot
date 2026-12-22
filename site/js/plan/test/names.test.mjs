@@ -83,7 +83,7 @@ test("the player's own plan names each position by lesson and opponent, and keep
 
 test('a game to play is named after the goal in its link: winning and holding a draw differ', () => {
   const plays = planSteps(buildPath({ report: sample() }), new Set(), { sampleGames: SAMPLE_GAMES })
-    .flatMap((s) => s.items).filter((x) => x.id.startsWith('gaps:') && x.href.startsWith('play.html'));
+    .flatMap((s) => s.items).filter((x) => x.id.startsWith('gaps:') && x.kind === 'play');
   const lessonOf = (goal) => plays.find((x) => new URLSearchParams(x.href.split('?')[1]).get('goal') === goal)?.lesson;
   assert.equal(lessonOf('win'), GOAL_LESSONS.win);
   assert.equal(lessonOf('draw'), GOAL_LESSONS.draw);

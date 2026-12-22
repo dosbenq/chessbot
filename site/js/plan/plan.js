@@ -13,12 +13,13 @@
 import { PRODUCT_NAME, STORAGE_PREFIX } from '../app/config.js';
 import { sample } from '../report/results.js';
 import { OPENING_SET } from '../report/names.js';
+import { repairFor } from '../report/mistakes.js';
 import { EARLY_GAMES, GAPS, UNITS } from '../report/copy.js';
 import { Board } from '../board/board.js';
 import { RESCAN } from './copy.js';
 import { SAMPLE_GAMES } from '../replay/sample.js';
 import { browserStorage } from './progress.js';
-import { readResults, sourceNote } from './stored.js';
+import { readResultsSoon, sourceNote } from './stored.js';
 import { PACE_LIMITS, buildPath, loadSummaries, doneSet, newerResults } from './path.js';
 import { planSteps, nextExercise } from './steps.js';
 import { createPathStore } from './pathstore.js';
@@ -52,7 +53,7 @@ const niceShort = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'num
 // --------------------------------------------------------------------- state
 
 // The player's own results when the start page stored them, else the sample.
-const stored = readResults();
+const stored = await readResultsSoon();
 const real = stored.state === 'real';
 const results = real ? stored.results : null;
 const report = real ? results.report : sample();
@@ -78,6 +79,8 @@ const summaries = await loadSummaries(results, {
   endgames: () => import('../endgames/summary.js'),
 });
 
+const repair = real ? await repairFor(report.positions, results.games) : null;
+
 const MAX_PIPS = 8;
 let path = null;
 let done = new Set();
@@ -87,7 +90,7 @@ const userOpen = new Map();
 let announce = '';
 
 function rebuild() {
-  path = buildPath({ report, results, summaries, pace: store.pace, gameBase: real ? 1 : 0 });
+  path = buildPath({ report, results, summaries, pace: store.pace, gameBase: real ? 1 : 0, repair });
   replan();
 }
 
@@ -214,7 +217,7 @@ function stepItem(st, current) {
   if (st.because) why.push(cap(st.because) + '.');
   if (st.kind === 'gap') {
     const g = path.stages[0].gaps.find((x) => x.type === st.id);
-    why.push(`${UNITS[GAPS[g.type].unit].yours(g.games, g.measured)}.`);
+    why.push(`${UNITS[GAPS[g.type]?.unit ?? 'games'].yours(g.games, g.measured)}.`); // the opening step is no gap
   }
   if (why.length) {
     const line = el('div', 'pstep-why has-help');
@@ -394,7 +397,7 @@ function render() {
   const base = $('#rescan-base');
   base.append(el('p', 'rs-base-h t-overline', real && results.savedAt ? `Where you start (${niceShort(results.savedAt)})` : 'Where you start'));
   const dl = el('dl', 'rs-list');
-  for (const g of path.stages[0].gaps) {
+  for (const g of path.stages[0].gaps.filter((x) => !x.phase)) { // the next report compares gaps, not phases
     const unit = UNITS[GAPS[g.type].unit].axis;
     const wrap = el('div');
     wrap.append(el('dt', '', g.short));
@@ -419,7 +422,8 @@ function render() {
 // Only the gaps in the plan have a step; any other hash is left to the browser.
 function focusGap(first) {
   const hash = decodeURIComponent(location.hash.slice(1));
-  const id = hash === OPENING_SET ? 'openings' : hash; // a link from before #366: the openings course took its place
+  // A link from before #366 names the opening step; without one the openings course is the nearest.
+  const id = hash === OPENING_SET && !steps.some((s) => s.id === hash) ? 'openings' : hash;
   const step = id && steps.find((s) => (s.kind === 'gap' || hash === OPENING_SET) && s.id === id);
   for (const e of document.querySelectorAll('.pstep.is-target')) e.classList.remove('is-target');
   if (!step) return;

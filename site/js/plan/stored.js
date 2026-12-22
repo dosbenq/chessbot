@@ -19,7 +19,7 @@
 // No DOM, so Node can test it.
 
 import { SITES } from '../app/config.js';
-import { withCauses } from '../report/causes.js';
+import { prepareCauses, storedCauses } from '../report/causes.js';
 import { currentQuery } from '../report/oldlinks.js';
 
 export const RESULTS_KEY = 'gapfinder.results.v1';
@@ -71,14 +71,22 @@ export function problemWith(results) {
   return null;
 }
 
-/** Parse stored text: {state: 'missing'} for nothing, {state: 'corrupt', why}, or {state: 'real', results}. */
-export function parseStored(text) {
+/** Stored text, read and checked but without its causes. */
+function check(text) {
   if (text === null || text === undefined || text === '') return { state: 'missing' };
   let results;
   try { results = JSON.parse(text); } catch { return { state: 'corrupt', why: 'not JSON' }; }
   const why = problemWith(results);
-  return why ? { state: 'corrupt', why } : { state: 'real', results: withCauses(results) };
+  return why ? { state: 'corrupt', why } : { state: 'real', results };
 }
+
+const finish = (read, storage) => (read.state === 'real' ? { state: 'real', results: storedCauses(read.results, storage) } : read);
+
+/**
+ * Parse stored text: {state: 'missing'} for nothing, {state: 'corrupt', why}, or {state: 'real', results}.
+ * ``storage`` is where the causes are kept (../report/causes.js; default: the browser's).
+ */
+export const parseStored = (text, storage) => finish(check(text), storage);
 
 /**
  * A saved link to the replay page may name a kind of mistake of before #366, or one that its position is not of any more.
@@ -92,18 +100,30 @@ function updateAddress(results) {
   } catch { /* the page then shows what it finds */ }
 }
 
-/** Read the stored results from ``storage`` (default: the browser's). Never throws. */
-export function readResults(storage) {
-  let text = null;
+function textIn(storage) {
   try {
     const s = storage === undefined ? globalThis.localStorage : storage;
-    text = s ? s.getItem(RESULTS_KEY) : null;
+    return s ? s.getItem(RESULTS_KEY) : null;
   } catch {
-    return { state: 'missing' };
+    return null;
   }
-  const read = parseStored(text);
+}
+
+/** Read the stored results from ``storage`` (default: the browser's). Never throws. */
+export function readResults(storage) {
+  const read = parseStored(textIn(storage), storage);
   if (storage === undefined && read.state === 'real') updateAddress(read.results);
   return read;
+}
+
+/**
+ * The same for a page that can wait: results whose causes are not kept yet (of an older version, a restored backup) are
+ * worked out in short slices, so the page answers meanwhile.
+ */
+export async function readResultsSoon(storage) {
+  const read = check(textIn(storage));
+  if (read.state === 'real') await prepareCauses(read.results, storage);
+  return finish(read, storage);
 }
 
 /** "chess.com" or "Lichess" for a stored site id. */

@@ -40,7 +40,7 @@ import { NODES_PER_POSITION, FIRST_PASS_SEARCHES, RECHECK_SEARCHES, SEARCHES_PER
 import { recheckGame } from './recheck.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { importChessCom, importLichess, importPgnText, mostCommonPlayer, sleep } from './importers.js';
-import { buildResults, levelFrom, saveResults, tally } from './results.js';
+import { buildResults, levelFrom, prepareSave, saveResults, tally } from './results.js';
 
 const aborted = () => new AdapterError('aborted', 'Stopped.');
 
@@ -440,7 +440,10 @@ export class RealAdapter {
     }
 
     // ---- results
+    // The causes are known by now: each game's were worked out as it was finished (flush).
     const results = buildResults({ username: name, site, pgns, analysis, filter: timeClass });
+    if (this.storage) await prepareSave(results, this.storage);
+    if (signal?.aborted) throw aborted();
     const saved = this.storage ? saveResults(results, this.storage) : { ok: false, level: -1 };
     const findings = tally(analysis)
       .map((t) => ({ ...t, label: GAP_TYPES[t.type].label }))

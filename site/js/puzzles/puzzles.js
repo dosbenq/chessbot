@@ -30,9 +30,9 @@ import { THEMES, themeInfo, isTheme, groupOf, gridOf, LEVELS, levelByRating, ada
 import { weakAreas, starterAreas, pickSet, reasonFor } from './foryou.js';
 import { LOG_KEY, readLog, addLog, readIds } from './log.js';
 import { pageDone, doneFirst, positionKey, puzzleKey } from '../practice/done.js';
-import { openingRepairId } from '../report/mistakes.js';
+import { openingToRepair } from '../report/mistakes.js';
 import { miniBoard } from '../review/miniboard.js';
-import { readResults, sourceNote } from '../plan/stored.js';
+import { readResultsSoon, sourceNote } from '../plan/stored.js';
 import { sample as sampleReport } from '../report/results.js';
 import { UNNAMED } from '../report/names.js';
 import { ownFromStored } from './own.js';
@@ -67,7 +67,7 @@ const MIXED_THEMES = 6;
 
 const params = readParams(location.search);
 // The player's own flagged positions when the start page stored them (#232), else the sample's.
-const stored = readResults();
+const stored = await readResultsSoon();
 /** Saved as one small number each: how far the player nudged the band, and how far up it the target has climbed. */
 const savedInt = (k) => { const n = Number.parseInt(store.get(k), 10); return Number.isFinite(n) ? n : 0; };
 const saveBand = () => {
@@ -994,7 +994,7 @@ async function familyOfArea(area) {
   if (!area.games || !S.themeIndex.openings?.length) return null;
   try {
     const names = await import('../openings/names.js'); // a large table, only loaded when an opening is to be named
-    const id = openingRepairId(area.games.positions, stored.results.games || [], names.defaultNamer, names);
+    const id = openingToRepair(area.games.positions, stored.results.games || [], names.defaultNamer, names)?.id;
     return S.themeIndex.openings.find((o) => id === `white-${o.id}` || id === `black-${o.id}`) || null;
   } catch {
     return null;

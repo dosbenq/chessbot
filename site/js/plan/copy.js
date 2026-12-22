@@ -6,6 +6,11 @@
 //   * plain counts, "in N of 100 games", never a forecast;
 //   * the three exercise types keep the names the practice pages use.
 
+import { OPENING_SET, PHASES as WHEN } from '../report/names.js';
+
+/** The opening step: it says when the moves were played, never why they were wrong. */
+export const OPENING = { short: WHEN.opening.costly, name: `Costly moves ${WHEN.opening.where}, whatever their cause` };
+
 export const PLAN_DAYS = 14;
 
 /** The three exercise types, easiest first. ``level`` orders them. */
@@ -34,6 +39,15 @@ export const KINDS = {
     minutes: 10,
     how: 'Start from a position in your own game and play on against the engine.',
   },
+  // Only in the opening step (build.js, openingStep).
+  repair: {
+    level: 0,
+    name: 'Repair an opening',
+    short: 'Repair',
+    page: 'openings.html',
+    minutes: 10,
+    how: 'Go through the opening where your games went wrong most often, and practise the better moves.',
+  },
 };
 
 export const GOALS = {
@@ -53,6 +67,7 @@ export const FOCUS = {
   piece_activity: 'Look at the squares each piece can still go to.',
   pawn_play: 'Look at the pawns first: which can run, and which are weak.',
   time_trouble: 'Choose a plan quickly and keep it simple.',
+  [OPENING_SET]: 'Develop, castle, and do not move a piece twice without a reason.',
 };
 
 export const RESCAN = {
@@ -84,6 +99,7 @@ export const ACTIONS = {
   piece_activity: 'Give every piece a good square',
   pawn_play: 'Look after your pawns',
   time_trouble: 'Choose quickly when the clock is low',
+  [OPENING_SET]: 'Repair your openings',
 };
 
 /** An exercise's lesson when its move has no fact to name it by (names.js). */
@@ -116,6 +132,7 @@ export const OPEN_LABEL = {
   replay: 'Find the move',
   puzzles: 'Start the puzzles',
   play: 'Play it out',
+  repair: 'Open the repair',
   openings: 'Open the line',
   middlegame: 'Open the lesson',
   endgames: 'Open the lesson',

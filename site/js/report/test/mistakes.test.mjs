@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { sample } from '../results.js';
 import { gapOf } from '../causes.js';
 import {
-  classifyMistake, groupMistakes, groupPhases, actionsFor, openingRepairId, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
+  classifyMistake, groupMistakes, groupPhases, actionsFor, openingToRepair, endgameTheme, TYPES, TYPE_IDS, THEMES_TAB, pointsOf,
 } from '../mistakes.js';
 
 const SAMPLE = sample();
@@ -195,7 +195,7 @@ test('actions fit the type: positions always; puzzles by theme; endgames for end
 });
 
 test('the phases are counted over every move, whatever its cause, and the opening leads to its repair', () => {
-  const at = (phase, label) => ({ gap: { phase, label } });
+  const at = (phase, label, index = 0) => ({ game: { index }, gap: { phase, label } });
   const list = [at('opening', 'hung_piece'), at('opening', 'other'), at('ending', 'other')];
   const rows = groupPhases(list, { repair: 'white-italian-game' });
   assert.deepEqual(rows.map((r) => [r.phase, r.count]), [['opening', 2], ['middlegame', 0], ['ending', 1]]);
@@ -212,9 +212,14 @@ test('the opening to repair is the family most opening mistakes come from, by co
   const namer = { lookup: (sans) => ({ name: sans[0] === 'e4' ? "King's Pawn Game: Open" : "Queen's Pawn Game" }) };
   const tools = { slug: (t) => t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, ''), familyOf: (n) => n.split(':')[0] };
   const at = (i) => ({ game: { index: i } });
-  assert.equal(openingRepairId([at(0), at(1), at(2)], games, namer, tools), 'white-king-s-pawn-game');
-  assert.equal(openingRepairId([at(7)], games, namer, tools), null);
-  assert.equal(openingRepairId([at(2)], [], namer, tools), null);
+  assert.deepEqual(openingToRepair([at(0), at(1), at(2)], games, namer, tools), { id: 'white-king-s-pawn-game', name: "King's Pawn Game as White" });
+  // A long game with clocks is read up to the opening's end only, and gives the same moves.
+  const seen = [];
+  const pgn = `[White "A 13. b"]\n\n${Array.from({ length: 20 }, (_, i) => `${i + 1}. ${i % 2 ? 'Ng1' : 'Nf3'} {[%clk 0:09:59]} ${i + 1}... ${i % 2 ? 'Ng8' : 'Nf6'}`).join(' ')} *`;
+  openingToRepair([at(0)], [{ index: 0, color: 'white', pgn }], { lookup: (sans) => { seen.push(sans.length); return null; } }, tools);
+  assert.deepEqual(seen, [24]);
+  assert.equal(openingToRepair([at(7)], games, namer, tools), null);
+  assert.equal(openingToRepair([at(2)], [], namer, tools), null);
 });
 
 import { Position } from '../../gaps/board.js';

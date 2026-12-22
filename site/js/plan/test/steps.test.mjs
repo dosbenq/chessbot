@@ -12,6 +12,7 @@ import { opponentOf } from '../names.js';
 import { storedResults as raw } from './fixture.mjs';
 import { SAMPLE_GAMES } from '../../replay/sample.js';
 import { chooseFromQuery, listMoments } from '../../replay/session.js';
+import { parseParams } from '../../play/logic.js';
 
 const SAMPLE = sample();
 const storedResults = () => withCauses(raw());
@@ -124,8 +125,13 @@ test('with the sample report the board is the position the replay link opens, no
   const replays = steps.flatMap((s) => s.items).filter((i) => i.kind === 'replay');
   assert.ok(replays.length >= 3);
   for (const it of replays) {
-    // The sample set has no game with this gap, so the replay page opens nothing: no board is drawn for it.
-    if (/gap=bad_trade/.test(it.href)) { assert.equal(it.position, null); assert.match(it.title, /^Get the trade right(, another position)?$/); assert.equal(it.detail, ''); continue; }
+    // The sample set has no game with this gap: the link opens the report's own position on the play page, and the board shows it.
+    if (it.id.startsWith('gaps:bad_trade')) {
+      const { fen, goal } = parseParams(it.href.slice(it.href.indexOf('?')));
+      assert.deepEqual([fen, goal], [it.position.fen, 'try']);
+      assert.match(it.title, /^Get the trade right, in game \d+$/);
+      continue;
+    }
     const c = chooseFromQuery(SAMPLE_GAMES, it.href.slice(it.href.indexOf('?')));
     const m = listMoments(c.game, c.gap)[c.start];
     assert.equal(it.position.fen, m.record.fen, it.href);

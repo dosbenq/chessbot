@@ -5,7 +5,7 @@ import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Position, moveFromUci, moveUci } from '../gaps/board.js';
 import { Line } from '../gaps/facts.js';
-import { readResults, sourceNote } from '../plan/stored.js';
+import { readResultsSoon, sourceNote } from '../plan/stored.js';
 import { buildMiddlegame } from './data.js';
 import { GROUPS, NO_CAUSE, OLD_THEMES, PHASES } from '../report/names.js';
 import { SAMPLE_NOTE } from './copy.js';
@@ -15,7 +15,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const pts = (r) => Math.round(r.drop * 100);
 
-const stored = readResults();
+const stored = await readResultsSoon();
 const results = stored.state === 'real' ? stored.results : null;
 const data = buildMiddlegame(results);
 const sample = data.sample;

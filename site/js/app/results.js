@@ -19,7 +19,7 @@
 
 import { SAMPLE } from '../report/sample.js';
 import { bandFor, costOf } from '../report/data.js';
-import { causeOf, withCauses } from '../report/causes.js';
+import { causeOf, countGaps, countedByCause, dropCauses, keepCauses, notePrevious, prepareCauses, withCauses } from '../report/causes.js';
 import { WON } from '../gaps/diagnose.js';
 import { GROUPS, UNNAMED } from '../report/names.js';
 import { flagsOf, rowOf, note, noted, plan, write } from './history.js';
@@ -118,6 +118,7 @@ export function buildResults({ username, site, pgns, analysis, filter = 'all', s
     pgn: pgns[g.index] ?? '',
     records: g.moves,
   }));
+  notePrevious(analysis.positions);
   const { rating, timeClass } = levelFrom(analysis.games, { site, filter });
   const bands = bandFor(rating);
   const n = games.length;
@@ -148,7 +149,7 @@ function costliest(positions, whole = []) {
 }
 
 /** The results with their gaps counted as every page counts them. */
-const counted = (results) => ({ ...results, report: { ...results.report, gaps: withCauses(results).report.gaps } });
+const counted = (results) => ({ ...results, report: { ...results.report, gaps: countGaps(results) } });
 
 /** The counts for the done screen: [{type, count, games}], where type is a group of names.js or "other". */
 export function tally(analysis) {
@@ -175,14 +176,27 @@ export function tally(analysis) {
  * games = how many were stored) or {ok: false, level: -1} when not even the
  * report with one game fits; then nothing is stored. A summary of the report
  * that is replaced is kept for the next comparison (history.js), written last so
- * that it never costs the report any space; it does not change what is returned.
+ * that it never costs the report any space; it does not change what is returned. The causes of
+ * the moves (../report/causes.js) are kept for the pages to come, last of all and only if there is room.
  */
 export function saveResults(results, storage = globalThis.localStorage) {
   const history = remember(results, storage); // while the old report is still there
+  dropCauses(storage);
   const saved = store(results, storage);
   // Games added to a report are only kept when all of them fit (background.js puts the old report back).
-  if (!history?.added || (saved.ok && saved.games === results.games.length)) write(history, storage);
+  const whole = saved.ok && saved.games === results.games.length;
+  if (!history?.added || whole) write(history, storage);
+  if (saved.ok && (whole || !history?.added)) keepCauses({ ...results, games: results.games.slice(0, saved.games) }, storage);
   return saved;
+}
+
+/** Do the slow part of saveResults() first, in short slices, so that saving does not hold the page up. */
+export async function prepareSave(results, storage) {
+  try {
+    await prepareCauses(results, storage);
+    const old = loadResults(storage);
+    if (old && !countedByCause(old.report.gaps)) await prepareCauses(old, storage); // remember() counts it again
+  } catch { /* saveResults() then does it itself */ }
 }
 
 /**
@@ -196,8 +210,10 @@ function remember(results, storage) {
     const old = loadResults(storage);
     const planned = plan(facts ? note(seen, facts.rows, facts.base) : seen, storage);
     const last = planned?.players[planned.key].past[0];
-    if (last && old && last.savedAt === old.savedAt) {
-      const { gaps, positions } = withCauses(old).report;
+    if (last && old && last.savedAt === old.savedAt && !countedByCause(last.gaps)) {
+      const { report: { gaps, positions }, games } = withCauses(old);
+      // The browser may have had room for a part of its games only: then the new counts are of that part, and the page says so.
+      if (games.length && games.length < last.games) last.counted = games.length;
       last.gaps = Object.fromEntries(Object.entries(gaps).map(([type, g]) => {
         const moves = positions.filter((p) => p.gap.label === type);
         return [type, { ...g, cost: moves.length ? Math.round(costOf(moves, 0) * 1e4) / 1e4 : null }];

@@ -147,14 +147,15 @@ const CHECK_STEPS = [
  * @param o.summaries  {openings, middlegame, endgames}: cleaned summaries or null
  * @param o.pace       {perWeek, minutes}
  * @param o.gameBase   1 when the report is a stored one (see buildPlan)
+ * @param o.repair     the opening to repair, {id, name}, or null (see buildPlan)
  * @returns {{stages, steps, sessions, weeks, losses, pace}}
  *   stages:   [{id, n, title, state: 'ready'|'soon', headline, order, steps, gaps?}] in path order
  *   sessions: [{n, week, slot, stage, steps, minutes}] one chunk of steps each
  *   weeks:    [{week, sessions}]
  */
-export function buildPath({ report, results = null, summaries = {}, pace = DEFAULT_PACE, gameBase = 0 }) {
+export function buildPath({ report, results = null, summaries = {}, pace = DEFAULT_PACE, gameBase = 0, repair = null }) {
   pace = normalizePace(pace);
-  const gapPlan = buildPlan(report, { start: '2000-01-01', gameBase });
+  const gapPlan = buildPlan(report, { start: '2000-01-01', gameBase, repair });
   const gapSteps = gapPlan.sessions.map((s) => ({
     id: `gaps:${s.id}`, stage: 'gaps', title: s.title, why: s.detail, href: s.href, minutes: s.minutes,
     priority: s.seq, meta: KINDS[s.kind].short, kind: s.kind, gap: s.gap, position: s.position || null, goal: s.goal, doneKey: null,

@@ -7,7 +7,7 @@
 
 import { Position, moveFromUci, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING } from '../gaps/board.js';
 import { parsePgn } from '../gaps/pgn.js';
-import { causeOf } from './causes.js';
+import { causeOf, countPhases } from './causes.js';
 import { PHASES, THEMES_TAB, TYPES, UNNAMED, typeId } from './names.js';
 
 export { THEMES_TAB, TYPES };
@@ -85,40 +85,65 @@ export function groupMistakes(positions) {
 }
 
 /**
- * When the mistakes happened: [{phase, name, count, action: {label, href}}] for the three phases, in the order of a game.
- * ``repair`` is an opening id (openingRepairId) or null.
+ * When the mistakes happened: [{phase, name, count, games, action: {label, href}}] for the three phases, in the order of a game.
+ * ``repair`` is an opening id (openingToRepair) or null.
  */
 export function groupPhases(positions, { repair = null } = {}) {
   const actions = {
-    opening: { label: 'Opening repair', href: repair ? `openings.html?repair=${encodeURIComponent(repair)}` : 'openings.html' },
+    opening: { label: 'Opening repair', href: repairHref(repair) },
     middlegame: { label: 'Middlegame', href: 'middlegame.html' },
     ending: { label: 'Endgames', href: 'endgames.html' },
   };
+  const counts = countPhases(positions);
   return Object.entries(PHASES).map(([phase, { short }]) => ({
-    phase, name: short, count: positions.filter((p) => p.gap.phase === phase).length, action: actions[phase],
+    phase, name: short, count: counts[phase].moves, games: counts[phase].games, action: actions[phase],
   }));
 }
 
+/** The PGN up to the move after the first ``plies``, so that a long game is not read to its end. */
+function firstMoves(pgn, plies) {
+  const text = String(pgn);
+  const start = Math.max(0, text.search(/\n\s*\n/)); // after the headers
+  const end = text.slice(start).search(new RegExp(`\\s${Math.floor(plies / 2) + 1}\\.`));
+  return end < 0 ? text : text.slice(0, start + end);
+}
+
+/** The link to the repair of an opening (openingToRepair), or to the openings page when none is known. */
+export const repairHref = (id) => (id ? `openings.html?repair=${encodeURIComponent(id)}` : 'openings.html');
+
 /**
- * The opening to repair (``openings.html?repair=<id>``): the family the player's costly opening moves most
- * often come from, as "<colour>-<family slug>" (the ids of js/openings/repertoire.js). ``namer`` is {lookup(sans) -> {name}|null};
+ * The opening to repair, {id, name}: the family the player's costly opening moves most
+ * often come from. ``id`` is "<colour>-<family slug>" (as js/openings/repertoire.js has it), ``name`` "Caro-Kann Defense as Black". ``namer`` is {lookup(sans) -> {name}|null};
  * ``games`` are the stored games ({index, color, pgn}); ``slug`` and ``familyOf`` are those of js/openings/names.js.
  * Null when no game of a mistake is known or named.
  */
-export function openingRepairId(positions, games, namer, { slug, familyOf }, plies = 24) {
-  const byIndex = new Map(games.map((g) => [g.index, g]));
+export function openingToRepair(positions, games, namer, { slug, familyOf }, plies = 24) {
+  const inGame = new Map();
+  for (const p of positions) inGame.set(p.game.index, (inGame.get(p.game.index) || 0) + 1);
   const counts = new Map();
-  for (const p of positions) {
-    const g = byIndex.get(p.game.index);
-    if (!g) continue;
+  for (const g of games) {
+    const n = inGame.get(g?.index);
+    if (!n) continue;
     let sans;
-    try { sans = parsePgn(g.pgn).moves.slice(0, plies).map((n) => n.san); } catch { continue; }
+    try { sans = parsePgn(firstMoves(g.pgn, plies)).moves.slice(0, plies).map((x) => x.san); } catch { continue; }
     const hit = namer.lookup(sans);
     if (!hit) continue;
-    const id = `${g.color}-${slug(familyOf(hit.name))}`;
-    counts.set(id, (counts.get(id) || 0) + 1);
+    const family = familyOf(hit.name);
+    const id = `${g.color}-${slug(family)}`;
+    counts.set(id, { id, name: `${family} as ${g.color === 'white' ? 'White' : 'Black'}`, n: (counts.get(id)?.n || 0) + n });
   }
-  return [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
+  const [top] = [...counts.values()].sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+  return top ? { id: top.id, name: top.name } : null;
+}
+
+/** openingToRepair() for the costly opening moves of a report; the table of openings is only loaded when there is one to name. Never throws. */
+export async function repairFor(positions, games) {
+  const early = positions.filter((p) => p.gap.phase === 'opening');
+  if (!early.length || !games.length) return null;
+  try {
+    const names = await import('../openings/names.js');
+    return openingToRepair(early, games, names.defaultNamer, names);
+  } catch { return null; }
 }
 
 /**
