@@ -212,7 +212,7 @@ test('reduced motion: opening the positions lands at once', { skip }, async () =
 });
 
 test('nothing animates on first load, even with the other examples open', { skip }, async () => {
-  const { ctx, page } = await open('?open=1');
+  const { ctx, page } = await open('?open=all');
   await page.waitForSelector('.gallery .pos .cb-board');
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   assert.equal(running, 0);
@@ -329,7 +329,7 @@ for (const width of [1024, 1280, 1440]) {
 test('every flagged move is counted by type and by phase, and the share without a clear cause is said in the open', { skip }, async () => {
   const { ctx, page, problems } = await open('', {}, fixture());
   await page.waitForSelector('#types:not([hidden])');
-  assert.equal(await page.textContent('.types-unnamed'), '68 of 118 costly moves have a clear cause. For the other 50 the board does not show one, so we do not guess.');
+  assert.equal(await page.textContent('.types-unnamed'), '68 of 118 costly moves have a clear cause. For the other 50 the board shows none, so we do not guess.');
   assert.equal(await page.locator('.gap[data-type="other"]').count(), 0);
   const phases = await page.$$eval('#phases .also-item', (els) => els.map((e) => [e.dataset.phase, Number(/^\d+/.exec(e.querySelector('.also-text').textContent)[0]), e.querySelector('a').getAttribute('href').split('?')[0]]));
   assert.deepEqual(phases.map(([id, , href]) => [id, href]), [['opening', 'openings.html'], ['middlegame', 'middlegame.html'], ['ending', 'endgames.html']]);

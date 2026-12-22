@@ -275,7 +275,7 @@ function unnamedLine({ moves, total }) {
   const named = total - moves;
   if (!moves) return `Every one of the ${plural(total, 'costly move')} has a clear cause.`;
   if (!named) return `The board does not show one clear cause for ${total === 1 ? 'the one costly move' : `any of the ${total} costly moves`}, so we name none.`;
-  return `${named} of ${total} costly moves have a clear cause. For the other ${moves} the board does not show one, so we do not guess.`;
+  return `${named} of ${total} costly moves ${named === 1 ? 'has' : 'have'} a clear cause. For the other ${moves === 1 ? 'one' : moves} the board shows none, so we do not guess.`;
 }
 
 /** The three phases of the game as a short list, each with the page that trains it. */
