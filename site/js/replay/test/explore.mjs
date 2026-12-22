@@ -1,5 +1,5 @@
-// Walks the find-the-move page through the explorer (#325): after "Show the answer" the board is free for
-// both sides, the evaluation bar and three engine lines follow every position, a line can be played on the
+// Walks the find-the-move page through the explorer (#325, #405): after "Show the answer" the board is free for
+// both sides and no score is shown; once asked for, the evaluation bar and three engine lines follow every position, a line can be played on the
 // board, Back/Forward/"Back to the position" work, and Next position is always there. Takes screenshots,
 // light and dark, desktop and phone, into site/replay-shots/ (review only).
 //
@@ -74,7 +74,17 @@ for (const theme of ['light', 'dark']) {
     await page.click('[data-act=giveup]');
     await page.waitForSelector('.rp-result--info');
 
-    // After it: the bar slides in with a number, three engine lines with evaluations, the controls.
+    // After it: reasons, no scores (#405), until the player asks for them. The coach's word on a free move has none either.
+    const NUMBER = /[+-]\d+\.\d|\bM\d|expected score|engine rates/;
+    await page.waitForTimeout(1500);
+    assert.equal(await page.getAttribute('#bar', 'data-on'), 'false', 'no evaluation bar unless asked for');
+    assert.equal(await page.locator('#ex-lines').isVisible(), false);
+    assert.doesNotMatch(await page.locator('main').innerText(), NUMBER);
+    await shot('8-reasons');
+    await page.click('#ex-scores');
+    assert.equal(await page.textContent('#ex-scores'), 'Hide engine scores');
+
+    // Asked for: the bar slides in with a number, three engine lines with evaluations, the controls.
     assert.equal(await page.getAttribute('#bar', 'data-on'), 'true');
     await page.waitForFunction(() => /[+-]?\d|M\d|0\.0/.test(document.querySelector('.pz-bar-label').textContent), null, { timeout: 60000 });
     await page.waitForFunction(() => document.querySelectorAll('.rp-eline .rp-eline-mv').length >= 3, null, { timeout: 60000 });

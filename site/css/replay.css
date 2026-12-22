@@ -503,8 +503,6 @@ kbd {
 .rp-result .rp-text { color: var(--ink); }
 .rp-result .btn { margin-top: var(--space-1); }
 .rp-panel a.btn, .rp-panel a.btn:hover { text-decoration: none; }
-.rp-evs { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
-.rp-evs b { color: var(--ink); font-weight: var(--weight-semibold); }
 
 .rp-wait { display: flex; align-items: center; }
 .rp-spin {
@@ -523,7 +521,7 @@ kbd {
 
 .rp-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
@@ -550,8 +548,6 @@ kbd {
 .rp-row-tag--yours { color: var(--accent-ink); }
 .rp-row-tag--try { color: var(--danger); }
 .rp-row-san { font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.rp-row-ev { min-width: 3.2em; text-align: right; font-size: var(--text-sm); color: var(--ink-muted); }
-.rp-row-ev.is-in { animation: rp-ring var(--dur-panel) var(--ease-enter) both; }
 .rp-row-why { margin: var(--space-2) var(--space-3) var(--space-1); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--ink-muted); max-width: var(--prose-max); }
 
 /* Stepping through a line on the board. */
@@ -643,6 +639,9 @@ kbd {
 .rp-ex-nav .rp-icon { color: var(--ink); }
 .rp-ex-nav .rp-icon:disabled { color: var(--ink-subtle); }
 .rp-ex-next { margin-left: auto; }
+.rp-ex-scores { justify-self: start; }
+.rp-ingame { display: grid; gap: var(--space-2); }
+.rp-ingame:empty { display: none; }
 
 .rp-ex-moves {
   display: flex;
