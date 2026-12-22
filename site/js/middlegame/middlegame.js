@@ -175,7 +175,7 @@ $('#game-list').innerHTML = data.lost.map((g) => {
   const href = `replay.html?game=${encodeURIComponent(g.id)}&ply=${r.ply}`;
   return `<li class="mg-row">
     <span class="mg-row-game">${esc(g.label)}${g.opponent ? ` <span class="t-caption">v ${esc(g.opponent)}</span>` : ''}</span>
-    <span class="mg-row-main"><span class="t-mono">${r.move_number}${r.color === 'white' ? '.' : '...'} ${esc(r.san)}</span> <span class="t-caption">${esc(change(r).toLowerCase())}${d.clear ? '' : BIGGEST}</span></span>
+    <div class="mg-row-main"><span class="t-mono">${r.move_number}${r.color === 'white' ? '.' : '...'} ${esc(r.san)}</span> <div class="has-help"><span class="t-caption">${esc(change(r).toLowerCase())}${d.clear ? '' : BIGGEST}</span>${help('The numbers for this move', `<p>${esc(chanceNote(r.expected_before, r.expected_after))}</p>`)}</div></div>
     <span class="mg-row-tags">${tags}</span>
     <a class="btn mg-row-go" href="${esc(href)}">Find the better move</a>
   </li>`;

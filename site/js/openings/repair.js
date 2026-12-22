@@ -292,9 +292,16 @@ export function prepareSteps(spot, family, analysis = null) {
     say: `Here you usually play ${spot.playedSan}${spot.count > 1 ? `, in ${spot.count} of your games` : ''}.${word(lost) === null ? '' : ` It leaves you ${word(lost)}.`}${analysis && analysis.reason ? ` ${analysis.reason}` : ''}`,
   });
   const gain = analysis && analysis.bestPawns !== undefined && analysis.bestPawns !== null ? analysis.bestPawns : spot.saved.bestPawns;
+  // A second look can end on the player's own move, or find next to nothing between the two.
+  const same = best === spot.played;
+  let outcome = '';
+  if (analysis?.weak) outcome = ' There is little between them.';
+  else if (word(gain) !== null && word(gain) !== word(lost)) outcome = ` With it you are ${word(gain)}.`;
+  else if (word(gain) === 'worse' || word(gain) === 'losing') outcome = ` You are still ${word(gain)}, but it is the better try.`;
+  else if (word(gain) !== null) outcome = ` You are still ${word(gain)}, and better placed.`;
   steps.push({
     kind: 'fix', fen: spot.fen, lastMove: last, arrows: [{ from: b.from, to: b.to, color: 'green' }], mood: 'cheer',
-    say: `Play ${bestSan} instead.${word(gain) === null ? '' : word(gain) === word(lost) ? ` That keeps you ${word(gain)}, more comfortably.` : ` With it you are ${word(gain)}.`}`,
+    say: same ? `The engine agrees with ${bestSan} on a second look, so keep playing it.` : `Play ${bestSan} instead.${outcome}`,
   });
   const line = analysis && analysis.line && analysis.line[0] === best ? analysis.line : (spot.saved.bestLine[0] === best ? spot.saved.bestLine : [best]);
   const walk = spellLine(spot.fen, line);

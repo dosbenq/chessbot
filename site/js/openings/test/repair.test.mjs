@@ -133,7 +133,7 @@ test('prepare steps use only known facts, and say less without the engine', () =
   assert.equal(bare[2].arrows[0].color, 'green');
   const full = prepareSteps(s, family, { best: 'b1c3', line: ['b1c3', 'g8f6', 'e1g1', 'g7g6', 'd2d4'], reason: 'It develops a piece.', bestPawns: 0.4, playedPawns: -0.3 });
   assert.match(full[1].say, /It develops a piece\./);
-  assert.match(full[2].say, /That keeps you level, more comfortably\./);
+  assert.match(full[2].say, /You are still level, and better placed\./);
   assert.equal(full.filter((x) => x.kind === 'engine').length, 4);
   for (const step of full) new Chess(step.fen); // every step is a real position
 });

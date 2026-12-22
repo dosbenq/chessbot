@@ -94,8 +94,8 @@ const countOf = (row) => `${UNITS[GAPS[row.type].unit].yours(row.games, row.meas
   row.positions.length >= row.games ? `, ${plural(row.positions.length, 'move')} in all` : ''}.`;
 
 /**
- * The second figure of a gap, in words a player can check: how many of its moves turned a level or better position
- * into a worse one (for wins let slip: gave up a winning one). When none did, just how many moves there are.
+ * The second figure of a gap, in words a player can check: how many of its moves put the player behind (not behind
+ * before the move, behind after it; for wins let slip: gave up a winning position). When none did, just how many moves there are.
  */
 function harm(row) {
   const wins = GAPS[row.type].unit === 'wins';
@@ -105,7 +105,7 @@ function harm(row) {
   const some = n < row.games ? 'example ' : '';
   const moves = n === 1 ? `${some}move` : `${some}moves`;
   if (!hit) return [String(n), `costly ${moves}`];
-  return [`${hit} of ${n}`, wins ? `${moves} gave up a winning position` : `${moves} turned level or better into worse`];
+  return [`${hit} of ${n}`, wins ? `${moves} let a win slip` : `${moves} put you behind`];
 }
 
 /** Examples of one gap on this page, at most; the plan and the puzzles have them all. */
@@ -281,7 +281,7 @@ function typeCard(row) {
   const meta = el('p', 'type-meta');
   meta.append(el('b', 't-num', String(row.count)), ` ${row.count === 1 ? 'position' : 'positions'}`);
   const hit = row.positions.filter((p) => turnedWorse(p.record)).length;
-  if (hit) meta.append(' · ', el('span', 't-num', String(hit)), ' from level or better to worse');
+  if (hit) meta.append(' · ', el('span', 't-num', String(hit)), ' put you behind');
   const actions = el('div', 'type-actions');
   for (const a of actionsFor(row)) {
     const link = el('a', `btn btn--ghost type-link`, a.label);
