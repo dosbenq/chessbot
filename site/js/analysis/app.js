@@ -6,6 +6,7 @@ import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
+import { createPool } from '../engine/pool.js';
 import { runAnalysis, CachedEngine, numberedLine, MULTIPV } from './analysis.js';
 import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
 import {
@@ -58,7 +59,7 @@ function rememberShown(update) {
   shownBest.set(key, [...(shownBest.get(key) ?? []), ...list]);
 }
 
-const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both' });
+const board = new Board($('#board'), { fen: START_FEN, movableColor: 'both', stepKeys: true });
 const marks = createMarks(board, { clearOnPress: false });
 window.board = board; // for the screenshot script and the console
 
@@ -80,6 +81,17 @@ function setStatus(node, message, busy = false) {
 
 // ------------------------------------------------------------------ the engine
 
+let engineStart = null;
+
+/** The page's engine, started once: the long search of the position, the threat, the "why" and the coach share its workers (#385). */
+function pageEngine() {
+  if (!engineStart) {
+    engineStart = createPool({ start: () => startStockfish({ creditIn: $('#engine-card') }) }).ready.then((pool) => new CachedEngine(pool));
+    engineStart.catch(() => { engineStart = null; });
+  }
+  return engineStart;
+}
+
 async function startEngine() {
   const notice = $('#engine-notice');
   const absent = (why) => {
@@ -94,8 +106,7 @@ async function startEngine() {
     render();
   };
   try {
-    const engine = await startStockfish({ creditIn: $('#engine-card') });
-    state.engine = new CachedEngine(engine);
+    state.engine = await pageEngine();
     state.engineState = 'ready';
     $('#engine-tag').textContent = 'Engine ready';
     analyse();
@@ -139,15 +150,16 @@ function analyse() {
         setStatus($('#engine-status'), `Engine error: ${update.message}`);
         return;
       }
+      const words = update.type === 'best' && (update.final || state.result.best?.step !== update.step); // the coach speaks at each step, not at every depth
       state.result[update.type] = update;
       if (update.type === 'best') {
         rememberShown(update);
         state.lastBar = update.score;
-        setStatus($('#engine-status'), update.over ? '' : progressText({ depth: update.depth, index: update.step, total: update.steps }), !update.final);
+        setStatus($('#engine-status'), update.over ? '' : progressText({ index: update.final ? update.steps - 1 : 0, total: update.final ? update.steps : 2 }), !update.final);
       }
       renderEngine();
       if (update.type === 'why') renderWhy();
-      if (update.type === 'best' && flowOn()) flow.bestUpdated();
+      if (words && flowOn()) flow.bestUpdated();
       syncMarks();
     },
   }).then(() => {
@@ -243,15 +255,26 @@ function preview(script) {
   marks.set([]);
   $('#showing').hidden = false;
   $('#showing-play').hidden = !(script.uci || script.show);
+  p.show = (at) => {
+    const s = steps[at - 1];
+    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
+    p.at = at;
+    $('#showing-text').textContent = steps.slice(0, at).map((x) => x.label).join(' ');
+  };
   const next = () => {
     if (state.preview !== p) return;
-    const s = steps[p.at];
-    board.setPosition(s.fen, { animate: !reduce, lastMove: [s.uci.slice(0, 2), s.uci.slice(2, 4)] });
-    p.at += 1;
-    $('#showing-text').textContent = steps.slice(0, p.at).map((x) => x.label).join(' ');
+    p.show(p.at + 1);
     if (p.at < steps.length) p.timer = setTimeout(next, reduce ? 900 : 700);
   };
   p.timer = setTimeout(next, 120);
+}
+
+/** Left and Right take over the idea on show: it stops playing by itself, and going back past its first move ends it. */
+function stepPreview(by) {
+  const p = state.preview;
+  clearTimeout(p.timer);
+  const at = p.at + by;
+  if (at < 1) { showPosition(); syncMarks(); } else if (at <= p.steps.length) p.show(at);
 }
 
 function endPreview() {
@@ -514,16 +537,6 @@ function keepInBox(box, item) {
 // ------------------------------------------------------------------ the coach
 
 const COACH_KEY = 'analysis.coach.hidden';
-let coachEngineStart = null;
-
-/** A second Stockfish for the coach's own searches (replies, the openings walk, prep), so the page's deepening is not held up. */
-function coachEngine() {
-  if (!coachEngineStart) {
-    coachEngineStart = startStockfish().then((engine) => new CachedEngine(engine));
-    coachEngineStart.catch(() => { coachEngineStart = null; });
-  }
-  return coachEngineStart;
-}
 
 let stopAsking = null;
 const coach = createCoachPanel($('#coach'), {
@@ -556,7 +569,7 @@ const coach = createCoachPanel($('#coach'), {
 /** The engine-driven walk runs on the Analyse tab (explain) and the Prep tab (opening replies), not while drilling. */
 const flowOn = () => !coach.hidden && !coach.asking && (state.tab === 'analyse' || (state.tab === 'prep' && !prep.drilling));
 const flow = createCoachFlow({
-  panel: coach, coachEngine,
+  panel: coach, coachEngine: pageEngine,
   ctx: () => ({
     fen: state.game.fens[state.ply],
     sans: state.game.start === START_FEN ? state.game.sans.slice(0, state.ply) : null, // theory is read from the starting position only
@@ -576,13 +589,13 @@ function resumeCoach() {
 
 const games = playerGames();
 const mine = mountMyOpenings({
-  coach, coachEngine,
+  coach, coachEngine: pageEngine,
   load: (ucis, ply, color) => loadLine(ucis, ply, color),
   shown: () => ({ moves: state.game.moves, ply: state.ply }),
   isActive: () => state.tab === 'openings' && !coach.hidden && !coach.asking,
 });
 const prep = mountPrep({
-  coach, coachEngine, games: games.games,
+  coach, coachEngine: pageEngine, games: games.games,
   load: (ucis, ply, color) => { loadLine(ucis, ply, color); if (state.tab === 'prep') prep.positionChanged(); },
   shown: () => ({ moves: state.game.moves, ply: state.ply, fens: state.game.fens, start: state.game.start }),
   play: (uci) => playOnBoard(uci),
@@ -633,9 +646,10 @@ for (const [id, key] of [['#tog-best', 'best'], ['#tog-threat', 'threat']]) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target.closest('input, textarea, select, #board')) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey && e.key.startsWith('Arrow')) return;
+  if (e.target.closest('input, textarea, select, dialog')) return;
   if (state.preview && e.key === 'Escape') { showPosition({ animate: false }); syncMarks(); return; }
+  if (state.preview && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepPreview(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(state.ply - 1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); go(state.ply + 1); }
   else if (e.key === 'Home') { e.preventDefault(); go(0); }

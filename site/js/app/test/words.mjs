@@ -27,7 +27,7 @@ export const PAGES = {
   lessons: { path: 'lessons.html', ready: '.ls-card', budget: 120 },
   middlegame: { path: 'middlegame.html', ready: '.mg-theme', budget: 120 },
   endgames: { path: 'endgames.html', ready: '.cb-board', budget: 120 },
-  puzzles: { path: 'puzzles.html', ready: '.cb-board', budget: 120 },
+  puzzles: { path: 'puzzles.html', ready: '#btn-start:not(:empty)', budget: 120 },
   play: { path: 'play.html', ready: '.cb-board', budget: 120 },
   replay: { path: 'replay.html', ready: '.cb-board', budget: 120 },
 };

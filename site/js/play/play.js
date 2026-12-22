@@ -14,10 +14,11 @@ import { LEVELS, resolveLevel, levelOptions, levelLabel, levelById } from './lev
 import { createMarks } from '../board/arrows.js';
 import { createCoach } from '../coach/panel.js';
 import { createCoachEngine } from '../coach/engine.js';
+import { readResults } from '../plan/stored.js';
 
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
-const params = parseParams(location.search);
+const params = parseParams(location.search, () => readResults());
 const mySide = params.side;
 const botSide = mySide === 'white' ? 'black' : 'white';
 const startTurn = sideToMoveOf(params.fen);
@@ -95,7 +96,7 @@ function drawGoalCard() {
   const chips = [];
   if (!stockfish) chips.push(['Bot', `${params.nodes.toLocaleString('en-US')} positions a move`, 'bot']);
   if (game.before != null) chips.push(['Engine score then', formatScore(game.before), 'start']);
-  chips.push(['Note after', `${params.moves} of your moves`, 'limit']);
+  chips.push(['Note after', `${params.moves} moves`, 'limit']);
   const ul = $('#chips');
   ul.replaceChildren();
   for (const [label, value, key] of chips) {

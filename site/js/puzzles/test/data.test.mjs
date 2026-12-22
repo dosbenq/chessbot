@@ -7,7 +7,7 @@ import { readParams, buildQueue, levelOf, GAP_ORDER } from '../data.js';
 const sample = JSON.parse(readFileSync(new URL('../../../data/puzzles-sample.json', import.meta.url)));
 
 test('parameters are checked and defaulted', () => {
-  assert.deepEqual(readParams(''), { theme: null, tab: 'gaps', gap: 'hung_piece', source: null, band: null, n: 1, real: true });
+  assert.deepEqual(readParams(''), { theme: null, tab: 'you', gap: 'hung_piece', source: null, band: null, n: 1, real: true });
   const p = readParams('?gap=king_safety&source=lichess&band=1700&n=3&data=sample');
   assert.deepEqual(p, { theme: null, tab: 'gaps', gap: 'king_safety', source: 'lichess', band: 1700, n: 3, real: false });
   assert.equal(readParams('?gap=nope&source=x&band=12&n=-1').gap, 'hung_piece');
@@ -44,7 +44,8 @@ test('theme parameters: a puzzle theme opens the Themes tab, light and dark stay
   assert.deepEqual([readParams('?theme=fork').theme, readParams('?theme=fork').tab], ['fork', 'themes']);
   assert.deepEqual([readParams('?theme=mate').theme, readParams('?theme=endgame').theme, readParams('?theme=mate').tab], ['mate', 'endgame', 'themes']);
   assert.deepEqual([readParams('?tab=themes').theme, readParams('?tab=themes').tab], [null, 'themes']);
-  for (const v of ['dark', 'light', 'nope', '']) assert.deepEqual([readParams(`?theme=${v}`).theme, readParams(`?theme=${v}`).tab], [null, 'gaps'], v);
+  for (const v of ['dark', 'light', 'nope', '']) assert.deepEqual([readParams(`?theme=${v}`).theme, readParams(`?theme=${v}`).tab], [null, 'you'], v);
+  for (const q of ['?gap=hung_piece', '?source=own', '?tab=gaps']) assert.equal(readParams(q).tab, 'gaps', q);
   assert.equal(readParams('?theme=mateIn2&n=4').n, 4);
 });
 
