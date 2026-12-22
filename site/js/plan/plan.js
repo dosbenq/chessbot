@@ -92,7 +92,7 @@ function rebuild() {
 
 function replan() {
   done = doneSet(path, ticked(), localStore);
-  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES });
+  steps = planSteps(path, done, { sampleGames: real ? null : SAMPLE_GAMES, games: results?.games || [], positions: report.positions });
   // The exercise links carry where they were opened from, so the page can lead back.
   for (const st of steps) for (const it of st.items) it.href = withPlan(it.href, st.id, it.id);
 }
@@ -130,11 +130,15 @@ function row(item, { fid = item.id, focus = '' } = {}) {
   const top = el('p', 'sess-top');
   const kind = el('span', `kind kind--${item.kind}`);
   kind.innerHTML = icon(item.kind);
-  // The button says "Find the move", so the row names only the side and the move.
-  top.append(kind, el('span', 'sess-title', item.title.replace(/^Find the best move for /, '')));
+  // One line: the lesson in full, and as much of the game as there is room for.
+  // A course lesson has its own title, which may wrap as before.
+  const gapItem = item.kind === 'replay' || item.kind === 'puzzles' || item.kind === 'play';
+  const name = el('span', `sess-title${gapItem ? ' sess-title--name' : ''}`, item.lesson);
+  if (gapItem) name.title = item.title;
+  if (item.game) name.append(el('span', 'sr-only', ', '), el('span', 'sess-game', item.game));
+  top.append(kind, name);
   text.append(top);
-  // "Move 15, white to move." only repeats the title; a goal after it ("keep the balance") is kept.
-  const detail = (item.detail || '').replace(/^Move \d+, (white|black) to move(\.$|:\s*)/i, '');
+  const detail = item.detail || '';
   // The step's focus is already said once, on the "Today" card: a row does not repeat it.
   if (detail && detail !== focus) text.append(el('p', 'sess-detail', cap(detail)));
 
@@ -266,9 +270,10 @@ function nextCard(next) {
   }
   const text = el('div', 'next-text');
   text.append(el('p', 't-overline', 'Today'));
-  const h = el('h2', 'next-title', item.title);
+  const h = el('h2', 'next-title', item.lesson);
   h.id = 'next-title';
   text.append(h);
+  if (item.game) text.append(el('p', 'next-game', item.game));
   text.append(el('p', 'next-why', next.why));
   text.append(el('p', 'next-meta t-num', `${item.minutes} min`)); // the step is the one open on the right
   const actions = el('div', 'next-actions');
