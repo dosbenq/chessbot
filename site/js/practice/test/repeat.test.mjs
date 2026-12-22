@@ -54,6 +54,12 @@ test('own positions: each comes once, the next visit goes on with a new one, and
   await page.locator('#empty-actions .btn', { hasText: 'again' }).click();
   await page.waitForSelector('#stage:not([hidden])');
   assert.match(await page.locator('.pz-count').textContent(), /^1 of/);
+  await page.click('#btn-show');
+  await page.waitForSelector('#btn-next:not([hidden])');
+  await page.click('#btn-next');
+  await page.reload(); // going through them again goes on where it was
+  await page.waitForSelector('#stage:not([hidden])');
+  assert.match(await page.locator('.pz-count').textContent(), /^2 of/);
   assert.deepEqual(problems, []);
   await ctx.close();
 });
@@ -123,6 +129,19 @@ test('the engine follows every move made after a puzzle, however quickly they co
   const t0 = Date.now();
   await page.waitForFunction(() => !document.querySelector('#bar').classList.contains('is-idle'), null, { timeout: 8000 });
   assert.ok(Date.now() - t0 < 8000);
+  // The lines are read beside the board, and a line played from the keyboard leaves the keyboard there.
+  await page.waitForSelector('#free-lines:not(.is-early) .rp-eline-mv', LONG);
+  const [board, lines] = [await page.locator('#board').boundingBox(), await page.locator('#free-lines').boundingBox()];
+  assert.ok(lines.x > board.x + board.width, 'beside the board');
+  await page.locator('#free-lines .rp-eline-mv').first().focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('#free-lines')), true);
+  // Off the board the keys are the page's again.
+  await page.click('#tabs [data-tab=themes]');
+  await page.waitForSelector('#theme-grid .mb');
+  await page.evaluate(() => scrollTo(0, 400));
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => scrollY === 0);
   assert.deepEqual(problems, []);
   await ctx.close();
 });

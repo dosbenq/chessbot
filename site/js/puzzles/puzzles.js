@@ -334,6 +334,7 @@ function url() {
   // ``theme`` is a puzzle theme here or the colour theme (light, dark): only a puzzle theme is ours to change.
   if (isTheme(q.get('theme'))) q.delete('theme');
   if (S.tab !== 'themes') q.delete('family');
+  if (S.again && S.tab !== 'you' && (S.tab === 'gaps' || S.theme)) q.set('again', '1'); else q.delete('again');
   if (S.tab === 'you') {
     for (const k of ['gap', 'source', 'n']) q.delete(k);
     q.set('tab', 'you');
@@ -640,7 +641,7 @@ function renderFree() {
 
 // Once the puzzle is over the arrows step through the free line, wherever the focus is.
 document.addEventListener('keydown', (e) => {
-  if (!S.free || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (!S.free || $('#stage').hidden || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   if (e.target.closest?.('input, textarea, select, dialog, [contenteditable]')) return;
   const to = { ArrowLeft: S.free.index - 1, ArrowRight: S.free.index + 1, Home: 0, End: S.free.length }[e.key];
   if (to === undefined) return;
@@ -1276,10 +1277,10 @@ function openTab(tab) {
 window.addEventListener('popstate', () => {
   const p = readParams(location.search);
   if (p.tab === 'you') return openYou({ push: false });
-  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1, family: p.family || null }) : openThemes({ push: false });
+  if (p.tab === 'themes') return p.theme ? selectTheme(p.theme, { index: p.n - 1, family: p.family || null, again: p.again }) : openThemes({ push: false });
   S.tab = 'gaps';
   S.theme = null;
-  return selectGap({ gap: p.gap, source: p.source, index: p.n - 1 });
+  return selectGap({ gap: p.gap, source: p.source, index: p.n - 1, again: p.again });
 });
 
 // ------------------------------------------------------------------ start
@@ -1367,10 +1368,10 @@ S.explore = new ExploreSearch({
 if (params.tab === 'you') {
   await openYou({ push: false });
 } else if (params.tab === 'themes') {
-  if (params.theme) await selectTheme(params.theme, { index: params.n - 1, family: params.family });
+  if (params.theme) await selectTheme(params.theme, { index: params.n - 1, family: params.family, again: params.again });
   else await openThemes({ push: false });
 } else {
-  await selectGap({ gap: params.gap, source: params.source, index: params.n - 1 });
+  await selectGap({ gap: params.gap, source: params.source, index: params.n - 1, again: params.again });
 }
 
 // Start the engine while the player reads the position, so the first number is quick. A failure is told at the first move.

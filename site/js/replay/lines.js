@@ -35,6 +35,7 @@ export function insteadOfLines(info) {
  */
 export function createEngineLines({ list, head, depth, note, onPlay, onHover, onLeave }) {
   let shown = [];
+  list.tabIndex = -1; // it can hold the focus while its moves are searched
 
   function none(text) {
     shown = [];
@@ -59,7 +60,8 @@ export function createEngineLines({ list, head, depth, note, onPlay, onHover, on
       const moves = numberLine(fen, l.steps).map((n, j) => `<button type="button" class="rp-eline-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(n.label)}" ${info.provisional ? 'disabled' : ''}>${esc(n.label)}</button>`);
       return `<li class="rp-eline"><span class="rp-eline-ev is-${barView(l.score).ahead}">${esc(l.text)}</span><span class="rp-eline-moves">${moves.join('')}</span></li>`;
     }).join('');
-    if (focused) list.querySelector(`[data-row="${focused}"]`)?.focus({ preventScroll: true });
+    // The keyboard stays where it was; when the move it was on is gone, on the list, not at the top of the page.
+    if (focused) (list.querySelector(`[data-row="${focused}"]:not([disabled])`) ?? list).focus({ preventScroll: true });
   }
 
   /** Call ``fn`` with the line and the place in it of the move the event is about. */

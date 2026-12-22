@@ -50,6 +50,7 @@ python -m http.server -d site 8000        # ES modules need http, not file://
 | `source` | `own` (your flagged moves) or `lichess`; default `own` while the gap has new ones |
 | `band` | override the rating the band starts at (normally taken from your stored results, else 1450) |
 | `n` | start at the n-th puzzle, or at the first new one when that comes later (the page keeps `gap`, `source` and `n` in the address) |
+| `again=1` | ask the puzzles done before again as well ("Go through them again") |
 | `data=sample` | use the small composed sample instead of the built files in `site/data/puzzles/` (the built files are used by default when present; without them the sample is used) |
 | `theme`, `board`, `motion` | as on the other pages |
 

@@ -44,10 +44,11 @@
   grid-template-areas:
     "board intro"
     "board panel"
+    "board free"
     "board coach"
     "board pick"
     "board .";
-  grid-template-rows: auto auto auto auto 1fr;
+  grid-template-rows: auto auto auto auto auto 1fr;
   justify-content: center;
   column-gap: var(--space-12);
 }
@@ -57,6 +58,8 @@
 .pz-intro { grid-area: intro; margin-bottom: var(--space-5); }
 .pz-pick { grid-area: pick; margin-top: var(--space-8); }
 .pz-panel { grid-area: panel; }
+/* Beside the board, which stays in view: the moves and the engine's lines are read with it (#388). */
+.pz-free { grid-area: free; }
 .pz-coach { grid-area: coach; margin-top: var(--space-4); }
 /* Desktop: the side column grows as the coach talks, so the board stays in view beside it (#332). */
 @media (min-width: 881px) {
@@ -525,7 +528,6 @@
   .pz-board-wrap { grid-area: board; }
   .pz-turn { grid-area: turn; }
   .pz-engine-note { grid-area: note; }
-  .pz-free { grid-area: free; }
   /* Named, or they would fill the empty "note" row under the board while the engine note is hidden. */
   .pz-sample { grid-area: sample; }
   .pz-credit { grid-area: credit; }
