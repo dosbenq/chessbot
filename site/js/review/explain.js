@@ -9,7 +9,7 @@
 
 import { Position, KING, moveFromUci, moveUci, parseSquare, squareName } from '../gaps/board.js';
 import {
-  Line, moveFacts, attackedTargets, balance, engineAgrees, evalCp, firstCaptureOf, mateFor, sanOf, settled, threats, withTurn, NAME, VALUE,
+  Line, moveFacts, attackedTargets, balance, engineAgrees, evalCp, exchangeGain, firstCaptureOf, mateFor, sanOf, settled, threats, withTurn, NAME, VALUE,
 } from '../gaps/facts.js';
 import { expectedPointsLoss } from '../engine/score.js';
 import { gapsEvaluation } from './classify.js';
@@ -113,12 +113,15 @@ function materialLost(board, move, reply, better, evalAfter) {
   const [index, capture, sq] = first;
   const at = reply.boards[index];
   const piece = NAME[at.pieceTypeAt(sq)];
-  if (!solid(loss, index === 0 ? piece : null)) return null;
+  // The first capture is the cause only when it wins something on its own square. An even trade there is not: the
+  // material falls later, so the line has to show it.
+  const direct = index === 0 && exchangeGain(at, capture) > 0;
+  if (!solid(loss, direct ? piece : null)) return null;
   const data = {
     piece, square: squareName(sq), by: sanOf(at, capture), loss, open,
-    how: index === 0 ? howLost(board, at, move, capture, sq) : 'line',
+    how: direct ? howLost(board, at, move, capture, sq) : 'line',
   };
-  if (index > 0) {
+  if (!direct) {
     data.reply = sanOf(reply.boards[0], reply.moves[0]);
     // the shortest start of the line that already shows the loss
     const whole = [...reply.moves.keys()].find((k) => k >= index && balance(board, mover) - atBest(lineOf(reply.start, reply.moves.slice(0, k + 1).map(moveUci)), mover) >= loss);

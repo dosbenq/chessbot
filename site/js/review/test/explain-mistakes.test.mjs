@@ -95,3 +95,11 @@ test('at least 60 real mistakes, and no sentence claims what the line does not s
   }
   assert.ok(proven >= CASES.length * 0.25, `${proven} of ${CASES.length} have a proven cause`);
 });
+
+test('an even trade on the first square is not named as what wins the material', () => {
+  const played = (fen, uci) => explain(CASES.find((k) => k.fen.startsWith(fen) && k.uci === uci)).ex.played;
+  // Qxg7+ Rxg7 is queen for queen: the knight on c2 falls a move later
+  assert.doesNotMatch(played('4b3/p1r4k/1p1ppq1p/6Q1/3PpP1R/', 'f6g7'), /wins|can be taken/);
+  // Bxe4 fxe4 is bishop for knight: the sentence has to show ...fxe3, which wins the bishop
+  assert.equal(played('r3kb1r/p1p5/7p/2pb2p1/', 'd2e4'), 'This allows ...Bxe4, which wins material: 17...Bxe4 18.fxe4 fxe3.');
+});
