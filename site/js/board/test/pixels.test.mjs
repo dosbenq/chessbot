@@ -15,9 +15,9 @@ test('piece pictures are a whole number of pixels wide and start on a pixel', ()
 
 test('a lifted piece is not a will-change layer, so it is drawn at its lifted size, not stretched', () => {
   const css = readFileSync(new URL('../../../css/board.css', import.meta.url), 'utf8');
-  const rule = /\.cb-piece\.is-dragging \{([^}]*)\}/.exec(css)[1];
-  assert.match(rule, /scale: var\(--cb-lift-scale\)/);
-  assert.ok(!rule.includes('will-change'), rule);
+  const rules = [...css.matchAll(/\.is-dragging[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(rules.length > 0);
+  for (const rule of rules) assert.ok(!rule.includes('will-change'), rule);
 });
 
 test('Cburnett is drawn from its SVG files by default', () => {

@@ -17,7 +17,7 @@ const PAGES = {
   // `moves=2` brings the play page's note up after the second move, which used to pull the page down.
   play: { path: 'play.html?moves=2', moves: 4 },
   replay: { path: 'replay.html', moves: 2, keys: ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight'] },
-  puzzles: { path: 'puzzles.html', moves: 2 },
+  puzzles: { path: 'puzzles.html?gap=hung_piece', moves: 2 },
   openings: { path: 'openings.html', moves: 0, clicks: '.op-chip', results: true },
   'openings repair': { path: 'openings.html', open: ['[data-view="repair"]', '[data-r="drill"]'], moves: 3, results: true },
   endgames: { path: 'endgames.html', moves: 3 },

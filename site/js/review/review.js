@@ -162,7 +162,7 @@ function drawGameNav() {
 drawGameNav();
 const gotoGame = (g) => { if (g) location.assign(reviewHref(g.id, looks)); };
 
-const board = new Board($('#board'), { orientation, movableColor: 'both', onMove: (m, { source }) => { if (source === 'user') onBoardMove(m); } });
+const board = new Board($('#board'), { orientation, movableColor: 'both', stepKeys: true, onMove: (m, { source }) => { if (source === 'user') onBoardMove(m); } });
 const marks = createMarks(board, { clearOnPress: false, clearOnMove: false });
 const setBoardLabel = () => $('#board').setAttribute('aria-label', `Chess board, ${orientation} at the bottom. Move a piece to try your own line.`);
 setBoardLabel();
@@ -544,18 +544,9 @@ $('#t-flip').addEventListener('click', () => {
   drawSummary();
 });
 
-// A mouse user's board takes focus on a click but has no keyboard cursor: the arrows still step through the moves.
-document.addEventListener('keydown', (e) => {
-  if (e.target.id === 'board' && !board.cursor && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    e.stopPropagation();
-    e.preventDefault();
-    if (e.key === 'ArrowLeft') back(); else forward();
-  }
-}, true);
-
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return; // the board used it (keyboard play)
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select, dialog')) return;
   if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); gotoGame(e.key === 'ArrowLeft' ? where.prev : where.next); return; }
   const key = { '[': () => gotoGame(where.prev), ']': () => gotoGame(where.next), ArrowLeft: back, ArrowRight: forward, Home: toStart, End: toEnd,
     Escape: () => { if (!onMain()) backToGame(); },
