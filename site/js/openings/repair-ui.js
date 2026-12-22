@@ -1,6 +1,6 @@
 // Opening repair on the openings page (#324): the positions where the player's openings go wrong, a drill for each
 // (walk the line from the start, then find the better move), a free board with the engine afterwards, and
-// "Prepare this opening" with the coach. The finding is in repair.js, the engine in repair-engine.js,
+// "Walk me through it" with the coach. The finding is in repair.js, the engine in repair-engine.js,
 // the queue in repetition.js; this file is the DOM and the board.
 
 import { Board } from '../board/board.js';
@@ -13,6 +13,7 @@ import { analyseSpot, povText, judgeMove, plainReason } from './repair-engine.js
 import { createExplore } from './explore.js';
 import { createPrepare, speech } from './prepare.js';
 import { NODES } from './lines.js';
+import { addressOf } from './views.js';
 import { dayNumber, load, save, review, queue, isDue, dueCount, whenText, itemOf } from './repetition.js';
 
 const START = new Chess().fen();
@@ -33,6 +34,7 @@ const CROSS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 
  * @param {() => boolean} ctx.reduced
  * @param {Storage|null} ctx.storage
  * @param {(id: string|null) => void} ctx.onAddress   told when the repair on show changes (the page updates the address)
+ * @param {(id: string) => void} ctx.onRepertoire  "See this opening": the page shows it in the other view
  */
 export function mountRepair(ctx) {
   const $ = (s) => document.querySelector(s);
@@ -123,11 +125,7 @@ export function mountRepair(ctx) {
 
   // ------------------------------------------------------------ the list
 
-  const href = (id) => {
-    const q = new URLSearchParams(location.search);
-    q.set('repair', id);
-    return `${location.pathname}?${q}`;
-  };
+  const href = (id) => location.pathname + addressOf(location.search, { view: 'repair', id });
 
   function renderList() {
     const keys = spots.map((s) => s.key);
@@ -135,7 +133,7 @@ export function mountRepair(ctx) {
     const lead = $('#rp-lead');
     const badge = $('#repair-count');
     if (!spots.length) {
-      lead.textContent = `No opening shows a repeated mistake yet. A position appears here once an opening you play at least ${MIN_FAMILY_GAMES} times goes wrong at the same point in two or more of your analysed games.`;
+      lead.textContent = 'No opening goes wrong twice at the same move yet.';
       badge.hidden = true;
       $('#rp-list').innerHTML = '';
       return;
@@ -231,9 +229,9 @@ export function mountRepair(ctx) {
           <div id="rp-compare">${compareHtml(a)}</div></section>
         <div class="op-actions">
           <button type="button" class="btn btn--primary" data-r="drill">Drill this position</button>
-          <button type="button" class="btn" data-r="prepare">Prepare this opening</button>
+          <button type="button" class="btn" data-r="prepare">Walk me through it</button>
           <button type="button" class="btn" data-r="free">Explore with the engine</button></div>
-        <p class="op-text"><a class="rp-link" href="openings.html#${esc(spot.id)}" data-r="repertoire">See this opening in your repertoire</a></p>`;
+        <p class="op-text"><a class="rp-link" href="openings.html#${esc(spot.id)}" data-r="repertoire">See your games in this opening</a></p>`;
     };
     draw(null);
     caption(`Move ${spot.moveNumber}: you usually play ${spot.playedSan} (red); better is ${spot.bestSan} (green).`);
@@ -427,7 +425,7 @@ export function mountRepair(ctx) {
       <div class="op-actions">
         ${others ? `<button type="button" class="btn btn--primary" data-r="next" data-id="${esc(next.id)}">Next position</button>` : '<button type="button" class="btn btn--primary" data-r="drill">Drill it again</button>'}
         ${others ? '<button type="button" class="btn" data-r="drill">Drill it again</button>' : ''}
-        <button type="button" class="btn" data-r="prepare">Prepare this opening</button>
+        <button type="button" class="btn" data-r="prepare">Walk me through it</button>
         <button type="button" class="btn btn--ghost" data-r="overview">Back to the overview</button></div></div>`;
     const afterFen = board.fen();
     explore.start(spot.fen, { then: { uci: answer, san, fen: afterFen }, lastMove });
@@ -452,7 +450,7 @@ export function mountRepair(ctx) {
     main.innerHTML = `<div><p class="t-overline op-over">${COLOR[spot.color]} \u00b7 ${esc(spot.openingName)}</p>
       <h2 class="op-name-h">Explore with the engine</h2></div>
       <div class="op-actions"><button type="button" class="btn btn--primary" data-r="drill">Drill this position</button>
-        <button type="button" class="btn" data-r="prepare">Prepare this opening</button>
+        <button type="button" class="btn" data-r="prepare">Walk me through it</button>
         <button type="button" class="btn btn--ghost" data-r="overview">Back to the overview</button></div>`;
     explore.start(fen, {});
     caption('Free board: move the pieces for either side. The bar and the lines follow.');
@@ -467,14 +465,14 @@ export function mountRepair(ctx) {
     $('#rp-free').hidden = true;
     board.setOrientation(spot.color);
     main.innerHTML = `<div><p class="t-overline op-over">${COLOR[spot.color]} \u00b7 ${esc(spot.openingName)}</p>
-      <h2 class="op-name-h">Prepare this opening</h2></div>
+      <h2 class="op-name-h">The repaired line</h2></div>
       <p class="op-status op-working" role="status">The engine is looking at the position.</p>`;
     const a = await view(spot);
     if (mine !== epoch) return;
     const steps = prepareSteps(spot, familyOf(spot), a && a.state !== 'failed' ? { best: a.best, line: a.line, reason: a.reason, bestPawns: a.bestPawns, playedPawns: a.playedPawns } : null);
     main.innerHTML = `<div><p class="t-overline op-over">${COLOR[spot.color]} \u00b7 ${esc(spot.openingName)}</p>
-      <h2 class="op-name-h">Prepare this opening</h2></div>`;
-    caption('Prepare: the repaired line, then where the other side may leave it.');
+      <h2 class="op-name-h">The repaired line</h2></div>`;
+    caption('The repaired line, then where the other side may leave it.');
     prepare.start(steps);
   }
 
@@ -527,7 +525,8 @@ export function mountRepair(ctx) {
       ensureBoard();
       reset();
       mode = 'list';
-      main.innerHTML = '<p class="op-text">When one of your openings goes wrong at the same point in several analysed games, it shows up here, with a drill to fix it.</p>';
+      main.innerHTML = `<p class="op-text">When an opening you have played ${MIN_FAMILY_GAMES} times goes wrong at the same move in ${MIN_REPEATS} games, it shows up here with a drill to fix it.</p>
+        <div class="op-actions"><a class="btn btn--primary" href="${location.pathname + addressOf(location.search, { view: 'repertoire' })}" data-r="repertoire">Look through your openings</a></div>`;
       board.setPosition(START, { animate: false });
       caption('');
       return null;
@@ -562,8 +561,15 @@ export function mountRepair(ctx) {
       return;
     }
     const act = e.target.closest('[data-r]');
-    if (!act || !spot) return;
+    if (!act) return;
     const r = act.dataset.r;
+    if (r === 'repertoire') {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      ctx.onRepertoire(spot?.id ?? null);
+      return;
+    }
+    if (!spot) return;
     if (r === 'drill') startDrill();
     else if (r === 'prepare') startPrepare();
     else if (r === 'free') startFree({ fen: spot.fen });

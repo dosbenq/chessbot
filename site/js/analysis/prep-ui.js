@@ -1,8 +1,8 @@
-// The "Prep" tab of the analysis board (#341): try moves from any opening position. After each move Pip says
-// what it was worth (the practice coach's verdict, ../coach/comment.js, from the engine's numbers and checked
-// facts), the card shows the likely replies (the engine's top three, and what the player's own opponents
-// played there), and the line can be saved to the player's repertoire (prep.js, its own localStorage key)
-// and drilled: played from the start, the other side's moves made from the saved line.
+// The prep card (#341), on the Prepare view of the openings page (#369): try moves from any opening position.
+// After each move Pip says what it was worth (the practice coach's verdict, ../coach/comment.js, from the engine's
+// numbers and checked facts), the card shows the likely replies (the engine's top three, and what the player's own
+// opponents played there), and the line can be saved (prep.js, its own localStorage key) and drilled: played from
+// the start, the other side's moves made from the saved line.
 
 import { createCoachEngine } from '../coach/engine.js';
 import { moveComment } from '../coach/comment.js';
@@ -26,13 +26,14 @@ const TONE = { best: 'good', good: 'good', inaccuracy: 'neutral', mistake: 'bad'
 const MOOD = { best: 'pleased', good: 'pleased', inaccuracy: 'thinking', mistake: 'concerned', blunder: 'surprised' };
 
 /**
- * mountPrep({coach, coachEngine, games, load, shown, play, orientation, setMovable, isActive})
- *   games          the player's games (openings-ui.js playerGames), for their opponents' replies
+ * mountPrep({coach, coachEngine, games, mine, load, shown, play, orientation, setMovable, isActive})
+ *   games          the player's games (repertoire.js), for their opponents' replies
+ *   mine           the player's own openings, most played first: [{id, name, color, ucis}], offered before the rest
  *   load(ucis, ply, color)   put a line on the board          shown()  {moves, ply, fens}
  *   play(uci)      play a move on the board (animated)        orientation()  'white' | 'black'
  *   setMovable(color)        who may move ('both' when no drill runs)
  */
-export function mountPrep({ coach, coachEngine, games, load, shown, play, orientation, setMovable, isActive }) {
+export function mountPrep({ coach, coachEngine, games, mine = [], load, shown, play, orientation, setMovable, isActive }) {
   const $ = (s) => document.querySelector(s);
   const S = { token: 0, ce: null, drill: null, verdict: null, lines: loadLines() };
   const indexFor = { white: null, black: null };
@@ -54,23 +55,39 @@ export function mountPrep({ coach, coachEngine, games, load, shown, play, orient
   const FAMILIES = families();
   const pickFamily = $('#pick-family');
   const pickLine = $('#pick-line');
-  FAMILIES.forEach((f) => pickFamily.append(el('option', null, f.family)));
-  [...pickFamily.options].slice(1).forEach((o, i) => { o.value = String(i); });
-  pickFamily.addEventListener('change', () => {
-    const family = FAMILIES[Number(pickFamily.value)];
-    pickLine.replaceChildren(el('option', null, family ? 'Main line or a variation' : 'Variation'));
-    pickLine.options[0].value = '';
-    pickLine.disabled = !family;
+  const group = (label, options) => { const g = el('optgroup', null, ...options); g.label = label; return g; };
+  const option = (value, text) => { const o = el('option', null, text); o.value = value; return o; };
+  if (mine.length) {
+    const named = (m) => `${m.name} as ${m.color === 'white' ? 'White' : 'Black'}`;
+    pickFamily.append(group('Your usual lines', mine.map((m) => option(m.id, named(m)))));
+  }
+  pickFamily.append(group('Any opening', FAMILIES.map((f, i) => option(String(i), f.family))));
+
+  /** The second list: the lines of the family chosen in the first. Your own opening is one line, so it needs none. */
+  function fillLines(family) {
+    pickLine.replaceChildren(option('', 'Main line or a variation'));
+    pickLine.hidden = !family;
     if (!family) return;
-    family.lines.slice().sort((a, b) => a.moves.length - b.moves.length || (a.name < b.name ? -1 : 1)).forEach((line) => {
-      const o = el('option', null, `${line.variation || family.family} (${line.eco})`);
-      o.value = String(family.lines.indexOf(line));
-      pickLine.append(o);
-    });
+    family.lines.slice().sort((a, b) => a.moves.length - b.moves.length || (a.name < b.name ? -1 : 1))
+      .forEach((line) => pickLine.append(option(String(family.lines.indexOf(line)), `${line.variation || family.family} (${line.eco})`)));
+  }
+  /** Put one of the player's own openings on the board, at the end of the usual line. */
+  function loadMine(id) {
+    const own = mine.find((m) => m.id === id);
+    if (!own) return false;
+    pickFamily.value = own.id;
+    fillLines(null);
+    stopDrill();
+    load(own.ucis, own.ucis.length, own.color);
+    return true;
+  }
+  pickFamily.addEventListener('change', () => {
+    if (loadMine(pickFamily.value)) return;
+    fillLines(pickFamily.value === '' ? null : FAMILIES[Number(pickFamily.value)]);
   });
   pickLine.addEventListener('change', () => {
     const line = FAMILIES[Number(pickFamily.value)]?.lines[Number(pickLine.value)];
-    const ucis = line && playSans(line.moves);
+    const ucis = line && pickLine.value !== '' && playSans(line.moves);
     if (!ucis) return;
     stopDrill();
     load(ucis, ucis.length, orientation());
@@ -173,7 +190,7 @@ export function mountPrep({ coach, coachEngine, games, load, shown, play, orient
   function renderLines() {
     const list = $('#rep-list');
     $('#rep-count').textContent = S.lines.length ? `${S.lines.length} saved` : '';
-    if (!S.lines.length) { list.replaceChildren(el('li', 'empty', 'Lines you save appear here, ready to drill.')); return; }
+    if (!S.lines.length) { list.replaceChildren(el('li', 'empty', 'Lines you save wait here to be drilled.')); return; }
     list.replaceChildren(...S.lines.map((l) => {
       const drill = el('button', 'btn btn--sm', 'Drill');
       drill.type = 'button';
@@ -203,7 +220,7 @@ export function mountPrep({ coach, coachEngine, games, load, shown, play, orient
     S.lines = lines;
     renderLines();
     $('#prep-saved').textContent = saved ? `Saved as ${color === 'white' ? 'White' : 'Black'}` : 'Could not save here (private browsing?)';
-    if (isActive()) coach.speak([scriptFrom({ key: 'saved', kind: 'note', title: 'Saved', fen: shown().fens[ply], mood: 'pleased', items: [{ text: `Saved ${line.name} to your repertoire. Press Drill to practise it from the start.`, marks: [] }] })]);
+    if (isActive()) coach.speak([scriptFrom({ key: 'saved', kind: 'note', title: 'Saved', fen: shown().fens[ply], mood: 'pleased', items: [{ text: `Saved ${line.name}. Press Drill to practise it from the start.`, marks: [] }] })]);
   });
 
   // ---- drilling a saved line
@@ -294,6 +311,7 @@ export function mountPrep({ coach, coachEngine, games, load, shown, play, orient
   renderLines();
   return {
     positionChanged,
+    loadMine,
     drillMove,
     stopDrill,
     get drilling() { return !!S.drill; },

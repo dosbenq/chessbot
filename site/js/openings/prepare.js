@@ -1,4 +1,4 @@
-// "Prepare this opening" (#324): the repaired line and the likeliest deviations, walked one step at a time with the
+// "Walk me through it" on the repair view (#324): the repaired line and the likeliest deviations, walked one step at a time with the
 // coach of the Lessons page. The steps come from repair.js (prepareSteps); this is the board, the coach and the buttons.
 
 import { createAvatar, pieces, sentences, moodFor } from '../lessons/coach.js';

@@ -1,4 +1,5 @@
-// The lessons page (#290, story CB-25): a library of guided opening lessons and a player with a coach.
+// The lessons of the openings page (#290, story CB-25; #369): a library of guided opening lessons and a player
+// with a coach. The openings page mounts this the first time the view is opened, and owns the address.
 //
 // The content is data (./data/, one file per lesson, listed in catalog.js) and the walk through it is
 // ./model.js. This file is the page: the board, the arrows, the coach's speech, the step dots, the
@@ -9,7 +10,7 @@ import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
 import { durationMs } from '../board/motion.js';
 import { LESSONS, findLesson, nextLesson } from './catalog.js';
-import { compile, formatLine, withoutStep } from './model.js';
+import { compile, formatLine } from './model.js';
 import { miniBoard } from '../review/miniboard.js';
 import { Progress, browserStorage } from './progress.js';
 import { createAvatar, moodFor, pieces, sentences } from './coach.js';
@@ -29,7 +30,10 @@ function el(tag, cls, text) {
 
 const progress = new Progress(browserStorage(), LESSONS.map((l) => l.id));
 
+let host = null; // the page: {gamesIn(openingId) -> count, navigate(lessonId | null), onGames(openingId)}
+
 const S = {
+  shown: false, // the view is on: the keys are the lesson's only then
   lesson: null,
   plan: null, // compile(lesson)
   i: 0, // the step on show
@@ -90,9 +94,25 @@ function openingPosition(lesson) {
   return { fen: chess.fen(), last };
 }
 
+/** Point a link at the player's own games in a lesson's opening: the same page, so it opens without a load. */
+function gamesLink(link, lesson) {
+  const n = host.gamesIn(lesson.openingId);
+  link.href = `openings.html#${lesson.openingId}`;
+  link.title = `Your ${n === 1 ? 'game' : `${n} games`} in the ${lesson.title}`;
+  link.setAttribute('aria-label', link.title);
+  link.onclick = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    host.onGames(lesson.openingId);
+  };
+}
+
 function renderLibrary() {
   const n = progress.count();
   $('#count').textContent = n === LESSONS.length ? `All ${LESSONS.length} lessons done.` : `${n} of ${LESSONS.length} lessons done.`;
+  // One lesson to start with: the one not done yet that you play most, else the first not done.
+  const todo = LESSONS.filter((l) => !progress.isDone(l.id));
+  const start = todo.reduce((best, l) => (host.gamesIn(l.openingId) > host.gamesIn(best.openingId) ? l : best), todo[0]);
   const list = $('#cards');
   list.replaceChildren();
   for (const l of LESSONS) {
@@ -124,17 +144,20 @@ function renderLibrary() {
     const foot = el('div', 'ls-card-foot');
     const meta = el('span', 'ls-meta', `${l.steps.length} steps · ${l.minutes} min`);
     meta.title = `${questionsIn(l)} questions`;
-    const open = el('button', `btn${done ? '' : ' btn--primary'}`, done ? 'Do it again' : 'Start');
+    const open = el('button', `btn${l === start ? ' btn--primary' : ''}`, done ? 'Do it again' : 'Start');
     open.type = 'button';
     open.dataset.open = l.id;
     open.setAttribute('aria-label', `${done ? 'Do again' : 'Start'}: ${l.title}`);
     open.addEventListener('click', () => go(l.id));
-    const link = el('a', 'btn ls-card-games', 'Your games');
-    link.insertAdjacentHTML('afterbegin', GAMES_ICON);
-    link.href = `openings.html#${l.openingId}`;
-    link.setAttribute('aria-label', `Your games in the ${l.title}`);
-    link.title = `Your games in the ${l.title}`;
-    foot.append(meta, link, open);
+    foot.append(meta);
+    // Only for an opening you have played: a link to no games is a dead end.
+    if (host.gamesIn(l.openingId)) {
+      const link = el('a', 'btn ls-card-games', 'Your games');
+      link.insertAdjacentHTML('afterbegin', GAMES_ICON);
+      gamesLink(link, l);
+      foot.append(link);
+    }
+    foot.append(open);
     const head = el('div', 'ls-card-head');
     head.append(top, title);
     card.append(thumb, head, text, foot);
@@ -206,14 +229,15 @@ function openLesson(lesson, { step = 0, focus = false } = {}) {
 
   $('.ls').dataset.view = 'lesson';
   $('#stage').hidden = false;
-  document.title = `${lesson.title} · Lessons`;
+  document.title = `${lesson.title} · Openings`;
   $('#lesson-title').textContent = lesson.title;
-  $('#link-games').href = `openings.html#${lesson.openingId}`;
+  $('.ls-games').hidden = !host.gamesIn(lesson.openingId);
+  gamesLink($('#link-games'), lesson);
   buildBubble(lesson);
   buildDots(lesson);
 
   if (!S.board) {
-    S.board = new Board($('#board'), { orientation: lesson.side, movableColor: 'none', stepKeys: true, onMove });
+    S.board = new Board($('#ls-board'), { orientation: lesson.side, movableColor: 'none', stepKeys: true, onMove });
     S.marks = createMarks(S.board, { clearOnPress: false, clearOnMove: false });
     S.avatar = createAvatar();
     $('#avatar').append(S.avatar);
@@ -471,14 +495,12 @@ function show() {
   if (m) accept(0, m);
 }
 
-// ------------------------------------------------------------------ the address
+// ------------------------------------------------------------------ the view
 
+/** Ask the page for a lesson, or for the library (null). It changes the address and calls ``show``. */
 function go(id) {
   S.interacted = true;
-  // `?step=` belongs to the lesson the address opened, so it goes whether we move on to a lesson or back to the library.
-  const search = withoutStep(location.search);
-  history.pushState(null, '', location.pathname + search + (id ? `#${id}` : ''));
-  route({ focus: S.viaKey });
+  host.navigate(id);
 }
 
 function showLibrary({ focus = false } = {}) {
@@ -486,18 +508,38 @@ function showLibrary({ focus = false } = {}) {
   S.token += 1;
   S.lesson = null;
   $('.ls').dataset.view = 'library';
-  document.title = 'Lessons';
+  $('#stage').hidden = true;
+  document.title = 'Lessons · Openings';
   renderLibrary();
   if (focus && was) $(`[data-open="${was.id}"]`)?.focus({ preventScroll: false });
 }
 
-function route({ focus = false, first = false } = {}) {
-  const lesson = findLesson(decodeURIComponent(location.hash.slice(1)));
-  if (!lesson) { if (S.lesson || first) showLibrary({ focus }); return; }
-  if (S.lesson?.id === lesson.id) return;
-  const step = first ? Number(new URLSearchParams(location.search).get('step')) - 1 || 0 : 0;
-  openLesson(lesson, { step, focus });
-  if (focus || S.interacted) window.scrollTo({ top: 0 });
+/** Mount once: renders into the openings page's #lessons-view. */
+export function mountLessons(page) {
+  host = page;
+  return {
+    /** Show a lesson, or the library when ``id`` names none. ``step`` counts from 0. */
+    show(id = null, { step = 0 } = {}) {
+      const again = S.shown;
+      S.shown = true;
+      const lesson = id ? findLesson(id) : null;
+      const focus = again && S.viaKey;
+      if (!lesson) { showLibrary({ focus }); return; }
+      if (S.lesson?.id === lesson.id) { // still open: back from another view, the place in it is kept
+        if (!again) { document.title = `${lesson.title} · Openings`; arrive(S.i, 'jump', { quiet: true }); }
+        return;
+      }
+      openLesson(lesson, { step, focus });
+      if (S.interacted) window.scrollTo({ top: 0 });
+    },
+    /** Another view is on: nothing of a lesson goes on in the background. */
+    hide() {
+      S.shown = false;
+      S.token += 1;
+      S.board?.cancelInteraction();
+    },
+    get lesson() { return S.lesson?.id ?? null; },
+  };
 }
 
 // ------------------------------------------------------------------ events
@@ -512,16 +554,10 @@ document.addEventListener('pointerdown', () => { S.interacted = true; S.viaKey =
 document.addEventListener('keydown', () => { S.viaKey = true; }, { capture: true });
 
 document.addEventListener('keydown', (e) => {
-  if (!S.lesson || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!S.shown || !S.lesson || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   const t = e.target;
   if (t.closest?.('input, textarea, select, [contenteditable], dialog, [role="dialog"]')) return;
   e.preventDefault();
   if (e.key === 'ArrowRight') { if (!$('#btn-next').disabled) next(); } else back();
 });
-
-window.addEventListener('popstate', () => route({ focus: false }));
-window.addEventListener('hashchange', () => route({ focus: false }));
-
-renderLibrary();
-route({ first: true });

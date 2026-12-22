@@ -1,5 +1,5 @@
 /*
- * The openings page (#241, story CB-30).
+ * The openings page (#241, story CB-30; its Prepare and Lessons views, #369, also use analysis.css and lessons.css).
  *
  * Uses only the tokens in tokens.css and the rules in docs/site/design.md.
  * Load after tokens.css, base.css, board.css and arrows.css.
@@ -24,17 +24,22 @@
   padding: var(--space-6) var(--gutter) var(--space-10);
 }
 
-/* The title on the left and the view switch on the right, so the board starts high. */
+/* One row: the title, where the games come from, and the view switch on the right. The row is as tall in every
+   view, so the switch and the board stay where they are when you change view. */
 .op-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-2) var(--space-6);
-  margin-bottom: var(--space-6);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-5);
 }
-.op-head > * { grid-column: 1; }
-.op-head > .op-views { grid-column: 2; grid-row: 1 / span 3; align-self: end; }
-.op-kicker { color: var(--ink-muted); }
+.op-head > .op-views { grid-column: 3; }
+
+/* In a lesson the page's heading steps back, so the board starts high; "All lessons" leads back out. */
+.op[data-in-lesson="true"] { padding-top: var(--stage-pad-y); }
+.op[data-in-lesson="true"] .op-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.op[data-in-lesson="true"] .op-head > :not(.op-title) { display: none; }
+.op:focus { outline: none; }
 
 .op-title {
   font-size: var(--text-3xl);
@@ -124,7 +129,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 .op-detail {
   /* The board is as tall as the window (board.css, .board-fit), less the page title above it
      and its caption, and leaves the panel at least --panel-min. */
-  --board-chrome: calc(var(--space-16) * 2 + var(--space-2) + var(--space-5) + var(--space-3));
+  --board-chrome: calc(var(--space-24) + var(--space-2) + var(--space-5) + var(--space-3));
   --pic: min(var(--board-fit), calc(100% - var(--board-aside) - var(--stage-gap) - var(--panel-min)));
   display: grid;
   grid-template-columns: calc(var(--pic) + var(--board-aside)) minmax(var(--panel-min), var(--panel-max));
@@ -183,7 +188,21 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 .op-chip::after { content: ""; position: absolute; inset: -6px -2px; }
 .op-chip:hover { background: var(--surface-hover); }
 .op-chip.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+/* The weak move of the usual line: a red ring here, a red arrow on the board, and its name in Pip's words. */
+.op-chip.is-weak { border-color: var(--mark-red); box-shadow: inset 0 0 0 1px var(--mark-red); }
 .op-chip--moment { font-family: inherit; }
+
+/* Pip on the weak move: smaller than on the analysis board and without a card of his own, he sits in the panel's. */
+.op-coach { display: grid; padding: 0; }
+.op-coach .coach-row { --pip-size: var(--space-20); }
+.op-coach .coach-why:not([hidden]) ~ .coach-next { display: none; }
+.op-coach .coach-count { display: none; }
+#better-line:empty { display: none; }
+.op-link {
+  padding: var(--space-1) 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-sm);
+  text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.op-link .t-mono { color: inherit; }
 
 .op-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
@@ -242,11 +261,10 @@ kbd {
 @media (max-width: 999px) {
   .op-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
   .op-detail { --pic: 100%; }
-  .op-head { grid-template-columns: minmax(0, 1fr); }
-  .op-head > .op-views { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 
 @media (max-width: 900px) {
+  .op-prep .op-caption { padding-left: var(--space-3) !important; }
   .op, .op-foot { padding-left: var(--space-5); padding-right: var(--space-5); }
   /* The board runs edge to edge on a phone. */
   .op-stage { margin-left: calc(var(--space-3) * -1); margin-right: calc(var(--space-3) * -1); }
@@ -260,7 +278,6 @@ kbd {
 
 /* =================================================================== opening repair (#324) */
 
-.op-views { justify-self: start; margin-top: var(--space-2); }
 .op-count {
   display: inline-grid;
   place-items: center;
@@ -490,4 +507,31 @@ kbd {
   .rp-bubble::before { display: none; }
   .rp-evals dd { font-size: var(--text-lg); line-height: var(--leading-lg); }
   .rp-lines-wrap { min-height: 0; }
+}
+
+/* =================================================================== prepare (#341, #369) */
+
+/* The picker and the saved lines on the left, the board and Pip beside them, as in the other views. */
+.op-prep { grid-template-rows: auto 1fr; }
+.op-prep-pick { grid-column: 1; grid-row: 1; gap: var(--space-3); }
+.op-prep-saved { grid-column: 1; grid-row: 2; gap: var(--space-3); }
+.op-prep > .op-detail { grid-column: 2; grid-row: 1 / span 2; }
+.op-prep-pick select { width: 100%; text-overflow: ellipsis; }
+.op-prep .op-detail { --board-chrome: calc(var(--space-24) + var(--control-height) + var(--space-5) + var(--space-10)); }
+.op-prep .op-caption { padding-left: var(--board-aside); }
+.op-prep .rep-row .btn--sm { flex: none; }
+
+@media (max-width: 999px) {
+  /* The picker, then the board; the saved lines follow, so they never push the board down. */
+  .op-prep { grid-template-rows: none; gap: var(--space-5); }
+  .op-prep > * { grid-column: 1 !important; grid-row: auto !important; }
+  .op-prep-saved { order: 1; }
+}
+
+/* On a phone the switch has its own row, the whole width of it, with the four views side by side. */
+@media (max-width: 720px) {
+  .op-head { grid-template-columns: auto minmax(0, 1fr); }
+  .op-head > .op-views { grid-column: 1 / -1; display: flex; }
+  .op-views button { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-2); }
+  .op-views .op-count { margin-left: var(--space-1); }
 }

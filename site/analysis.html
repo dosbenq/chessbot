@@ -5,9 +5,8 @@
   Set up or paste a position (FEN or PGN), move the pieces, and get help from Stockfish: an evaluation
   bar with its number (White's view) and the depth reached, three lines that deepen step by step, the
   threat only when there is one, and a "why?" built only from facts checked on the board. Pip, the coach
-  (#310, #341), says one sentence at a time and draws what it talks about. Three tabs: Analyse; My
-  openings (the player's usual line from their stored games against the engine's best line, and why);
-  Prep (try moves, see the replies, save a line to a repertoire and drill it).
+  (#310, #341), says one sentence at a time and draws what it talks about. Openings are on the openings page
+  (#369): the addresses of the two tabs this page used to have, tab=openings and tab=prep, lead there.
 
   This page uses ES modules and a Web Worker, which browsers do not load from
   file:// URLs. Build the engine once and serve the site folder over HTTP:
@@ -18,7 +17,7 @@
 
   Without site/engine/ the page still loads and says so. Query parameters:
   theme=light|dark, board=stone|tide, motion=full|reduce, fen=<FEN>, sample=1,
-  steps=<node limits, e.g. 100000,500000> to stop the deepening early, coach=off, tab=analyse|openings|prep.
+  steps=<node limits, e.g. 100000,500000> to stop the deepening early, coach=off.
 -->
 <html lang="en">
 <head>
@@ -32,6 +31,17 @@
 <link rel="manifest" href="site.webmanifest">
 <meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<script>
+  // The old "My openings" and "Prep" tabs live on the openings page (#369): forward before anything is painted.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var tab = q.get("tab");
+    if (tab !== "openings" && tab !== "prep") return;
+    q.delete("tab");
+    if (tab === "prep") q.set("view", "prepare"); else q.delete("fen");
+    location.replace("openings.html" + (String(q) ? "?" + q : ""));
+  })();
+</script>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/board.css">
@@ -83,20 +93,14 @@
       <button type="button" class="btn btn--icon" id="flip" aria-label="Flip the board" data-tip="Flip the board (F)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg></button>
     </div>
     <div class="showing" id="showing" hidden>
-      <span class="showing-text" id="showing-text"></span>
-      <button type="button" class="btn btn--sm" id="showing-play">Play it</button>
-      <button type="button" class="btn btn--sm btn--ghost" id="showing-back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Back</button>
+      <span class="showing-text" data-showing="text" id="showing-text"></span>
+      <button type="button" class="btn btn--sm" data-showing="play">Play it</button>
+      <button type="button" class="btn btn--sm btn--ghost" data-showing="back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Back</button>
     </div>
   </div>
 
   <aside class="panel" aria-label="Analysis">
     <h1 class="sr-only">Analysis board</h1>
-    <div class="seg tabs" id="tabs" role="group" aria-label="What the board is for">
-      <button type="button" id="tab-analyse" data-tab="analyse" aria-pressed="true">Analyse</button>
-      <button type="button" id="tab-openings" data-tab="openings" aria-pressed="false">My openings</button>
-      <button type="button" id="tab-prep" data-tab="prep" aria-pressed="false">Prep</button>
-    </div>
-
     <section class="card coach" id="coach" aria-label="Coach" data-open="true">
       <div class="coach-row">
         <button type="button" class="coach-face" id="coach-face" aria-expanded="true" aria-controls="coach-body" aria-label="Fold the coach" data-tip="Fold the coach"></button>
@@ -107,9 +111,9 @@
             <p class="coach-note" id="coach-note" hidden></p>
             <div class="coach-actions">
               <button type="button" class="btn btn--sm" id="coach-show" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>Show me</button>
-              <button type="button" class="btn btn--sm" id="coach-why" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Why?</button>
+              <button type="button" class="btn btn--sm coach-why" id="coach-why" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Why?</button>
               <span class="coach-count" id="coach-count" aria-hidden="true"></span>
-              <button type="button" class="btn btn--sm btn--primary" id="coach-next"><span>Next</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+              <button type="button" class="btn btn--sm btn--primary coach-next" id="coach-next"><span>Next</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
             </div>
           </div>
           <div class="sr-only" id="coach-announce" role="status"></div>
@@ -119,7 +123,7 @@
       <div class="coach-chips" id="coach-chips" role="group" aria-label="What the coach talks about" hidden></div>
     </section>
 
-    <div class="tab" data-panel="analyse">
+    <div class="tab">
       <section class="card" id="engine-card" aria-labelledby="h-engine" aria-busy="true">
         <div class="card-head">
           <h2 id="h-engine">Engine</h2>
@@ -164,53 +168,6 @@
         </div>
         <div class="fen-row"><code id="fen" tabindex="0" aria-label="Current FEN"></code><button type="button" class="btn btn--icon btn--ghost" id="copy" aria-label="Copy the FEN" data-tip="Copy the FEN"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></div>
       </details>
-    </div>
-
-    <div class="tab" data-panel="openings" hidden>
-      <section class="card" aria-labelledby="h-mine" id="mine">
-        <div class="card-head">
-          <h2 id="h-mine">My openings</h2>
-          <div class="seg seg--sm" id="mine-color" role="group" aria-label="Colour">
-            <button type="button" data-color="white" aria-pressed="true">White</button>
-            <button type="button" data-color="black" aria-pressed="false">Black</button>
-          </div>
-        </div>
-        <p class="source" id="mine-source"></p>
-        <ul class="op-list" id="mine-list" aria-label="Your openings, most played first"></ul>
-      </section>
-      <section class="card" aria-labelledby="h-compare" id="compare" hidden>
-        <div class="card-head"><h2 id="h-compare">Your line vs the best</h2><span class="status-line" id="compare-status"></span></div>
-        <div class="cmp" id="compare-lines"></div>
-      </section>
-    </div>
-
-    <div class="tab" data-panel="prep" hidden>
-      <section class="card" aria-labelledby="h-prep" id="prep">
-        <div class="card-head"><h2 id="h-prep">Prep</h2><span class="status-line" id="prep-status"></span></div>
-        <div class="prep-pick">
-          <label class="sr-only" for="pick-family">Opening</label>
-          <select class="input" id="pick-family"><option value="">Start from an opening</option></select>
-          <label class="sr-only" for="pick-line">Variation</label>
-          <select class="input" id="pick-line" disabled><option value="">Variation</option></select>
-        </div>
-        <div class="prep-move" id="prep-move" hidden></div>
-        <div class="prep-replies" id="prep-replies" hidden></div>
-        <div class="prep-save">
-          <button type="button" class="btn" id="prep-save"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/><path d="M12 7v6"/><path d="M15 10H9"/></svg>Save this line</button>
-          <span class="prep-saved" id="prep-saved" role="status"></span>
-        </div>
-      </section>
-      <section class="card" aria-labelledby="h-rep" id="rep">
-        <div class="card-head"><h2 id="h-rep">My repertoire</h2><span class="status-line" id="rep-count"></span></div>
-        <ul class="rep-list" id="rep-list"></ul>
-        <div class="drill" id="drill" hidden>
-          <p class="drill-text" id="drill-text"></p>
-          <div class="drill-actions">
-            <button type="button" class="btn btn--sm" id="drill-again">Again</button>
-            <button type="button" class="btn btn--sm btn--ghost" id="drill-stop"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Stop</button>
-          </div>
-        </div>
-      </section>
     </div>
   </aside>
 </main>
