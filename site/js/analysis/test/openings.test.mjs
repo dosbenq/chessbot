@@ -1,28 +1,120 @@
-// Tests for the Prepare view of the openings page and the coach it shares with the analysis board (#341, #369):
-// the opponents' replies, the saved lines and the drill, "Show me", the step-to-script conversion, the bar's number.
+// Tests for the Your openings and Prepare views of the openings page (#341, #369): the openings list, the branch walk, the
+// reasons Pip gives at the branch (each one checked again on the board here), the opponents' replies, the
+// saved repertoire and the drill, "Show me", the step-to-script conversion and the bar's number. The real-engine test
+// runs when Stockfish has been fetched.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fensOf, positionIndex, opponentReplies } from '../myopenings.js';
+import {
+  openingRows, fensOf, findBranch, bestLineOf, branchReasons, outnumbered, positionIndex, opponentReplies, makeJudge, numbered,
+} from '../myopenings.js';
 import { previewSteps, sameSpot } from '../preview.js';
+import { checkUsualLine, ownMoves, scriptOfBranch, usualCount } from '../openings-ui.js';
 import { PREP_KEY, loadLines, saveLine, removeLine, drillCheck, playersTurn, lineName } from '../prep.js';
 import { scriptOf, scriptFrom } from '../scripts.js';
 import { barText } from '../depth.js';
 import { candidate, explainSteps } from '../explain.js';
 import { playSans } from '../book.js';
 import { START_FEN } from '../helpers.js';
+import { buildRepertoire, gamesFromStored } from '../../openings/repertoire.js';
+import { storedGames, FOUND } from '../../openings/test/usual-lines.mjs';
 import { Position, moveFromUci, parseSquare } from '../../gaps/board.js';
+import { StockfishEngine } from '../../engine/stockfish.js';
+import { nodeWorker, SKIP } from '../../engine/test/node-worker.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 const game = (color, sans, score = 1, index = 0) => ({ index, color, sans: sans.split(' '), ucis: playSans(sans.split(' ')), score, records: [] });
 /** A candidate from a scripted search of the position after the move: `cp` for the side to move there. */
 const cand = (fen, uci, cp, pv = []) => candidate(Position.fromFen(fen), uci, { score: cp, mate: null, pv });
 
-test('fensOf: positions along a line, stopping at an illegal move', () => {
+test('openings list: families with their variations, games and score', () => {
+  const games = [
+    game('white', 'e4 e5 Nf3 Nc6 Bc4 Bc5', 1), game('white', 'e4 e5 Nf3 Nc6 Bc4 Nf6', 0), game('white', 'e4 e5 Nf3 Nc6 Bc4 Bc5', 1),
+    game('white', 'd4 d5 c4 e6', 0.5), game('black', 'e4 c5 Nf3 d6', 0),
+  ];
+  const rep = buildRepertoire(games);
+  const rows = openingRows(rep, 'white');
+  assert.equal(rows[0].name, 'Italian Game');
+  assert.equal(rows[0].games, 3);
+  assert.equal(rows[0].score, 67);
+  assert.ok(rows.some((r) => r.level === 1), 'a variation with two or more games is listed under its family');
+  assert.equal(openingRows(rep, 'black')[0].name, 'Sicilian Defense');
+  assert.equal(openingRows(rep, 'black')[0].score, 0);
+});
+
+test('fensOf and numbered: positions along a line, stopping at an illegal move', () => {
   const { fens, sans, length } = fensOf(['e2e4', 'e7e5', 'e1e3']);
   assert.equal(length, 2);
   assert.deepEqual(sans, ['e4', 'e5']);
   assert.equal(fens.length, 3);
+  assert.equal(numbered(Position.fromFen(fens[1]), ['e7e5', 'g1f3']), '1...e5 2.Nf3');
+});
+
+test('findBranch: the first of the player\'s own moves the engine rates clearly lower', async () => {
+  const ucis = playSans('e4 e5 Nf3 Nc6 Bc4 Bc5 Bxf7+ Kxf7'.split(' '));
+  const asked = [];
+  // A scripted judge: only 4.Bxf7+ is worse (by 3.5 pawns); every other move of White is the engine's own.
+  const judge = async (fen, uci) => {
+    asked.push(uci);
+    if (uci === 'c4f7') return { played: cand(fen, uci, 340, ['e8f7']), best: cand(fen, 'd2d3', -20, ['g8f6']) };
+    const c = cand(fen, uci, -20);
+    return { played: c, best: c };
+  };
+  const branch = await findBranch({ ucis, color: 'white', judge });
+  assert.equal(branch.ply, 6);
+  assert.equal(branch.played.san, 'Bxf7+');
+  assert.equal(branch.best.san, 'd3');
+  assert.deepEqual(asked, ['e2e4', 'g1f3', 'f1c4', 'c4f7'], 'only White\'s moves are judged, and the walk stops at the branch');
+  assert.deepEqual(bestLineOf(ucis, branch).slice(0, 7), [...ucis.slice(0, 6), 'd2d3']);
+  // As Black the same line has no branch (the judge agrees with every black move).
+  const none = await findBranch({ ucis, color: 'black', judge: async (fen, uci) => { const c = cand(fen, uci, 0); return { played: c, best: c }; } });
+  assert.equal(none.ply, null);
+  assert.equal(none.checked, 4);
+  // A small difference is not a branch.
+  const close = await findBranch({ ucis: ucis.slice(0, 2), color: 'white', judge: async (fen, uci) => ({ played: cand(fen, uci, -10), best: cand(fen, 'd2d4', -30) }) });
+  assert.equal(close.ply, null);
+});
+
+test('branch reasons: the engine\'s numbers first, then facts that hold on the board', () => {
+  // 1.e4 e5 2.Nf3 Nf6 (Petrov), White to move. Usual: 3.Bc4 (e4 is left attacked and undefended). Best: 3.Nc3 (defends it).
+  const fen = 'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+  const played = cand(fen, 'f1c4', 60, []);
+  const best = cand(fen, 'b1c3', -40, ['b8c6']);
+  const reasons = branchReasons({ fen, played, best });
+  assert.equal(reasons[0].text, 'The engine prefers 3.Nc3: it rates it +0.4 for White, and your 3.Bc4 -0.6.');
+  const loose = reasons.find((r) => /attacked/.test(r.text));
+  assert.equal(loose.text, 'After 3.Bc4, your pawn on e4 is attacked once and not defended.');
+  // Checked again: after Bc4, e4 has one black attacker and no white defender; after Nc3 (and ...Nc6) it is defended.
+  const after = Position.fromFen(fen).pushed(moveFromUci('f1c4'));
+  assert.equal(after.attackers(false, parseSquare('e4')).length, 1);
+  assert.equal(after.attackers(true, parseSquare('e4')).length, 0);
+  assert.equal(outnumbered(Position.fromFen(fen).pushed(moveFromUci('b1c3')).pushed(moveFromUci('b8c6')), true), null);
+  assert.deepEqual(loose.marks[0], { square: 'e4', color: 'red' });
+  assert.deepEqual(loose.marks[1], { from: 'f6', to: 'e4', color: 'red' }, 'the attacker is drawn');
+  assert.ok(reasons.some((r) => r.text === '3.Nc3 brings a knight into play; Bc4 does not develop a piece.') === false, 'Bc4 develops too: no such claim');
+  // Every arrow is a legal move here or in a line, or an attack ending on a ringed square.
+  const board = Position.fromFen(fen);
+  for (const r of reasons) {
+    for (const m of r.marks) {
+      if (!m.from) continue;
+      const legalHere = board.legalMoves.some((x) => `${'abcdefgh'[x.from & 7]}${(x.from >> 3) + 1}${'abcdefgh'[x.to & 7]}${(x.to >> 3) + 1}` === `${m.from}${m.to}`);
+      const attack = r.marks.some((x) => x.square === m.to);
+      assert.ok(legalHere || attack || r.show || r.line, `${m.from}${m.to} in "${r.text}"`);
+    }
+  }
+  assert.ok(reasons.filter((r) => !r.deep).length <= 3, 'at most the numbers and two facts before "Why?"');
+});
+
+test('branch reasons: castling, development and the centre only when the other move does not', () => {
+  const fen = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 6 5';
+  const castle = branchReasons({ fen, played: cand(fen, 'h2h3', 50), best: cand(fen, 'e1g1', -20) });
+  assert.ok(castle.some((r) => r.text === '5.O-O castles: the king leaves the centre and a rook comes in.'));
+  const dev = branchReasons({ fen, played: cand(fen, 'a2a3', 50), best: cand(fen, 'b1c3', -20) });
+  assert.ok(dev.some((r) => r.text === '5.Nc3 brings a knight into play; a3 does not develop a piece.'));
+  const centre = branchReasons({ fen, played: cand(fen, 'a2a3', 50), best: cand(fen, 'd2d4', -20) });
+  assert.ok(centre.some((r) => r.text === '5.d4 puts a pawn in the centre, on d4.'));
+  const both = branchReasons({ fen, played: cand(fen, 'b1c3', 50), best: cand(fen, 'b1a3', -20) });
+  assert.ok(!both.some((r) => /into play/.test(r.text)), 'both develop: neither is credited with it');
 });
 
 test('"Show me": the idea is played as far as it is legal, and only on the position it is about', () => {
@@ -116,6 +208,23 @@ test('the bar number: no sign, at most four characters', () => {
   for (const cp of [0, 5, 99, 999, 4321, -32000]) assert.ok(barText({ cp, mate: null }).length <= 4);
 });
 
+test('with real Stockfish: the Jerome Gambit line branches at 4.Bxf7+ and the reasons say why', { skip: SKIP, timeout: 120000 }, async () => {
+  const engine = new StockfishEngine({ createWorker: nodeWorker });
+  await engine.ready;
+  try {
+    const ucis = playSans('e4 e5 Nf3 Nc6 Bc4 Bc5 Bxf7+ Kxf7 Nxe5+ Nxe5'.split(' '));
+    const branch = await findBranch({ ucis, color: 'white', judge: makeJudge(engine) });
+    assert.equal(branch.ply, 6);
+    assert.equal(branch.played.san, 'Bxf7+');
+    assert.ok(branch.gap >= 200, `the engine sees a big gap (${branch.gap})`);
+    const again = await findBranch({ ucis, color: 'white', judge: makeJudge(engine) });
+    assert.equal(again.best.uci, branch.best.uci, 'node limits only: the same answer twice');
+    const reasons = branchReasons(branch);
+    assert.match(reasons[0].text, /^The engine prefers 4\.\S+: it rates it [+-]\d\.\d for White, and your 4\.Bxf7\+ -\d\.\d\.$/);
+    assert.ok(reasons.some((r) => /Bxf7\+ lets \.\.\.Kxf7 win the bishop/.test(r.text)), reasons.map((r) => r.text).join(' | '));
+  } finally { engine.terminate(); }
+});
+
 test('"nothing against it" is good news: green, never a red mark or a worried Pip (#345 review)', () => {
   const fen = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3';
   const moves = [cand(fen, 'g7g6', 20, ['h5f3', 'g8f6', 'g1e2']), cand(fen, 'd8e7', 30, ['b1c3', 'g8f6'])];
@@ -129,3 +238,51 @@ test('"nothing against it" is good news: green, never a red mark or a worried Pi
   if (quiet) assert.equal(quiet.tone, 'neutral');
 });
 
+test('reasons: one move number per move pair, and no sentence said twice in other words (#345 review)', () => {
+  // White's move and Black's reply read "4.Nxe5 Qg5", not "4.Nxe5 4...Qg5".
+  const w = 'r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+  const rw = branchReasons({ fen: w, played: cand(w, 'f3e5', 50, ['d8g5', 'e5f7']), best: cand(w, 'f3d4', -20, ['e5d4']) });
+  assert.ok(rw.some((r) => r.text === 'After 4.Nxe5 Qg5, your knight on e5 is attacked once and not defended.'), rw.map((r) => r.text).join(' | '));
+  assert.ok(rw.every((r) => !/\d\.\.\.\S+ \d+\.\.\./.test(r.text) && !/\d\.\S+ \d+\.\.\./.test(r.text)));
+  // Black's move then White's reply: "3...Nge7 4.Ng5".
+  const b = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const rb = branchReasons({ fen: b, played: cand(b, 'g8e7', 50, ['f3g5', 'd7d5']), best: cand(b, 'g8f6', -20, ['d2d3', 'f8c5']) });
+  assert.ok(rb.some((r) => r.text === 'After 3...Nge7 4.Ng5, your pawn on f7 is attacked twice and defended once.'), rb.map((r) => r.text).join(' | '));
+  // "brings a knight into play" and "develops the knight to f6" are the same fact: said once.
+  const rd = branchReasons({ fen: b, played: cand(b, 'd7d5', 50, ['c4d5', 'g8f6']), best: cand(b, 'g8f6', -20, ['d2d3', 'f8c5']) });
+  assert.ok(rd.some((r) => /^3\.\.\.Nf6 brings a knight into play/.test(r.text)));
+  assert.ok(!rd.some((r) => /develops the knight/.test(r.text)), rd.map((r) => r.text).join(' | '));
+});
+
+test('Pip on the weak move: one sentence, the reasons behind "Why?", the better line for "Show me"', () => {
+  const games = [game('white', 'e4 e5 Nf3 Nf6 Bc4 Nxe4'), game('white', 'e4 e5 Nf3 Nf6 Bc4 Nc6'), game('white', 'e4 e5 Nf3 Nf6 Nc3 Nc6')];
+  const fen = fensOf(games[0].ucis).fens[4];
+  const branch = { ply: 4, fen, played: cand(fen, 'f1c4', 60), best: cand(fen, 'b1c3', -40, ['b8c6']), gap: 100, checked: 3 };
+  assert.deepEqual(usualCount(games, games[0].ucis, 4), { reached: 3, played: 2 });
+  const s = scriptOfBranch({ id: 'x', name: 'Petrov', games }, branch);
+  assert.deepEqual(s.lines.map((l) => l.text), ['You usually play 3.Bc4 here. Better is 3.Nc3.']);
+  assert.deepEqual(s.lines[0].marks, [{ from: 'f1', to: 'c4', color: 'red' }, { from: 'b1', to: 'c3', color: 'green' }]);
+  assert.equal(s.deeper[0].text, 'In your games you played 3.Bc4 here in 2 of 3 games.');
+  assert.match(s.deeper[1].text, /^The engine prefers 3\.Nc3/);
+  assert.deepEqual(s.show, ['b1c3', 'b8c6']);
+  const one = scriptOfBranch({ id: 'x', name: 'Petrov', games: games.slice(0, 1) }, branch);
+  assert.equal(one.lines[0].text, 'In your game you played 3.Bc4 here. Better is 3.Nc3.', 'one game is not "usually"');
+  assert.deepEqual([ownMoves(['a', 'b', 'c'], 'white'), ownMoves(['a', 'b', 'c'], 'black')], [2, 1]);
+});
+
+test('with real Stockfish: the same weak moves as the old My openings tab on the 24 test games', { skip: SKIP, timeout: 300000 }, async () => {
+  const rep = buildRepertoire(gamesFromStored(storedGames()));
+  const engine = new StockfishEngine({ createWorker: nodeWorker });
+  await engine.ready;
+  try {
+    const found = [];
+    for (const color of ['white', 'black']) {
+      for (const f of rep[color].families) {
+        const b = await checkUsualLine({ games: f.games_list, color, engine });
+        found.push(b.ply === null ? [f.id, null] : [f.id, b.ply, b.played.san, b.best.san]);
+      }
+    }
+    const order = (list) => [...list].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    assert.deepEqual(order(found), order(FOUND));
+  } finally { engine.terminate(); }
+});

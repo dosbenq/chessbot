@@ -201,6 +201,8 @@
 }
 @media (hover: hover) { .an [data-tip]:hover::before { content: attr(data-tip); opacity: 1; animation: an-tip 120ms 400ms both; } }
 .an [data-tip]:focus-visible::before, .an [data-tip].is-tipping::before { content: attr(data-tip); opacity: 1; }
+/* The flip button stands at the right edge: its tip opens inward, so a phone does not scroll sideways. */
+.an .board-nav :is(#flip, #prep-flip)::before { left: auto; right: 0; transform: none; }
 @keyframes an-tip { from { opacity: 0; } to { opacity: 1; } }
 
 .tab { display: grid; gap: var(--space-4); min-width: 0; }
@@ -270,11 +272,11 @@
 .coach-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
 .coach-actions [hidden] { display: none; }
 /* "Why?" is a real button (border, icon), not loose text. */
-#coach-why { gap: var(--space-1); border-color: var(--border-strong); background: var(--surface); color: var(--ink); }
-#coach-why:hover { background: var(--surface-hover); }
-#coach-why .i { width: 16px; height: 16px; }
+.btn.coach-why { gap: var(--space-1); border-color: var(--border-strong); background: var(--surface); color: var(--ink); }
+.btn.coach-why:hover { background: var(--surface-hover); }
+.btn.coach-why .i { width: 16px; height: 16px; }
 .coach-count { margin-left: auto; color: var(--ink-subtle); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-#coach-next .i { width: 16px; height: 16px; margin-right: calc(var(--space-1) * -1); }
+.btn.coach-next .i { width: 16px; height: 16px; margin-right: calc(var(--space-1) * -1); }
 
 /* Folded: only Pip's face, smaller, with the ask button beside it. */
 .coach[data-open="false"] { padding: var(--space-2) var(--space-3); }

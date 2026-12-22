@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from '../../app/test/server.mjs';
+import { storedGames } from './usual-lines.mjs';
 import { storedText } from '../../plan/test/fixture.mjs';
 
 let chromium;
@@ -135,6 +136,49 @@ async function engineHere() {
   const { readdir } = await import('node:fs/promises');
   return (await readdir(new URL('../../../engine-sf/', import.meta.url)).catch(() => [])).some((f) => f.endsWith('.wasm') || f.endsWith('.js'));
 }
+
+test('Your openings: the weak move of the usual line is named, marked, explained and shown', { skip, timeout: 180000 }, async (t) => {
+  if (!(await engineHere())) { t.skip('no engine here'); return; }
+  for (const width of [1440, 390]) {
+    const page = await open('openings.html#black-petrovs-defense', { engine: true, stored: JSON.stringify(storedGames()), width });
+    const said = () => page.$$eval('#line-coach-lines .coach-say', (ps) => ps.map((p) => p.textContent));
+    await page.waitForSelector('#check-n'); // the page is there while the engine still looks
+    await page.waitForSelector('#line-coach', { timeout: 90000 });
+    assert.deepEqual(await said(), ['In your game you played 3...Qe7 here. Better is 3...d6.']);
+    assert.match(await page.textContent('.op-chip.is-weak'), /^Qe7/);
+    assert.match(await page.textContent('#caption'), /^Move 3: your Qe7 in red, d6 in green/);
+    assert.equal(await page.locator('.op-chip[data-src=best]').count(), 0, 'the better line waits for "Show me"');
+    await page.click('#line-coach-why');
+    assert.match((await said())[1], /^The engine prefers 3\.\.\.d6/);
+    await page.click('#line-coach-show');
+    await page.waitForFunction(() => /engine line, after/.test(document.querySelector('#caption').textContent));
+    assert.match(await page.locator('.op-chip[data-src=best]').nth(1).textContent(), /d6/);
+    await page.click('#line-coach-next'); // the next reason: the board is back at the position it is about
+    assert.match(await page.textContent('#caption'), /^Move 3/);
+    await page.waitForTimeout(900);
+    assert.match(await page.textContent('#caption'), /^Move 3/, '"Show me" stopped');
+    await page.click('[data-act=practise]');
+    await page.waitForSelector('#pr-text');
+    // An opening whose usual line holds up says so, and names no weak move.
+    await page.evaluate(() => { location.hash = '#white-italian-game'; });
+    await page.waitForFunction(() => /Your usual line holds up/.test(document.querySelector('#wrong').textContent), null, { timeout: 90000 });
+    assert.equal(await page.locator('.op-chip.is-weak, #line-coach').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.deepEqual(page.failures, []);
+    await page.context().close();
+  }
+});
+
+test('Prepare does not scroll sideways on a phone', { skip, timeout: 60000 }, async () => {
+  for (const width of [390, 360]) {
+    const page = await open('openings.html?view=prepare', { width });
+    await page.waitForSelector('#prep-board .cb-piece:not(.cb-ghost)');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await page.focus('#prep-flip');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, 'with the tip on show');
+    await page.context().close();
+  }
+});
 
 test('without an engine every view still opens', { skip, timeout: 60000 }, async () => {
   const page = await open('openings.html?view=prepare');

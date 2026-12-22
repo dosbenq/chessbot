@@ -188,7 +188,21 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline
 .op-chip::after { content: ""; position: absolute; inset: -6px -2px; }
 .op-chip:hover { background: var(--surface-hover); }
 .op-chip.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+/* The weak move of the usual line: a red ring here, a red arrow on the board, and its name in Pip's words. */
+.op-chip.is-weak { border-color: var(--mark-red); box-shadow: inset 0 0 0 1px var(--mark-red); }
 .op-chip--moment { font-family: inherit; }
+
+/* Pip on the weak move: smaller than on the analysis board and without a card of his own, he sits in the panel's. */
+.op-coach { display: grid; padding: 0; }
+.op-coach .coach-row { --pip-size: var(--space-20); }
+.op-coach .coach-why:not([hidden]) ~ .coach-next { display: none; }
+.op-coach .coach-count { display: none; }
+#better-line:empty { display: none; }
+.op-link {
+  padding: var(--space-1) 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-sm);
+  text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.op-link .t-mono { color: inherit; }
 
 .op-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
