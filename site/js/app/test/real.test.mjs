@@ -42,7 +42,8 @@ async function open({ stub = {}, query = '', width = 1280, height = 800, cores =
   return page;
 }
 const waitState = (page, s, timeout = 120000) => page.waitForFunction((x) => document.body.dataset.state === x, s, { timeout });
-const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('gapfinder.results.v1')));
+/** What the browser has kept, wherever that is (../store.js). */
+const stored = (page) => page.evaluate(async () => JSON.parse((await (await import(new URL('js/app/store.js', location.href).href)).browser.all()).get('gapfinder.results.v1') ?? 'null'));
 
 test('the board keeps its place and size from the start of the run to the end (#408)', { skip }, async () => {
   for (const [width, height] of [[1440, 900], [1000, 760]]) {
@@ -150,7 +151,7 @@ test('cancel stops the analysis at once and keeps nothing', { skip }, async () =
   assert.equal(await page.evaluate(() => document.body.dataset.live ?? null), null);
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => document.body.dataset.state), 'cancelled');
-  assert.equal(await page.evaluate(() => localStorage.getItem('gapfinder.results.v1')), null);
+  assert.equal(await stored(page), null);
   await page.context().close();
 });
 

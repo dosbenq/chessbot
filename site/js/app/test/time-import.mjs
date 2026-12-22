@@ -48,7 +48,7 @@ await page.press('#username', 'Enter');
 await page.waitForFunction(() => ['done', 'network', 'error'].includes(document.body.dataset.state), null, { timeout: 3600000 });
 const ms = Date.now() - t0;
 const state = await page.evaluate(() => document.body.dataset.state);
-const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gapfinder.results.v1') || 'null'));
+const stored = await page.evaluate(async () => JSON.parse((await (await import(new URL('js/app/store.js', location.href).href)).browser.all()).get('gapfinder.results.v1') || 'null'));
 console.log(JSON.stringify({
   state, games: stored?.games?.length ?? 0, positions: stored?.report?.positions?.length ?? 0, engine: stored?.report?.engine?.name ?? stored?.report?.engine,
   cores: workers, seconds: Math.round(ms / 100) / 10, secondsPerGame: Math.round(ms / count / 10) / 100, note: cardText,

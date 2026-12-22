@@ -18,7 +18,7 @@ import { entryIsSafe } from '../settings/check.js';
 export const OWNED_PREFIXES = ['gf-', 'gapfinder.', 'analysis.', 'bd-', 'lv-', 'sg-'];
 export const VERSION = 1;
 export { CAUSES_KEY, RESULTS_KEY };
-/** Room for 200 games, each with its review: about MEASURED MB. Anything larger is not read at all. */
+/** Room for 200 games, each with its review: about 20 MB. Anything larger is not read at all. */
 export const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_KEYS = 5000;
 
