@@ -16,6 +16,8 @@
 // before the move (the grade's), not against a separate search of the position after it: the engine's first
 // choice is "best", and a move the shared rule calls best or excellent (a tie within the engine's noise) is never
 // worse than "good" here, whatever the floors below say.
+//
+// With `scores: false` (find the move, #405) no evaluation is quoted: where the numbers stood, the reason stands.
 
 import { Position, WHITE, moveFromUci, parseSquare } from '../gaps/board.js';
 import { moveFacts, exchangeGain } from '../gaps/facts.js';
@@ -24,6 +26,7 @@ import { evalText } from '../analysis/depth.js';
 import { terminalScore } from '../puzzles/evalbar.js';
 import { spellLine } from '../replay/session.js';
 import { numberLine } from '../replay/explore.js';
+import { whyGood, whyWrong } from '../replay/why.js';
 import { evaluationOf, lineTakes } from './guide.js';
 
 export const GRADES = Object.freeze(['best', 'good', 'inaccuracy', 'mistake', 'blunder']);
@@ -117,8 +120,9 @@ function shortReason(f) {
  * @param {object} o.before  the engine's view of `fen` (engine.js): its best line first
  * @param {object} [o.after] the engine's view after the move (not needed when the game is over after it)
  * @param {object} [o.graded] the move's grade by the shared rule (../engine/grade.js): its best move, scores and lines
+ * @param {boolean} [o.scores] false: no evaluation in the words, only reasons
  */
-export function moveComment({ fen, uci, before, after = null, graded = null }) {
+export function moveComment({ fen, uci, before, after = null, graded = null, scores = true }) {
   const board = Position.fromFen(fen);
   let move;
   try { move = moveFromUci(uci); } catch { return null; }
@@ -139,13 +143,20 @@ export function moveComment({ fen, uci, before, after = null, graded = null }) {
   const eAfter = expectedOf(afterScore, mover);
   const drop = Math.max(0, eBest - eAfter);
   const numbers = `${evalText(best.score)} with the best move, ${evalText(afterScore)} after ${san}`;
+  /** A White's side score as {cp, mate} for the mover, for the reasons of ../replay/why.js. */
+  const own = (s) => ({ cp: cpFor(s, mover) ?? 0, mate: s.mate ? (mover === WHITE ? s.mate : -s.mate) : null });
+  const reasonFor = () => whyGood({ fen, line: [uci, ...(uci === bestUci ? best.ucis.slice(1) : replyLineOf())], ev: own(afterScore), best: uci === bestUci });
+  const replyLineOf = () => (graded ? graded.line.slice(1) : null) ?? after?.lines?.[0]?.ucis ?? [];
+  if (!scores && (uci === bestUci || graded?.class === 'best')) {
+    return { grade: 'best', san, text: `${san} is the best move here.`, why: [reasonFor()].filter(Boolean), mood: 'cheer', takeBack: false, bestSan, bestUci, drop: 0 };
+  }
   if (uci === bestUci || graded?.class === 'best') {
     return { grade: 'best', san, text: `${san} is the engine's choice here.`, why: [`The engine rates it ${evalText(best.score)}.`], mood: 'cheer', takeBack: false, bestSan, bestUci, drop: 0 };
   }
   // the shared rule's tie with the best move (within the engine's noise) is never worse than "good"
   const tie = graded?.class === 'excellent';
   let grade = tie ? 'good' : gradeOf(drop);
-  const replyLine = (graded ? graded.line.slice(1) : null) ?? after?.lines?.[0]?.ucis ?? [];
+  const replyLine = replyLineOf();
   const [played, better] = moveFacts(board, move, evaluationOf(best.score), evaluationOf(afterScore), best.ucis, replyLine);
   const playedPub = played.map((f) => f.public())
     // A capture that the engine's own move allows as well is not this move's fault.
@@ -178,22 +189,25 @@ export function moveComment({ fen, uci, before, after = null, graded = null }) {
   const missedMate = bestMate !== null && afterMate === null;
   if (missedMate && !tie) grade = atLeast(grade, 'mistake');
   if (grade === 'good') {
-    if (bestMate !== null) why.push(`It still mates: ${numbers}.`);
+    if (!scores) why.push(...[bestMate !== null && afterMate !== null ? 'It still mates.' : null, reasonFor()].filter(Boolean));
+    else if (bestMate !== null) why.push(`It still mates: ${numbers}.`);
     else why.push(`It keeps close to the best: ${numbers}.`);
     if (bestSan) why.push(`The engine's first choice was ${bestSan}.`);
     return { grade, san, text: `${san} is a good move.`, why, mood: 'cheer', takeBack: false, bestSan, bestUci, drop };
   }
   const reasonFact = playedPub.find((f) => shortReason(f));
   const reason = reasonFact ? shortReason(reasonFact) : (missedMate ? `it misses mate in ${bestMate}` : null);
-  const text = reason ? `${san} is ${LABEL[grade]}: ${reason}.` : `${san} is ${LABEL[grade]}: ${numbers}.`;
+  // The sentence the numbers give way to: what the board and the engine's answer show.
+  const shown = reason || scores ? '' : whyWrong({ fen, uci, line: [uci, ...replyLine], ev: own(afterScore), bestLine: best.ucis, evBest: own(best.score) });
+  const text = reason ? `${san} is ${LABEL[grade]}: ${reason}.` : scores ? `${san} is ${LABEL[grade]}: ${numbers}.` : `${san} is ${LABEL[grade]}. ${shown}`.trim();
   why.push(...describeFacts(playedPub.filter((f) => f !== reasonFact)));
   const replies = spellLine(afterFen, replyLine.slice(0, REPLY_PLIES));
-  if (replies.length) why.push(`The engine's answer: ${numberLine(afterFen, replies).map((s) => s.label).join(' ')}.`);
+  if (replies.length && !/what follows/.test(shown)) why.push(`The engine's answer: ${numberLine(afterFen, replies).map((s) => s.label).join(' ')}.`);
   if (bestSan) {
-    const betterText = describeFacts(better.map((f) => f.public()));
-    why.push(`Better was ${bestSan}.${betterText.length ? ` ${betterText.join(' ')}` : ''}`);
+    const betterText = scores ? describeFacts(better.map((f) => f.public())).join(' ') : whyGood({ fen, line: best.ucis, ev: own(best.score) });
+    why.push(!scores && betterText ? `Better: ${betterText}` : `Better was ${bestSan}.${betterText ? ` ${betterText}` : ''}`);
   }
-  why.push(`Scores (White's side): ${numbers}.`);
+  if (scores) why.push(`Scores (White's side): ${numbers}.`);
   return { grade, san, text, why, mood: grade === 'inaccuracy' ? 'talk' : 'warn', takeBack: grade !== 'inaccuracy', bestSan, bestUci, drop };
 }
 

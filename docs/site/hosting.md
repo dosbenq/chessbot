@@ -26,3 +26,14 @@ requests to outside sites, so there only the PGN upload works.
 
 `sh scripts/vercel_build.sh` gives the same `_site/` folder. Serve it with any static
 server, for example `python3 -m http.server -d _site`.
+
+## Visitor counts
+
+Vercel Web Analytics is on for the `gapfinder` project (#390). `site/js/app/measure.js` loads its
+script from the shared header, on the live site and previews only, and cuts every address to its
+path before it is sent. See the numbers under **Analytics** in the project's Vercel dashboard.
+
+On the free plan it counts page views only, up to 50,000 a month, and shows the last month. Views of
+`report.html` are the nearest thing to "finished an import": they also include returning visits and
+visits without results. Visitors are told apart for 24 hours, so returning visitors are not known.
+What visitors are told is in `site/privacy.html`; change both together.

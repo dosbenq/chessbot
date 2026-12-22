@@ -14,6 +14,7 @@
 //     setMarks: (marks) => {},                       // draw the coach's arrows and rings
 //     onPlay: (steps, k) => {},                      // play the level-3 line up to its k-th move (optional)
 //     onLevel: (level, step) => {},                  // a level was shown (a puzzle counts level 3 as "shown")
+//     scores: true,                                  // false: the word after a move gives reasons only, no evaluation (find the move)
 //     takeBack: () => {},  canTakeBack: () => bool,  // "Take back and try again" after a mistake (optional)
 //   });
 // A page with an element marked `data-coach-dock` gets a phone's copy of the button there; without one the
@@ -77,7 +78,7 @@ const readComments = () => { try { return localStorage.getItem(COMMENTS_KEY) !==
 const saveComments = (on) => { try { localStorage.setItem(COMMENTS_KEY, on ? 'on' : 'off'); } catch { /* private mode */ } };
 
 export function createCoach(root, opts) {
-  const o = { engine: () => null, context: () => null, setMarks: () => {}, onPlay: null, onLevel: null, takeBack: null, canTakeBack: () => true, ...opts };
+  const o = { engine: () => null, context: () => null, setMarks: () => {}, onPlay: null, onLevel: null, takeBack: null, canTakeBack: () => true, scores: true, ...opts };
   const dock = document.querySelector('[data-coach-dock]');
   const state = { fen: null, level: 0, seq: 0, cseq: 0, enabled: true, comments: readComments(), steps: [], hadMarks: false, busy: false, at: 0, piece: null, asking: null, folded: readFolded() };
 
@@ -136,11 +137,13 @@ export function createCoach(root, opts) {
   (dock ?? root).append(fab);
   if (typeof IntersectionObserver === 'function') {
     // A docked copy keeps its place and stands in until the card's button is wholly on the screen.
+    // The margin counts everything above the screen as seen, so a jump from below the card to the top of the page
+    // is noticed as well: without it the button goes from above the screen to below it and nothing is reported.
     const whole = dock ? 1 : 0;
     new IntersectionObserver(([e]) => {
       const seen = e.isIntersecting && e.intersectionRatio >= whole * 0.99;
       (dock ? fab : root).classList.toggle('is-below', !seen && e.boundingClientRect.top > 0);
-    }, { threshold: [0, whole] }).observe(ask);
+    }, { threshold: [0, whole], rootMargin: '1000000px 0px 0px 0px' }).observe(ask);
   }
 
   function paintLadder() {
@@ -435,7 +438,7 @@ export function createCoach(root, opts) {
     try {
       // the grade is the shared rule's (../engine/grade.js): the move against the best one inside one search
       const [before, afterView, graded] = await Promise.all([ce.view(fen), ce.view(after), ce.grade ? ce.grade(fen, uci).catch(() => null) : null]);
-      c = moveComment({ fen, uci, before, after: afterView, graded });
+      c = moveComment({ fen, uci, before, after: afterView, graded, scores: o.scores });
     } catch { c = null; }
     if (seq !== state.cseq) return null;
     if (!c) { clearComment(); return null; }

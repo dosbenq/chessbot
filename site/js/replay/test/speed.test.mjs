@@ -47,6 +47,7 @@ async function open(ctx, { held = false } = {}) {
 }
 
 async function move(page, uci) {
+  await page.locator('#board').evaluate((b) => b.scrollIntoView({ block: 'nearest', behavior: 'instant' })); // clicking a button may have scrolled the board off
   const box = await page.locator('#board').boundingBox();
   const black = game.player === 'black';
   for (const sq of [uci.slice(0, 2), uci.slice(2, 4)]) {
@@ -85,7 +86,7 @@ test('the pieces can be moved and a verdict is asked for while the deep search s
   assert.equal(await page.locator('.rp-result').count(), 0, 'no verdict before the search that gives it');
   await page.evaluate(() => release());
   await page.waitForSelector('.rp-result--bad');
-  await page.waitForFunction(() => document.querySelector('.rp-evs'), null, { timeout: 30000 });
+  await page.waitForFunction(() => !document.querySelector('.rp-result .rp-spin'), null, { timeout: 30000 });
   assert.equal(await page.locator('.rp-result .rp-spin').count(), 0, 'the words have come in');
   assert.equal(await guide.isDisabled(), false, 'and is there again after a try made before it was done');
   assert.equal(await page.textContent('#note'), '');
@@ -99,6 +100,7 @@ test('after the answer the lines are there at once: the position is not searched
   const ctx = await context();
   const first = await open(ctx);
   await first.page.click('[data-act=giveup]');
+  await first.page.click('#ex-scores');
   await first.page.waitForSelector('#ex-lines:not(.is-early) .rp-eline-mv');
   const lines = await first.page.locator('#rows').textContent();
   await first.page.waitForTimeout(300); // the browser's store is written
@@ -107,9 +109,45 @@ test('after the answer the lines are there at once: the position is not searched
   assert.deepEqual((await again.page.evaluate(() => searches)).filter((s) => s.startsWith('go depth') && !s.includes('searchmoves')), [], 'the deep search is remembered');
   await again.page.click('[data-act=giveup]');
   await again.page.waitForSelector('#rows .rp-row');
-  const best = (t) => /Best\s*([a-hKQRBNO][\w+#=-]*?)(?=[+\u2212-]?\d*\.\d|M\d|\s)/.exec(t)?.[1];
+  const best = (t) => /Best\s*([a-hKQRBNO][\w+#=-]*)/.exec(t)?.[1];
   assert.ok(best(lines), lines);
   assert.equal(best(await again.page.locator('#rows').textContent()), best(lines));
   assert.deepEqual(again.problems.concat(first.problems), []);
+  await ctx.close();
+});
+
+test('no score is shown before, during or after an answer; one button brings them back and is remembered (#405)', { skip, timeout: 60000 }, async () => {
+  const ctx = await context();
+  const { page, problems } = await open(ctx);
+  const { bad } = await question(page);
+  const clean = async (when) => {
+    assert.doesNotMatch(await page.locator('main').innerText(), /[+-]\d+\.\d|\bM\d|expected score|engine rates/, when);
+    assert.equal(await page.getAttribute('#bar', 'data-on'), 'false', when);
+  };
+  await move(page, bad);
+  await page.waitForSelector('.rp-result--bad');
+  await page.waitForFunction(() => !document.querySelector('.rp-result .rp-spin'), null, { timeout: 30000 });
+  assert.ok((await page.textContent('.rp-result--bad .rp-text')).trim().length > 20, 'a reason is given');
+  await clean('after a wrong try');
+  await page.click('[data-act=played]');
+  await page.waitForTimeout(600);
+  await clean('what was played');
+  await page.click('[data-act=back]');
+  await page.click('[data-act=giveup]');
+  await page.waitForSelector('#rows .rp-row');
+  await page.waitForTimeout(1200);
+  await clean('after the answer');
+  await page.click('#ex-scores');
+  assert.equal(await page.getAttribute('#bar', 'data-on'), 'true');
+  await page.waitForSelector('#ex-lines .rp-eline-mv');
+  await page.click('#ex-scores');
+  await clean('scores put away again');
+  assert.equal(await page.locator('#ex-lines').isVisible(), false);
+  await page.click('#ex-scores');
+  const again = await open(ctx);
+  await again.page.click('[data-act=giveup]');
+  await again.page.waitForSelector('#rows .rp-row');
+  assert.equal(await again.page.getAttribute('#bar', 'data-on'), 'true', 'the choice is kept');
+  assert.deepEqual(problems.concat(again.problems), []);
   await ctx.close();
 });

@@ -515,8 +515,8 @@ function moveWhy(fen, view, played) {
 const NAME_OF = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
 const line0Score = (view) => view?.lines?.[0]?.score ?? null;
 
-/** The move with an arrow, why it is good (replay/explain's bestWhy) and its line, playable. */
-export function moveStep({ fen, view = null }) {
+/** The move with an arrow, why it is good and its line, playable. `showEval: false` leaves the score out. */
+export function moveStep({ fen, view = null, showEval = true }) {
   const board = Position.fromFen(fen);
   const line = view?.lines?.[0];
   const base = { level: 3, title: 'The move', mood: 'talk' };
@@ -527,7 +527,7 @@ export function moveStep({ fen, view = null }) {
   const arrow = { from: first.from, to: first.to, color: 'green' };
   const items = [{ text: moveWhy(fen, view, playLine(fen, line.ucis.slice(0, LINE_PLIES))), marks: [arrow] }];
   // The line itself is shown under the words as moves to play (step.numbered); here only what it is worth.
-  if (steps.length > 1 && line.score) items.push({ text: `The engine rates the line ${evalText(line.score)}: ${standingWords(line.score)}.`, marks: [] });
+  if (showEval && steps.length > 1 && line.score) items.push({ text: `The engine rates the line ${evalText(line.score)}: ${standingWords(line.score)}.`, marks: [] });
   return { ...base, items, marks: [arrow], uci: first.uci, san: first.san, line: steps, numbered: numberLine(fen, steps) };
 }
 
