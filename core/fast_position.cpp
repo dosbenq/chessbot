@@ -178,6 +178,42 @@ void toggle(Keys& keys, int code, int square) {
 
 const std::uint64_t side_key = zobrist.side;
 
+namespace {
+// Every reversible move of every piece on an empty board, by its effect on the key, in a cuckoo hash table: an entry is
+// in one of two places. (Marcel van Kervinck's method.)
+struct Steps {
+    static constexpr std::size_t size = 8'192;
+    std::array<Step, size> table{};
+    static std::size_t first(std::uint64_t key) { return key & (size - 1); }
+    static std::size_t second(std::uint64_t key) { return (key >> 16) & (size - 1); }
+    Steps() {
+        for (int code = 1; code < piece_codes; ++code) {
+            if (type_of(code) == PAWN) continue;
+            for (int a = 0; a < 64; ++a) {
+                for (int b = a + 1; b < 64; ++b) {
+                    if (!(attacks::piece(type_of(code), a, 0) & bit(b))) continue;
+                    Step step{zobrist.piece[code][a] ^ zobrist.piece[code][b] ^ zobrist.side, static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b)};
+                    std::size_t place = first(step.key);
+                    for (;;) {
+                        std::swap(table[place], step);
+                        if (step.key == 0) break;
+                        place = place == first(step.key) ? second(step.key) : first(step.key);
+                    }
+                }
+            }
+        }
+    }
+};
+const Steps steps;
+} // namespace
+
+bool find_step(std::uint64_t difference, Step& step) {
+    step = steps.table[Steps::first(difference)];
+    if (step.key == difference) return difference != 0;
+    step = steps.table[Steps::second(difference)];
+    return step.key == difference && difference != 0;
+}
+
 std::uint64_t key_of(const Key& key) {
     std::uint64_t value = key.turn ? 0 : zobrist.side;
     for (int type = PAWN; type <= KING; ++type) {

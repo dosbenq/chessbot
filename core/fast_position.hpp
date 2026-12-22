@@ -158,4 +158,12 @@ private:
 std::uint64_t key_of(const Key& key); // the same key for an entry of the game's history
 extern const std::uint64_t side_key;
 
+// If two positions of a line, an odd number of plies apart, differ by one move of one piece (not a pawn), that move
+// leads from the later to the earlier one. Finds it from the difference of the two keys: false if there is none.
+struct Step {
+    std::uint64_t key = 0;
+    std::uint8_t a = 0, b = 0; // the two squares, in either order
+};
+bool find_step(std::uint64_t difference, Step& step);
+
 } // namespace core::fast

@@ -836,6 +836,29 @@ def test_search_upgrades_are_off_unless_asked_for_and_the_core_takes_them():
 
 
 @needs_core
+def test_fast_search_is_off_unless_asked_for_and_replaces_the_first_search():
+    plain = EngineSetup(clock_search=True)
+    try:
+        assert "FastSearch" not in plain.options
+    finally:
+        plain.cleanup()
+    on = EngineSetup(clock_search=True, threads=2, fast_search=True, search_upgrades=True)
+    proc = on.new_engine()
+    try:
+        assert on.options["FastSearch"] is True and on.options["KeepHash"] is True
+        assert not {"Selective", "PartialRoot"} & set(on.options)
+        proc.start()  # the handshake fails on any option the core refuses
+        moves: list[str] = []
+        board = chess.Board()
+        for _ in range(4):
+            moves.append(proc.best_move(moves, 2000, 2000, 100, 100))
+            board.push_uci(moves[-1])  # refuses an illegal move
+    finally:
+        proc.stop()
+        on.cleanup()
+
+
+@needs_core
 @pytest.mark.parametrize("kwargs", [{"threads": 2}, {"threads": 0, "clock_search": True},
                                     {"threads": 17, "clock_search": True}])
 def test_setup_refuses_threads_without_clock_search_or_out_of_range(kwargs):

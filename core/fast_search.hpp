@@ -110,7 +110,20 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     X(corr_pieces, 32, 0, 120) \
     X(corr_cont, 28, 0, 120) \
     X(qs_futility, 170, 50, 400) \
-    X(qs_see, -40, -200, 50)
+    X(qs_see, -40, -200, 50) \
+    X(x_cycle, 1, 0, 1) \
+    X(x_scale, 64, 8, 200)                 /* evaluation: 1/64 */ \
+    X(x_fade, 0, 0, 64)                    /* between searches: quiet history loses n/64 */ \
+    X(x_material, 0, 0, 200)               /* evaluation less n/1024 per missing 8 pawns of material */ \
+    X(x_cont4, 0, 0, 120)                  /* continuation correction, four plies back */ \
+    X(x_small, 0, 0, 1000)                 /* cutoff by a shallower table score n over beta */ \
+    X(x_early, 0, 0, 1)                    /* table cutoff: malus for the opponent's first quiet move */ \
+    X(x_null_all, 0, 0, 1)                 /* null move also in all-nodes */ \
+    X(x_null_cap, 3, 0, 8)                 /* most extra null move reduction from the evaluation */ \
+    X(x_qs_hist, 0, 0, 10000)              /* capture search: skip evasions with a history below -n */ \
+    X(x_corr_clip, 256, 64, 1024)          /* correction bonus factor, 1/128 per depth and point */ \
+    X(x_prior, 96, 0, 400)                 /* bonus for the move that caused a fail low, 1/128 */ \
+    X(x_pcm, 0, 0, 1)
 
 struct Params {
 #define CORE_FAST_FIELD(name, value, low, high) int name = value;

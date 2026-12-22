@@ -46,6 +46,9 @@ BASELINE_OPTIONS: dict[str, object] = {
 }
 #: The search changes that won their timed matches (off by default; ``--search-upgrades``).
 UPGRADE_OPTIONS: dict[str, object] = {"PartialRoot": True, "Aspiration": True, "Iir": True}
+#: The second search (``--fast-search``), instead of all of the above. It keeps what it has learned from one move of a
+#: game to the next, which AGENTS.md allows for games on a real clock only.
+FAST_OPTIONS: dict[str, object] = {"FastSearch": True, "EndgameScale": True, "Hash": 256, "KeepHash": True}
 #: The core's own limit for its ``Threads`` option.
 MAX_THREADS = 16
 START_TIMEOUT_S = 60.0
@@ -274,6 +277,7 @@ class EngineSetup:
         clock_search: bool = False,
         threads: int = 1,
         search_upgrades: bool = False,
+        fast_search: bool = False,
     ) -> None:
         if threads < 1 or threads > MAX_THREADS:
             raise EngineError(f"--threads must be between 1 and {MAX_THREADS}")
@@ -295,8 +299,8 @@ class EngineSetup:
             except Exception as exc:
                 self.cleanup()
                 raise EngineError(f"the shipped network could not be exported ({type(exc).__name__})") from None
-        self.options: dict[str, object] = {"EvalFile": str(network), **BASELINE_OPTIONS}
-        if search_upgrades:
+        self.options: dict[str, object] = {"EvalFile": str(network), **(FAST_OPTIONS if fast_search else BASELINE_OPTIONS)}
+        if search_upgrades and not fast_search:
             self.options.update(UPGRADE_OPTIONS)
         if clock_search:
             self.options["ClockSearch"] = True

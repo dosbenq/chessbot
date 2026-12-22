@@ -156,6 +156,8 @@ constexpr std::size_t piece_square = static_cast<std::size_t>(piece_codes) * 64;
 constexpr int pawn_slots = 1024, correction_slots = 16'384, low_plies = 4;
 using MoveHistory = std::array<std::int16_t, piece_square>; // [moving piece][target]
 
+// The moves of one piece side by side, so that scoring them touches few cache lines.
+inline std::size_t butterfly(Code m) { return static_cast<std::size_t>(from_of(m) << 6 | to_of(m)); }
 inline std::size_t slot_of(int code, int to) { return static_cast<std::size_t>(code) * 64 + static_cast<std::size_t>(to); }
 
 struct Learned {
@@ -241,6 +243,8 @@ private:
         if (state_) state_->pop();
     }
     bool drawn(const Position& pos, int ply) const;
+    // Can the side to move go back to a position of this search with its next move, and so claim a draw?
+    bool can_repeat(const Position& pos, int ply) const;
     // Counts a node made; true when the search must stop (the values returned on the way out are not used).
     bool out_of_budget();
 
@@ -252,7 +256,15 @@ private:
             std::abort();
         }
 #endif
-        return state_ ? state_->evaluate(pos.board) : evaluator_->evaluate(pos.board);
+        int value = state_ ? state_->evaluate(pos.board) : evaluator_->evaluate(pos.board);
+        if (p.x_scale != 64) value = value * p.x_scale / 64;
+        if (p.x_material) {
+            const Board& b = pos.board;
+            const int material = 3 * __builtin_popcountll(b.pieces[KNIGHT] | b.pieces[BISHOP]) + 5 * __builtin_popcountll(b.pieces[ROOK])
+                + 9 * __builtin_popcountll(b.pieces[QUEEN]) + __builtin_popcountll(b.pieces[PAWN]);
+            value = value * (1024 - p.x_material * (78 - std::min(material, 78)) / 8) / 1024;
+        }
+        return value;
     }
     int correction(const Position& pos, int ply);
     int corrected(const Position& pos, int raw, int correction) const;
@@ -413,16 +425,33 @@ private:
         // The squares where a piece of each type stands to be won by a cheaper one.
         const std::array<Bits, 7> danger{0, 0, pos_.by_pawn, pos_.by_pawn, pos_.by_minor, pos_.by_rook, 0};
         current_ = end_ = bad_end_;
+        // The moves of a piece follow each other, so what depends only on the piece is looked up once.
+        int from = -1, type = 0, stake = 0;
+        Bits risky = 0;
+        const std::int16_t *safe_to = nullptr, *attacked_to = nullptr;
+        std::size_t row = 0;
         for (Code m : list) {
-            const int from = from_of(m), to = to_of(m), code = pos_.at[from], type = type_of(code);
-            const std::size_t slot = slot_of(code, to);
-            int score = (p.order_main * learned.quiet[quiet_side(pos_, m)][m & 4095] + p.order_pawn * pawns[slot]
-                         + p.order_cont1 * one[slot] + p.order_cont2 * two[slot] + p.order_cont4 * four[slot]) / 64;
-            if ((pos_.check_squares[type] & bit(to)) && pos_.exchange_at_least(m, -75)) score += p.order_check;
-            const Bits risky = danger[static_cast<std::size_t>(type)];
-            score += p.order_threat * exchange_value[static_cast<std::size_t>(type)] / 8
-                * (static_cast<int>((risky >> from) & 1) - static_cast<int>((risky >> to) & 1));
-            if (ply_ < low_plies) score += p.order_low_ply * learned.near_root[static_cast<std::size_t>(ply_)][m & 4095] / (64 * (1 + ply_));
+            if (from_of(m) != from) {
+                from = from_of(m);
+                const int code = pos_.at[from];
+                type = type_of(code);
+                row = slot_of(code, 0);
+                const std::size_t side = 4 * pos_.turn() + 2 * ((pos_.attacked >> from) & 1);
+                safe_to = &learned.quiet[side][static_cast<std::size_t>(from) * 64];
+                attacked_to = &learned.quiet[side + 1][static_cast<std::size_t>(from) * 64];
+                risky = danger[static_cast<std::size_t>(type)];
+                stake = p.order_threat * exchange_value[static_cast<std::size_t>(type)] / 8;
+            }
+            const int to = to_of(m);
+            const std::size_t slot = row + static_cast<std::size_t>(to);
+            const std::int16_t* quiet = (pos_.attacked >> to) & 1 ? attacked_to : safe_to;
+            int score = (p.order_main * quiet[to] + p.order_pawn * pawns[slot] + p.order_cont1 * one[slot]
+                         + p.order_cont2 * two[slot] + p.order_cont4 * four[slot]) / 64;
+            if (risky) score += stake * (static_cast<int>((risky >> from) & 1) - static_cast<int>((risky >> to) & 1));
+            if ((pos_.check_squares[static_cast<std::size_t>(type)] >> to) & 1 && pos_.exchange_at_least(m, -75)) score += p.order_check;
+            if (ply_ < low_plies) {
+                score += p.order_low_ply * learned.near_root[static_cast<std::size_t>(ply_)][butterfly(m)] / (64 * (1 + ply_));
+            }
             moves_[static_cast<std::size_t>(end_++)] = {m, score};
         }
         // Sort the moves that will probably be looked at; the others keep the generator's order behind them.
@@ -510,6 +539,18 @@ bool Worker::drawn(const Position& pos, int ply) const {
     return false;
 }
 
+bool Worker::can_repeat(const Position& pos, int ply) const {
+    const int reach = std::min({pos.board.halfmove, pos.since_pass, ply - 1});
+    if (reach < 3) return false;
+    const std::uint64_t* here = &line_[line_root_ + static_cast<std::size_t>(ply)];
+    for (int back = 3; back <= reach; back += 2) {
+        Step step;
+        if (!find_step(*here ^ here[-back], step)) continue;
+        if (!((attacks::between(step.a, step.b)) & pos.all())) return true;
+    }
+    return false;
+}
+
 bool Worker::out_of_budget() {
     if (stopped_) return true;
     if (completed_depth_ == 0) return false; // the first iteration always ends, so there is always a move
@@ -535,17 +576,30 @@ int Worker::correction(const Position& pos, int ply) {
         + p.corr_pieces * (l.piece_error[WHITE][us][correction_slot(pos.keys.pieces[WHITE])]
                            + l.piece_error[BLACK][us][correction_slot(pos.keys.pieces[BLACK])]);
     const Frame& last = frame(ply - 1);
-    if (last.move) sum += p.corr_cont * (*frame(ply - 2).move_error)[slot_of(last.piece, to_of(last.move))];
+    if (last.move) {
+        sum += p.corr_cont * (*frame(ply - 2).move_error)[slot_of(last.piece, to_of(last.move))];
+        if (p.x_cont4) sum += p.x_cont4 * (*frame(ply - 4).move_error)[slot_of(last.piece, to_of(last.move))];
+    }
     return sum / history_limit;
 }
 
 int Worker::corrected(const Position& pos, int raw, int correction) const {
-    const int scaled = endgame_scale_ ? endgame_scale(pos.board, raw) : raw;
+    int scaled = raw;
+    if (endgame_scale_) {
+        // The scale factor is 1 when the better side has two pawns and a knight, rook or queen, so skip its counting then.
+        const Board& b = pos.board;
+        const Bits better = b.occupied[raw > 0 ? b.turn : !b.turn];
+        if (several(better & b.pieces[PAWN]) && (better & (b.pieces[KNIGHT] | b.pieces[ROOK] | b.pieces[QUEEN]))) {
+            scaled = static_cast<int>(static_cast<long long>(raw) * (200 - std::min(b.halfmove, 100)) / 200);
+        } else {
+            scaled = endgame_scale(b, raw);
+        }
+    }
     return std::clamp(scaled + correction, -max_static_score, max_static_score);
 }
 
 void Worker::learn_error(const Position& pos, int ply, int error, int depth) {
-    const int bonus = std::clamp(2 * error * depth, -history_limit / 4, history_limit / 4);
+    const int bonus = std::clamp(p.x_corr_clip * error * depth / 128, -history_limit / 4, history_limit / 4);
     const std::size_t us = pos.turn();
     Learned& l = *learned;
     learn(l.pawn_error[us][correction_slot(pos.keys.pawns)], bonus);
@@ -553,7 +607,10 @@ void Worker::learn_error(const Position& pos, int ply, int error, int depth) {
     learn(l.piece_error[WHITE][us][correction_slot(pos.keys.pieces[WHITE])], bonus);
     learn(l.piece_error[BLACK][us][correction_slot(pos.keys.pieces[BLACK])], bonus);
     const Frame& last = frame(ply - 1);
-    if (last.move) learn((*frame(ply - 2).move_error)[slot_of(last.piece, to_of(last.move))], bonus);
+    if (last.move) {
+        learn((*frame(ply - 2).move_error)[slot_of(last.piece, to_of(last.move))], bonus);
+        if (p.x_cont4) learn((*frame(ply - 4).move_error)[slot_of(last.piece, to_of(last.move))], bonus);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------- history
@@ -567,8 +624,8 @@ void Worker::learn_after(int ply, std::size_t slot, int bonus) {
 
 void Worker::learn_quiet(const Position& pos, int ply, Code m, int bonus) {
     const std::size_t slot = slot_of(pos.at[from_of(m)], to_of(m));
-    learn(learned->quiet[quiet_side(pos, m)][m & 4095], bonus);
-    if (ply < low_plies) learn(learned->near_root[static_cast<std::size_t>(ply)][m & 4095], bonus);
+    learn(learned->quiet[quiet_side(pos, m)][butterfly(m)], bonus);
+    if (ply < low_plies) learn(learned->near_root[static_cast<std::size_t>(ply)][butterfly(m)], bonus);
     learn(pawn_history(pos)[slot], bonus);
     learn_after(ply, slot, bonus);
 }
@@ -629,7 +686,13 @@ int Worker::quiesce(int ply, int alpha, int beta) {
                     continue;
                 }
             }
-            if (in_check && !pos.noisy(m)) picker.skip_quiets(); // one quiet evasion that is not mated is enough
+            if (in_check && !pos.noisy(m)) {
+                picker.skip_quiets(); // one quiet evasion that is not mated is enough
+            }
+            if (p.x_qs_hist && !pos.noisy(m)) {
+                const std::size_t slot = slot_of(pos.at[from_of(m)], to_of(m));
+                if (follow_history(ply, slot) + pawn_history(pos)[slot] < -p.x_qs_hist) continue;
+            }
         }
         push(ply, m, check);
         const int score = -quiesce<Pv>(ply + 1, -beta, -alpha);
@@ -667,6 +730,10 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         if (out_of_budget()) return 0;
         if (!excluded && drawn(pos, ply)) return 0;
         if (ply >= max_ply) return in_check ? 0 : corrected(pos, raw_eval(pos), 0);
+        if (p.x_cycle && alpha < 0 && !excluded && can_repeat(pos, ply)) {
+            alpha = 0;
+            if (alpha >= beta) return alpha;
+        }
         // A mate already found is shorter than any this node can find.
         alpha = std::max(alpha, -mate + ply);
         beta = std::min(beta, mate - ply - 1);
@@ -690,6 +757,9 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         if (table_score >= beta && table_move) {
             pos.prepare();
             if (pos.legal(table_move) && !pos.noisy(table_move)) learn_quiet(pos, ply, table_move, bonus(depth) / 2);
+            if (p.x_early && last.move && !last.noisy && last.move_count <= 3) {
+                learn_after(ply - 1, slot_of(last.piece, to_of(last.move)), -malus(depth + 1));
+            }
         }
         return table_score;
     }
@@ -720,7 +790,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
             if (last.eval != no_score && !excluded && last.move && !last.noisy) {
                 const int change = std::clamp(-p.eval_hist * (last.eval + f.eval), -1'400, 1'400);
                 const Position& before_it = positions_[static_cast<std::size_t>(ply) - 1];
-                learn(learned->quiet[quiet_side(before_it, last.move)][last.move & 4095], change);
+                learn(learned->quiet[quiet_side(before_it, last.move)][butterfly(last.move)], change);
             }
         }
     }
@@ -744,9 +814,9 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
             return (2 * beta + eval) / 3;
         }
         // --- null move: still ahead after passing
-        if (cut && last.move && eval >= beta && f.eval >= beta - p.null_margin * depth + p.null_offset && !is_mate(beta)
+        if ((cut || p.x_null_all) && last.move && eval >= beta && f.eval >= beta - p.null_margin * depth + p.null_offset && !is_mate(beta)
             && pos.has_pieces(us) && ply >= null_floor_ && depth >= 2) {
-            const int reduction = p.null_base + depth / p.null_div + std::min((eval - beta) / p.null_eval_div, 3);
+            const int reduction = p.null_base + depth / p.null_div + std::min((eval - beta) / p.null_eval_div, p.x_null_cap);
             push_null(ply);
             const int score = -negamax<scout>(ply + 1, -beta, -beta + 1, depth - reduction, false);
             pop();
@@ -790,6 +860,11 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         }
     }
 
+    if (p.x_small && !at_root && !excluded && table_score != no_score && (entry.bound & lower) && entry.depth >= depth - 4
+        && table_score >= beta + p.x_small && !is_mate(beta) && !is_mate(table_score)) {
+        return beta + p.x_small;
+    }
+
     // --- the moves
     Picker picker(*this, pos, ply, table_move, depth, false, 0);
     std::array<Code, 32> quiets, noisies;
@@ -807,7 +882,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         const std::size_t slot = slot_of(pos.at[from_of(m)], to_of(m));
         const int noisy_history = noisy ? learned->noisy[slot][static_cast<std::size_t>(pos.captured(m))] : 0;
         const int follow = noisy ? 0 : follow_history(ply, slot) + pawn_history(pos)[slot];
-        const int history = noisy ? 2 * noisy_history : follow + 2 * learned->quiet[quiet_side(pos, m)][m & 4095];
+        const int history = noisy ? 2 * noisy_history : follow + 2 * learned->quiet[quiet_side(pos, m)][butterfly(m)];
         const auto& table = noisy ? noisy_reduction_ : quiet_reduction_;
         int reduction = table[static_cast<std::size_t>(std::min(depth, 63))][static_cast<std::size_t>(std::min(count, 63))];
         if (!improving) reduction += p.lmr_not_improving * !noisy;
@@ -944,7 +1019,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
     } else if constexpr (!at_root) {
         // No move helped here, so the opponent's last move was a good one.
         if (last.move && !last.noisy) {
-            learn_quiet(positions_[static_cast<std::size_t>(ply) - 1], ply - 1, last.move, bonus(depth) * 3 / 4);
+            learn_quiet(positions_[static_cast<std::size_t>(ply) - 1], ply - 1, last.move, bonus(depth) * p.x_prior / 128);
         }
     }
     if (best <= first_alpha) f.was_pv = f.was_pv || (last.was_pv && depth > 3);
@@ -997,6 +1072,11 @@ void Worker::prepare(const Board& board, const std::vector<Key>& history, const 
         f.move_error = &learned->move_error[0];
     }
     learned->near_root = {};
+    if (p.x_fade) {
+        for (auto& side : learned->quiet) {
+            for (auto& value : side) value = static_cast<std::int16_t>(value * (64 - p.x_fade) / 64);
+        }
+    }
 
     root_moves_.clear();
     MoveList moves;
@@ -1004,13 +1084,16 @@ void Worker::prepare(const Board& board, const std::vector<Key>& history, const 
     positions_[0].quiet_moves(moves);
     for (Code m : moves) root_moves_.push_back(RootMove{m});
 
-    if (quiet_reduction_[1][1] == 0 || !std::is_const_v<decltype(p)>) {
-        for (int depth = 1; depth < 64; ++depth) {
-            for (int count = 1; count < 64; ++count) {
-                const double product = std::log(depth) * std::log(count);
-                quiet_reduction_[static_cast<std::size_t>(depth)][static_cast<std::size_t>(count)] = p.lmr_quiet_base + static_cast<int>(p.lmr_quiet_scale * product);
-                noisy_reduction_[static_cast<std::size_t>(depth)][static_cast<std::size_t>(count)] = p.lmr_noisy_base + static_cast<int>(p.lmr_noisy_scale * product);
-            }
+    static const auto logarithms = [] {
+        std::array<double, 64> values{};
+        for (int i = 1; i < 64; ++i) values[static_cast<std::size_t>(i)] = std::log(i);
+        return values;
+    }();
+    for (std::size_t deep = 1; deep < 64; ++deep) {
+        for (std::size_t count = 1; count < 64; ++count) {
+            const double product = logarithms[deep] * logarithms[count];
+            quiet_reduction_[deep][count] = p.lmr_quiet_base + static_cast<int>(p.lmr_quiet_scale * product);
+            noisy_reduction_[deep][count] = p.lmr_noisy_base + static_cast<int>(p.lmr_noisy_scale * product);
         }
     }
 }
@@ -1065,6 +1148,8 @@ void Worker::after_iteration() {
     stable_ = first.move == last_best_ ? stable_ + 1 : 0;
     last_best_ = first.move;
     if (!timed_ || completed_depth_ < 4) return;
+    // A forced mate that a much deeper search still thinks is the shortest needs no more time.
+    if (is_mate(first.score) && completed_depth_ > 3 * (mate - std::abs(first.score)) + 4) stopped_ = true;
     if (root_moves_.size() == 1 || limits_.soft_ms >= limits_.hard_ms) {
         if (root_moves_.size() == 1) stopped_ = true;
         return;
@@ -1146,8 +1231,32 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     stop.store(true, std::memory_order_relaxed);
     for (pthread_t handle : handles) pthread_join(handle, nullptr);
 
+    // The threads vote: each for its own move, with a weight that grows with its score and depth.
     const Worker* chosen = &main;
-    Result result{unpack(chosen->best().move), chosen->score(), chosen->completed_depth(), 0};
+    if (threads > 1) {
+        int lowest_score = infinite;
+        for (const auto& worker : kept.workers) lowest_score = std::min(lowest_score, worker->score());
+        const auto weight = [&](const Worker& w) {
+            return static_cast<std::int64_t>(w.score() - lowest_score + 15) * w.completed_depth();
+        };
+        const auto votes = [&](Code m) {
+            std::int64_t sum = 0;
+            for (const auto& worker : kept.workers) sum += worker->best().move == m ? weight(*worker) : 0;
+            return sum;
+        };
+        for (const auto& worker : kept.workers) {
+            if (worker->completed_depth() == 0) continue;
+            if (is_mate(chosen->score()) || is_mate(worker->score())) {
+                if (worker->score() > chosen->score() && worker->completed_depth() >= chosen->completed_depth()) chosen = worker.get();
+                continue;
+            }
+            const std::int64_t mine = votes(worker->best().move), current = votes(chosen->best().move);
+            if (mine > current || (mine == current && weight(*worker) > weight(*chosen))) chosen = worker.get();
+        }
+    }
+    int score = chosen->score();
+    if (!is_mate(score)) score = score * 64 / chosen->p.x_scale; // back to the evaluator's own units
+    Result result{unpack(chosen->best().move), score, chosen->completed_depth(), 0};
     for (const auto& worker : kept.workers) result.nodes += worker->nodes();
     return result;
 }

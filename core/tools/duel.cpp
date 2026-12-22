@@ -233,6 +233,7 @@ int main(int argc, char** argv) {
                     std::lock_guard<std::mutex> lock(mutex);
                     for (std::size_t i = 0; i < fields().size(); ++i) {
                         const Field& f = fields()[i];
+                        if (f.name[0] == 'x') continue; // switches of an experiment
                         const double c = std::max(0.5, (f.high - f.low) / 12.0) * anneal;
                         step[i] = local() & 1 ? c : -c;
                         const auto rounded = [&](double v) {

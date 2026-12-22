@@ -66,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Lichess mode: search threads (the core's Threads option, 1 to 16; default 1). Needs --clock-search")
     run.add_argument("--search-upgrades", action="store_true",
                      help="turn on the core's PartialRoot, Aspiration and Iir options (off by default)")
+    run.add_argument("--fast-search", action="store_true",
+                     help="use the core's second, much stronger search (FastSearch, with a 256 MB memory kept between "
+                          "moves) instead of the first one and its options (off by default)")
     run.add_argument("--no-rated", action="store_true", help="decline rated challenges")
     run.add_argument("--no-casual", action="store_true", help="decline casual challenges")
     run.add_argument("--no-bots", action="store_true", help="decline challenges from bots")
@@ -161,7 +164,7 @@ def cmd_run(args, client: Client) -> int:
         return 2
     setup = EngineSetup(binary=args.core, eval_file=args.eval_file, move_overhead_ms=args.move_overhead_ms,
                         clock_search=args.clock_search, threads=args.threads,
-                        search_upgrades=args.search_upgrades)
+                        search_upgrades=args.search_upgrades, fast_search=args.fast_search)
     try:
         policy = Policy(speeds=speeds, accept_rated=not args.no_rated, accept_casual=not args.no_casual,
                         accept_bots=not args.no_bots, accept_humans=not args.no_humans, max_games=args.max_games)
