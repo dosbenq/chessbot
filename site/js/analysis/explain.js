@@ -164,7 +164,7 @@ export function replyStep({ board, move, best, info = null, rank = 0, mode = 'ex
   // What the move is for, when the board proves it (ideas.js): it stops a mate, threatens one, or threatens a piece.
   const ideas = moveIdeas(board, moveFromUci(move.uci));
   const rating = `After it the engine rates the position ${evalText(move.score)}: ${wordsOf(move.score)}.`;
-  const marks = [arrow(move.uci, move === best ? 'green' : 'blue')];
+  const marks = [arrow(move.uci, move === best ? 'green' : 'amber')];
   if (facts.danger && move.pv.length > 1) {
     const afterBoard = board.pushed(moveFromUci(move.uci));
     const reply = moveFromUci(move.pv[1]);
@@ -260,7 +260,7 @@ export function openingStep({ fen, opening, replies, best, plans = true }) {
     for (const s of [a, b]) if (o[s].length) paras.push({ label: `${s === 'white' ? 'White' : 'Black'} wants`, ...wants(o[s].slice(0, 1)) });
   }
   // Arrows for the three most used replies and the best one; the chips reach the rest (five arrows would hide the pieces).
-  const marks = replies.filter((r, i) => i < 3 || r.uci === best).map((r) => arrow(r.uci, r.uci === best ? 'green' : 'blue'));
+  const marks = replies.filter((r, i) => i < 3 || r.uci === best).map((r) => arrow(r.uci, r.uci === best ? 'green' : 'amber'));
   return { key: 'overview', kind: 'overview', title: opening ? opening.name : 'The position', paras, marks, mood: 'talk', score: null, fen };
 }
 

@@ -8,7 +8,7 @@ import { Position } from '../gaps/board.js';
 import { startStockfish, FETCH_COMMAND } from '../engine/stockfish.js';
 import { createPool } from '../engine/pool.js';
 import { runAnalysis, CachedEngine, numberedLine, MULTIPV } from './analysis.js';
-import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
+import { createGrader, createLook, GRADE_DEPTH } from '../engine/grade.js';
 import {
   START_FEN, readInput, buildGame, withMove, moveRows, scoreWords, barShare, scoreFor, gradeWords, severalWords,
 } from './helpers.js';
@@ -44,6 +44,8 @@ const state = {
  * is graded by the search that showed it.
  */
 const grader = createGrader((request) => state.engine.analyse(request), { multipv: MULTIPV });
+/** The first look at the move played, shown until the grade is there (#416). */
+const look = createLook((request) => state.engine.analyse(request), { multipv: MULTIPV });
 /** The moves the Engine card showed as best (or level with best) in each position, with the depth: {key -> [{uci, depth}]}. */
 const shownBest = new Map();
 const spotKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
@@ -82,7 +84,7 @@ let engineStart = null;
 /** The page's engine, started once: the long search of the position, the threat, the "why" and the coach share its workers (#385). */
 function pageEngine() {
   if (!engineStart) {
-    engineStart = createPool({ start: () => startStockfish({ creditIn: $('#engine-card') }) }).ready.then((pool) => new CachedEngine(pool));
+    engineStart = createPool({ start: () => startStockfish({ creditIn: $('.tab') }) }).ready.then((pool) => new CachedEngine(pool));
     engineStart.catch(() => { engineStart = null; });
   }
   return engineStart;
@@ -138,7 +140,7 @@ function analyse() {
   setStatus($('#engine-status'), 'Analysing', true);
   runAnalysis({
     engine: state.engine, fen: state.game.fens[ply], previous, steps: state.steps, signal: state.abort.signal,
-    grader, shown: (fen) => shownBest.get(spotKey(fen)) ?? [],
+    grader, look, shown: (fen) => shownBest.get(spotKey(fen)) ?? [],
     isStale: () => run !== state.run,
     onUpdate: (update) => {
       if (update.type === 'error') {
@@ -394,7 +396,8 @@ function renderWhy() {
   const side = (score) => evalText(scoreFor(score, w.mover));
   const g = w.grade;
   if (!g) { box.replaceChildren(el('p', { class: 'empty' }, 'No comparison for this move.')); return; }
-  head.textContent = `depth ${g.depth}`;
+  head.textContent = w.provisional ? `depth ${g.depth}, looking deeper` : `depth ${g.depth}`;
+  head.classList.toggle('is-busy', !!w.provisional);
   // what "depth" means, for a beginner: on hover, and read out with the header
   head.title = `Depth ${g.depth}: the engine looked ${g.depth} moves ahead (each side's move counts as one). Both moves are scored in one search of the position before the move. A move is graded at depth ${GRADE_DEPTH} or more, deeper when it is close.`;
   const kids = [];

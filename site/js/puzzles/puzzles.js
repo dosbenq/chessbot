@@ -17,6 +17,7 @@
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
+import { createLinePreview } from '../board/linepreview.js';
 import { createFeedback, landing } from '../board/feedback.js';
 import { play, voiceOf, soundOn, setSoundOn } from '../board/sound.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
@@ -663,21 +664,20 @@ $('#btn-restore').addEventListener('click', () => {
 // ------------------------------------------------------------------ the engine's lines
 
 let linesInfo = waitingInfo();
-let previewTimer = 0;
-const wrap = document.querySelector('.pz-board-wrap');
+const preview = createLinePreview();
 function clearPreview() {
+  preview.hide();
   S.marks.clear({ fade: false });
   drawWhy();
-  clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => wrap.classList.remove('is-hover'), 300);
 }
 const engineLines = createEngineLines({
   list: $('#free-lines'), head: $('#free-lines-head'), depth: $('#free-depth'), note: $('#free-note'),
   onPlay: (line, j) => { clearPreview(); playSteps(line.steps, j); },
-  onHover: (line, j) => {
-    clearTimeout(previewTimer);
-    wrap.classList.add('is-hover'); // fainter than a drawn arrow, and no fade (lines.css)
-    S.marks.set(line.steps.slice(0, j + 1).map((s) => ({ from: s.from, to: s.to, color: 'blue' })));
+  // the next move is an arrow on the board; a later one is a small board of where the line has got to
+  onHover: (line, j, mv) => {
+    const s = line.steps[j];
+    if (j === 0) S.marks.set([{ from: s.from, to: s.to, color: 'amber' }]);
+    else preview.show(mv, { fen: s.fen, uci: s.uci, orientation: S.board.orientation });
   },
   onLeave: clearPreview,
 });

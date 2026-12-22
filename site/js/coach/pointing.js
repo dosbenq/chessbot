@@ -47,7 +47,7 @@ function positionsAlong(fen, line) {
  * each once. A bare square ("e5") is a square, unless it carries a move number ("3.e5"), then it is a move.
  */
 export function marksFor(fen, text, { line = [], tone = 'neutral' } = {}) {
-  const color = COLOR[tone] ?? 'blue';
+  const color = COLOR[tone] ?? 'amber';
   const boards = positionsAlong(fen, line);
   if (!boards.length) return [];
   const out = [];

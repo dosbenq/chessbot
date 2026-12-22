@@ -94,14 +94,19 @@ search never changes its answer.
   think, and the verdict, the hints and the coach wait for it. A try that is 0.15 of the expected score
   below the best at two depths in a row from 12 on is marked wrong right away (three times the 0.05
   that is accepted); its numbers follow when the grade is finished.
-* **Analysis board**: one search of the position to 8 million nodes, shown from depth 10 on as it
+* **A first answer everywhere** (#416): a position's score and lines are shown from depth 8 on, and a move the
+  player tries gets its mark from a depth 12 look (`createLook` in `grade.js`) in a fraction of a second. The grading
+  search goes on and corrects both in place. Only the depth 18 to 22 grade is ever kept or counted.
+* **Game review**: the position on the board and the marks of tried moves share one pool, and the board's position
+  goes first. The marks used to queue one behind another on a single worker and appear only at depth 18.
+* **Analysis board**: one search of the position to 8 million nodes, shown from depth 8 on as it
   deepens. The threat and the "why" run beside it on the other workers.
-* **Puzzles**: while solving, one search of a million nodes for the bar, shown from depth 10 on; after it, the
+* **Puzzles**: while solving, one search of a million nodes for the bar, shown from depth 8 on; after it, the
   same search as the find-the-move explorer (three lines, depth 18 deepening to 22). The coach has the
   other worker.
 * **Play**: the opponent has a worker of its own, so its reply never waits for the coach or a score.
-* Lines under depth 18 are shown greyed in the explorer and cannot be played from, because a move the
-  site suggests must be one it also grades as best.
+* Lines under depth 18 can be played from like any other. The depth is written beside them, and a first line that a
+  deeper search drops is replaced in place.
 
 `site/js/engine/score.js` holds the pure scoring helpers for the review and find-the-move pages:
 `winPercent` (Lichess's curve, centipawns clamped to +-1000, a mate is worth +-1000 centipawns: 97.54 or 2.46, as in Lichess), `expectedPoints`,

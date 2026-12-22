@@ -678,7 +678,7 @@ function onUserMove(m) {
 function onHint() {
   const h = practise && practise.hint();
   if (!h) return;
-  marks.set(h.arrow ? [{ from: h.arrow.from, to: h.arrow.to, color: 'blue' }] : [{ square: h.square, color: 'blue' }]);
+  marks.set(h.arrow ? [{ from: h.arrow.from, to: h.arrow.to, color: 'amber' }] : [{ square: h.square, color: 'amber' }]);
   say(h.text);
 }
 

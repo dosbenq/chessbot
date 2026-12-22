@@ -310,14 +310,14 @@ export function prepareSteps(spot, family, analysis = null) {
     const next = walk[k + 2];
     const arrow = next ? parseUci(next.uci) : null;
     steps.push({
-      kind: 'engine', fen: s.fen, lastMove: [s.from, s.to], arrows: arrow ? [{ from: arrow.from, to: arrow.to, color: 'blue' }] : [], mood: 'talk',
+      kind: 'engine', fen: s.fen, lastMove: [s.from, s.to], arrows: arrow ? [{ from: arrow.from, to: arrow.to, color: 'amber' }] : [], mood: 'talk',
       say: s.color === mine ? `You follow with ${s.san}, the engine's choice.` : `The engine expects ${s.san} here.`,
     });
   });
   for (const d of deviations(spot, family)) {
     const a = d.answer ? parseUci(d.answer.uci) : null;
     steps.push({
-      kind: 'deviation', fen: d.after, lastMove: [d.from, d.to], arrows: a ? [{ from: a.from, to: a.to, color: 'blue' }] : [], mood: 'ask',
+      kind: 'deviation', fen: d.after, lastMove: [d.from, d.to], arrows: a ? [{ from: a.from, to: a.to, color: 'amber' }] : [], mood: 'ask',
       say: `If they deviate: in ${plural(d.count, 'of your games')} ${spot.color === 'white' ? 'Black' : 'White'} played ${d.san} here, instead of ${d.pathSan}.${d.answer ? ` You answered ${d.answer.san}.` : ''}`,
       explore: d.after,
     });

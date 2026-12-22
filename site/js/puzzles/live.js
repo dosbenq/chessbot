@@ -8,7 +8,7 @@ import { whiteScore, terminalScore } from './evalbar.js';
 /** Nodes of the search: it goes on this far while the position stays. */
 export const LIVE_NODES = 1000000;
 /** The first finished depth whose number is shown (#385): there within a few hundredths of a second, and close to the last. */
-export const LIVE_FROM = 10;
+export const LIVE_FROM = 8;
 
 export class LiveEval {
   /**

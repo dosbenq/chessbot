@@ -124,7 +124,7 @@ export function overview(fen) {
     for (const plan of plansOf(board, color)) {
       bySide[color === WHITE ? 'white' : 'black'].push(plan);
       plans.push({ text: plan.text, side: color === WHITE ? 'white' : 'black' });
-      for (const sq of plan.rings) rings.push({ square: sq, color: plan.danger ? 'red' : 'blue' });
+      for (const sq of plan.rings) rings.push({ square: sq, color: plan.danger ? 'red' : 'amber' });
     }
   }
   const lead = [];

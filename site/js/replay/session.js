@@ -75,12 +75,12 @@ export function hintFor(record, level) {
   const piece = chess.get(from);
   const name = piece ? PIECE_NAMES[piece.type] : 'piece';
   if (level === 1) {
-    return { level, kind: 'piece', text: `Look at your ${name} on ${from}.`, marks: [{ square: from, color: 'blue' }] };
+    return { level, kind: 'piece', text: `Look at your ${name} on ${from}.`, marks: [{ square: from, color: 'amber' }] };
   }
   if (level === 2) {
-    return { level, kind: 'square', text: `A better move ends on ${to}.`, marks: [{ square: from, color: 'blue' }, { square: to, color: 'blue' }] };
+    return { level, kind: 'square', text: `A better move ends on ${to}.`, marks: [{ square: from, color: 'amber' }, { square: to, color: 'amber' }] };
   }
-  return { level: 3, kind: 'arrow', text: `The ${name} goes from ${from} to ${to}.`, marks: [{ from, to, color: 'blue' }] };
+  return { level: 3, kind: 'arrow', text: `The ${name} goes from ${from} to ${to}.`, marks: [{ from, to, color: 'amber' }] };
 }
 
 /**

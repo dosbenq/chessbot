@@ -379,8 +379,8 @@ export function mountRepair(ctx) {
       const want = D.walk[D.i];
       const piece = NAMES[new Chess(board.fen()).get(want.from)?.type] || 'piece';
       D.hints = Math.min(2, D.hints + 1);
-      if (D.hints === 1) { marks.set([{ square: want.from, color: 'blue' }]); say(`Look at your ${piece} on ${want.from}.`); }
-      else { marks.set([{ from: want.from, to: want.to, color: 'blue' }]); say(`Move it to ${want.to}.`); }
+      if (D.hints === 1) { marks.set([{ square: want.from, color: 'amber' }]); say(`Look at your ${piece} on ${want.from}.`); }
+      else { marks.set([{ from: want.from, to: want.to, color: 'amber' }]); say(`Move it to ${want.to}.`); }
       return;
     }
     const a = await view(spot);
@@ -389,8 +389,8 @@ export function mountRepair(ctx) {
     const piece = NAMES[new Chess(spot.fen).get(want.from)?.type] || 'piece';
     D.hints = Math.min(2, D.hints + 1);
     D.usedHint = true;
-    if (D.hints === 1) { marks.set([{ square: want.from, color: 'blue' }]); say(`Look at your ${piece} on ${want.from}.`); }
-    else { marks.set([{ from: want.from, to: want.to, color: 'blue' }]); say(`Move it to ${want.to}.`); }
+    if (D.hints === 1) { marks.set([{ square: want.from, color: 'amber' }]); say(`Look at your ${piece} on ${want.from}.`); }
+    else { marks.set([{ from: want.from, to: want.to, color: 'amber' }]); say(`Move it to ${want.to}.`); }
   }
 
   function skipWalk() {
