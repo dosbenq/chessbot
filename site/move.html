@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!--
+  The one page that still answers at the old address, gapfinder-murex.vercel.app (#389). gapfinderchess.com opens it in a
+  small window to get what this browser saved under the old address: js/app/moved.js has the whole story. Opened by
+  itself it leads to the new address, which offers to do that.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moving your data · Gapfinder</title>
+<meta name="description" content="Brings what you saved at Gapfinder's old address over to gapfinderchess.com.">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/nav.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="preload" href="assets/fonts/inter/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  .move { max-width: var(--prose-max); margin: 0 auto; padding: var(--space-10) var(--space-5) var(--space-16); }
+  .move p { margin-top: var(--space-3); color: var(--ink-muted); }
+  .move .btn { margin-top: var(--space-6); }
+</style>
+<script>
+  // Apply a requested or saved theme before first paint, so the page never flashes.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    ["theme", "motion"].forEach(function (k) {
+      var v = q.get(k);
+      try { v = v || localStorage.getItem("gf-" + k); } catch (e) {}
+      if (v) root.setAttribute("data-" + k, v);
+    });
+  })();
+</script>
+</head>
+<body>
+
+<header id="site-header" class="top"></header>
+
+<main id="main" class="move">
+  <h1 class="t-h2" id="move-title">Bringing your data over</h1>
+  <p id="move-text" role="status">This window closes by itself.</p>
+  <a class="btn btn--primary" id="move-go" href="https://gapfinderchess.com/?from=old-data" hidden>Go to gapfinderchess.com</a>
+</main>
+
+<script type="module">
+  import { mountNav } from './js/nav/nav.js';
+  import { sendToOpener } from './js/app/moved.js';
+  mountNav(document.getElementById('site-header'), { current: null, productName: 'Gapfinder' });
+  if (!await sendToOpener()) {
+    document.getElementById('move-title').textContent = 'Gapfinder has a new address';
+    document.getElementById('move-text').textContent = 'What you saved here can come with you. The new site offers to bring it over.';
+    document.getElementById('move-go').hidden = false;
+  }
+</script>
+</body>
+</html>

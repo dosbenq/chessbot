@@ -38,4 +38,6 @@ cp -r site/. _site/
 find _site -maxdepth 1 -type d -name '*-shots' -exec rm -rf {} +
 # Internal pages (#364): the style guide and the board test page are for developers, not visitors.
 rm -f _site/styleguide.html _site/board.html
+# What search engines and link previews read (#393).
+node scripts/check_pages.mjs _site
 ls _site/engine _site/engine-sf

@@ -9,7 +9,7 @@
 Gapfinder reads your own chess games, finds the habits that cost you the most,<br>
 and turns them into practice.
 
-### [Try it with your username →](https://gapfinder-murex.vercel.app)
+### [Try it with your username →](https://gapfinderchess.com)
 
 Free · No account · Runs in your browser
 
@@ -114,7 +114,7 @@ out against Stockfish. Pip, the coach, can guide you through a position when you
 
 The analysis runs on your own device, and your results are saved only in your browser. There are no accounts,
 cookies or ads. Page visits are counted without recording who made them. The
-[privacy page](https://gapfinder-murex.vercel.app/privacy.html) has the details.
+[privacy page](https://gapfinderchess.com/privacy.html) has the details.
 
 ## Run it yourself
 
