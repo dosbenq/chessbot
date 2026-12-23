@@ -48,6 +48,22 @@ def test_a_page_that_lacks_something_fails(tmp_path: Path, old: str, new: str, p
     assert problem in result.stdout
 
 
+def test_a_personal_page_made_public_fails(tmp_path: Path) -> None:
+    page = copy_pages(tmp_path) / "report.html"
+    page.write_text(page.read_text(encoding="utf-8").replace("noindex", "all", 1), encoding="utf-8")
+    result = check(tmp_path)
+    assert result.returncode == 1
+    assert "report.html: does not say noindex" in result.stdout
+
+
+def test_a_robots_file_that_keeps_searches_out_fails(tmp_path: Path) -> None:
+    robots = copy_pages(tmp_path) / "robots.txt"
+    robots.write_text(robots.read_text(encoding="utf-8").replace("Allow: /", "Disallow: /"), encoding="utf-8")
+    result = check(tmp_path)
+    assert result.returncode == 1
+    assert "robots.txt: keeps search engines out" in result.stdout
+
+
 def test_two_pages_with_one_title_fail(tmp_path: Path) -> None:
     pages = copy_pages(tmp_path)
     html = (pages / "endgames.html").read_text(encoding="utf-8")

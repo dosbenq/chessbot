@@ -15,6 +15,8 @@ export const BASE = 'https://gapfinderchess.com/';
 const INTERNAL = ['styleguide.html', 'board.html'];
 /** Pages that only forward or move data: nobody shares them, so they need no social tags. */
 const PASSING = ['lessons.html', 'move.html'];
+/** Pages a search must not list: a visitor from there would find them empty, or a demonstration. */
+const PERSONAL = ['report.html', 'plan.html', 'replay.html', 'live.html'];
 
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1] ?? null;
 
@@ -50,6 +52,7 @@ export function checkPages(pages, sitemap, robots) {
       if (meta['og:url'] !== address) say(`og:url is not ${address}`);
       for (const key of ['og:image', 'twitter:image']) if (meta[key] && !meta[key].startsWith(BASE)) say(`${key} is not a full address on ${BASE}`);
     }
+    if (!hidden && [...PASSING, ...PERSONAL].includes(file)) say('does not say noindex');
     if (hidden) {
       if (listed.includes(address)) say('says noindex but is in the sitemap');
       if (canonical.length) say('says noindex and names a main address too');
@@ -67,6 +70,7 @@ export function checkPages(pages, sitemap, robots) {
   }
   for (const address of listed) if (!open.includes(address)) problems.push(`sitemap.xml: ${address} is not a public page`);
   if (new Set(listed).size !== listed.length) problems.push('sitemap.xml: lists a page twice');
+  if (/^\s*Disallow:\s*\S/im.test(robots)) problems.push('robots.txt: keeps search engines out of a part of the site');
   if (!robots.includes(`Sitemap: ${BASE}sitemap.xml`)) problems.push(`robots.txt: does not name ${BASE}sitemap.xml`);
   return problems;
 }

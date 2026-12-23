@@ -15,6 +15,7 @@ import { isOwned } from '../backup.js';
 test('the note comes out of the address and nothing else changes', () => {
   assert.equal(withoutNote('https://x.example/?from=old-address'), '/');
   assert.equal(withoutNote('https://x.example/analysis.html?fen=8/8/8%20w&from=old-address#m4'), '/analysis.html?fen=8/8/8%20w#m4');
+  assert.equal(withoutNote('https://x.example/?from=old-data'), '/');
   assert.equal(withoutNote('https://x.example/plan.html?from=elsewhere'), null);
   assert.equal(withoutNote('https://x.example/'), null);
 });
@@ -100,7 +101,7 @@ for (const name of engines) {
     await page.waitForSelector('html[data-results=real] .gap');
     assert.equal(await page.evaluate(() => localStorage.getItem('gf-theme')), 'dark');
     assert.equal(await card(page).count(), 0);
-    assert.equal(await page.evaluate((k) => localStorage.getItem(k), FLAG_KEY), null);
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), FLAG_KEY), 'answered');
     assert.deepEqual(page.problems, []);
     await ctx.close();
   });
@@ -111,10 +112,15 @@ for (const name of engines) {
     await card(page).waitFor();
     await page.goto(`${now.url}privacy.html`);
     await press(page, 'No thanks');
-    await page.goto(now.url);
-    await page.waitForSelector('.nav-list');
-    await page.waitForTimeout(300);
-    assert.equal(await card(page).count(), 0);
+    for (const address of [now.url, `${now.url}?from=old-address`]) { // an old bookmark does not ask again
+      await page.goto(address);
+      await page.waitForSelector('.nav-list');
+      await page.waitForTimeout(300);
+      assert.equal(await card(page).count(), 0);
+      assert.equal(page.url(), now.url);
+    }
+    await page.goto(`${now.url}?from=old-data`); // the moving page's own link does
+    await card(page).waitFor();
     await ctx.close();
   });
 
@@ -129,10 +135,15 @@ for (const name of engines) {
     await page.goto(`${before_.url}css/tokens.css`);
     await page.evaluate(() => localStorage.setItem('gf-theme', 'dark'));
     await page.goto(`${now.url}css/tokens.css`);
-    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(mine())]);
-    await page.goto(`${now.url}privacy.html?from=old-address`);
+    await page.evaluate(([k, v]) => {
+      localStorage.setItem(k, v);
+      localStorage.setItem('gapfinder.lessons.v1', '{"done":{"a":1}}');
+    }, [KEY, JSON.stringify(mine())]);
+    await page.goto(`${now.url}privacy.html?from=old-data`);
     await press(page, 'Bring it over');
-    await card(page).getByText(/It will be replaced/).waitFor();
+    await card(page).getByText(/It replaces what is saved/).waitFor();
+    await card(page).getByText(/^Your report: /).waitFor();
+    await card(page).getByText('1 lesson done').waitFor();
     await press(page, 'No thanks');
     await page.goto(`${now.url}report.html`);
     await page.waitForSelector('html[data-results=real] .gap');
@@ -160,7 +171,7 @@ for (const name of engines) {
     await page.goto(`${before_.url}move.html`);
     const go = page.getByRole('link', { name: 'Go to gapfinderchess.com' });
     await go.waitFor();
-    assert.equal(await go.getAttribute('href'), `${NEW_ORIGIN}/?from=old-address`);
+    assert.equal(await go.getAttribute('href'), `${NEW_ORIGIN}/?from=old-data`);
     await ctx.close();
   });
 }

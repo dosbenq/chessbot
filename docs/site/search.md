@@ -1,16 +1,17 @@
 # Being found in search
 
 What search engines and link previews read is in the head of each page, `site/sitemap.xml` and
-`site/robots.txt`. `node scripts/check_pages.mjs` checks all of it, and the test suite runs that.
+`site/robots.txt`. `node scripts/check_pages.mjs` checks all of it, and the test suite and every
+deploy run that.
 
 ## The rules
 
 - **Public pages** (the start page, practice, openings, middlegame, endgames, game review, analysis board, play,
   privacy) each have their own title and description, name their main address with `canonical`, and are in the
   sitemap. The title begins with the name the page has in the menu.
-- **Pages that show only the player's own data** (report, plan, find the move, the live view) say `noindex` and are
-  not in the sitemap: a visitor from a search would find them empty. They still have social tags, so a shared link
-  shows a preview.
+- **Pages that show only the player's own data** (report, plan, find the move) and the live view, a demonstration
+  with made-up games, say `noindex` and are not in the sitemap: a visitor from a search would find them empty. They
+  still have social tags, so a shared link shows a preview.
 - **`lessons.html` and `move.html`** only pass a visitor on. They say `noindex` and need no social tags.
 - Say only what the page does. Some pages add " · Gapfinder" to their title when they load; the others have it in
   the file.

@@ -3,7 +3,8 @@
 //
 //   1. The old address redirects every page to the new one with ?from=old-address (vercel.json), all but move.html.
 //   2. On the new address the header calls offerMove(): it takes the note out of the page's address, remembers it
-//      (FLAG_KEY), and shows a card until the player brings the data over or says no.
+//      (FLAG_KEY), and shows a card until the player brings the data over or says no. That answer is remembered, so an
+//      old bookmark does not ask again. ?from=old-data, the link on move.html, asks in any case.
 //   3. "Bring it over" opens move.html at the old address in a small window. That page (sendToOpener) hands a backup,
 //      the same text as the backup file, to the window that opened it. The browser delivers it to NEW_ORIGIN only.
 //   4. The card says what came, and that it replaces what is here, if anything is. Then it is a normal restore.
@@ -12,39 +13,41 @@
 // whoever has the domain next would be sent the visitors and, if they press the button, their data.
 
 import { makeBackup, parseBackup, readEverything, describe, restoreEverything } from './backup.js';
-import { RESULTS_KEY } from './store.js';
 
 export const OLD_ORIGIN = 'https://gapfinder-murex.vercel.app';
 export const NEW_ORIGIN = 'https://gapfinderchess.com';
-/** Not under one of backup.js's prefixes, so it is not in a backup and a restore leaves it alone. */
+/** 'open' while the offer stands, 'answered' after. Not under one of backup.js's prefixes, so it is not in a backup and a restore leaves it alone. */
 export const FLAG_KEY = 'gapfinder-old-address';
+/** ?from= : sent on by the redirect, or asked for on move.html. */
+const NOTES = ['old-address', 'old-data'];
 const KIND = 'gapfinder-move';
 /** How long the small window may take to answer before the card says so (ms). */
 const PATIENCE = 30_000;
 
 const flag = {
-  get() { try { return localStorage.getItem(FLAG_KEY) !== null; } catch { return false; } },
-  set() { try { localStorage.setItem(FLAG_KEY, '1'); } catch { /* the card then shows on this page only */ } },
-  clear() { try { localStorage.removeItem(FLAG_KEY); } catch { /* nothing was kept */ } },
+  get() { try { return localStorage.getItem(FLAG_KEY); } catch { return null; } },
+  set(value) { try { localStorage.setItem(FLAG_KEY, value); } catch { /* the card then shows on this page only */ } },
 };
 
 /** The page's address without the note, or null when it has none. Everything else in it stays as it was. */
 export function withoutNote(href) {
   const u = new URL(href);
-  if (u.searchParams.get('from') !== 'old-address') return null;
-  const rest = u.search.slice(1).split('&').filter((p) => p !== 'from=old-address').join('&');
+  if (!NOTES.includes(u.searchParams.get('from'))) return null;
+  const rest = u.search.slice(1).split('&').filter((p) => !NOTES.includes(p.replace(/^from=/, ''))).join('&');
   return u.pathname + (rest ? `?${rest}` : '') + u.hash;
 }
 
-/** Is this visitor known to come from the old address? Tidies the page's address on the way. */
-export function cameFromOld() {
+/** Is there an offer to make to this visitor? Tidies the page's address on the way. */
+export function offerStands() {
   const clean = withoutNote(location.href);
   if (clean !== null) {
+    const asked = new URLSearchParams(location.search).get('from') === 'old-data';
     history.replaceState(history.state, '', clean);
-    flag.set();
+    if (flag.get() === 'answered' && !asked) return false;
+    flag.set('open');
     return true;
   }
-  return flag.get();
+  return flag.get() === 'open';
 }
 
 /** What the old address sends: {kind, text} with text null when nothing is saved there, or {kind, failed: true}. */
@@ -128,7 +131,7 @@ export function mountOffer(host, { from = OLD_ORIGIN } = {}) {
     row.style.display = buttons.length ? 'flex' : 'none';
     focus?.focus({ preventScroll: true });
   }
-  const done = () => { flag.clear(); box.remove(); };
+  const done = () => { flag.set('answered'); box.remove(); };
   const no = (label = 'No thanks') => button(label, '', done);
 
   function offer(problem) {
@@ -154,12 +157,16 @@ export function mountOffer(host, { from = OLD_ORIGIN } = {}) {
   async function ask(backup) {
     let here = null;
     try { here = await readEverything(); } catch { offer('This browser is not letting the site open its storage. Nothing was changed.'); return; }
-    const list = el('ul', { margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' });
-    for (const line of describe(backup.keys)) list.append(el('li', {}, line));
+    const listOf = (keys) => {
+      const list = el('ul', { margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' });
+      for (const line of describe(keys)) list.append(el('li', {}, line));
+      return list;
+    };
     const put = button('Put it here', 'btn--primary', () => apply(backup));
     show('This was saved at the old address', [
-      list,
-      ...(here.has(RESULTS_KEY) ? ['You already have a report here. It will be replaced, with everything else Gapfinder has saved at this address.'] : []),
+      listOf(backup.keys),
+      ...(describe(here).length ? ['It replaces what is saved at this address now:', listOf(here)] : []),
+      'The page then reloads, which stops an analysis that is running.',
     ], [put, no()], { focus: put });
   }
 
@@ -168,7 +175,7 @@ export function mountOffer(host, { from = OLD_ORIGIN } = {}) {
     let session = null;
     try { session = sessionStorage; } catch { /* blocked */ }
     const did = await restoreEverything(backup.keys, undefined, session);
-    if (did.ok) { flag.clear(); location.reload(); return; }
+    if (did.ok) { flag.set('answered'); location.reload(); return; }
     offer(did.intact ? 'The browser could not store it, so nothing was changed here.'
       : 'The browser could not store it, and what was saved here may be incomplete. Your data at the old address is untouched.');
   }
@@ -181,5 +188,5 @@ export function mountOffer(host, { from = OLD_ORIGIN } = {}) {
 /** For the header, on every page. Shows nothing unless the visitor was sent on from the old address. */
 export function offerMove(host) {
   if (location.origin === OLD_ORIGIN) return;
-  if (cameFromOld()) mountOffer(host);
+  if (offerStands()) mountOffer(host);
 }

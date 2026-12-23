@@ -249,8 +249,8 @@ export function removeStaleKeys(storage = null) {
 
 /** Did the old address send this visitor here, now or before? Asked first, so that nobody else loads the module. */
 function sentOn() {
-  if (new URLSearchParams(location.search).get('from') === 'old-address') return true;
-  try { return localStorage.getItem('gapfinder-old-address') !== null; } catch { return false; }
+  if (['old-address', 'old-data'].includes(new URLSearchParams(location.search).get('from'))) return true;
+  try { return localStorage.getItem('gapfinder-old-address') === 'open'; } catch { return false; }
 }
 
 /**

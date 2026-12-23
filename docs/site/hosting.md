@@ -25,8 +25,11 @@ the same page there for good (308, `redirects` in `vercel.json`). Preview links 
 A browser keeps saved data under the address it was saved at, so the old address still serves one page itself,
 `move.html`. A visitor sent on from there is offered to bring their data over (`site/js/app/moved.js`).
 
-**Before the domain is given up or allowed to lapse**, remove the redirects and `move.html`'s part in
-`moved.js`, and put the addresses back. Otherwise the old address sends visitors to whoever owns the domain next.
+**The redirect is meant to be kept, and so is the domain.** Browsers remember a permanent redirect, so people who
+have been sent on keep going to the new address even after the redirect is removed. If the domain is ever given up
+all the same, do this well before it lapses, or the old address sends visitors to whoever owns the domain next:
+remove `redirects` from `vercel.json`, delete `site/move.html` and `site/js/app/moved.js` with their line in
+`site/js/nav/nav.js`, and put the old address back wherever `gapfinderchess.com` stands.
 
 ## Why a real address
 
