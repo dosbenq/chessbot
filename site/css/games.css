@@ -46,7 +46,7 @@
 .gcard.is-busy { border-color: var(--accent); }
 
 .gcard-thumb { display: block; aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--surface-sunken); }
-.gcard-body { display: grid; gap: var(--space-1); min-width: 0; }
+.gcard-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
 .gcard-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .gcard-result { flex: none; }
 .gcard-opp { font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
