@@ -846,7 +846,8 @@ body[data-live="on"] .lv-bar {
   inset: 0 calc(100% + var(--space-2)) 0 auto;
   width: var(--lv-bar);
 }
-body[data-live="on"] .lv-board { grid-area: 1 / 1; }
+/* align-self: stretched in this grid, the board is 0 px tall in WebKit (Safari), which then ignores its aspect-ratio. */
+body[data-live="on"] .lv-board { grid-area: 1 / 1; align-self: start; }
 body[data-live="on"] .lv-caption { grid-area: 2 / 1; padding-top: var(--space-4); }
 body[data-live="on"] .lv-bar-label { font-size: 10px; }
 body[data-live="on"] .lv-side { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; gap: var(--space-5); }
