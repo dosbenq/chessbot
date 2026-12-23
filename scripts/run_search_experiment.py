@@ -120,10 +120,48 @@ def paired_interval(per_opening: list[float]) -> dict:
     }
 
 
+def _fmt_bound(value: float | None, spec: str, inf: str) -> str:
+    return inf if value is None else format(value, spec)
+
+
+def _fmt_interval(low: float | None, high: float | None, spec: str) -> str:
+    """``[lo, hi]``; an unmeasured end (``None``) is open: ``(-inf, hi]`` or ``[lo, +inf)``."""
+    left, right = ("(" if low is None else "["), (")" if high is None else "]")
+    return f"{left}{_fmt_bound(low, spec, '-inf')}, {_fmt_bound(high, spec, '+inf')}{right}"
+
+
+def _fmt_point(est: dict, spec: str) -> str:
+    """Point estimate of an Elo dict; an unmeasured one reads ``> low``, ``< high`` or ``undetermined``."""
+    if est["elo"] is not None:
+        return format(est["elo"], spec)
+    if est["high"] is None and est["low"] is not None:
+        return f"> {est['low']:{spec}}"
+    if est["low"] is None and est["high"] is not None:
+        return f"< {est['high']:{spec}}"
+    return "undetermined"
+
+
+def _fmt_est(est: dict, spec: str) -> str:
+    """``point [lo, hi]`` with open ends handled."""
+    return f"{_fmt_point(est, spec)} {_fmt_interval(est['low'], est['high'], spec)}"
+
+
+def _widest(a: float | None, b: float | None, pick) -> float | None:
+    """``min`` / ``max`` of two interval ends where ``None`` (open) is the widest."""
+    return None if a is None or b is None else pick(a, b)
+
+
+def _width(interval: dict) -> float:
+    """Interval width; an open end makes it infinite."""
+    if interval["low"] is None or interval["high"] is None:
+        return math.inf
+    return interval["high"] - interval["low"]
+
+
 def widest(arena: dict, paired: dict) -> dict:
     """The ship rule uses the wider of the two intervals."""
-    a_width = arena["high"] - arena["low"]
-    p_width = paired["high"] - paired["low"]
+    a_width = _width(arena)
+    p_width = _width(paired)
     chosen, name = (arena, "arena") if a_width >= p_width else (paired, "paired")
     return {"which": name, "low": chosen["low"], "high": chosen["high"]}
 
@@ -143,7 +181,12 @@ def run_match(
     for i in range(0, len(match.games), 2):
         pair = match.games[i : i + 2]
         per_opening.append((pair[0].score_for(match.a) + pair[1].score_for(match.a)) / 2)
-    arena = {"elo": round(est.elo, 1), "low": round(est.low, 1), "high": round(est.high, 1), "bound": est.bound}
+    arena = {
+        "elo": None if est.elo is None else round(est.elo, 1),
+        "low": None if est.low is None else round(est.low, 1),
+        "high": None if est.high is None else round(est.high, 1),
+        "bound": est.bound,
+    }
     paired = paired_interval(per_opening)
     summary = {
         "note": "Elo is relative to this match only, not an absolute rating.",
@@ -487,14 +530,16 @@ def build_report(out: Path, previous: Path | None = None) -> dict:
     deciding, early = matches.get("deciding"), matches.get("early")
     if deciding is not None:
         low = deciding["ship_interval"]["low"]
+        above_zero = low is not None and low > 0  # an open low end is never above zero
         # "Does not contradict": the 5,000-node interval is not entirely below zero.
-        no_contradiction = early is None or early["ship_interval"]["high"] > 0
+        no_contradiction = early is None or early["ship_interval"]["high"] is None or early["ship_interval"]["high"] > 0
         summary["ship_rule"] = {
-            "deciding_interval_entirely_above_zero": low > 0,
+            "deciding_interval_entirely_above_zero": above_zero,
             "early_result_does_not_contradict": bool(no_contradiction),
             "verdict": (
-                "ship" if low > 0 and no_contradiction
-                else "weaker: do not ship" if deciding["ship_interval"]["high"] < 0
+                "ship" if above_zero and no_contradiction
+                else "weaker: do not ship"
+                if deciding["ship_interval"]["high"] is not None and deciding["ship_interval"]["high"] < 0
                 else "no measurable change: do not ship"
             ),
         }
@@ -515,9 +560,9 @@ def markdown(s: dict) -> str:
         bad = sum(m["illegal_moves"].values()), sum(m["exceptions"].values())
         lines.append(
             f"| {label}: {m['a']} vs {m['b']} | {m['nodes_per_move']} | {m['a_wins']}/{m['draws']}/{m['a_losses']} "
-            f"| {m['score']:.3f} | {arena['elo']:+.0f} [{arena['low']:+.0f}, {arena['high']:+.0f}] "
-            f"| {paired['elo']:+.0f} [{paired['low']:+.0f}, {paired['high']:+.0f}] "
-            f"| [{ship['low']:+.0f}, {ship['high']:+.0f}] ({ship['which']}) | {bad[0]} / {bad[1]} |"
+            f"| {m['score']:.3f} | {_fmt_est(arena, '+.0f')} "
+            f"| {_fmt_est(paired, '+.0f')} "
+            f"| {_fmt_interval(ship['low'], ship['high'], '+.0f')} ({ship['which']}) | {bad[0]} / {bad[1]} |"
         )
     if s.get("ship_rule"):
         lines += ["", f"Ship rule: {json.dumps(s['ship_rule'])}"]
