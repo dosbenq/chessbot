@@ -102,7 +102,7 @@ const repair = mountRepair({
   onRepertoire: (id) => open({ view: 'repertoire', id }, { focus: true }),
 });
 
-const TITLES = { repertoire: 'Openings', repair: 'Repair · Openings', prepare: 'Prepare · Openings', lessons: 'Lessons · Openings' };
+const TITLES = { repertoire: `${document.title} · Gapfinder`, repair: 'Repair · Openings', prepare: 'Prepare · Openings', lessons: 'Lessons · Openings' };
 let current = null; // the view on show
 let turn = 0; // bumped at every change of view, so a view that loads late does not open over another
 let looking = null; // the id of the opening last looked at, which the next view opens on

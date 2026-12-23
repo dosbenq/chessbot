@@ -105,3 +105,12 @@ test('find the move: picking an unchecked game checks it, then opens it or says 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('find the move on a phone: a long line of gap names never pushes "Practise" off the card (#421)', async () => {
+  const { ctx, page } = await open('replay.html');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.gcard-info').first().evaluate((e) => { e.textContent = 'Trades and captures, Missed defences, Loose pieces'; });
+  const wide = await page.locator('.gcard').evaluateAll((cards) => cards.filter((c) => c.scrollWidth > c.clientWidth).length);
+  assert.equal(wide, 0);
+  await ctx.close();
+});
