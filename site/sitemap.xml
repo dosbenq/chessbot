@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://gapfinder-murex.vercel.app/</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/plan.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/report.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/replay.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/puzzles.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/play.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/openings.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/middlegame.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/endgames.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/review.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/analysis.html</loc></url>
-  <url><loc>https://gapfinder-murex.vercel.app/privacy.html</loc></url>
+  <url><loc>https://gapfinderchess.com/</loc></url>
+  <url><loc>https://gapfinderchess.com/puzzles.html</loc></url>
+  <url><loc>https://gapfinderchess.com/openings.html</loc></url>
+  <url><loc>https://gapfinderchess.com/middlegame.html</loc></url>
+  <url><loc>https://gapfinderchess.com/endgames.html</loc></url>
+  <url><loc>https://gapfinderchess.com/review.html</loc></url>
+  <url><loc>https://gapfinderchess.com/analysis.html</loc></url>
+  <url><loc>https://gapfinderchess.com/play.html</loc></url>
+  <url><loc>https://gapfinderchess.com/privacy.html</loc></url>
 </urlset>
