@@ -13,10 +13,11 @@
 // The quick look goes in game order, a few engines at once; the grading searches take the biggest swings of the
 // quick look first (gradingOrder, #358), so the moments that matter get their grade first. The order and the number
 // of engines never change an answer: each position is searched from an empty table by its own grader. Each one is
-// reported as it is done, so the page can show the review move by move. The answers are kept per game in localStorage under
+// reported as it is done, so the page can show the review move by move. The answers are kept per game in the browser (../app/store.js) under
 // `gapfinder.review.v3.<engine>.d<min>-<max>.<lines>l.<gameId>`, after every position: a review that was left
 // goes on from where it stopped, and one that is done opens at once.
 
+import { browser } from '../app/store.js';
 import { Position, moveFromUci } from '../gaps/board.js';
 import { terminalEvaluation } from './classify.js';
 import { LOSS_CLASSES } from '../engine/score.js';
@@ -67,11 +68,14 @@ export function compact(result) {
 
 // ------------------------------------------------------------------ the cache
 
+/** Bring the kept review of one game, or of all of them, into the page's memory. readCache() finds nothing before that. */
+export const loadReviews = (gameId = null) => browser.load(gameId === null ? CACHE_PREFIX : cacheKey(gameId));
+
 /**
  * The kept evaluations of this game, or null (nothing kept, another game's, another limit, or damaged).
  * `done` is false for a review that was left halfway: its missing positions and grades are null.
  */
-export function readCache(gameId, moves, storage = globalThis.localStorage) {
+export function readCache(gameId, moves, storage = browser) {
   try {
     const data = JSON.parse(storage.getItem(cacheKey(gameId)));
     if (!data || data.v !== VERSION || data.depth !== GRADE_DEPTH || data.maxDepth !== MAX_DEPTH || data.multipv !== MULTIPV) return null;
@@ -84,7 +88,7 @@ export function readCache(gameId, moves, storage = globalThis.localStorage) {
 }
 
 /** Forget reviews kept under an older key: they were graded by a shallower search and are never shown. */
-export function dropOld(storage = globalThis.localStorage) {
+export function dropOld(storage = browser) {
   try {
     const stale = [];
     for (let i = 0; i < storage.length; i += 1) {
@@ -95,7 +99,7 @@ export function dropOld(storage = globalThis.localStorage) {
   } catch { /* a storage without keys(), or blocked */ }
 }
 
-export function writeCache(gameId, moves, positions, grades, engine, storage = globalThis.localStorage) {
+export function writeCache(gameId, moves, positions, grades, engine, storage = browser) {
   const data = { v: VERSION, depth: GRADE_DEPTH, maxDepth: MAX_DEPTH, multipv: MULTIPV, engine, moves: moves.join(' '), positions, grades };
   try {
     storage.setItem(cacheKey(gameId), JSON.stringify(data));
@@ -154,7 +158,7 @@ export function gradingOrder(total, losses = []) {
  * ({score, mate, bestmove, depth, pv, lines}, from the side to move) or its terminal evaluation; `grades[k]` is the grade
  * of move k + 1 (compactGrade of ../engine/grade.js), or null when nobody could move.
  */
-export async function reviewGame({ gameId, moves, engines, onProgress = () => {}, onPosition = () => {}, onQuickDone = () => {}, quick = true, signal, storage = globalThis.localStorage }) {
+export async function reviewGame({ gameId, moves, engines, onProgress = () => {}, onPosition = () => {}, onQuickDone = () => {}, quick = true, signal, storage = browser }) {
   const cached = readCache(gameId, moves, storage);
   const total = moves.length + 1;
   const where = walk(moves);
@@ -215,6 +219,10 @@ export async function reviewGame({ gameId, moves, engines, onProgress = () => {}
   }
   await Promise.all(list.map(worker));
   dropOld(storage);
-  const stored = writeCache(gameId, moves, positions, grades, engine, storage);
+  let stored = writeCache(gameId, moves, positions, grades, engine, storage);
+  if (stored && storage.settled) { // the browser's database is written behind the page: kept means that it is there
+    await storage.settled();
+    stored = storage.isKept(cacheKey(gameId));
+  }
   return { positions, grades, engine, cached: false, stored };
 }

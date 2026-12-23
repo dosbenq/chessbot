@@ -9,6 +9,7 @@
 
 import { Chess } from '../../vendor/chess.js/chess.js';
 import { NAMING_PLIES, pawnsOf } from './repertoire.js';
+import { chanceOf, standing } from '../report/words.js';
 import { parseUci, spellLine } from '../replay/session.js';
 
 /** A move that loses at least this much expected score counts, flagged or not. */
@@ -263,7 +264,8 @@ const numbered = (fen, steps) => {
 /** The usual moves to the position as text: "1.e4 c5 2.Nf3". */
 export const pathText = (spot) => numbered(new Chess().fen(), spellLine(new Chess().fen(), spot.path));
 
-const eval1 = (x) => (x === null || x === undefined ? null : `${x > 0 ? '+' : x < 0 ? '\u2212' : ''}${Math.abs(x).toFixed(1)}`);
+/** 'winning' ... 'losing' for an evaluation in pawns from the player's side; null when there is none. */
+const word = (pawns) => (pawns === null || pawns === undefined ? null : standing(chanceOf({ cp: pawns * 100 })));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -287,12 +289,19 @@ export function prepareSteps(spot, family, analysis = null) {
   const lost = analysis && analysis.playedPawns !== undefined && analysis.playedPawns !== null ? analysis.playedPawns : spot.saved.playedPawns;
   steps.push({
     kind: 'leak', fen: spot.fen, lastMove: last, arrows: [{ from: p.from, to: p.to, color: 'red' }], mood: 'warn',
-    say: `Here you usually play ${spot.playedSan}${spot.count > 1 ? `, in ${spot.count} of your games` : ''}.${lost === null ? '' : ` It leaves the position at ${eval1(lost)} for you.`}${analysis && analysis.reason ? ` ${analysis.reason}` : ''}`,
+    say: `Here you usually play ${spot.playedSan}${spot.count > 1 ? `, in ${spot.count} of your games` : ''}.${word(lost) === null ? '' : ` It leaves you ${word(lost)}.`}${analysis && analysis.reason ? ` ${analysis.reason}` : ''}`,
   });
   const gain = analysis && analysis.bestPawns !== undefined && analysis.bestPawns !== null ? analysis.bestPawns : spot.saved.bestPawns;
+  // A second look can end on the player's own move, or find next to nothing between the two.
+  const same = best === spot.played;
+  let outcome = '';
+  if (analysis?.weak) outcome = ' There is little between them.';
+  else if (word(gain) !== null && word(gain) !== word(lost)) outcome = ` With it you are ${word(gain)}.`;
+  else if (word(gain) === 'worse' || word(gain) === 'losing') outcome = ` You are still ${word(gain)}, but it is the better try.`;
+  else if (word(gain) !== null) outcome = ` You are still ${word(gain)}, and better placed.`;
   steps.push({
     kind: 'fix', fen: spot.fen, lastMove: last, arrows: [{ from: b.from, to: b.to, color: 'green' }], mood: 'cheer',
-    say: `Play ${bestSan} instead.${gain === null ? '' : ` The engine has it at ${eval1(gain)} for you.`}`,
+    say: same ? `The engine agrees with ${bestSan} on a second look, so keep playing it.` : `Play ${bestSan} instead.${outcome}`,
   });
   const line = analysis && analysis.line && analysis.line[0] === best ? analysis.line : (spot.saved.bestLine[0] === best ? spot.saved.bestLine : [best]);
   const walk = spellLine(spot.fen, line);
@@ -301,14 +310,14 @@ export function prepareSteps(spot, family, analysis = null) {
     const next = walk[k + 2];
     const arrow = next ? parseUci(next.uci) : null;
     steps.push({
-      kind: 'engine', fen: s.fen, lastMove: [s.from, s.to], arrows: arrow ? [{ from: arrow.from, to: arrow.to, color: 'blue' }] : [], mood: 'talk',
+      kind: 'engine', fen: s.fen, lastMove: [s.from, s.to], arrows: arrow ? [{ from: arrow.from, to: arrow.to, color: 'amber' }] : [], mood: 'talk',
       say: s.color === mine ? `You follow with ${s.san}, the engine's choice.` : `The engine expects ${s.san} here.`,
     });
   });
   for (const d of deviations(spot, family)) {
     const a = d.answer ? parseUci(d.answer.uci) : null;
     steps.push({
-      kind: 'deviation', fen: d.after, lastMove: [d.from, d.to], arrows: a ? [{ from: a.from, to: a.to, color: 'blue' }] : [], mood: 'ask',
+      kind: 'deviation', fen: d.after, lastMove: [d.from, d.to], arrows: a ? [{ from: a.from, to: a.to, color: 'amber' }] : [], mood: 'ask',
       say: `If they deviate: in ${plural(d.count, 'of your games')} ${spot.color === 'white' ? 'Black' : 'White'} played ${d.san} here, instead of ${d.pathSan}.${d.answer ? ` You answered ${d.answer.san}.` : ''}`,
       explore: d.after,
     });

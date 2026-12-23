@@ -50,12 +50,12 @@ export async function explainMove(engine, { fen, played, san, ply, moveNumber },
   const guarded = endgameGuard(board) || endgameGuard(afterBoard);
   const sev = severity(drop, guarded);
   // The search here finds little or no difference: no classifier reason is forced for the move.
-  if (!sev) return { reason: null, label: null, best: before.best, line, drop, weak: true };
+  if (!sev) return { reason: null, label: null, best: before.best, line, drop, weak: true, before: eBefore, after: eAfter };
   const record = new MoveRecord({
     ply, moveNumber, color: mover, fen, move: moveUci(move), san, before, after,
     expectedBefore: eBefore, expectedAfter: eAfter, drop, severity: sev, endgameGuard: guarded,
     bestLine: line, replyLine: reply,
   });
   const gap = classifyMove(record);
-  return { reason: gap.reason, label: gap.label, best: before.best, line, drop, weak: false };
+  return { reason: gap.reason, label: gap.label, best: before.best, line, drop, weak: false, before: eBefore, after: eAfter };
 }

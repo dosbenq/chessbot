@@ -51,7 +51,7 @@ shown, both themes side by side, in the style guide.
 | Focus | `--focus` | The keyboard focus ring. |
 | Board | `--board-light`, `--board-dark`, `--board-coord-on-light`, `--board-coord-on-dark` | Set by the board theme and dimmed in the dark UI. |
 | Board highlights | `--hl-last-move`, `--hl-selected`, `--hl-check`, `--hl-hint`, `--hl-hover`, `--piece-shadow` | Translucent; laid over the square colour so they work on both squares and both themes. |
-| Marks | `--mark-green`, `--mark-red`, `--mark-blue`, `--mark-violet` | Arrows and rings. The same in both UI themes and both boards. |
+| Marks | `--mark-green`, `--mark-red`, `--mark-amber`, `--mark-blue`, `--mark-violet` | Arrows and rings. The same in both UI themes and both boards. |
 
 ### Themes
 
@@ -326,12 +326,16 @@ CSS pixels; geometry tokens without a unit are multiples of S.
   `--touch-hold`, 300 ms, then drag). While drawing, a live preview at `--arrow-preview-opacity`
   (0.5) snaps to the square under the pointer: it always points from square centre
   to square centre, never to the pointer itself. Releasing commits it at
-  `--arrow-opacity` (0.85) in `--dur-instant`: the preview simply becomes the
+  `--arrow-opacity` (0.92) in `--dur-instant`: the preview simply becomes the
   arrow. Releasing on the start square makes a ring instead.
 * **Colours by modifier**, read at release: none, `--mark-green`; Shift,
   `--mark-red`; Alt (Option), `--mark-blue`; Ctrl, `--mark-violet`. Green, red and
   blue follow the convention players know; the fourth is violet, not yellow, because
   yellow is the last-move wash.
+* **Colours by page** (#419): green, the good move; red, a threat or a mistake; amber, another move or a square to look
+  at. A page never draws blue: that is the player's own.
+* **Where a line leads** (`js/board/linepreview.js`, #419): resting on the next move of an engine line draws one arrow.
+  Resting on a later move opens a small board of that position beside it, never a stack of arrows.
 * **Shape.** One arrow is one group whose opacity is set once (so the parts never
   overlap visibly); inside it, the body is a stroked path and the head a filled
   triangle, same colour:
@@ -472,3 +476,13 @@ carry the silhouette, which is why white on a light square still reads.
 * A page with a board follows "Board pages" above.
 * Check your page in both UI themes, both board themes and with reduced motion on,
   at 1280 px and 390 px wide, before asking for review.
+
+## Analysis pages
+
+* **On one screen** (#418): at 1280 x 720 and up, the board, the evaluation bar, the step buttons, the moves and the
+  engine's lines are in view together without scrolling. Headings and explanations give way first. The board does not
+  move when any of it appears.
+* **Marks are solid** (#419): a move's mark (book, best, good, ...) is drawn the same from the first look on. That it may
+  still change is said in words ("First look"), never by fading it.
+* **No blind variations** (#417): once a position is answered, the bar and the lines follow every move tried on it.
+  Before that nothing of the engine is shown.

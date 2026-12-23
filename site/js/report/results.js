@@ -1,6 +1,6 @@
 // Reading the player's stored results (#230, story CB-27).
 //
-// The start page writes the finished analysis to localStorage under
+// The start page keeps the finished analysis in this browser (../app/store.js) under
 // ``gapfinder.results.v1`` (see the contract in issue #230):
 //   { version: 1, savedAt, report: <shape of SAMPLE>, games: [...] }
 // The report page does not read ``norms`` (there are no band figures to show, #287)
@@ -8,8 +8,10 @@
 // The causes and the counts are worked out here, on reading, by withCauses (causes.js): what an older
 // version stored under ``gaps`` and ``gap`` is only checked for its shape.
 // Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so
-// every failure falls back to the sample report and says why in ``reason``.
+// every failure falls back to the sample report and says why in ``reason``. With 'shut' (a saved analysis that does not
+// open just now) the header hides the page and says so instead (../nav/nav.js).
 
+import { browser, CAUSES_KEY } from '../app/store.js';
 import { prepareCauses, storedCauses, withCauses } from './causes.js';
 import { SAMPLE } from './sample.js';
 
@@ -61,7 +63,7 @@ function shown(data, storage) {
 
 /**
  * Parse stored text. Returns ``{report, games, savedAt}`` or ``{error}``.
- * Never throws. ``storage`` is where the causes are kept (causes.js; default: localStorage).
+ * Never throws. ``storage`` is where the causes are kept (causes.js; default: the browser's).
  */
 export function parseResults(text, storage) {
   const { data, error } = read(text);
@@ -81,24 +83,25 @@ export const sample = () => withCauses({ report: SAMPLE, games: [] }).report;
 
 /**
  * The report to show: the player's own when stored and usable, the sample
- * otherwise. ``storage`` is anything with getItem (default: localStorage).
+ * otherwise. ``storage`` is anything with getItem (default: the browser's, loaded before: loadResultsSoon() does that itself).
  * @returns {{real: boolean, report: object, games: object[], savedAt: string|null, reason: string|null}}
  */
 export function loadResults(storage) {
-  const { text, blocked } = textIn(storage);
-  return toShow(blocked ? { error: 'blocked' } : parseResults(text, storage));
+  const { text, blocked, shut } = textIn(storage);
+  return toShow(blocked || shut ? { error: shut ? 'shut' : 'blocked' } : parseResults(text, storage));
 }
 
 /** loadResults() without holding the page up (parseResultsSoon). */
 export async function loadResultsSoon(storage) {
-  const { text, blocked } = textIn(storage);
-  return toShow(blocked ? { error: 'blocked' } : await parseResultsSoon(text, storage));
+  if (storage === undefined) await browser.load(RESULTS_KEY, CAUSES_KEY);
+  const { text, blocked, shut } = textIn(storage);
+  return toShow(blocked || shut ? { error: shut ? 'shut' : 'blocked' } : await parseResultsSoon(text, storage));
 }
 
 function textIn(storage) {
   try {
-    const s = storage === undefined ? globalThis.localStorage : storage;
-    return { text: s ? s.getItem(RESULTS_KEY) : null };
+    const text = (storage === undefined ? browser : storage)?.getItem(RESULTS_KEY) ?? null;
+    return { text, shut: text === null && storage === undefined && browser.unread };
   } catch {
     return { blocked: true };
   }

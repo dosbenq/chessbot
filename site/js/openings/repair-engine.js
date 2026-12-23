@@ -8,6 +8,9 @@ import { acceptableMoves, isAsGood, ACCEPT_CP } from './repair.js';
 import { whiteScore, terminalScore } from '../puzzles/evalbar.js';
 import { spellLine } from '../replay/session.js';
 import { Chess } from '../../vendor/chess.js/chess.js';
+import { plainReason } from '../report/words.js';
+
+export { plainReason };
 
 /** Nodes per search while the player moves around the board. */
 export const EXPLORE_NODES = 80000;
@@ -38,16 +41,6 @@ export function povText(cp, mate) {
   const t = Math.round(cp / 10);
   if (t === 0) return '0.0';
   return `${t > 0 ? '+' : '\u2212'}${(Math.abs(t) / 10).toFixed(1)}`;
-}
-
-const share = (x) => `${Math.round(Number(x) * 100)}%`;
-/** The gap finder's wording about "expected score" as plain words for the repair screens: chances, in percent. */
-export function plainReason(text) {
-  if (!text) return text;
-  return String(text)
-    .replace(/cost (\d+(?:\.\d+)?) of the expected score/g, (_, x) => `cost you about ${share(x)} of your winning chances`)
-    .replace(/took the expected score from (\d+(?:\.\d+)?)( \(winning\))? to (\d+(?:\.\d+)?)/g, (_, a, w, b) => `took your winning chances from ${share(a)} to ${share(b)}`)
-    .replace(/expected score/g, 'winning chances');
 }
 
 /**
@@ -101,7 +94,7 @@ export async function analyseSpot(engine, spot, { nodes = NODES } = {}) {
     // The line and the reason begin with the multipv best move: when the reason's own search chose another, show the multipv line.
     line: agrees && why.line && why.line.length ? why.line : best.pv.slice(0, LINE_SHOWN),
     lines: top.lines,
-    reason: agrees ? plainReason(why.reason) : null,
+    reason: agrees ? plainReason(why.reason, { expected_before: why.before, expected_after: why.after }) : null,
     weak: Boolean(why && why.weak),
     same,
     drop: why ? why.drop : 0,

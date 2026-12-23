@@ -4,7 +4,9 @@
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
-import { EvalBar } from '../puzzles/evalbar.js';
+import { WordBar } from './wordbar.js';
+import { plainPanel, parseEval } from './coachwords.js';
+import { changeWords, chanceOf, sideWords, capital } from '../report/words.js';
 import { runAnalysis } from '../analysis/analysis.js';
 import { STEPS, parseSteps } from '../analysis/depth.js';
 import { START_FEN, readInput, buildGame, withMove } from '../analysis/helpers.js';
@@ -35,7 +37,7 @@ export function mountPrepare({ games, mine, getEngine, reduced }) {
 
   const board = new Board($('#prep-board'), { fen: START_FEN, movableColor: 'both', stepKeys: true });
   const marks = createMarks(board, { clearOnPress: false });
-  const bar = new EvalBar($('#prep-bar'));
+  const bar = new WordBar($('#prep-bar'));
   bar.setVisible(true);
 
   // ------------------------------------------------------------------ the search
@@ -140,7 +142,7 @@ export function mountPrepare({ games, mine, getEngine, reduced }) {
   // ------------------------------------------------------------------ the coach
 
   let stopAsking = null;
-  const coach = createCoachPanel($('#coach'), {
+  const coach = plainPanel(createCoachPanel($('#coach'), {
     onSelect: () => syncMarks(),
     onShow: (script) => { if (preview.start(script, fen())) marks.set([]); },
     pointAt: (square) => squareSpot($('#prep-board'), square, null) ?? $('#prep-board'),
@@ -161,7 +163,7 @@ export function mountPrepare({ games, mine, getEngine, reduced }) {
       if (hidden) flow.cancel(); else resume();
       syncMarks();
     },
-  });
+  }));
   function quitAsking() { stopAsking?.(); stopAsking = null; }
   const flowOn = () => S.shown && !coach.hidden && !coach.asking && !prep.drilling;
   const flow = createCoachFlow({
@@ -205,6 +207,44 @@ export function mountPrepare({ games, mine, getEngine, reduced }) {
     setMovable: (color) => { board.setMovableColor(color); controls(); if (color === 'both') resume(); }, // the drill is over: Pip goes back to the opening
     isActive: () => S.shown && !coach.hidden && !coach.asking,
   });
+
+  // The prep card (../analysis/prep-ui.js) writes the engine's numbers: they are put into words as they appear,
+  // and kept behind a "?" beside the card's title.
+  const numbers = document.createElement('details');
+  numbers.className = 'help';
+  numbers.hidden = true;
+  numbers.innerHTML = '<summary aria-label="The engine\u2019s numbers" title="The engine\u2019s numbers">?</summary><div class="help-body"><p></p></div>';
+  const head = $('#prep .card-head');
+  head.classList.add('has-help');
+  head.append(numbers);
+  const kept = { move: '', replies: '' };
+  function inWords() {
+    const move = $('#prep-move .pm-eval:not([data-words])');
+    if (move) {
+      const [before, after] = move.textContent.split('\u2192').map((t) => t.trim());
+      const mover = fen().split(' ')[1] === 'b' ? 'white' : 'black';
+      const mine = (t) => { const e = t === '1-0' ? 1 : t === '0-1' ? 0 : chanceOf(parseEval(t)); return mover === 'white' ? e : 1 - e; };
+      kept.move = `Your move: ${before} before, ${after} after.`;
+      move.dataset.words = '';
+      move.textContent = changeWords(mine(before), mine(after));
+    }
+    if ($('#prep-move').hidden) kept.move = '';
+    const replies = [...document.querySelectorAll('#prep-replies .reply-ev:not([data-words])')].filter((e) => !e.textContent.startsWith('\u00d7'));
+    if (replies.length) {
+      kept.replies = `Replies: ${replies.map((e) => `${e.previousElementSibling.textContent} ${e.textContent}`).join(', ')}.`;
+      for (const e of replies) {
+        e.dataset.words = '';
+        e.textContent = /^[01]-[01]$/.test(e.textContent) ? e.textContent : capital(sideWords(parseEval(e.textContent)));
+      }
+    }
+    if ($('#prep-replies').hidden) kept.replies = '';
+    const said = [kept.move, kept.replies].filter(Boolean).join(' ');
+    numbers.hidden = !said;
+    const note = said && `In pawns, from White\u2019s side. ${said}`;
+    if (numbers.querySelector('p').textContent !== note) numbers.querySelector('p').textContent = note;
+  }
+  const watch = new MutationObserver(inWords);
+  for (const id of ['#prep-move', '#prep-replies']) watch.observe($(id), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
   coach.setMode('opening');
   try { coach.setHidden(localStorage.getItem(COACH_KEY) === '1'); } catch { /* not kept */ }

@@ -48,7 +48,7 @@ export function scriptOfBranch({ id, name, games }, branch) {
   };
   const counted = count.reached === 1 ? [] : [{
     text: `In your games you played ${played} here ${count.played === count.reached ? `every time (${plural(count.reached, 'game')})` : `in ${count.played} of ${plural(count.reached, 'game')}`}.`,
-    marks: [own('blue')], deep: true,
+    marks: [own('amber')], deep: true,
   }];
   return scriptFrom({
     key: `mine-${id}`, kind: 'mine', title: `Move ${board.fullmoveNumber}`, chip: name, fen: branch.fen, mood: 'thinking',

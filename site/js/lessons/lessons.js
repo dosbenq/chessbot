@@ -481,7 +481,7 @@ function hint() {
   if (!step.answers || S.solved.has(S.i) || S.hint >= 2) return;
   const a = step.answers[0];
   S.hint += 1;
-  S.marks.set(S.hint === 1 ? [{ square: a.from, color: 'blue' }] : [{ from: a.from, to: a.to, color: 'blue' }]);
+  S.marks.set(S.hint === 1 ? [{ square: a.from, color: 'amber' }] : [{ from: a.from, to: a.to, color: 'amber' }]);
   updateControls();
 }
 

@@ -187,3 +187,35 @@ test('on a phone the result and Next come before the free-play controls', { skip
   assert.equal(await page.locator('.pz-keys-hint').isVisible(), false, 'no arrow keys on a touch screen');
   await ctx.close();
 });
+
+test('after a puzzle the bar, the moves and the engine lines are in view without scrolling; a later move of a line opens a small board (#418, #419)', { skip }, async () => {
+  const { ctx, page, problems } = await open('gap=king_safety&source=lichess&band=850', { viewport: { width: 1280, height: 720 } });
+  const before = await page.locator('#board').boundingBox();
+  await click(page, 'd8', true); await click(page, 'h4', true);
+  await page.waitForSelector('#free:not([hidden])');
+  await page.click('#free-back');
+  await page.waitForSelector('#free-lines .rp-eline-mv');
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  for (const id of ['#free-back', '#free-line', '#free-lines']) {
+    const box = await page.locator(id).boundingBox();
+    assert.ok(box.y + box.height <= 720, `${id} ends at ${box.y + box.height}`);
+  }
+  assert.deepEqual(await page.locator('#board').boundingBox(), before, 'the board has not moved');
+
+  await page.hover('.rp-eline-mv[data-row="1-0"]');
+  assert.equal(await page.locator('#board .cb-mark--amber').count(), 1, 'the next move is one arrow');
+  await page.hover('.rp-eline-mv[data-row="1-2"]');
+  await page.waitForSelector('.line-preview:not([hidden]) .mb');
+  await page.waitForFunction(() => !document.querySelector('#board .cb-marks-layer .cb-mark:not(.cb-marks-out *)'));
+  assert.equal(await page.locator('#board .cb-mark--blue').count(), 0);
+  await page.hover('#status');
+  assert.equal(await page.locator('.line-preview').isVisible(), false);
+
+  // a move of the line is played, and the pointer rests where the next lines are drawn: nothing is pointed at
+  await page.click('.rp-eline-mv[data-row="1-1"]');
+  await page.waitForTimeout(900);
+  assert.equal(await page.locator('.line-preview').isVisible(), false);
+  assert.equal(await page.locator('#board .cb-mark--amber').count(), 0, 'no arrow nobody asked for');
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});

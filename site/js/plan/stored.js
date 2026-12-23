@@ -1,14 +1,16 @@
 // The player's stored results, read by the practice pages (#232, story CB-28).
 //
-// The start page writes the finished analysis to localStorage under
-// RESULTS_KEY (contract in issue #232). Nothing here is sent anywhere. Storage
-// may be missing, blocked or corrupt, so every read is guarded and ends in one
-// of three states, never an exception:
+// The start page keeps the finished analysis in this browser under RESULTS_KEY
+// (contract in issue #232), in its database (../app/store.js). This module brings it
+// into memory as it loads, so a page that imports it can read it without waiting.
+// Nothing here is sent anywhere. Storage may be missing, blocked or corrupt, so every
+// read is guarded and ends in one of three states, never an exception:
 //
 //   real     valid results: {state, results}
 //   missing  nothing stored (or storage is blocked): the page uses its sample
-//   corrupt  something is stored but cannot be used: the page uses its sample
-//            and says that the saved results could not be read
+//   corrupt  something is stored but cannot be used or got at: the page uses its sample
+//            and says that the saved results could not be read; with why 'shut' they are there, in a
+//            database that does not open just now
 //
 // The causes of the flagged moves and the counts are worked out on reading, by withCauses
 // (../report/causes.js), as for the report page: every page here gets the same ones.
@@ -19,6 +21,7 @@
 // No DOM, so Node can test it.
 
 import { SITES } from '../app/config.js';
+import { browser, CAUSES_KEY, SHUT } from '../app/store.js';
 import { prepareCauses, storedCauses } from '../report/causes.js';
 import { currentQuery } from '../report/oldlinks.js';
 
@@ -100,18 +103,17 @@ function updateAddress(results) {
   } catch { /* the page then shows what it finds */ }
 }
 
-function textIn(storage) {
-  try {
-    const s = storage === undefined ? globalThis.localStorage : storage;
-    return s ? s.getItem(RESULTS_KEY) : null;
-  } catch {
-    return null;
-  }
+/** The stored text in ``storage``, checked. */
+function checkIn(storage) {
+  let text = null;
+  try { text = (storage === undefined ? browser : storage)?.getItem(RESULTS_KEY) ?? null; } catch { /* blocked: as with nothing stored */ }
+  if (text === null && storage === undefined && browser.unread) return { state: 'corrupt', why: 'shut' };
+  return check(text);
 }
 
 /** Read the stored results from ``storage`` (default: the browser's). Never throws. */
 export function readResults(storage) {
-  const read = parseStored(textIn(storage), storage);
+  const read = finish(checkIn(storage), storage);
   if (storage === undefined && read.state === 'real') updateAddress(read.results);
   return read;
 }
@@ -121,7 +123,8 @@ export function readResults(storage) {
  * worked out in short slices, so the page answers meanwhile.
  */
 export async function readResultsSoon(storage) {
-  const read = check(textIn(storage));
+  if (storage === undefined) await browser.load(RESULTS_KEY, CAUSES_KEY);
+  const read = checkIn(storage);
   if (read.state === 'real') await prepareCauses(read.results, storage);
   return finish(read, storage);
 }
@@ -138,8 +141,12 @@ export function sourceNote(read, { sampleNote, what = 'these' } = {}) {
     const { player, games } = read.results.report;
     return `From your games, ${player.username}: ${what} come from the ${games.analysed} ${games.analysed === 1 ? 'game' : 'games'} analysed on ${siteLabel(player.site)}. Kept in this browser only.`;
   }
+  if (read.why === 'shut') return `${SHUT} Until it opens, this shows sample data. ${sampleNote || ''}`.trim();
   if (read.state === 'corrupt') {
     return `Your saved results could not be read, so this shows sample data. Analyse your games again on the start page to use your own. ${sampleNote || ''}`.trim();
   }
   return `${sampleNote || 'This is sample data.'} Analyse your games on the start page to see your own here.`;
 }
+
+// Last, so that everything above is ready whatever happens to the wait. It ends in every case (store.js).
+await browser.load(RESULTS_KEY, CAUSES_KEY);

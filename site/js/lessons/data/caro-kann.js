@@ -1,6 +1,6 @@
 // Lesson 6: the Caro-Kann Defense (Classical), as Black (#290).
 // 1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Bf5 5.Ng3 Bg6 6.h4 h6 7.Nf3 Nd7 8.h5 Bh7 9.Bd3 Bxd3 10.Qxd3 e6 11.Bf4 Ngf6 12.O-O-O Be7.
-import { green, red, blue, ring } from '../marks.js';
+import { green, red, amber, ring } from '../marks.js';
 
 export default {
   id: 'caro-kann',
@@ -45,13 +45,13 @@ export default {
     {
       moves: [],
       say: 'White has three main tries. 3.Nc3 defends the pawn, and is the classical move. 3.e5, the Advance, grabs space: you answer with ...Bf5 too. 3.exd5 cxd5 is the Exchange, a quiet line. Use the buttons below to see the two side lines on the board, then come back to the lesson.',
-      marks: [green('b1', 'c3', 'w'), blue('e4', 'e5', 'w'), blue('e4', 'd5', 'w')],
+      marks: [green('b1', 'c3', 'w'), amber('e4', 'e5', 'w'), amber('e4', 'd5', 'w')],
       previews: [
         {
           label: 'See 3.e5',
           moves: ['e5', 'Bf5'],
           say: 'This is 3.e5, the Advance. White gains space, but the c8 bishop is still free, so you take it out with 3...Bf5 before playing ...e6. The green ring shows where it goes.',
-          marks: [ring('f5', 'green', 'b'), ring('e5', 'blue', 'w')],
+          marks: [ring('f5', 'green', 'b'), ring('e5', 'amber', 'w')],
         },
         {
           label: 'See 3.exd5',

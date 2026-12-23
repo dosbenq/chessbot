@@ -9,7 +9,7 @@
 // Marks of different owners never replace each other: a player's arrow on the
 // same squares as the page's hint lies on top of it, and goes away on its own.
 
-export const COLORS = ['green', 'red', 'blue', 'violet'];
+export const COLORS = ['green', 'red', 'amber', 'blue', 'violet'];
 export const OWNERS = ['page', 'player'];
 
 const isSquare = (s) => typeof s === 'string' && /^[a-h][1-8]$/.test(s);

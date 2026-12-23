@@ -1,7 +1,8 @@
 // The engine behind side lines (#333): one search per side-line position at the review's own limit (the grading
 // depth, GRADE_DEPTH of ../engine/grade.js, and MULTIPV of analyse.js, since #347), so a side-line position is
 // searched like a game position. Searches run one at a time; the position on the board goes to the front of the
-// queue. Depth only, never time.
+// queue. Depth only, never time. The position on the board is searched by the page's own live search, which seeds its
+// answer here (#416), so nothing is searched twice at the same time.
 //
 //   const evals = new SideEvals({ engine: () => startStockfish(), onEval: (fen, e) => redraw(), onResult: (fen, r) => grader.offer(fen, r) });
 //   evals.seed(fen, evaluation);    // a position the review already searched
@@ -33,9 +34,10 @@ export class SideEvals {
    * @param {(error: Error) => void} [o.onFail]  the engine could not start or stopped
    * @param {(fen: string, result: object) => void} [o.onResult]  the engine's whole answer (its lines), before it is compacted
    * @param {number} [o.depth]  depth of each search
+   * @param {string|Function} [o.priority]  passed on with each search, for a pool (../engine/pool.js)
    */
-  constructor({ engine, onEval = () => {}, onFail = () => {}, onResult = () => {}, depth = GRADE_DEPTH }) {
-    Object.assign(this, { startEngine: engine, onEval, onFail, onResult, depth });
+  constructor({ engine, onEval = () => {}, onFail = () => {}, onResult = () => {}, depth = GRADE_DEPTH, priority }) {
+    Object.assign(this, { startEngine: engine, onEval, onFail, onResult, depth, priority });
     this.known = new Map();
     this.queue = [];
     this.running = false;
@@ -67,7 +69,7 @@ export class SideEvals {
         const fen = this.queue.shift();
         if (this.known.has(fenKey(fen))) continue;
         if (!this.engine) this.engine = await this.startEngine();
-        const raw = await this.engine.analyse({ fen, depth: this.depth, multipv: MULTIPV });
+        const raw = await this.engine.analyse({ fen, depth: this.depth, multipv: MULTIPV, ...(this.priority ? { priority: this.priority } : {}) });
         this.onResult(fen, raw);
         const r = compact(raw);
         this.known.set(fenKey(fen), r);
@@ -104,8 +106,8 @@ const rank = (u) => (u.over ? 2 : u.final ? 1 : 0);
 
 /**
  * One result per position for the bar and the engine lines (#335): the deepest search seen for it, its lines
- * best first. A search that is only as deep as the kept one does not replace it, so coming back to a position
- * shows the same numbers in the same order.
+ * best first. It gets better while a search goes on (#416); a search no deeper than the kept one does not replace it,
+ * so coming back to a position shows the same numbers in the same order.
  */
 export class DeepestLines {
   constructor() { this.kept = new Map(); }
@@ -114,7 +116,7 @@ export class DeepestLines {
   offer(u) {
     const key = fenKey(u.fen);
     const old = this.kept.get(key);
-    if (old && rank(u) <= rank(old)) return old;
+    if (old && (rank(u) < rank(old) || (rank(u) === rank(old) && (old.final || old.over || u.depth <= old.depth)))) return old;
     const lines = bestFirst(u.lines || [], u.fen);
     const kept = { ...u, lines, score: lines[0]?.score ?? u.score };
     this.kept.set(key, kept);

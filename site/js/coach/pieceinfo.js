@@ -50,12 +50,12 @@ export function pieceFacts(fen, name) {
     text: targets.length
       ? `${Whose} ${piece} on ${name} attacks ${listOf(targets.map((t) => at(board, t)))}.`
       : `${Whose} ${piece} on ${name} attacks none of ${sideName(!p.color)}\u2019s pieces right now.`,
-    marks: [ring(sq, 'blue'), ...targets.slice(0, 3).map((t) => arrow(sq, t, 'red'))],
+    marks: [ring(sq, 'amber'), ...targets.slice(0, 3).map((t) => arrow(sq, t, 'red'))],
   });
   if (guarded.length) {
     sentences.push({
       text: `It defends ${listOf(guarded.map((t) => at(board, t)))}.`,
-      marks: [ring(sq, 'blue'), ...guarded.slice(0, 3).map((t) => arrow(sq, t, 'green'))],
+      marks: [ring(sq, 'amber'), ...guarded.slice(0, 3).map((t) => arrow(sq, t, 'green'))],
     });
   }
 
@@ -67,7 +67,7 @@ export function pieceFacts(fen, name) {
     const more = go.length > MAX_SQUARES ? ` and ${go.length - MAX_SQUARES} more` : '';
     sentences.push({
       text: `From here it can go to ${go.length === 1 ? 'one square' : `${go.length} squares`}: ${shown.join(', ')}${more}.`,
-      marks: go.slice(0, 8).map((t) => ring(t, 'blue')),
+      marks: go.slice(0, 8).map((t) => ring(t, 'amber')),
     });
   }
 
@@ -78,7 +78,7 @@ export function pieceFacts(fen, name) {
     const text = by.length
       ? `It is ${odds(by.length, def.length)}.`
       : `Nothing attacks it${def.length ? `, and it is defended ${times(def.length)}` : ', and nothing defends it'}.`;
-    sentences.push({ text, marks: [ring(sq, by.length > def.length ? 'red' : 'blue'), ...by.slice(0, 2).map((s) => arrow(s, sq, 'red')), ...def.slice(0, 2).map((s) => arrow(s, sq, 'green'))].slice(0, 5) });
+    sentences.push({ text, marks: [ring(sq, by.length > def.length ? 'red' : 'amber'), ...by.slice(0, 2).map((s) => arrow(s, sq, 'red')), ...def.slice(0, 2).map((s) => arrow(s, sq, 'green'))].slice(0, 5) });
   } else if (board.isCheck() && p.color === board.turn) {
     const by = board.attackers(!p.color, sq);
     sentences.push({ text: `It is in check from ${listOf(by.map((s) => at(board, s)))}.`, marks: by.map((s) => arrow(s, sq, 'red')) });

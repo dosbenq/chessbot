@@ -17,7 +17,7 @@
 //   marks.onChange(fn)  fn({arrows, rings}) after every change; returns an unsubscribe
 //   marks.destroy()
 //
-// Colours are 'green', 'red', 'blue' and 'violet' (the --mark-* tokens).
+// Colours are 'green', 'red', 'amber', 'blue' and 'violet' (the --mark-* tokens); pages never use blue, the player's Alt colour.
 //
 // What the user does (docs/site/design.md, "Arrows and rings"):
 //

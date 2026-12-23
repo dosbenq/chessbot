@@ -5,6 +5,7 @@
 //   const view = await ce.view(fen);       // {fen, lines: [{ucis, score}], depth}, White's side, best first
 //   const threat = await ce.threat(fen);   // the same for the pass position, or null (in check, game over)
 //   const grade = await ce.grade(fen, uci); // the shared rule's grade of a move (../engine/grade.js, #347)
+//   const first = await ce.look(fen, uci);  // the same rule at a first, shallow look (#416): shown until the grade is there
 //   ce.offer(fen, result);                 // a deeper search the page ran (its explorer lines): grades go by it
 //   ce.keepTo([fen, ...]);                 // the player has moved on: searches of any other position are stopped
 //
@@ -17,7 +18,7 @@
 import { Position, moveFromUci } from '../gaps/board.js';
 import { whiteScore } from '../puzzles/evalbar.js';
 import { passFen } from '../analysis/helpers.js';
-import { createGrader, GRADE_DEPTH } from '../engine/grade.js';
+import { createGrader, createLook, GRADE_DEPTH } from '../engine/grade.js';
 
 /** Depth of the coach's view of a position: the grading depth, so the coach suggests what it grades best. */
 export const GUIDE_DEPTH = GRADE_DEPTH;
@@ -71,6 +72,7 @@ export function createCoachEngine(analyse, { depth = GUIDE_DEPTH, maxDepth, node
     }
   };
   const grader = createGrader(run, { multipv: GUIDE_MULTIPV, limit: { depth, maxDepth } });
+  const looker = createLook((req) => search({ ...req, priority: 'first' }), { multipv: GUIDE_MULTIPV });
   const views = new Map();
   const threats = new Map();
   const remember = (map, key, promise) => {
@@ -90,6 +92,10 @@ export function createCoachEngine(analyse, { depth = GUIDE_DEPTH, maxDepth, node
     /** The grade of `uci` in `fen` by the shared rule, from the same search as the view (deeper when it needs to be). */
     grade(fen, uci) {
       return grader.grade(fen, uci);
+    },
+    /** A first look at `uci`, or null when this engine cannot give one (node limits only). */
+    look(fen, uci) {
+      return nodesOnly ? Promise.resolve(null) : looker.grade(fen, uci);
     },
     /** A search the page already ran for `fen` (the explorer's lines): moves are graded by the deepest one. */
     offer(fen, result) {
