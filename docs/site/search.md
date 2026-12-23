@@ -16,6 +16,11 @@ deploy run that.
 - Say only what the page does. Some pages add " · Gapfinder" to their title when they load; the others have it in
   the file.
 
+- **The lessons as pages to read** (`openings/<id>.html`, `endgames/<id>.html`) are written at build time by
+  `scripts/build_lesson_pages.mjs` from the same files as the interactive lessons, linked from the openings and
+  endgames pages and added to the sitemap. They are not in `site/`; a new lesson gets its page by itself. To look at
+  them, copy `site/` to a folder outside the repository and run the script on that folder.
+
 A new page fails the check until it has these tags and is either in the sitemap or marked `noindex`.
 
 ## Google and Bing

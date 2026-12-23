@@ -17,6 +17,8 @@ const INTERNAL = ['styleguide.html', 'board.html'];
 const PASSING = ['lessons.html', 'move.html'];
 /** Pages a search must not list: a visitor from there would find them empty, or a demonstration. */
 const PERSONAL = ['report.html', 'plan.html', 'replay.html', 'live.html'];
+/** The folders of pages that scripts/build_lesson_pages.mjs writes. */
+const LESSONS = ['openings', 'endgames'];
 
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1] ?? null;
 
@@ -79,6 +81,9 @@ export function checkPages(pages, sitemap, robots) {
 export function checkFolder(folder) {
   const read = (name) => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), 'utf8') : '');
   const files = readdirSync(folder).filter((f) => f.endsWith('.html')).sort();
+  for (const kind of LESSONS) { // only in the built copy
+    if (existsSync(join(folder, kind))) files.push(...readdirSync(join(folder, kind)).filter((f) => f.endsWith('.html')).sort().map((f) => `${kind}/${f}`));
+  }
   if (!files.length) return [`${folder}: no pages`];
   return checkPages(Object.fromEntries(files.map((f) => [f, read(f)])), read('sitemap.xml'), read('robots.txt'));
 }

@@ -134,3 +134,8 @@ a.btn { text-decoration: none; }
 /* ------------------------------------------------------------ the start page */
 
 .home-more { margin-top: var(--space-4); }
+
+/* Links to the lessons as pages to read, on openings.html and endgames.html; the build puts them in (#394). */
+.lesson-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); margin-top: var(--space-6); font-size: var(--text-sm); }
+.lesson-links a { padding: var(--space-3) 0; }
+.eg > .lesson-links { grid-column: 1 / -1; }
