@@ -15,6 +15,7 @@ and the numbers, are this repository's own.
 | `core/fast_position.hpp`, `.cpp` | the position: bitboards, a piece per square, hash keys, pins, checks, attacked squares, the move generator, static exchange |
 | `core/fast_search.hpp` | the interface and the list of every number the search uses |
 | `core/fast_search.cpp` | the table, the learned histories, move ordering, the capture search, the main search, iterative deepening, threads |
+| `core/huge_pages.hpp` | asks Linux for 2 MB pages for the tables of both searches |
 | `core/tools/fast_check.cpp` | compares the position code with the engine's `Board`, move by move |
 | `core/tools/duel.cpp` | quick games between two settings, and the tuner (SPSA) |
 | `tests/test_core_fast.py` | the tests |
@@ -51,34 +52,63 @@ and the numbers, are this repository's own.
 * With one thread, no clock and an empty memory, the same position and limits give the same move, score and node count
   on every machine. `KeepHash`, `ClockSearch` and `Threads` above 1 are Lichess mode, as for the first search (`AGENTS.md`).
 * It never opens a file, and reads the clock only under `ClockSearch`.
-* `go nodes N` stops at exactly N nodes; a node is a move made, as in the first search.
+* `go nodes N` stops at exactly N nodes; a node is a move made, as in the first search. Depth 1 always completes, so a limit
+  of a few dozen nodes can be passed.
+* It needs a board that a game could reach. For any other board (a king missing, the side that has just moved in check, more
+  pieces than promotions allow) the core uses the first search.
 
-## What it was measured to be worth
+## How strong it is
 
-Quick games from `core/tools/duel.cpp`, one thread, each opening played with both colours. They are for steering the work.
-They are not the arena's sequential test, which has to come before any default changes.
+Measured with the repository's own test (`scripts/run_test.py`, the large opening set) under the rules of `AGENTS.md`: 20,000
+nodes a move for both sides, one thread, no clock, nothing kept between moves, and the shipped network `eval_net` in the
+integer format, so anyone can repeat it. The seeds were written in pull request 423 before the runs. The opponent is the
+first search with the Lichess bot's options and its three search upgrades.
 
-| What | Network | Nodes or time a move | Games | Elo and 95% interval |
+| Run | Games | Won, drawn, lost | Elo over the first search |
+|---|---|---|---|
+| sequential test, `--elo0 0 --elo1 10 --max-pairs 2000 --seed 4230101` | 22 | 15, 6, 1 | verdict "gain" |
+| fresh openings, `--fixed-pairs 200 --seed 4230102 --exclude-log sequential.jsonl` | 400 | 308, 59, 33 | +293 [+255, +331] |
+
+The numbers compare two versions of this engine with each other. They are not ratings, and the lead over other engines is
+likely to be smaller. The commands:
+
+```bash
+uv run python scripts/export_net_for_core.py eval_net_int.bin --format int
+A='uci:core/chessbot-core@EvalFile=eval_net_int.bin@FastSearch=true@EndgameScale=true@Hash=64'
+B='uci:core/chessbot-core@EvalFile=eval_net_int.bin@Selective=true@QsSee=true@Rfp=true@Futility=true@CheckExt=true@LmrLog=true@NullDynamic=true@Hash=64@Pvs=true@SeeOrder=true@EndgameScale=true@PartialRoot=true@Aspiration=true@Iir=true'
+uv run python scripts/run_test.py --a "$A" --b "$B" --nodes 20000 --elo0 0 --elo1 10 --max-pairs 2000 --seed 4230101 --workers 2 --log sequential.jsonl
+uv run python scripts/run_test.py --a "$A" --b "$B" --nodes 20000 --fixed-pairs 200 --seed 4230102 --exclude-log sequential.jsonl --workers 2 --log fixed.jsonl
+```
+
+## The games that steered the work
+
+Quick games from `core/tools/duel.cpp`, one thread unless the row says otherwise, each opening played with both colours.
+Both sides keep their memory between moves, and many rows use time instead of nodes. So these are not Elo measurements
+(`AGENTS.md`), and none of them can justify a new default. The table gives the share of the points that the first named
+side scored, with its 95% interval.
+
+| What | Network | Nodes or time a move | Games | Score and 95% interval |
 |---|---|---|---|---|
-| first version against the first search (bot settings and `DeepPrune`) | 256 neurons | 10,000 | not noted | +230 [187, 281] |
-| first tuning (6,000 pairs of games) against the version before | 256 neurons | 10,000 | 1,600 | +80 [66, 95] |
-| second tuning, with eleven new numbers, against the first | 256 neurons | 10,000 | 1,600 | +42 [28, 55] |
-| the same | 256 neurons | 60,000 | 500 | +29 [9, 50] |
-| the evaluator's unit (scores divided by about 1.9) against none | kb2, 1,024 neurons | 10,000 | 300 | +124 [94, 157] |
-| first tuning and unit against the first search (bot settings) | kb2, 1,024 neurons | 10,000 | 300 | +234 [197, 275] |
-| second tuning against the first | kb2, 1,024 neurons | 10,000 | 500 | +50 [28, 74] |
-| third tuning, with this network and at equal time, against the second | kb2, 1,024 neurons | 8 ms a move | 1,200 | +74 [59, 89] |
-| third tuning against the first search (bot settings and `KeepHash`), at equal time | kb2, 1,024 neurons | 10 ms a move | 400 | +300 [266, 339] |
-| the same with ten times the time | kb2, 1,024 neurons | 100 ms a move | 160 | +285 [238, 342] |
+| first version against the first search (bot settings and `DeepPrune`) | 256 neurons | 10,000 | not noted | 79.0% [74.6, 83.4] |
+| first tuning (6,000 pairs of games) against the version before | 256 neurons | 10,000 | 1,600 | 61.3% [59.4, 63.3] |
+| second tuning, with eleven new numbers, against the first | 256 neurons | 10,000 | 1,600 | 56.0% [54.0, 57.8] |
+| the same | 256 neurons | 60,000 | 500 | 54.2% [51.3, 57.1] |
+| the evaluator's unit (scores divided by about 1.9) against none | kb2, 1,024 neurons | 10,000 | 300 | 67.1% [63.2, 71.2] |
+| first tuning and unit against the first search (bot settings) | kb2, 1,024 neurons | 10,000 | 300 | 79.4% [75.7, 83.0] |
+| second tuning against the first | kb2, 1,024 neurons | 10,000 | 500 | 57.1% [54.0, 60.5] |
+| third tuning, with this network and at equal time, against the second | kb2, 1,024 neurons | 8 ms a move | 1,200 | 60.5% [58.4, 62.5] |
+| third tuning against the first search (bot settings and `KeepHash`), at equal time | kb2, 1,024 neurons | 10 ms a move | 400 | 84.9% [82.2, 87.6] |
+| the same, repeated by the pull request's reviewer on another machine | kb2, 1,024 neurons | 10 ms a move | 400 | 81.1% [77.8, 84.4] |
+| the author's match with ten times the time | kb2, 1,024 neurons | 100 ms a move | 160 | 83.8% [79.7, 87.7] |
 | the Lichess bot's setups against each other over UCI: four threads, 6 s and 0.1 s a move on the clock | kb2, 1,024 neurons | game clock | 12 | 10 wins, 1 draw, 1 loss, none on time |
-| four threads against one | 256 neurons | 30 ms a move | 90 | +207 [151, 274] |
+| four threads against one | 256 neurons | 30 ms a move | 90 | 76.7% [70.5, 82.9] |
 
 A fourth tuning, 3,500 pairs with a game clock of 1 s and 10 ms a move that also moved the numbers for the use of time,
-showed no measurable change against the third (1,000 games, +3.5 [-9, +16]), so the third stays.
+showed no measurable change against the third (1,000 games, 50.5% [48.7, 52.3]), so the third stays.
 
-Parts tried and left out, because 1,000 games showed no gain: null move in all-nodes (-16 [-32, +1]), a probcut depth that
-falls with the margin (+1 [-15, +17]), less depth when the table entry is shallow (-6 [-23, +11]), a cutoff by a
-shallower table score far above beta (+1 [-15, +16]).
+Parts tried and left out, because 1,000 games showed no gain: null move in all-nodes (47.7% [45.4, 50.1]), a probcut depth that
+falls with the margin (50.1% [47.8, 52.4]), less depth when the table entry is shallow (49.1% [46.7, 51.6]), a cutoff by a
+shallower table score far above beta (50.1% [47.8, 52.3]).
 
 ## Changing it
 
