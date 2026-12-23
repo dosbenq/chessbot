@@ -18,6 +18,8 @@
     "Replay asks for your recent games again"           js/app/background.js (loadMoreGames, one hour
                                                         cache under MORE_KEY), js/replay/replay.js
                                                         (refreshMore on open after a real import)
+    "The old address"                                   js/app/moved.js (window.postMessage between the two
+                                                        addresses), move.html, vercel.json
     "A visit keeps some values until the tab closes"    js/app/derived.js (sessionStorage)
     "Importing sends one request to chess.com/Lichess"  js/app/importers.js (api.chess.com and
                                                         lichess.org/api/games/user; the username is
@@ -38,6 +40,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Privacy · Gapfinder</title>
 <meta name="description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no cookies.">
+<link rel="canonical" href="https://gapfinderchess.com/privacy.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gapfinder">
+<meta property="og:title" content="Privacy">
+<meta property="og:description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no cookies.">
+<meta property="og:url" content="https://gapfinderchess.com/privacy.html">
+<meta property="og:image" content="https://gapfinderchess.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Gapfinder mark and name, with the line: Find the gaps between you and the next rating band.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Privacy">
+<meta name="twitter:description" content="What Gapfinder keeps in your browser, what leaves it, and what the site does not do. No accounts and no cookies.">
+<meta name="twitter:image" content="https://gapfinderchess.com/og-image.png">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -96,7 +112,7 @@
 </header>
 
 <main id="main" class="privacy">
-  <p class="t-overline">Last updated 22 December 2026</p>
+  <p class="t-overline">Last updated 23 December 2026</p>
   <h1>Privacy</h1>
   <p class="t-lead">Gapfinder has no accounts and sets no cookies. It counts page visits, but not who made them. Your games are checked in your browser, and the site keeps what it needs there. This page says what leaves your browser and what does not.</p>
 
@@ -111,6 +127,7 @@
         <li><strong>Your progress and settings.</strong> Your plan's progress, lessons, endgames, puzzles and the openings review schedule are kept in this browser. So are the lines you save on the analysis board, a short summary of your earlier reports, your board and piece choices, your theme, and your level on the Play page.</li>
         <li><strong>Other recent games.</strong> After a chess.com or Lichess import, opening the Replay page saves a list of your newer games here (<code>gapfinder.more.v1</code>). It stays until a newer list replaces it or you clear this site's data.</li>
         <li><strong>Positions already searched.</strong> The engine's answers for positions it has spent time on are kept in this browser's database (<code>gapfinder.engine</code>, the newest 1,200), so they come up faster next time.</li>
+        <li><strong>The old address.</strong> The site used to be at <code>gapfinder-murex.vercel.app</code>. If you are sent on from there, a note (<code>gapfinder-old-address</code>) keeps an offer on the page to bring over what you saved. If you accept, your browser copies it from one address to the other. It is not sent to a server.</li>
         <li><strong>The current visit.</strong> Some computed values are kept in this tab's session storage. The browser clears them when the tab closes.</li>
       </ul>
       <p>None of this is uploaded by the site's code. To delete it, clear this site's data in your browser's settings.</p>

@@ -5,6 +5,20 @@
   "buildCommand": "sh scripts/vercel_build.sh",
   "outputDirectory": "_site",
   "cleanUrls": false,
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "gapfinder-murex.vercel.app" }],
+      "destination": "https://gapfinderchess.com/?from=old-address",
+      "permanent": true
+    },
+    {
+      "source": "/:page((?!move\\.html$).*\\.html)",
+      "has": [{ "type": "host", "value": "gapfinder-murex.vercel.app" }],
+      "destination": "https://gapfinderchess.com/:page?from=old-address",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/engine/(.*)",

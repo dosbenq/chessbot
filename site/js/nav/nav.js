@@ -247,6 +247,12 @@ export function removeStaleKeys(storage = null) {
   for (const k of STALE_KEYS) { try { storage.removeItem(k); } catch { /* blocked storage */ } }
 }
 
+/** Did the old address send this visitor here, now or before? Asked first, so that nobody else loads the module. */
+function sentOn() {
+  if (new URLSearchParams(location.search).get('from') === 'old-address') return true;
+  try { return localStorage.getItem('gapfinder-old-address') !== null; } catch { return false; }
+}
+
 /**
  * Build the header into ``host``.
  * @param {HTMLElement} host
@@ -262,6 +268,8 @@ export function mountNav(host, { current = null, child = null, productName = 'Ga
   browser.warm(); // open by the time the page or the Practice menu asks for the results
   // Loaded on the side, so a blocker that refuses the file cannot take the header with it (#390).
   import('../app/measure.js').then((m) => m.startMeasuring()).catch(() => {});
+  // Sent on from the site's old address: offer to bring over what was saved there (#389).
+  if (sentOn()) import('../app/moved.js').then((m) => m.offerMove(host)).catch(() => {});
   const actions = [...host.querySelectorAll('[data-nav-actions]')];
   const ownTheme = host.querySelector('#theme-toggle');
   host.classList.add('top');

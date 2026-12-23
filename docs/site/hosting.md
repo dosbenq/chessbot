@@ -16,6 +16,18 @@ and every pull request gets its own preview link.
 
 The first build takes a few minutes longer while Emscripten installs.
 
+## The address
+
+The site's address is `https://gapfinderchess.com`, bought through Vercel and attached to the project;
+`www.gapfinderchess.com` redirects to it. The first address, `gapfinder-murex.vercel.app`, sends every page to
+the same page there for good (308, `redirects` in `vercel.json`). Preview links are not affected.
+
+A browser keeps saved data under the address it was saved at, so the old address still serves one page itself,
+`move.html`. A visitor sent on from there is offered to bring their data over (`site/js/app/moved.js`).
+
+**Before the domain is given up or allowed to lapse**, remove the redirects and `move.html`'s part in
+`moved.js`, and put the addresses back. Otherwise the old address sends visitors to whoever owns the domain next.
+
 ## Why a real address
 
 Importing by username fetches games from the chess.com and Lichess public APIs in the
