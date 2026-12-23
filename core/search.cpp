@@ -1,5 +1,6 @@
 #include "search.hpp"
 
+#include "huge_pages.hpp"
 #include "order_net.hpp"
 #include "see.hpp"
 #include "endgame_scale.hpp"
@@ -266,6 +267,7 @@ public:
         if (!buckets_) {
             throw std::bad_alloc();
         }
+        ask_for_huge_pages(buckets_.get(), count_ * sizeof(TtBucket));
     }
 
     // KeepHash: called between searches. An entry counts as age_plies shallower for each search since it was written.

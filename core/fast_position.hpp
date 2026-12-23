@@ -155,6 +155,10 @@ private:
     void rebuild_keys();
 };
 
+// Can the fast search work on `board`? It relies on what holds in every position of a real game: one king a side, no
+// pawn on the first or last rank, no more pieces than promotions allow, and the side that has just moved not in check.
+bool playable(const Board& board);
+
 std::uint64_t key_of(const Key& key); // the same key for an entry of the game's history
 extern const std::uint64_t side_key;
 

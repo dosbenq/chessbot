@@ -112,6 +112,20 @@ def test_node_and_depth_limits_are_exact(core_binary):
     assert out[4].startswith("info depth 1 ")  # the first iteration always ends
 
 
+@pytest.mark.parametrize("fen", [
+    "4k3/4R3/8/8/8/8/8/4K3 w - - 0 1",  # the side that has just moved is in check
+    "8/8/8/8/8/8/8/4K2R w - - 0 1",  # no black king
+    "8/8/8/8/8/8/8/k6r w - - 0 1",  # no white king
+    "k7/2K5/8/8/8/8/8/KQ6 w - - 0 1",  # two white kings
+    "QQQQ4/QQQQ4/QQQQ4/QQQQ4/8/8/6pp/K5bk w - - 0 1",  # more queens than promotions allow
+    "P3k3/8/8/8/8/8/8/p3K3 w - - 0 1",  # pawns on the first and last rank
+])
+def test_a_board_that_no_game_can_reach_goes_to_the_first_search(core_binary, fen):
+    ask = [f"position fen {fen}", "go depth 1"]
+    without = [x for x in FAST if "FastSearch" not in x]
+    assert lines(core_binary, [*FAST, *ask]) == lines(core_binary, [*without, *ask])
+
+
 def test_the_same_question_gets_the_same_answer(core_binary):
     ask = ["position startpos moves e2e4 c7c5", "go nodes 30000"]
     other = ["position startpos moves d2d4", "go nodes 30000"]

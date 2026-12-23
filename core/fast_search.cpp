@@ -2,6 +2,7 @@
 
 #include "endgame_scale.hpp"
 #include "fast_position.hpp"
+#include "huge_pages.hpp"
 #include "stopwatch.hpp"
 #include "timeman.hpp"
 
@@ -54,6 +55,7 @@ public:
         count_ = (static_cast<std::size_t>(megabytes) << 20) / sizeof(Cluster);
         raw_ = std::calloc(count_ + 1, sizeof(Cluster)); // zeroed pages are mapped on first use
         if (!raw_) throw std::bad_alloc();
+        ask_for_huge_pages(raw_, (count_ + 1) * sizeof(Cluster));
         const auto address = reinterpret_cast<std::uintptr_t>(raw_);
         clusters_ = reinterpret_cast<Cluster*>((address + 31) & ~std::uintptr_t{31});
     }

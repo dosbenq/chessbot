@@ -1,5 +1,6 @@
 #include "fast_position.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -234,6 +235,23 @@ void Position::rebuild_keys() {
     keys.all ^= zobrist.rights(board.rights);
     if (board.ep >= 0) keys.all ^= zobrist.ep[board.ep];
     if (!board.turn) keys.all ^= zobrist.side;
+}
+
+bool playable(const Board& board) {
+    constexpr Bits outer_ranks = 0xff000000000000ffULL;
+    if (board.pieces[PAWN] & outer_ranks) return false;
+    for (const bool colour : {WHITE, BLACK}) {
+        const auto count = [&](int type) {
+            return __builtin_popcountll(board.occupied[colour] & board.pieces[static_cast<std::size_t>(type)]);
+        };
+        if (count(KING) != 1) return false;
+        const int promoted = std::max(0, count(KNIGHT) - 2) + std::max(0, count(BISHOP) - 2) + std::max(0, count(ROOK) - 2)
+            + std::max(0, count(QUEEN) - 1);
+        if (count(PAWN) + promoted > 8) return false;
+    }
+    Board other = board;
+    other.turn = !board.turn;
+    return !other.in_check();
 }
 
 Position Position::from_board(const Board& source) {

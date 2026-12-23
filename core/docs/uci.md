@@ -120,7 +120,7 @@ benchmark runs with warm positions and the first move of a game does not.
 | `HistPrune` | check | false | with `HistoryMalus`: at a node that is not principal and not in check, at depth 3 or less, a quiet move after the first (not the table move, a killer, the counter move or a threat escape, giving no check) whose ordering score (history plus continuation history) is below -2,500 x depth is skipped |
 | `DeepPrune` | check | false | wider shallow pruning: reverse futility (Rfp) to depth 8 at 85 per ply, futility (Futility) to depth 6 at 50 + 100 per ply, late-move pruning to depth 8 (on even without `Lmp`) and the exchange pruning of `SeePrune` (on even without it) |
 | `KeepHash` | check | false | **Lichess mode** (AGENTS.md): with `Hash` above 0, the fixed table is kept from one `go` to the next instead of starting empty, and entries of older searches are replaced first. `ucinewgame` and every `setoption` empty it. The result depends on the searches before it |
-| `FastSearch` | check | false | the second search, written for strength (`core/fast_search.hpp`), instead of the first one; it uses `Hash` (0 means 64), `Threads`, `ClockSearch`, `KeepHash`, `EndgameScale` and `EvalFile` and ignores every other search option |
+| `FastSearch` | check | false | the second search, written for strength (`core/fast_search.hpp`), instead of the first one; it uses `Hash` (0 means 64), `Threads`, `ClockSearch`, `KeepHash`, `EndgameScale` and `EvalFile` and ignores every other search option. A board that no game can reach (for example with a king missing, or with the side that has just moved in check) is searched by the first search instead |
 | `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
 | `Threads` | spin 1..16 | 1 | **Lichess mode**: search threads (Lazy SMP, see below). 1 is the deterministic single-threaded search; above 1 results depend on timing. Never used for measurements |
 | `OrderFile` | string | empty | a small network that adds to the ordering score of quiet moves at plies 0 to 2; format and arithmetic in `core/order_net.hpp` |
@@ -135,8 +135,8 @@ games played on a real clock, where a node budget wastes time or flags when the 
 never used for a measurement or for any Elo or parity number, and `go depth` / `go nodes` are unaffected.
 
 With it on, `go wtime/btime/winc/binc [movestogo]` and `go movetime` run no benchmark and make no node
-budget. The search reads a steady clock every 1,024 nodes (the only place in the core that does) and uses
-two limits from `core/timeman.*`, counted from the moment `go` arrived (`limits ...` prints them):
+budget. The search reads a steady clock every 1,024 nodes (`FastSearch`: every 512; no other part of the core reads one
+while searching) and uses two limits from `core/timeman.*`, counted from the moment `go` arrived (`limits ...` prints them):
 
 ```
 avail = max(0, time_left - MoveOverhead)
@@ -151,6 +151,10 @@ changed in the last iteration and x0.7 when it has been the same for four iterat
 returned; the first iteration always completes. A position with one legal move is answered after the
 first iteration. An explicit `nodes` or `depth` in the same `go` still applies. At most 40% of the
 remaining time is ever planned, so a clock of one second or more does not flag.
+
+`FastSearch` keeps the same two limits, but decides for itself when `soft` has passed. After each iteration it multiplies
+`soft` by a factor that is larger while the best move keeps changing, while other moves take many of the nodes and while
+the score falls, and smaller when nothing is in doubt (the `time_` numbers in `core/fast_search.hpp`).
 
 ### Threads (Lazy SMP, "Lichess mode")
 
@@ -175,6 +179,15 @@ Above 1 the search is not reproducible and is never used for a measurement or a 
 * A timed `go` **without** `ClockSearch` (the node-budget path) is always searched on one thread: its budget is
   planned from one thread's measured speed and it stays deterministic.
 * Builds that keep global counters (`CORE_ORDER_STATS`, `CORE_CHECK_EVAL_STATE`) always search on one thread.
+
+With `FastSearch` some of this is different:
+
+* The threads vote on the move. Each votes for its own best move, with a weight that grows with its score and depth, so
+  the move, score and depth can come from a helper. A mate score counts before any vote.
+* Every thread searches every depth. They drift apart by themselves, through the shared table.
+* The table is another one: clusters of three 10-byte entries, recognised by 16 bits of the key. An entry can be wrong or
+  torn between two writers, so a table move is checked for legality before it is played.
+* The helpers stop within 512 nodes.
 
 ### Shallow pruning and the check extension (issue 109, stage 2)
 

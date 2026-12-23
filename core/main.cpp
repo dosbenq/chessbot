@@ -1,3 +1,4 @@
+#include "fast_position.hpp"
 #include "fast_search.hpp"
 #include "network_evaluator.hpp"
 #include "order_net.hpp"
@@ -247,7 +248,8 @@ struct Engine {
     // One search with the options of `options`. `keep`: with KeepHash, use and update what earlier searches left.
     Result run(const Board& board, const std::vector<Key>& history, int depth, std::uint64_t nodes, SearchOptions options, bool keep) {
         keep = keep && keep_hash != 0;
-        if (fast_search) {
+        // The first search also answers for boards that no game can reach; the fast one can't (fast::playable).
+        if (fast_search && fast::playable(board)) {
             if (!keep) fast_memory.clear();
             return fast::search(board, history, depth, nodes, options, fast_memory);
         }
