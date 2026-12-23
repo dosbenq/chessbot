@@ -1176,8 +1176,8 @@ void Worker::after_iteration() {
     // Think longer while the best move keeps changing, while other moves take a large share of the nodes, and while
     // the score is falling; answer sooner when nothing is in doubt.
     const double share = static_cast<double>(first.nodes) / static_cast<double>(std::max<std::uint64_t>(nodes_, 1));
-    double factor = std::max(0.75, 1.35 - 0.08 * stable_) * std::clamp(1.9 - 1.25 * share, 0.6, 1.6)
-        * std::clamp(1.0 + 0.008 * drop, 0.85, 1.5);
+    const double factor = p.time_soft / 1e6 * std::max(75, p.time_new - p.time_stable * stable_)
+        * std::clamp(p.time_doubt - p.time_share * share, 40.0, 180.0) * std::clamp(1.0 + 0.001 * p.time_drop * drop, 0.7, 1.8);
     const auto soft = static_cast<std::int64_t>(static_cast<double>(limits_.soft_ms) * factor);
     if (watch_.elapsed_ms() >= std::min(soft, limits_.hard_ms)) stopped_ = true;
 }

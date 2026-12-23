@@ -1,17 +1,20 @@
 // Plays quick games between two settings of the engine inside one process, for tuning and for a first look at a change.
 // It is not the arena: what a feature is worth is still reported from the arena's matches (AGENTS.md).
 //
-//   duel --openings FILE [--games N] [--seed S] [--threads T] [--nodes B | --ms M] [--eval-file PATH] [--hash MB]
-//        [--seconds S] [--a SPEC] [--b SPEC] [--tune ITERATIONS [--first K]]
+//   duel --openings FILE [--games N] [--seed S] [--threads T] [--nodes B | --ms M | --tc MS+MS] [--eval-file PATH] [--hash MB]
+//        [--seconds S] [--a SPEC] [--b SPEC] [--tune ITERATIONS [--first K] [--only PREFIX]]
 //
 // SPEC is a comma-separated list: `old` (the search of search.hpp with the Lichess options; `old+` with DeepPrune too)
 // or `fast` (the default), then NAME=VALUE for parameters of fast_search.hpp, `nodes=B`, `ms=M` or `threads=T`. Each opening
 // (a line of UCI moves) is played twice with colours changed. Games end by the rules, or when both sides agree: 6 plies beyond
 // 800 centipawns, or 16 plies within 8 after move 40. `--tune` runs SPSA over all parameters, starting from side A's.
 // It writes the values so far every 500 pairs; `--first K` with side A set to them goes on from pair K.
+// `--tc` gives each side a clock and an increment, planned by timeman.hpp as in real games. `--only time_` tunes only the
+// parameters whose names begin so.
 // Build: sh core/tools/build_duel.sh [output]
 #include "../fast_search.hpp"
 #include "../network_evaluator.hpp"
+#include "../timeman.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -37,6 +40,7 @@ struct Setting {
     fast::Params params;
     std::uint64_t nodes = 0;
     int ms = 0, threads = 1;
+    int clock = 0, increment = 0; // a game clock, in ms
 };
 
 struct Field {
@@ -56,7 +60,7 @@ const std::vector<Field>& fields() {
 struct Side {
     fast::Memory memory;
     SearchMemory old_memory;
-    std::uint64_t nodes = 0, depth = 0, moves = 0;
+    std::uint64_t nodes = 0, depth = 0, moves = 0, flags = 0;
     double seconds = 0;
 };
 
@@ -65,7 +69,8 @@ struct Job {
     int hash;
 };
 
-Result think(const Setting& setting, Side& side, const Board& board, const std::vector<Key>& history, const Job& job) {
+Result think(const Setting& setting, Side& side, const Board& board, const std::vector<Key>& history, const Job& job,
+             double& clock) {
     SearchOptions o;
     o.hash_mb = job.hash;
     o.evaluator = job.evaluator;
@@ -74,6 +79,11 @@ Result think(const Setting& setting, Side& side, const Board& board, const std::
     if (setting.ms) {
         o.timed = true;
         o.soft_ms = o.hard_ms = setting.ms;
+    } else if (setting.clock) {
+        const TimeLimits limits = clock_limits({static_cast<std::int64_t>(clock), setting.increment, 0}, 1);
+        o.timed = true;
+        o.soft_ms = limits.soft_ms;
+        o.hard_ms = limits.hard_ms;
     }
     const auto begin = std::chrono::steady_clock::now();
     Result result;
@@ -87,7 +97,9 @@ Result think(const Setting& setting, Side& side, const Board& board, const std::
         fast::tuned(side.memory) = setting.params;
         result = fast::search(board, history, 0, setting.nodes, o, side.memory);
     }
-    side.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    side.seconds += used;
+    clock -= 1000 * used;
     side.nodes += result.nodes;
     side.depth += static_cast<std::uint64_t>(result.depth);
     ++side.moves;
@@ -117,12 +129,18 @@ int play(const std::vector<std::string>& opening, const Setting* settings[2], Si
         }
     }
     int winning = 0, level = 0, leader = 0;
+    double clocks[2] = {double(settings[0]->clock), double(settings[1]->clock)};
     for (int ply = static_cast<int>(opening.size()); ply < 500; ++ply) {
         if (!board.has_legal_move()) return board.in_check() ? (board.turn ? 0 : 2) : 1;
         if (board.halfmove >= 100 || std::count(history.begin(), history.end(), history.back()) >= 3) return 1;
         if (!(board.pieces[PAWN] | board.pieces[ROOK] | board.pieces[QUEEN]) && __builtin_popcountll(board.all()) <= 3) return 1;
         const int who = board.turn ? 0 : 1;
-        const Result result = think(*settings[who], *sides[who], board, history, job);
+        const Result result = think(*settings[who], *sides[who], board, history, job, clocks[who]);
+        if (settings[who]->clock && clocks[who] < 0) {
+            ++sides[who]->flags;
+            return who ? 2 : 0; // out of time
+        }
+        clocks[who] += settings[who]->increment;
         const auto legal = board.legal_moves();
         if (std::find(legal.begin(), legal.end(), result.move) == legal.end()) {
             std::printf("illegal move %s\n", result.move.uci().c_str());
@@ -185,7 +203,7 @@ double elo(double score) { return -400.0 * std::log10(1.0 / std::clamp(score, 0.
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string openings_path, eval_path, spec_a, spec_b;
+    std::string openings_path, eval_path, spec_a, spec_b, only;
     int games = 400, threads = 4, hash = 8, tune = 0, first = 0;
     double seconds = 1e9;
     std::uint64_t seed = 1;
@@ -199,6 +217,12 @@ int main(int argc, char** argv) {
         else if (name == "--threads") threads = std::stoi(value);
         else if (name == "--nodes") a.nodes = b.nodes = std::stoull(value);
         else if (name == "--ms") { a.ms = b.ms = std::stoi(value); a.nodes = b.nodes = 0; }
+        else if (name == "--tc") {
+            a.clock = b.clock = std::stoi(value);
+            a.increment = b.increment = std::stoi(value.substr(value.find('+') + 1));
+            a.nodes = b.nodes = 0;
+        }
+        else if (name == "--only") only = value;
         else if (name == "--eval-file") eval_path = value;
         else if (name == "--hash") hash = std::stoi(value);
         else if (name == "--seconds") seconds = std::stod(value);
@@ -243,7 +267,9 @@ int main(int argc, char** argv) {
                     std::lock_guard<std::mutex> lock(mutex);
                     for (std::size_t i = 0; i < fields().size(); ++i) {
                         const Field& f = fields()[i];
-                        if (f.name[0] == 'x' || f.high - f.low == 1) continue; // switches
+                        if (f.high - f.low == 1) continue; // a switch
+                        if (std::string(f.name).rfind(only, 0) != 0) continue;
+                        if (only.empty() && !a.clock && std::string(f.name).rfind("time_", 0) == 0) continue;
                         const double c = std::max(0.5, (f.high - f.low) / 12.0) * anneal;
                         step[i] = local() & 1 ? c : -c;
                         const auto rounded = [&](double v) {
@@ -285,7 +311,7 @@ int main(int argc, char** argv) {
     std::mutex mutex;
     std::atomic<int> next{0};
     int results[5] = {}, counts[3] = {}; // pairs by points of side A; games lost, drawn and won by A
-    std::uint64_t nodes[2] = {}, depths[2] = {}, moves[2] = {};
+    std::uint64_t nodes[2] = {}, depths[2] = {}, moves[2] = {}, flags[2] = {};
     double thinking[2] = {};
     const auto worker = [&] {
         Side one, two;
@@ -310,6 +336,7 @@ int main(int argc, char** argv) {
             nodes[i] += sides[i]->nodes;
             depths[i] += sides[i]->depth;
             moves[i] += sides[i]->moves;
+            flags[i] += sides[i]->flags;
             thinking[i] += sides[i]->seconds;
         }
     };
@@ -330,7 +357,9 @@ int main(int argc, char** argv) {
     std::printf("games %d  +%d =%d -%d  score %.1f%%  elo %+.1f [%+.1f, %+.1f]  %.0f s\n", 2 * pairs, counts[2], counts[1],
                 counts[0], 100 * mean, elo(mean), elo(mean - error), elo(mean + error), elapsed());
     for (int i : {0, 1}) {
-        std::printf("  %c: depth %.1f  nodes/move %.0f  ms/move %.2f  knps %.0f\n", 'A' + i, double(depths[i]) / moves[i],
+        std::printf("  %c: depth %.1f  nodes/move %.0f  ms/move %.2f  knps %.0f", 'A' + i, double(depths[i]) / moves[i],
                     double(nodes[i]) / moves[i], 1000 * thinking[i] / moves[i], nodes[i] / thinking[i] / 1000);
+        if (flags[i]) std::printf("  lost on time %llu", static_cast<unsigned long long>(flags[i]));
+        std::printf("\n");
     }
 }

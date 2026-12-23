@@ -131,7 +131,13 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     X(cut_bonus, 56, 0, 200)               /* bonus for the table move at a table cutoff, 1/128 */ \
     X(rfp_correction, 10, 0, 256)          /* reverse futility: margin by the size of the correction, 1/128 */ \
     X(lmp_growth, 99, 24, 160)             /* late move pruning: moves per depth squared, 1/64 */ \
-    X(lmr_bad, -62, -1000, 1500)           /* moves handed out last: more reduction */
+    X(lmr_bad, -62, -1000, 1500)           /* moves handed out last: more reduction */ \
+    X(time_soft, 100, 40, 250)             /* with a clock: percent of the planned time to use */ \
+    X(time_new, 135, 90, 220)              /* ... percent of that while the best move is new */ \
+    X(time_stable, 8, 0, 20)               /* ... less for each iteration that keeps it */ \
+    X(time_doubt, 190, 120, 260)           /* ... percent when it had none of the nodes */ \
+    X(time_share, 125, 40, 200)            /* ... less when it had all of them */ \
+    X(time_drop, 8, 0, 25)                 /* ... more per centipawn lost, in 1/10 percent */
 
 struct Params {
 #define CORE_FAST_FIELD(name, value, low, high) int name = value;
