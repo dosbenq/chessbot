@@ -625,17 +625,50 @@ def paired_interval(games: list[GameResult], name: str) -> dict:
     crit = T_CRIT_127 if n == 128 else _t_crit(n - 1)
     lo, hi = mean - crit * se, mean + crit * se
 
-    def elo(score: float) -> float:
-        return score_to_elo(min(max(score, 1e-6), 1 - 1e-6))
+    def elo(score: float) -> float | None:
+        # A score of 0 or 1 (or an interval end beyond them) is an unmeasured end:
+        # ``None``, as in ``chessbot.arena.elo``, not a clamped stand-in.
+        return None if score <= 0.0 or score >= 1.0 else score_to_elo(score)
 
     return {
         "openings": n,
         "mean_score": round(mean, 4),
         "score_interval": [round(lo, 4), round(hi, 4)],
-        "elo": round(elo(mean), 1),
-        "elo_interval": [round(elo(lo), 1), round(elo(hi), 1)],
+        "elo": _round1(elo(mean)),
+        "elo_interval": [_round1(elo(lo)), _round1(elo(hi))],
         "per_opening_scores": [round(m, 3) for m in means],
     }
+
+
+def _fmt_point(point: float | None, low: float | None, high: float | None) -> str:
+    """Signed Elo; an unmeasured point reads ``> low``, ``< high`` or ``undetermined``."""
+    if point is not None:
+        return f"{point:+}"
+    if high is None and low is not None:
+        return f"> {low:+}"
+    if low is None and high is not None:
+        return f"< {high:+}"
+    return "undetermined"
+
+
+def _fmt_interval(low: float | None, high: float | None) -> str:
+    """``[lo, hi]``; an unmeasured end (``None``) is open: ``(-inf, hi]`` or ``[lo, +inf)``."""
+    left, right = ("(" if low is None else "["), (")" if high is None else "]")
+    return f"{left}{'-inf' if low is None else format(low, '+')}, {'+inf' if high is None else format(high, '+')}{right}"
+
+
+def _fmt_match_elo(m: dict) -> str:
+    """The four Elo cells of a match row: arena, arena 95%, paired, paired 95%."""
+    lo, hi = m["arena_interval"]
+    plo, phi = m["paired"]["elo_interval"]
+    return (
+        f"{_fmt_point(m['arena_elo'], lo, hi)} | {_fmt_interval(lo, hi)} | "
+        f"{_fmt_point(m['paired']['elo'], plo, phi)} | {_fmt_interval(plo, phi)}"
+    )
+
+
+def _round1(value: float | None) -> float | None:
+    return None if value is None else round(value, 1)
 
 
 def analyse_match(games: list[GameResult], a: str, b: str, max_plies: int) -> dict:
@@ -645,7 +678,7 @@ def analyse_match(games: list[GameResult], a: str, b: str, max_plies: int) -> di
     out = {
         "a": a, "b": b, "games": len(games), "a_wins": w, "draws": d, "a_losses": l,
         "score": round((w + d / 2) / len(games), 4),
-        "arena_elo": round(est.elo, 1), "arena_interval": [round(est.low, 1), round(est.high, 1)],
+        "arena_elo": _round1(est.elo), "arena_interval": [_round1(est.low), _round1(est.high)],
         "paired": paired_interval(games, a),
         "terminations": {},
         "forfeits": [g.termination for g in games if g.termination in ("illegal_move", "exception")],
@@ -808,11 +841,14 @@ def ship_verdict(m20: dict, conv: list[dict]) -> dict:
     total = sum(rows[(e, dfn, "mopup")]["positions"] for e, dfn in cells)
     pooled_gain = (sum(new) - sum(old)) / total
     clearly = pooled_gain >= CLEAR_IMPROVEMENT_POINTS and all(n >= o for o, n in zip(old, new))
-    if lo > 0:
+    # ``None`` is an open end (a sweep or a 0% score): it is never entirely above or below zero.
+    # An open point estimate is non-negative only when the sweep is in A's favour (open top end).
+    point_not_negative = hi is None if point is None else point >= 0
+    if lo is not None and lo > 0:
         verdict, reason = "ship", "the 95% interval is entirely above zero"
-    elif hi < 0:
+    elif hi is not None and hi < 0:
         verdict, reason = "do not ship", "the 95% interval is entirely below zero"
-    elif point >= 0 and clearly:
+    elif point_not_negative and clearly:
         verdict, reason = "ship", "interval includes zero, point estimate not negative, depth-2 conversion improves clearly"
     else:
         verdict = "no measurable change (do not ship)"
@@ -857,9 +893,7 @@ def markdown(summary: dict) -> str:
             f"## {key.split('_n')[1]} nodes per move: {m['a']} vs {m['b']} ({m['games']} games)", "",
             "| W | D | L | score | Elo (arena) | arena 95% | Elo (paired) | paired 95% |",
             "|---|---|---|---|---|---|---|---|",
-            f"| {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
-            f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
-            f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] |",
+            f"| {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {_fmt_match_elo(m)} |",
             "", f"Terminations: {m['terminations']}", "", f"Reach of the term: {m['term_reach']}", "",
             "Opening pairs whose result changed: "
             + (", ".join(f"opening {c['opening_index']} favours {c['favours']}" for c in m["changed_pairs"]) or "none") + ".", "",
@@ -898,9 +932,8 @@ def markdown(summary: dict) -> str:
         ]
         for key, m in sup.items():
             lines.append(
-                f"| {key[-1]} | {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
-                f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
-                f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] | {len(m['forfeits'])} | "
+                f"| {key[-1]} | {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {_fmt_match_elo(m)} | "
+                f"{len(m['forfeits'])} | "
                 f"{len(m['changed_pairs'])} ({m['changed_pairs_favouring_mopup']} favour mop-up, "
                 f"{m['changed_pairs_favouring_classic']} classic) |"
             )
@@ -1089,9 +1122,7 @@ def markdown_v2(summary: dict) -> str:
             f"## Match {key}: {m['a']} vs {m['b']} ({m['games']} games)", "",
             "| W | D | L | score | Elo (arena) | arena 95% | Elo (paired) | paired 95% | illegal/exceptions |",
             "|---|---|---|---|---|---|---|---|---|",
-            f"| {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {m['arena_elo']:+} | "
-            f"[{m['arena_interval'][0]:+}, {m['arena_interval'][1]:+}] | {m['paired']['elo']:+} | "
-            f"[{m['paired']['elo_interval'][0]:+}, {m['paired']['elo_interval'][1]:+}] | {len(m['forfeits'])} |",
+            f"| {m['a_wins']} | {m['draws']} | {m['a_losses']} | {m['score']} | {_fmt_match_elo(m)} | {len(m['forfeits'])} |",
             "", f"Terminations: {m['terminations']}", "", f"Reach of the term: {m['term_reach']}", "",
             f"Opening pairs whose result changed: {len(m['changed_pairs'])} "
             f"({m['changed_pairs_favouring_mopup']} favour the fixed term, {m['changed_pairs_favouring_classic']} favour classic).", "",
