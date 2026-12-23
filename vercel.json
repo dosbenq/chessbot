@@ -10,13 +10,13 @@
       "source": "/",
       "has": [{ "type": "host", "value": "gapfinder-murex.vercel.app" }],
       "destination": "https://gapfinderchess.com/?from=old-address",
-      "permanent": true
+      "permanent": false
     },
     {
       "source": "/:page((?!move\\.html$).*\\.html)",
       "has": [{ "type": "host", "value": "gapfinder-murex.vercel.app" }],
       "destination": "https://gapfinderchess.com/:page?from=old-address",
-      "permanent": true
+      "permanent": false
     }
   ],
   "headers": [

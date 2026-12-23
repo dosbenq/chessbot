@@ -35,12 +35,12 @@ test('nothing saved and not readable are told apart', async () => {
 
 test('the note about the old address is not part of a backup', () => assert.equal(isOwned(FLAG_KEY), false));
 
-test('the old address sends every page on, for good, but not move.html or the files it needs', () => {
+test('the old address sends every page on, but not move.html or the files it needs', () => {
   const { redirects } = JSON.parse(readFileSync(new URL('../../../../vercel.json', import.meta.url), 'utf8'));
   const go = (path) => {
     for (const r of redirects) {
       assert.deepEqual(r.has, [{ type: 'host', value: new URL(OLD_ORIGIN).host }]);
-      assert.equal(r.permanent, true);
+      assert.equal(r.permanent, false); // the domain is bought for a year: browsers must not remember it
       const m = path.match(new RegExp(`^${r.source.replace(/^\/:page/, '/')}$`));
       if (m) return r.destination.replace(':page', m[1]);
     }

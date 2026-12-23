@@ -20,16 +20,17 @@ The first build takes a few minutes longer while Emscripten installs.
 
 The site's address is `https://gapfinderchess.com`, bought through Vercel and attached to the project;
 `www.gapfinderchess.com` redirects to it. The first address, `gapfinder-murex.vercel.app`, sends every page to
-the same page there for good (308, `redirects` in `vercel.json`). Preview links are not affected.
+the same page there (307, `redirects` in `vercel.json`). Preview links are not affected.
 
 A browser keeps saved data under the address it was saved at, so the old address still serves one page itself,
 `move.html`. A visitor sent on from there is offered to bring their data over (`site/js/app/moved.js`).
 
-**The redirect is meant to be kept, and so is the domain.** Browsers remember a permanent redirect, so people who
-have been sent on keep going to the new address even after the redirect is removed. If the domain is ever given up
-all the same, do this well before it lapses, or the old address sends visitors to whoever owns the domain next:
-remove `redirects` from `vercel.json`, delete `site/move.html` and `site/js/app/moved.js` with their line in
-`site/js/nav/nav.js`, and put the old address back wherever `gapfinderchess.com` stands.
+**The domain is bought for one year, to December 2027.** The redirect is a temporary one on purpose: browsers do not
+remember it, so the old address can take over again. Before the domain lapses, or the old address sends visitors to
+whoever owns the domain next, remove `redirects` from `vercel.json`, delete `site/move.html` and
+`site/js/app/moved.js` with their lines in `site/js/nav/nav.js`, and put the old address back wherever
+`gapfinderchess.com` stands. If the domain is renewed to be kept, set `permanent` to `true`: search engines then
+move everything to the new address for certain.
 
 ## Why a real address
 
