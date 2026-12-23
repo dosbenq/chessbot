@@ -250,7 +250,7 @@ function method(report, player) {
   const site = SITES[player.site]?.label || player.site;
   const ps = [
     `${gamesSpan(games, site)} were read in this browser. `
-      + `Every one of your moves was scored by this site's own engine at a fixed ${engine.nodes.toLocaleString('en')} nodes, `
+      + `Every one of your moves was scored by Stockfish at a fixed ${engine.nodes.toLocaleString('en')} nodes, `
       + 'so the same games always give the same report.',
     `A move counts when it lowers your expected score by at least ${engine.threshold.toFixed(2)}, about a pawn in a level position. `
       + 'It is then given one cause, and only when the board and the engine line prove it; the rest are counted as moves with no clear cause. '
