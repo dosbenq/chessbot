@@ -22,7 +22,7 @@ import { expectedPoints } from '../engine/score.js';
 export const NODES = STEPS[0];
 export const LINE_PLIES = 4; // the engine's line: its move and four replies, cut from Stockfish's own line
 /** The first depth whose numbers are shown: reached at once, and close to what comes after. */
-export const EARLY_DEPTH = 10;
+export const EARLY_DEPTH = 8;
 export const MULTIPV = 3; // the lines asked for in the position itself
 
 const abort = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -136,15 +136,17 @@ export function numberedLine(board, ucis) {
  *   grader: the page's grader (createGrader of ../engine/grade.js over the same engine): the "why" grades the move
  *           played with it, and every step's lines are offered to it. Without one, a quick grader at the side
  *           step's node count is used (the tests' scripted engines).
+ *   look:   a first-look grader (createLook of ../engine/grade.js, optional): the "why" is told from it at once, as
+ *           `provisional`, and again from the grade (#416)
  *   shown:  (fen) => [{uci, depth}] the moves the Engine card showed first (or tied with first) in `fen` (optional):
  *           the "why" says so when a deeper search grades one of them lower
  * Updates, in order:
  *   {type: 'best', score, best, line, text, depth, moves, step, steps, final}   the score and the engine's lines, deeper each time
  *   {type: 'threat', ...}                                what the other side would do on a pass, after the first 'best'
- *   {type: 'why', ...}                                   the move played against the engine's, after the first 'best'
+ *   {type: 'why', provisional, ...}                      the move played against the engine's, after the first 'best'
  * Returns when all are delivered. Errors from the engine reach `onUpdate({type: 'error', message})`.
  */
-export async function runAnalysis({ engine, fen, previous = null, isStale = () => false, onUpdate, nodes = null, steps = null, lineNodes = null, signal, grader = null, shown = null }) {
+export async function runAnalysis({ engine, fen, previous = null, isStale = () => false, onUpdate, nodes = null, steps = null, lineNodes = null, signal, grader = null, look = null, shown = null }) {
   const plan = steps ?? (nodes ? [nodes] : STEPS);
   const guarded = {
     analyse: (request) => {
@@ -179,8 +181,12 @@ export async function runAnalysis({ engine, fen, previous = null, isStale = () =
       .then((here) => take(here, true));
     // The pass search gets the node count of the answer it is compared with, so the two scores are comparable.
     const threat = threatOf(guarded, board, reached(sideNodes), lineNodes ?? sideNodes).then(emit);
-    const why = previous ? whyOf(judge, reached(0), previous, { signal, isStale, shown }).then(emit) : null;
-    await Promise.all([main, threat, why]);
+    let graded = false;
+    const why = previous ? whyOf(judge, reached(0), previous, { signal, isStale, shown }).then((u) => { graded = true; emit(u); }) : null;
+    const first = previous && look
+      ? whyOf(look, reached(0), previous, { signal, isStale, shown: null }).then((u) => { if (!graded && u.grade) emit({ ...u, provisional: true }); }, () => {}) // the grade says it if this fails
+      : null;
+    await Promise.all([main, threat, why, first]);
   } catch (error) {
     if (error?.name === 'AbortError') return;
     emit({ type: 'error', message: String(error?.message ?? error) });

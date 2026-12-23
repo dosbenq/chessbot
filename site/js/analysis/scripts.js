@@ -45,7 +45,7 @@ export function scriptOf(step) {
     const own = { from: step.uci.slice(0, 2), to: step.uci.slice(2, 4) };
     for (const s of [...lines.slice(1), ...deeper]) {
       if (s.marks.some((m) => m.from === own.from && m.to === own.to)) continue;
-      s.marks = [{ ...own, color: s.tone === 'bad' ? 'red' : s.tone === 'good' ? 'green' : 'blue' }, ...s.marks].slice(0, 4);
+      s.marks = [{ ...own, color: s.tone === 'bad' ? 'red' : s.tone === 'good' ? 'green' : 'amber' }, ...s.marks].slice(0, 4);
     }
   }
   const chip = step.kind === 'overview' ? 'Overview' : step.san ?? step.title;

@@ -243,7 +243,8 @@
   /* Annotation arrows and rings (identical in both UI themes and both boards) */
   --mark-green: #147a3a; /* no modifier: the idea, a good move */
   --mark-red: #e0352b;   /* Shift: a threat, a mistake */
-  --mark-blue: #2563eb;  /* Alt (Option): a plan, an alternative */
+  --mark-amber: #e07a00; /* drawn by the page only: another move, a square to look at (#419) */
+  --mark-blue: #2563eb;  /* Alt (Option): a plan, an alternative; only the player draws it */
   --mark-violet: #7c3aed;/* Ctrl: a note; violet, not yellow, because yellow is the last move */
 
   /* Board highlights (translucent, laid over the square colour) */

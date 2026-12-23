@@ -40,11 +40,11 @@ test('three hints: piece, square, arrow', () => {
   const h3 = hintFor(record, 3);
   assert.equal(h1.kind, 'piece');
   assert.match(h1.text, new RegExp(from));
-  assert.deepEqual(h1.marks, [{ square: from, color: 'blue' }]);
+  assert.deepEqual(h1.marks, [{ square: from, color: 'amber' }]);
   assert.equal(h2.kind, 'square');
   assert.match(h2.text, new RegExp(to));
   assert.equal(h3.kind, 'arrow');
-  assert.deepEqual(h3.marks, [{ from, to, color: 'blue' }]);
+  assert.deepEqual(h3.marks, [{ from, to, color: 'amber' }]);
   const s = createSession({ game });
   assert.equal(s.hint().level, 1);
   assert.equal(s.hint().level, 2);

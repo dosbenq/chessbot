@@ -19,12 +19,12 @@ import { GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 export const EXPLORE_LINES = 3;
 /** Plies of an engine line kept for display and for playing on the board. */
 export const EXPLORE_PLIES = 8;
-/** The first depth worth showing while the grading depth is on its way: the number is close by then (#385). */
-export const EARLY_DEPTH = 10;
+/** The first depth shown while the grading depth is on its way: there at once, and corrected as it deepens (#385, #416). */
+export const EARLY_DEPTH = 8;
 /**
  * Searched in turn while the position stays. A step is a node count or a limit {depth, report, early}: one search to
  * `depth` whose finished iterations from `report` on are shown as they come (the grading depth first, then deeper).
- * Those from `early` on are shown before that as `provisional`: something to look at, not yet a suggestion.
+ * Those from `early` on are shown before that as `provisional`: right to look at and to play, but nothing is graded by them.
  */
 export const EXPLORE_STEPS = Object.freeze([Object.freeze({ depth: MAX_DEPTH, report: GRADE_DEPTH, early: EARLY_DEPTH })]);
 

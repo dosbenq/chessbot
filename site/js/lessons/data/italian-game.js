@@ -1,5 +1,5 @@
 // Lesson 1: the Italian Game, as White (#290). 1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4 Bb4+ 7.Bd2 Bxd2+ 8.Nbxd2 d5.
-import { green, red, blue, ring } from '../marks.js';
+import { green, red, amber, ring } from '../marks.js';
 
 export default {
   id: 'italian-game',
@@ -35,7 +35,7 @@ export default {
     {
       moves: [],
       say: 'Black has to look after the pawn. The best way is 2...Nc6: it defends e5 and develops a piece at the same time. Another way is 2...d6. Press the button below to see it on the board, then come back to the lesson.',
-      marks: [green('b8', 'c6', 'b'), blue('d7', 'd6', 'b')],
+      marks: [green('b8', 'c6', 'b'), amber('d7', 'd6', 'b')],
       previews: [
         {
           label: 'See 2...d6',

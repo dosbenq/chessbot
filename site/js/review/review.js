@@ -7,16 +7,18 @@
 
 import { Board } from '../board/board.js';
 import { createMarks } from '../board/arrows.js';
+import { createLinePreview, watchLineMoves } from '../board/linepreview.js';
 import { PRODUCT_NAME } from '../app/config.js';
 import { sourceNote } from '../plan/stored.js';
 import { startStockfish } from '../engine/stockfish.js';
+import { createPool } from '../engine/pool.js';
 import { winPercent } from '../engine/score.js';
 import { whiteScore, barView } from '../puzzles/evalbar.js';
-import { ExploreSearch, linesFromResult, numberLine } from '../replay/explore.js';
+import { ExploreSearch, EARLY_DEPTH, linesFromResult, numberLine } from '../replay/explore.js';
 import { loadGames, mistakesByGame, neighbours, reviewHref, listRow } from './games.js';
 import { mountList } from './list.js';
-import { walk, reviewGame, readCache, loadReviews, engineCount, MULTIPV, QUICK_DEPTH } from './analyse.js';
-import { createGrader, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
+import { walk, reviewGame, readCache, loadReviews, engineCount, compact, MULTIPV, QUICK_DEPTH } from './analyse.js';
+import { createGrader, createLook, compactGrade, depthLabel, GRADE_DEPTH, MAX_DEPTH } from '../engine/grade.js';
 import { classifyGame, CLASSES, CLASS_BY_ID } from './classify.js';
 import { explainMove, reasonFor, sacrificeSentence } from './explain.js';
 import { badge } from './symbols.js';
@@ -54,7 +56,7 @@ const GRAPH_DOTS = new Set(['brilliant', 'great', 'mistake', 'miss', 'blunder'])
 /** Where the side lines of a game are kept between visits. */
 const LINES_KEY = (id) => `gapfinder.review.lines.v1.${id}`;
 
-const QUICK_TIP = `quick look, depth ${QUICK_DEPTH}`;
+const QUICK_TIP = `first look, depth ${QUICK_DEPTH}`;
 
 for (const e of document.querySelectorAll('[data-product-name]')) e.textContent = PRODUCT_NAME;
 document.title = `${document.title} · ${PRODUCT_NAME}`;
@@ -118,7 +120,7 @@ const state = {
   grades: new Array(N).fill(null), // the grade of each game move, as it comes in
   // The quick look (QUICK_DEPTH) a first review starts with. It fills the summary, the graph, the accuracy and the
   // marks, all shown as provisional, and each grade replaces its part. The engine lines, the arrows, the sentences
-  // about a move and the side lines wait for grades.
+  // about a move wait for grades; the position on the board is searched by itself meanwhile.
   quick: { positions: new Array(N + 1).fill(null), grades: new Array(N).fill(null), seen: 0, done: false },
   done: false, // every move is graded
   progress: { done: 0, total: N + 1 },
@@ -221,79 +223,95 @@ function redrawSoon() {
   });
 }
 
-// One engine for the side lines: their positions (SideEvals) and their grades (the grader) take turns on it.
-let sideEngineStart = null;
+// A few engines for everything the player asks for by moving (#416). The position on the board comes first, then the
+// first look at the move that led there, then its grade; what was left behind goes last and never takes the last engine.
+let poolStart = null;
 const sideEngine = () => {
-  if (!sideEngineStart) {
-    sideEngineStart = startStockfish();
-    sideEngineStart.catch(() => { sideEngineStart = null; });
+  if (!poolStart) {
+    poolStart = createPool().ready;
+    poolStart.catch(() => { poolStart = null; });
   }
-  return sideEngineStart;
+  return poolStart;
 };
+const sideSearch = async (req) => (await sideEngine()).analyse(req);
 /** Grades side-line moves by the shared rule, from the deepest search it knows of the position before the move. */
-const grader = createGrader(async (req) => (await sideEngine()).analyse(req), { multipv: MULTIPV });
+const grader = createGrader(sideSearch, { multipv: MULTIPV });
+/** The first look at a side-line move, shown until its grade is there. */
+const looker = createLook(sideSearch, { multipv: MULTIPV });
 const sideEvals = new SideEvals({
   // a side-line position is searched like a game position (GRADE_DEPTH), and the grader then knows that search too
   engine: sideEngine,
   onResult: (fen, r) => grader.offer(fen, r),
   onEval: redrawSoon,
+  priority: 'low',
   onFail: () => refreshMoves(),
 });
 
 const sideGrades = new Map(); // "<position>|<move>" -> the grade, or null while it is worked out
+const sideLooks = new Map(); // the same for the first look
 const gradeKey = (n) => `${fenKey(node(n.parent).fen)}|${n.uci}`;
 let gradeFailed = false;
 
 /** The grade of a side-line move (the shared rule's), or null until it is known. */
 const sideGrade = (id) => { const n = node(id); return n.main ? null : sideGrades.get(gradeKey(n)) ?? null; };
 
-/** The mark of a side-line move ({class, loss, best, bestSan, depth}), or null until it is graded. */
+/** The mark of a side-line move ({class, loss, best, bestSan, depth}): its grade, else its first look ({provisional: true}), else null. */
 function sideMark(id) {
   const n = node(id);
   if (n.main) return null;
   const g = sideGrade(id);
-  return g ? classifySide({ fen: node(n.parent).fen, uci: n.uci, grade: g }) : null;
+  const look = g ? null : sideLooks.get(gradeKey(n));
+  if (!g && !look) return null;
+  const mark = classifySide({ fen: node(n.parent).fen, uci: n.uci, grade: g ?? look });
+  return g ? mark : { ...mark, provisional: true };
 }
 
-/** Search what a side-line move needs: its grade, its position, and its parent's when that is not the game's. */
-function wantMarks(id, first = false) {
+/** Search what a side-line move needs: a first look and its grade, its position, and its parent's when that is not the game's. */
+function wantMarks(id) {
   const n = node(id);
   if (n.main) return;
   const parent = node(n.parent);
-  if (!parent.main || !state.positions[parent.ply]) sideEvals.want(parent.fen, { first });
-  sideEvals.want(n.fen, { first });
+  // the position on the board is searched by `live`, which hands its answer over; the others wait in the queue
+  if (!parent.main || !state.positions[parent.ply]) sideEvals.want(parent.fen);
+  if (id !== state.at) sideEvals.want(n.fen);
   const key = gradeKey(n);
   if (sideGrades.has(key)) return;
   sideGrades.set(key, null);
-  grader.grade(parent.fen, n.uci).then((g) => { sideGrades.set(key, g); redrawSoon(); }, () => { sideGrades.delete(key); gradeFailed = true; refreshMoves(); });
+  const here = (now) => () => (state.at === id ? now : 'low');
+  looker.grade(parent.fen, n.uci, { priority: here('first') }).then((g) => { if (g) { sideLooks.set(key, compactGrade(g)); redrawSoon(); } }, () => {});
+  grader.grade(parent.fen, n.uci, { priority: here('high') }).then((g) => { sideGrades.set(key, g); redrawSoon(); }, () => { sideGrades.delete(key); gradeFailed = true; refreshMoves(); });
 }
 
-// The engine lines of the side-line position on the board, deeper while it stays there. One result is kept per
-// position, the deepest, so coming back to a position shows the same numbers (game positions too, once deepened).
-let liveEngine = null;
+// The engine lines of the position on the board, there at once and deeper while it stays (#416): every side-line
+// position, and a game position the review has not come to yet. One result is kept per position, the deepest, so
+// coming back to a position shows the same numbers.
 const deep = new DeepestLines();
 let exploring = null; // the position being deepened
-// The lines shown are grading searches (depth 18, then deeper), the same searches the grader marks a move by.
+// From depth 18 on they are grading searches, the same searches the grader marks a move by.
 const live = new ExploreSearch({
-  analyse: async (req) => {
-    if (!liveEngine) liveEngine = startStockfish();
-    return (await liveEngine).analyse(req);
-  },
-  steps: [{ depth: MAX_DEPTH, report: GRADE_DEPTH }],
+  analyse: (req) => sideSearch({ ...req, priority: 'first' }),
+  steps: [{ depth: MAX_DEPTH, report: GRADE_DEPTH, early: EARLY_DEPTH }],
   multipv: MULTIPV,
   onStart: () => drawLines(),
   onUpdate: (u) => {
-    if (u.result) grader.offer(u.fen, u.result);
+    if (u.result) {
+      grader.offer(u.fen, u.result);
+      if (u.depth === GRADE_DEPTH && !sideEvals.get(u.fen)) { // the search SideEvals would make: the same depth, the same lines
+        const [top] = u.result.lines;
+        sideEvals.seed(u.fen, compact({ ...top, bestmove: top.pv[0], lines: u.result.lines }));
+        redrawSoon();
+      }
+    }
     const before = deep.get(u.fen);
     if (deep.offer(u) === before || fenKey(u.fen) !== fenKey(cur().fen)) return;
     drawEval();
     drawArrows();
     drawLines();
   },
-  onUnavailable: () => { liveEngine = null; exploring = null; state.liveFailed = true; drawLines(); },
+  onUnavailable: () => { exploring = null; state.liveFailed = true; drawLines(); },
 });
 
-/** Deepen the side-line position `fen`, unless its deepest search is already done or under way. */
+/** Deepen the position `fen`, unless its deepest search is already done or under way. */
 function deepen(fen) {
   const key = fenKey(fen);
   if (deep.get(fen)?.final) { live.stop(); exploring = null; return; }
@@ -302,13 +320,19 @@ function deepen(fen) {
   live.explore(fen).finally(() => { if (exploring === key) exploring = null; });
 }
 
+/** The live search of a node's position, unless the position's grading search is known and went deeper. */
+function deepAt(n) {
+  const d = deep.get(n.fen);
+  const p = d && !d.over ? evalOf(n.id) : null;
+  return p && (p.depth ?? 0) > d.depth ? null : d;
+}
+
 /** The lines shown for the position on the board: [{score, text, ucis, steps}], best first, or null while searching. */
 function shownLines() {
   const n = cur();
-  const d = deep.get(n.fen);
+  const d = deepAt(n);
   if (d) return d.lines;
-  // the grading search of the position: the game's, or the side line's
-  const p = n.main ? state.positions[n.ply] : sideEvals.get(n.fen);
+  const p = evalOf(state.at);
   return p && !p.terminal ? bestFirst(linesFromResult(p, n.fen), n.fen) : null;
 }
 
@@ -345,12 +369,13 @@ function drawArrows() {
 
 function drawBadge(m) {
   const el = $('#badges');
-  if (!m) { el.replaceChildren(); return; }
+  if (!m) { setHtml(el, ''); return; }
   const file = m.uci.charCodeAt(2) - 97;
   const rank = Number(m.uci[3]) - 1;
   const col = orientation === 'white' ? file : 7 - file;
   const row = orientation === 'white' ? 7 - rank : rank;
-  el.innerHTML = `<span class="rv-badge${m.provisional ? ' is-provisional' : ''}"${m.provisional ? ` title="${QUICK_TIP}"` : ''} style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`;
+  // only a new mark is drawn: the engine's updates come many times a second, and each redraw would play its entrance
+  setHtml(el, `<span class="rv-badge" style="left:${((col + 1) * 12.5).toFixed(3)}%;top:${(row * 12.5).toFixed(3)}%">${badge(m.class, { label: false })}</span>`);
 }
 
 /** White's score {cp, mate} or {winner} of an evaluation from the side to move in `fen`. */
@@ -363,9 +388,9 @@ function whiteOf(p, fen) {
 function shownScore() {
   const id = shownId();
   const n = node(id);
-  const d = deep.get(n.fen);
+  const d = deepAt(n);
   if (d?.score) return d.score;
-  const p = evalOf(id);
+  const p = evalOf(id) ?? (n.main ? state.quick.positions[n.ply] : null);
   return p ? whiteOf(p, n.fen) : null;
 }
 
@@ -485,7 +510,9 @@ function goNode(id, { animate = true, showBest = false, view = null, fromBoard =
   if (state.retry && (leaveRetry || (id !== state.retry.from && !state.retry.tries.has(id)))) state.retry = null;
   if (view) setView(view);
   drawBoard({ animate: animate && near, keep: fromBoard });
-  if (n.main) { live.stop(); exploring = null; } else { wantMarks(id, true); deepen(n.fen); }
+  if (!node(prev)?.main && prev !== id) wantMarks(prev); // left before its search was done: it goes on behind
+  if (!n.main) wantMarks(id);
+  if (!n.main || (!state.positions[n.ply] && !state.problem)) deepen(n.fen); else { live.stop(); exploring = null; }
   drawMoves();
 }
 
@@ -679,7 +706,7 @@ function tpHtml(m) {
   const reason = sure ? reasonFor(m, explain(m.ply)) : '';
   const mover = m.color === 'white' ? 'White' : 'Black';
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
-  const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : sure ? '' : `Being checked at depth ${GRADE_DEPTH}.`;
+  const chance = bad ? `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[m.ply - 1]))} to ${pct(mine(m.winAfter))}.` : sure ? '' : 'First look. The engine is still going deeper.';
   return `<button type="button" class="tp is-${m.class}${sure ? '' : ' is-provisional'}" data-ply="${m.ply}" aria-label="Go to ${esc(moveLabel(m.ply))}, ${className(m.class).toLowerCase()}${sure ? '' : ' (quick look)'}">
     ${miniBoard(m.fenAfter, { orientation, marks: [m.uci.slice(0, 2), m.uci.slice(2, 4)], badge: { square: m.uci.slice(2, 4), html: badge(m.class, { label: false }) } })}
     <span class="tp-body"><span class="tp-title">${badge(m.class, { label: false })}<span class="tp-move">${esc(moveLabel(m.ply))}</span><span class="tp-class">${className(m.class)}</span>${sure && bad && m.bestSan ? `<span class="tp-best">Best <b>${esc(m.bestSan)}</b></span>` : ''}</span>
@@ -738,6 +765,10 @@ $('#view-summary').addEventListener('click', (e) => {
 
 // ---- the moves
 
+const MAIN_TONE = { brilliant: 'a brilliant move', great: 'a great move', best: 'the best move', excellent: 'an excellent move', good: 'a good move', book: 'a book move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', miss: 'a miss', blunder: 'a blunder' };
+/** Under a mark that a deeper search may still change. */
+const FIRST_LOOK = '<p class="cm-state">First look. The engine is still going deeper.</p>';
+
 /** The commentary for a game move. */
 function mainCommentaryHtml() {
   const k = state.cursor;
@@ -749,14 +780,15 @@ function mainCommentaryHtml() {
   const mover = m ? (m.color === 'white' ? 'White' : 'Black') : '';
   if (!m) {
     const q = markOf(k);
-    const why = state.problem ? 'Not marked: the engine is not here.' : q ? `Quick look: ${className(q.class).toLowerCase()}. Checking at depth ${GRADE_DEPTH}…` : `Checking at depth ${GRADE_DEPTH}…`;
-    return `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${esc(moveLabel(k))}</b><span${q ? ` title="${QUICK_TIP}"` : ''}>${why}</span></span></div>`;
+    // the first look is said like a grade; the reasons come with the grade
+    if (q) return `<div class="cm-head is-${q.class}" title="${QUICK_TIP}">${badge(q.class)}<span class="cm-title"><b>${esc(moveLabel(k))}</b><span>is <span class="is-tone">${MAIN_TONE[q.class]}</span></span></span></div>${state.problem ? '' : FIRST_LOOK}`;
+    return `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${esc(moveLabel(k))}</b><span>${state.problem ? 'Not marked: the engine is not here.' : 'Taking a first look.'}</span></span></div>`;
   }
   const ex = explain(k);
   const lines = [];
   const mine = (w) => (m.color === 'white' ? w : 100 - w);
   const chance = `${mover}'s winning chances go from ${pct(mine(state.review.whiteWin[k - 1]))} to ${pct(mine(m.winAfter))}.`;
-  const tone = { brilliant: 'a brilliant move', great: 'a great move', best: 'the best move', excellent: 'an excellent move', good: 'a good move', book: 'a book move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', miss: 'a miss', blunder: 'a blunder' }[m.class];
+  const tone = MAIN_TONE[m.class];
   if (m.class === 'book') lines.push(`<p>${m.opening ? `<b>${esc(m.opening.name)}</b>, ${esc(m.opening.eco)}.` : 'A move from the opening table.'}</p>`);
   if (m.class === 'brilliant') lines.push(`<p>${esc(sacrificeSentence(m.sacrifice, m.sacrificeWhat))}</p>`);
   if (m.class === 'great') lines.push(`<p>Every other move is worse: the next best one loses ${Math.round((m.gap ?? 0) * 100)} points of winning chances.</p>`);
@@ -811,7 +843,7 @@ function sideCommentaryHtml() {
   else if (tried && verdict === 'wrong') head = `<div class="cm-head is-wrong"><span class="cm-mark is-wrong">${CROSS}</span><span class="cm-title"><b>${label}</b><span>${n.main ? 'This is the move that was played.' : `Not better${mark ? `: <span class="is-tone is-${mark.class}">${TONE[mark.class]}</span>` : ''}.`}</span></span></div>`;
   else if (mark) head = `<div class="cm-head is-${mark.class}">${badge(mark.class)}<span class="cm-title"><b>${label}</b><span>is <span class="is-tone">${TONE[mark.class]}</span></span></span></div>`;
   else {
-    const why = sideEvals.failed || gradeFailed ? 'The engine is not here, so this move is not marked.' : `Checking at depth ${GRADE_DEPTH}…`;
+    const why = sideEvals.failed || gradeFailed ? 'The engine is not here, so this move is not marked.' : 'Taking a first look.';
     head = `<div class="cm-head"><span class="cm-mark is-wait" aria-hidden="true"></span><span class="cm-title"><b>${label}</b><span>${why}</span></span></div>`;
   }
   const lines = [];
@@ -830,7 +862,7 @@ function sideCommentaryHtml() {
   if (tried && verdict === 'wrong') buttons.push('<button type="button" class="btn btn--primary" data-act="retry-again">Try again</button>');
   if (mark?.bestSan && mark.class !== 'best') buttons.push('<button type="button" class="btn" data-act="follow">Follow-up</button>');
   buttons.push(`<button type="button" class="btn btn--ghost" data-act="back-game">Back to game <kbd>Esc</kbd></button>`);
-  return `${head}${lines.length ? `<div class="cm-lines">${lines.join('')}</div>` : ''}<div class="cm-show">${buttons.join('')}</div>`;
+  return `${head}${lines.length ? `<div class="cm-lines">${lines.join('')}</div>` : ''}${mark?.provisional ? FIRST_LOOK : ''}<div class="cm-show">${buttons.join('')}</div>`;
 }
 
 function commentaryHtml() {
@@ -841,40 +873,46 @@ function commentaryHtml() {
 
 // ---- the engine lines
 
+let linesPointed = null; // which move of the lines the pointer rests on
+let linesHeld = false; // a press on the lines: they stand still until its click has landed
 function drawLines() {
   const el = $('#el');
-  if (!el) return;
+  if (!el || linesHeld) return;
   const n = cur();
   const lines = shownLines();
   const head = el.querySelector('.el-depth');
   const list = el.querySelector('.el-list');
-  const failed = !n.main && state.liveFailed;
+  const failed = !n.main && state.liveFailed && !lines;
   el.hidden = state.retry && state.at === state.retry.from; // no help while the move is being looked for
-  const d = deep.get(n.fen);
+  const d = deepAt(n);
   if (d && !d.over) head.textContent = `Depth ${d.depth}${d.final || exploring !== fenKey(n.fen) ? '' : ', deepening'}`;
   else if (lines?.length) head.textContent = `Depth ${(n.main ? state.positions[n.ply] : sideEvals.get(n.fen))?.depth ?? GRADE_DEPTH}`;
   else if (failed || d || (n.main && state.problem)) head.textContent = '';
   else head.textContent = 'Searching';
-  if (failed) { list.innerHTML = '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'; return; }
+  if (failed) { setHtml(list, '<li class="el-row is-note">The engine could not be used just now. The pieces can still be moved.</li>'); return; }
   if (!lines) {
-    list.innerHTML = state.problem && n.main ? '' : Array.from({ length: MULTIPV }, () => '<li class="el-row is-wait"><span class="el-ev">…</span><span class="el-moves"></span></li>').join('');
+    setHtml(list, state.problem && n.main ? '' : Array.from({ length: MULTIPV }, () => '<li class="el-row is-wait"><span class="el-ev">…</span><span class="el-moves"></span></li>').join(''));
     return;
   }
-  if (!lines.length) { list.innerHTML = `<li class="el-row is-note">${evalOf(state.at)?.terminal === 'checkmate' ? 'Checkmate.' : 'The game is over here.'}</li>`; return; }
+  if (!lines.length) { setHtml(list, `<li class="el-row is-note">${evalOf(state.at)?.terminal === 'checkmate' ? 'Checkmate.' : 'The game is over here.'}</li>`); return; }
   const a = document.activeElement;
   const focused = a && list.contains(a) ? a.dataset.row : null;
-  list.innerHTML = lines.map((l, i) => {
+  const html = lines.map((l, i) => {
     const nums = numberLine(n.fen, l.steps);
     const ahead = barView(l.score, orientation).ahead;
     return `<li class="el-row"><span class="el-ev on-${ahead}">${esc(l.text)}</span><span class="el-moves">${nums.map((m, j) => `<button type="button" class="el-mv" data-row="${i}-${j}" aria-label="Play the line up to ${esc(m.label)}">${esc(m.label)}</button>`).join('')}</span></li>`;
   }).join('');
-  if (focused) list.querySelector(`[data-row="${focused}"]`)?.focus({ preventScroll: true });
+  if (setHtml(list, html)) {
+    linesPointed?.redrawn();
+    if (focused) list.querySelector(`[data-row="${focused}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 /** Play engine line `i` up to its move `j` from the position on the board, as a side line. */
 function playLine(i, j) {
   const l = shownLines()?.[i];
   if (!l) return;
+  linesPointed.played();
   pause();
   const ids = addLine(tree, state.at, l.ucis.slice(0, j + 1));
   if (!ids.length) return;
@@ -901,7 +939,7 @@ function sideHtml(line) {
     const mark = sideMark(it.id);
     const verdict = state.retry?.tries.get(it.id);
     const sign = verdict === 'found' ? `<span class="ml-tick is-found">${TICK}</span>` : verdict === 'wrong' ? `<span class="ml-tick is-wrong">${CROSS}</span>` : mark && listBadge(mark.class) ? badge(mark.class, { label: false }) : '';
-    const tip = mark ? `${CLASS_BY_ID[mark.class].label} · ${depthLabel(mark)}` : '';
+    const tip = mark ? `${CLASS_BY_ID[mark.class].label} · ${mark.provisional ? 'first look, ' : ''}${depthLabel(mark)}` : '';
     return `<button type="button" class="ml-v" data-id="${it.id}"${it.id === state.at ? ' aria-current="true"' : ''} aria-label="${esc(nodeLabel(it.id))}${mark ? `, ${CLASS_BY_ID[mark.class].label.toLowerCase()}` : ''}, side line"${tip ? ` data-tip="${esc(tip)}"` : ''}>${esc(it.text)}${sign}</button>`;
   });
   const del = `<button type="button" class="ml-x" data-del="${line.start}" aria-label="Delete the side line from ${esc(nodeLabel(line.start))}" title="Delete this line"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>`;
@@ -968,13 +1006,11 @@ function drawMoves({ follow = true } = {}) {
         showFollowUp(r.from, state.positions[r.ply - 1].pv);
       }
     });
-    for (const [evt, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
-      host.addEventListener(evt, (e) => {
-        const mv = e.target.closest?.('.el-mv');
-        if (!mv) return;
-        if (on) { const [i, j] = mv.dataset.row.split('-').map(Number); hoverLine(i, j); } else drawArrows();
-      });
+    $('#el').addEventListener('pointerdown', () => { linesHeld = true; });
+    for (const type of ['pointerup', 'pointercancel']) {
+      document.addEventListener(type, () => { if (linesHeld) setTimeout(() => { linesHeld = false; drawLines(); }); }); // after the click
     }
+    linesPointed = watchLineMoves($('#el'), 'el-mv', { show: hoverLine, clear: () => { preview.hide(); drawArrows(); } });
   }
   drawLines();
   drawCommentary();
@@ -998,12 +1034,14 @@ function keepInView(el, box) {
   }
 }
 
-/** Faint arrows for an engine line up to the hovered move. */
-function hoverLine(i, j) {
-  const l = shownLines()?.[i];
-  if (!l) return;
-  marks.set(l.steps.slice(0, j + 1).map((s) => ({ ...arrowOf(s.uci, 'blue') })));
+/** A move of an engine line: the next one as an arrow on the board, a later one as a small board of where it leads. */
+function hoverLine(i, j, mv) {
+  const s = shownLines()?.[i]?.steps[j];
+  if (!s) return;
+  if (j === 0) marks.set([arrowOf(s.uci, 'amber')]);
+  else preview.show(mv, { fen: s.fen, uci: s.uci, orientation });
 }
+const preview = createLinePreview();
 
 function deleteLine(start) {
   if (!node(start)) return;

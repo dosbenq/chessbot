@@ -1,6 +1,6 @@
 // Lesson 4: the London System, as White (#290).
 // 1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 Bd6 5.Bg3 O-O 6.Nbd2 c5 7.c3 Nc6 8.Bd3.
-import { green, red, blue, ring } from '../marks.js';
+import { green, red, amber, ring } from '../marks.js';
 
 export default {
   id: 'london-system',
@@ -50,13 +50,13 @@ export default {
     {
       moves: [],
       say: 'Black has several ways to go on. 3...e6 is solid, but it shuts in the bishop on c8. 3...c5 attacks d4 at once. Use the buttons below to see 3...c5 on the board, and the trick to watch for after it, then come back to the lesson.',
-      marks: [green('e7', 'e6', 'b'), blue('c7', 'c5', 'b')],
+      marks: [green('e7', 'e6', 'b'), amber('c7', 'c5', 'b')],
       previews: [
         {
           label: 'See 3...c5',
           moves: ['c5'],
           say: 'This is 3...c5. It attacks the pawn on d4 at once. White has good answers: c3 supports the pawn, and Nf3 develops a piece. The queen cannot go to b6 yet, because the pawn on c7 used to stand in its way. Now that pawn has moved.',
-          marks: [red('c5', 'd4', 'b'), blue('d8', 'b6', 'b')],
+          marks: [red('c5', 'd4', 'b'), amber('d8', 'b6', 'b')],
         },
         {
           label: 'See ...Qb6',

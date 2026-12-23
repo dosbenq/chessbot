@@ -367,7 +367,7 @@
 .pz-status[data-tone="solved"] .pz-headline::before { background: var(--success); }
 .pz-status[data-tone="wrong"] .pz-headline::before { background: var(--danger); }
 .pz-status[data-tone="hint"] .pz-headline::before,
-.pz-status[data-tone="shown"] .pz-headline::before { background: var(--mark-blue); }
+.pz-status[data-tone="shown"] .pz-headline::before { background: var(--mark-amber); }
 
 .pz-sub {
   margin-top: var(--space-1);
@@ -709,4 +709,35 @@ a.pz-theme:active { transform: translateY(1px); }
 @media (max-width: 520px) {
   .pz-area { grid-template-columns: calc(var(--space-6) * 3) minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); }
   .pz-you-go .btn { flex: 1 1 100%; }
+}
+
+/* ------------------------------------------------------------------ all on one screen (#418) */
+/* With a puzzle on the board the heading is one row, and once the puzzle is over the panel gives its room to what is
+   analysed with: the step buttons, the moves and the engine's lines, beside the board and above the fold. */
+@media (min-width: 881px) {
+  .pz:has(#stage:not([hidden])) .pz-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .pz:has(#stage:not([hidden])) .pz-intro > * { grid-column: 1 / -1; margin: 0; justify-self: start; }
+  .pz:has(#stage:not([hidden])) .pz-title { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: var(--tracking-tight); }
+  .pz:has(#stage:not([hidden])) .pz-lead,
+  .pz:has(#stage:not([hidden])) .pz-lead > .t-lead { font-size: var(--text-sm); line-height: var(--leading-sm); }
+  .pz:has(#stage:not([hidden])) .pz-panel { padding: var(--space-4) var(--space-5); gap: var(--space-3); }
+  .pz-stage:has(#free:not([hidden])) .pz-panel { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .pz-stage:has(#free:not([hidden])) .pz-panel > * { grid-column: 1 / -1; }
+  .pz-stage:has(#free:not([hidden])) .pz-panel > .pz-actions { grid-column: 1; }
+  .pz-stage:has(#free:not([hidden])) .pz-panel > .pz-foot { grid-column: 2; padding: 0; border: 0; justify-content: flex-end; gap: var(--space-4); }
+  .pz-stage:has(#free:not([hidden])) .pz-status { min-height: 0; }
+  .pz-stage:has(#free:not([hidden])) .pz-actions .btn--primary { height: var(--control-height); padding: 0 var(--space-5); }
+  .pz-stage:has(#free:not([hidden])) .pz-streak { gap: var(--space-2); }
+  .pz-stage:has(#free:not([hidden])) .pz-streak-num { min-width: 0; font-size: var(--text-xl); line-height: var(--leading-xl); }
+  .pz-stage:has(#free:not([hidden])) .pz-why { padding: var(--space-3); gap: var(--space-2); }
+  .pz-free { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-3); padding-top: 0; border-top: 0; gap: var(--space-2); }
+  .pz-free-row { flex-wrap: nowrap; }
+  .pz-free-row .btn { padding: 0 var(--space-3); white-space: nowrap; }
+  .pz-free-hint { order: 9; }
 }

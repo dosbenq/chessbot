@@ -194,7 +194,7 @@ test('scripts: a step becomes sentences, marks drawn only for legal moves, deepe
     assert.ok(ok, `${m.from}${m.to} is a legal move of the position or its line ("${sentence.text}")`);
   }
   const custom = scriptFrom({ key: 'k', title: 'T', fen, items: [{ text: 'Look at e5.' }, { text: 'Deeper.', deep: true }] });
-  assert.deepEqual(custom.lines[0].marks, [{ square: 'e5', color: 'blue' }]);
+  assert.deepEqual(custom.lines[0].marks, [{ square: 'e5', color: 'amber' }]);
   assert.equal(custom.deeper.length, 1);
 });
 

@@ -379,7 +379,13 @@ export function createCoach(root, opts) {
     cmt.replaceChildren();
   }
 
-  function paintComment(c) {
+  let said = ''; // the comment on show, so the grade that agrees with the first look changes nothing
+  function paintComment(c, { first = false } = {}) {
+    const key = JSON.stringify([state.cseq, c.grade, c.text, c.why]);
+    if (!cmt.hidden && cmt.dataset.grade !== 'wait' && key === said) { delete cmt.dataset.first; return; }
+    said = key;
+    const open = !!cmt.querySelector('.gc-why:not([hidden])'); // "Why?" stays open when the grade corrects the words
+    if (first) cmt.dataset.first = ''; else delete cmt.dataset.first;
     const chip = el('span', `gc-grade gc-grade--${c.grade}`, GRADE_LABEL[c.grade]);
     const text = el('p', 'gc-cmt-text', say(c.text));
     const row = el('div', 'gc-cmt-row', chip, text);
@@ -388,12 +394,12 @@ export function createCoach(root, opts) {
     let whyList = null;
     if (c.why.length) {
       whyList = el('ul', 'gc-why');
-      whyList.hidden = true;
+      whyList.hidden = !open;
       whyList.id = `gc-why-${state.cseq}`;
       for (const w of c.why) whyList.append(el('li', null, say(w)));
-      const why = el('button', 'btn btn--ghost gc-why-btn', 'Why?');
+      const why = el('button', 'btn btn--ghost gc-why-btn', open ? 'Hide' : 'Why?');
       why.type = 'button';
-      why.setAttribute('aria-expanded', 'false');
+      why.setAttribute('aria-expanded', String(open));
       why.setAttribute('aria-controls', whyList.id);
       why.addEventListener('click', () => {
         whyList.hidden = !whyList.hidden;
@@ -437,7 +443,17 @@ export function createCoach(root, opts) {
     let c = null;
     try {
       // the grade is the shared rule's (../engine/grade.js): the move against the best one inside one search
-      const [before, afterView, graded] = await Promise.all([ce.view(fen), ce.view(after), ce.grade ? ce.grade(fen, uci).catch(() => null) : null]);
+      let settled = false;
+      const grading = ce.grade ? ce.grade(fen, uci).catch(() => null) : Promise.resolve(null);
+      // a first look is said at once and corrected by the grade (#416)
+      ce.look?.(fen, uci).then((first) => {
+        const f = first && !settled && seq === state.cseq ? moveComment({ fen, uci, before: null, graded: first, scores: o.scores }) : null;
+        if (f) paintComment(f, { first: true });
+      }).catch(() => {});
+      const graded = await grading;
+      // the views of both positions are only needed when there is no grade to go by
+      const [before, afterView] = graded ? [null, null] : await Promise.all([ce.view(fen), ce.view(after)]);
+      settled = true;
       c = moveComment({ fen, uci, before, after: afterView, graded, scores: o.scores });
     } catch { c = null; }
     if (seq !== state.cseq) return null;

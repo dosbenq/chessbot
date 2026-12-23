@@ -100,8 +100,7 @@ test('after the answer the lines are there at once: the position is not searched
   const ctx = await context();
   const first = await open(ctx);
   await first.page.click('[data-act=giveup]');
-  await first.page.click('#ex-scores');
-  await first.page.waitForSelector('#ex-lines:not(.is-early) .rp-eline-mv');
+  await first.page.waitForSelector('#ex-lines .rp-eline-mv');
   const lines = await first.page.locator('#rows').textContent();
   await first.page.waitForTimeout(300); // the browser's store is written
   await first.page.close();
@@ -116,7 +115,7 @@ test('after the answer the lines are there at once: the position is not searched
   await ctx.close();
 });
 
-test('no score is shown before, during or after an answer; one button brings them back and is remembered (#405)', { skip, timeout: 60000 }, async () => {
+test('no score is shown until the move is answered; then the bar and the lines are there, and hiding them is remembered (#405, #417)', { skip, timeout: 60000 }, async () => {
   const ctx = await context();
   const { page, problems } = await open(ctx);
   const { bad } = await question(page);
@@ -135,19 +134,21 @@ test('no score is shown before, during or after an answer; one button brings the
   await page.click('[data-act=back]');
   await page.click('[data-act=giveup]');
   await page.waitForSelector('#rows .rp-row');
-  await page.waitForTimeout(1200);
-  await clean('after the answer');
-  await page.click('#ex-scores');
-  assert.equal(await page.getAttribute('#bar', 'data-on'), 'true');
   await page.waitForSelector('#ex-lines .rp-eline-mv');
+  assert.equal(await page.getAttribute('#bar', 'data-on'), 'true');
+  // the verdict, the step buttons and the engine's lines are on the screen with the board, nothing scrolled (#418)
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  for (const id of ['.rp-result', '#ex-back', '#ex-lines']) {
+    const box = await page.locator(id).boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, `${id} is in view`);
+  }
   await page.click('#ex-scores');
-  await clean('scores put away again');
+  await clean('scores put away');
   assert.equal(await page.locator('#ex-lines').isVisible(), false);
-  await page.click('#ex-scores');
   const again = await open(ctx);
   await again.page.click('[data-act=giveup]');
   await again.page.waitForSelector('#rows .rp-row');
-  assert.equal(await again.page.getAttribute('#bar', 'data-on'), 'true', 'the choice is kept');
+  assert.equal(await again.page.getAttribute('#bar', 'data-on'), 'false', 'the choice is kept');
   assert.deepEqual(problems.concat(again.problems), []);
   await ctx.close();
 });

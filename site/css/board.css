@@ -492,3 +492,17 @@ span.mb.mb--svg .mb-arrow { opacity: 0.85; color: var(--mark-green); stroke: cur
 span.mb.mb--svg .mb-arrow line { stroke-width: inherit; opacity: 1; }
 span.mb.mb--svg .mb-arrow path { stroke: none; opacity: 1; }
 span.mb.mb--svg .mb-badge-at { position: absolute; width: 12.5%; height: 12.5%; }
+
+/* Where a line leads: a small board next to the move the pointer rests on (js/board/linepreview.js, #419). */
+.line-preview {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 224px;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3);
+  pointer-events: none;
+}
+.line-preview[hidden] { display: none; }

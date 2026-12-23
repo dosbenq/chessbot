@@ -91,7 +91,7 @@
   <div class="rp-grid" id="grid">
     <section class="rp-stage" aria-label="Board">
       <div class="rp-board-wrap">
-        <!-- Only after a verdict (#325), and only when the player asks for the scores (#405). -->
+        <!-- Only after a verdict (#325, #405): then the bar and the lines are there, and can be hidden (#417). -->
         <div class="pz-bar" id="bar" data-on="false" aria-hidden="true" role="img" aria-label="Evaluation bar: waiting for the engine">
           <div class="pz-bar-white"></div>
           <span class="pz-bar-label" aria-hidden="true"></span>
@@ -128,7 +128,7 @@
         <div class="rp-ex-head"><h3 class="rp-h3">Engine lines</h3><span class="rp-ex-depth t-caption t-mono" id="ex-depth"></span></div>
         <ul class="rp-elines" id="ex-lines" role="list" aria-live="off"></ul>
         <p class="rp-ex-note t-caption" id="ex-note" hidden></p>
-        <button type="button" class="btn btn--ghost rp-ex-scores" id="ex-scores">Show engine scores</button>
+        <button type="button" class="btn btn--ghost rp-ex-scores" id="ex-scores">Hide engine scores</button>
       </section>
       <div class="rp-track" id="track" role="img" aria-label="Where the game stops"></div>
       <!-- A phone's copy of the coach's "Guide me", here while the card's own is below the screen. -->
