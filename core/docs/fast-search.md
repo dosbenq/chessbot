@@ -69,7 +69,12 @@ They are not the arena's sequential test, which has to come before any default c
 | second tuning against the first | kb2, 1,024 neurons | 10,000 | 500 | +50 [28, 74] |
 | third tuning, with this network and at equal time, against the second | kb2, 1,024 neurons | 8 ms a move | 1,200 | +74 [59, 89] |
 | third tuning against the first search (bot settings and `KeepHash`), at equal time | kb2, 1,024 neurons | 10 ms a move | 400 | +300 [266, 339] |
+| the same with ten times the time | kb2, 1,024 neurons | 100 ms a move | 160 | +285 [238, 342] |
+| the Lichess bot's setups against each other over UCI: four threads, 6 s and 0.1 s a move on the clock | kb2, 1,024 neurons | game clock | 12 | 10 wins, 1 draw, 1 loss, none on time |
 | four threads against one | 256 neurons | 30 ms a move | 90 | +207 [151, 274] |
+
+A fourth tuning, 3,500 pairs with a game clock of 1 s and 10 ms a move that also moved the numbers for the use of time,
+showed no measurable change against the third (1,000 games, +3.5 [-9, +16]), so the third stays.
 
 Parts tried and left out, because 1,000 games showed no gain: null move in all-nodes (-16 [-32, +1]), a probcut depth that
 falls with the margin (+1 [-15, +17]), less depth when the table entry is shallow (-6 [-23, +11]), a cutoff by a
