@@ -6,6 +6,6 @@
 # -ffp-contract=off keeps the output layer free of fused multiply-add on every machine.
 set -eu
 src=$(dirname "$0")/..
-exec "${CXX:-c++}" -std=c++17 ${NNUE_CHECK_FLAGS:--O3 -DNDEBUG} -ffp-contract=off -Wall -Wextra -Wpedantic \
+exec "${CXX:-c++}" -std=c++17 -pthread ${NNUE_CHECK_FLAGS:--O3 -DNDEBUG} -ffp-contract=off -Wall -Wextra -Wpedantic \
     "$src/board.cpp" "$src/nnue.cpp" "$src/tools/nnue_check.cpp" \
     -o "${1:-$src/tools/nnue_check}"

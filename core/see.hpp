@@ -6,8 +6,8 @@
 // The whole implementation is in this header on purpose. The search uses it, and
 // several existing build lines (core/tools/build_search_check.sh and the tests that
 // use it) list the engine's sources by name; an inline header needs no new line in
-// any of them. The attack tables below are private to this header, built from the
-// public Board fields only.
+// any of them. The attack tables below are private to this header; sliding pieces that
+// attack a square come from Board::slider_attackers, which has a faster lookup.
 //
 // What is and is not modelled (tests/test_core_see.py measures the disagreement):
 //  * X-rays: modelled. A rook, bishop or queen behind a piece that has captured (or
@@ -103,9 +103,7 @@ inline Bits attackers_to(const Board& board, int sq, Bits occupied) {
     Bits found = (tables.knight[sq] & p[KNIGHT]) | (tables.king[sq] & p[KING])
                | (tables.pawn[BLACK][sq] & p[PAWN] & board.occupied[WHITE])
                | (tables.pawn[WHITE][sq] & p[PAWN] & board.occupied[BLACK]);
-    found |= tables.rook(sq, occupied) & (p[ROOK] | p[QUEEN]);
-    found |= tables.bishop(sq, occupied) & (p[BISHOP] | p[QUEEN]);
-    return found & occupied;
+    return (found & occupied) | board.slider_attackers(sq, occupied);
 }
 
 } // namespace see_detail

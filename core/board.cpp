@@ -441,13 +441,18 @@ Board Board::after(Move move, PieceChanges* changes) const {
     return next;
 }
 
-std::vector<Move> Board::legal_moves() const {
-    std::vector<Move> moves;
-    moves.reserve(32);
+void Board::legal_moves(std::vector<Move>& moves) const {
+    moves.clear();
     MoveGenerator(*this).generate(ALL, ALL, true, true, [&](Move move) {
         moves.push_back(move);
         return false;
     });
+}
+
+std::vector<Move> Board::legal_moves() const {
+    std::vector<Move> moves;
+    moves.reserve(32);
+    legal_moves(moves);
     return moves;
 }
 
@@ -455,9 +460,9 @@ bool Board::has_legal_move() const {
     return MoveGenerator(*this).generate(ALL, ALL, true, true, [](Move) { return true; });
 }
 
-std::vector<Move> Board::tactical_moves() const {
+void Board::tactical_moves(std::vector<Move>& moves) const {
     const MoveGenerator generator(*this);
-    std::vector<Move> moves;
+    moves.clear();
     auto collect = [&](Move move) {
         moves.push_back(move);
         return false;
@@ -465,7 +470,25 @@ std::vector<Move> Board::tactical_moves() const {
     generator.generate(ALL, occupied[!turn], false, true, collect);
     const Bits promoters = rank(turn ? 6 : 1) & pieces[PAWN] & occupied[turn];
     if (promoters) generator.generate(promoters, rank(turn ? 7 : 0) & ~all(), false, false, collect);
+}
+
+std::vector<Move> Board::tactical_moves() const {
+    std::vector<Move> moves;
+    tactical_moves(moves);
     return moves;
+}
+
+Bits Board::slider_attackers(int square, Bits occupied) const {
+    const Bits orthogonal = (pieces[ROOK] | pieces[QUEEN]) & occupied;
+    const Bits diagonal = (pieces[BISHOP] | pieces[QUEEN]) & occupied;
+    Bits found = 0;
+    if (orthogonal & (attacks.lines[square][RANK] | attacks.lines[square][FILE])) {
+        found |= attacks.rook(square, occupied) & orthogonal;
+    }
+    if (diagonal & (attacks.lines[square][DIAGONAL] | attacks.lines[square][ANTIDIAGONAL])) {
+        found |= attacks.bishop(square, occupied) & diagonal;
+    }
+    return found;
 }
 
 } // namespace core

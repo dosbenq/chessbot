@@ -43,4 +43,33 @@ std::uint64_t movetime_budget(std::int64_t movetime_ms, const Speed& speed) {
     return nodes_for_ms(std::max<std::int64_t>(0, clamp_ms(movetime_ms) - overhead), speed);
 }
 
+TimeLimits clock_limits(const ClockState& clock, int overhead_ms) {
+    const std::int64_t overhead = std::clamp(overhead_ms, 0, max_overhead_ms);
+    const std::int64_t avail = std::max<std::int64_t>(0, clamp_ms(clock.time_ms) - overhead);
+    TimeLimits limits;
+    if (clock.moves_to_go <= 0 && clamp_ms(clock.inc_ms) == 0) {
+        // Sudden death (no increment, no moves-to-go): every later move still costs network
+        // and bridge latency that no search can save, so hold back a reserve of up to 3 s for
+        // it and plan for a longer game. (A 3+0 game was lost on time with the plain rule.)
+        const std::int64_t reserve = std::min<std::int64_t>(avail / 2, sudden_death_reserve_ms);
+        const std::int64_t spend = avail - reserve;
+        const std::int64_t soft = spend / sudden_death_moves_left;
+        limits.hard_ms = std::min(3 * soft, spend / 5);
+        limits.soft_ms = std::min(soft, limits.hard_ms);
+        return limits;
+    }
+    const int moves_left =
+        std::clamp(clock.moves_to_go > 0 ? clock.moves_to_go : clock_moves_left, 1, max_moves_left);
+    const std::int64_t soft = avail / moves_left + clamp_ms(clock.inc_ms) * 3 / 4;
+    limits.hard_ms = std::min(5 * soft, avail * 2 / 5);
+    limits.soft_ms = std::min(soft, limits.hard_ms);
+    return limits;
+}
+
+TimeLimits movetime_limits(std::int64_t movetime_ms, int overhead_ms) {
+    const std::int64_t overhead = std::clamp(overhead_ms, 0, max_overhead_ms);
+    const std::int64_t ms = std::max<std::int64_t>(0, clamp_ms(movetime_ms) - overhead);
+    return {ms, ms};
+}
+
 }  // namespace core

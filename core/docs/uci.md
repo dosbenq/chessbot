@@ -109,9 +109,85 @@ benchmark runs with warm positions and the first move of a game does not.
 | `Hash` | spin 0..4096 | 0 | 0: the reference transposition table (wiped when it holds 500,000 entries); above 0, a fixed table of that many MB, never wiped during a search |
 | `QsTt` | check | false | with `Hash` above 0: the capture search probes and stores the table too |
 | `EndgameScale` | check | false | the static evaluation (classic or network, where the search takes it) is scaled towards 0 when the side it favours cannot or can hardly win: no pawns and a small material edge, lone minor, two knights, wrong-coloured bishop with rook pawns, king and rook pawn against a king in the corner, opposite-coloured bishops (half), one pawn against a piece, and a mild pull as the halfmove clock rises; rules in `core/endgame_scale.hpp` |
+| `PartialRoot` | check | false | when the node budget or the clock ends an iteration, the best root move that iteration had already proved better than the earlier ones (found by a full-window search at its depth) is the result, instead of the last completed iteration's move |
+| `Aspiration` | check | false | from iteration 5 the root is searched with the window (score - 16, score + 16) around the previous iteration's score, widened by half again after each fail low or fail high; the full window after a mate score |
+| `ContHistory2` | check | false | `ContHistory` with a second table keyed by the move two plies back (own previous move); on its own it turns both tables on |
+| `Improving` | check | false | a node whose static evaluation is above that of two plies earlier (same side; never in check) is "improving": reverse futility then uses a margin of 200 x (depth - 1), late-move pruning (Lmp) keeps half the quiet moves at a node that is not improving, and late-move reductions (LmrLog) are one ply deeper there |
+| `Iir` | check | false | internal iterative reduction (needs `Hash` > 0): a node of depth 4 or more with no table move is searched one ply less |
+| `Singular` | check | false | singular extensions (needs `Hash` > 0): at depth 7 or more, with a table move whose entry is a lower or exact bound of depth - 3 or more and not a mate score, the other moves are searched to (depth - 1) / 2 with the window (s - 1, s), s = table score - 2 x depth; all failing low extends the table move by a ply, the others reaching beta ends the node with s, otherwise a table score of at least beta reduces the table move by a ply |
+| `CutNode` | check | false | needs `Selective` and `LmrLog`: nodes are typed expected cut or expected all (the later moves of the root and of a principal node lead to cut nodes, the children of a cut node are all nodes and of an all node cut nodes, a reduced probe is always a cut node); a late quiet move at an expected cut node is reduced one ply more |
+| `SeePrune` | check | false | at a node that is not principal and not in check, at depth 6 or less, a move after the first whose static exchange value is below -100 x depth (a capture) or -16 x depth squared (a quiet move that does not give check) is skipped; never the table move or a promotion |
+| `HistPrune` | check | false | with `HistoryMalus`: at a node that is not principal and not in check, at depth 3 or less, a quiet move after the first (not the table move, a killer, the counter move or a threat escape, giving no check) whose ordering score (history plus continuation history) is below -2,500 x depth is skipped |
+| `DeepPrune` | check | false | wider shallow pruning: reverse futility (Rfp) to depth 8 at 85 per ply, futility (Futility) to depth 6 at 50 + 100 per ply, late-move pruning to depth 8 (on even without `Lmp`) and the exchange pruning of `SeePrune` (on even without it) |
+| `KeepHash` | check | false | **Lichess mode** (AGENTS.md): with `Hash` above 0, the fixed table is kept from one `go` to the next instead of starting empty, and entries of older searches are replaced first. `ucinewgame` and every `setoption` empty it. The result depends on the searches before it |
+| `FastSearch` | check | false | the second search, written for strength (`core/fast_search.hpp`), instead of the first one; it uses `Hash` (0 means 64), `Threads`, `ClockSearch`, `KeepHash`, `EndgameScale` and `EvalFile` and ignores every other search option. A board that no game can reach (for example with a king missing, or with the side that has just moved in check) is searched by the first search instead |
+| `ClockSearch` | check | false | **Lichess mode** (AGENTS.md): a timed `go` is searched against the clock instead of a node budget; see "ClockSearch" below. Never used for measurements |
+| `Threads` | spin 1..16 | 1 | **Lichess mode**: search threads (Lazy SMP, see below). 1 is the deterministic single-threaded search; above 1 results depend on timing. Never used for measurements |
+| `OrderFile` | string | empty | a small network that adds to the ordering score of quiet moves at plies 0 to 2; format and arithmetic in `core/order_net.hpp` |
 | `EvalFile` | string | empty | an exported network (`scripts/export_net_for_core.py`); empty, or `<empty>`, means the classic evaluation |
 
 Adding an option is one line in `Engine::options()` in `main.cpp` (a `string` option also needs a case in `set_option`).
+
+### ClockSearch ("Lichess mode")
+
+Off by default; with it off nothing above changes (the same moves, scores and node counts). It exists for
+games played on a real clock, where a node budget wastes time or flags when the machine is busy. It is
+never used for a measurement or for any Elo or parity number, and `go depth` / `go nodes` are unaffected.
+
+With it on, `go wtime/btime/winc/binc [movestogo]` and `go movetime` run no benchmark and make no node
+budget. The search reads a steady clock every 1,024 nodes (`FastSearch`: every 512; no other part of the core reads one
+while searching) and uses two limits from `core/timeman.*`, counted from the moment `go` arrived (`limits ...` prints them):
+
+```
+avail = max(0, time_left - MoveOverhead)
+soft  = avail / (movestogo or 25) + 3/4 * increment
+hard  = min(5 * soft, 2/5 * avail)          soft = min(soft, hard)
+movetime T: soft = hard = max(0, T - MoveOverhead)
+```
+
+Iterative deepening starts no new iteration once `soft` has passed. `soft` is x1.5 when the best move
+changed in the last iteration and x0.7 when it has been the same for four iterations (never above
+`hard`). At `hard` the running iteration is abandoned and the best move of the last completed iteration is
+returned; the first iteration always completes. A position with one legal move is answered after the
+first iteration. An explicit `nodes` or `depth` in the same `go` still applies. At most 40% of the
+remaining time is ever planned, so a clock of one second or more does not flag.
+
+`FastSearch` keeps the same two limits, but decides for itself when `soft` has passed. After each iteration it multiplies
+`soft` by a factor that is larger while the best move keeps changing, while other moves take many of the nodes and while
+the score falls, and smaller when nothing is in doubt (the `time_` numbers in `core/fast_search.hpp`).
+
+### Threads (Lazy SMP, "Lichess mode")
+
+`Threads` 1 (the default) is the search that existed before the option: the same moves, scores and node counts.
+Above 1 the search is not reproducible and is never used for a measurement or a reported number (AGENTS.md).
+
+* The main thread runs exactly the single-threaded search and alone decides the move, score and depth. The other
+  `Threads - 1` helpers search the same root; when the main thread is done (depth, node or clock limit) it raises
+  a flag, the helpers stop within 1,024 nodes, and it waits for them. Helpers run on 16 MB stacks.
+* The helpers share only the transposition table. It must be the fixed table: with `Hash` 0 a search with more than
+  one thread uses 64 MB. Each thread has its own history, killers, counter moves, continuation history,
+  repetition keys and evaluator state (the incremental accumulators of the integer network and of kb2 are
+  created per thread by `Evaluator::start`; only the immutable weights are shared).
+* The table is lock-free: an entry is two 64-bit words, the second the first's data XOR the position hash, read and
+  written with relaxed atomics. A reader accepts an entry only when the two words fit the hash it looks for, so an
+  entry torn by two writers is simply not found. With one thread the table behaves exactly as before.
+* Depth variation: helper `h` skips the iterations `d` with `((d + phase) / size)` odd, with the size and phase
+  tables of Stockfish's Lazy SMP (iteration 1 is never skipped), so helpers do not repeat the main thread's work.
+* `go nodes N`: the limit counts the main thread's nodes; the `nodes` of the `info` line is the sum over all
+  threads. `go depth N` stops when the main thread has finished depth N.
+* With `ClockSearch` the main thread alone reads the clock (soft and hard limit as above) and ends the helpers.
+* A timed `go` **without** `ClockSearch` (the node-budget path) is always searched on one thread: its budget is
+  planned from one thread's measured speed and it stays deterministic.
+* Builds that keep global counters (`CORE_ORDER_STATS`, `CORE_CHECK_EVAL_STATE`) always search on one thread.
+
+With `FastSearch` some of this is different:
+
+* The threads vote on the move. Each votes for its own best move, with a weight that grows with its score and depth, so
+  the move, score and depth can come from a helper. A mate score counts before any vote.
+* Every thread searches every depth. They drift apart by themselves, through the shared table.
+* The table is another one: clusters of three 10-byte entries, recognised by 16 bits of the key. An entry can be wrong or
+  torn between two writers, so a table move is checked for legality before it is played.
+* The helpers stop within 512 nodes.
 
 ### Shallow pruning and the check extension (issue 109, stage 2)
 
@@ -221,6 +297,13 @@ arm64 with an identical portable fallback, and the first layer updated lazily (a
 changes; the accumulator is brought up to date when a position is first evaluated). The integer network
 is a different function from the float network (the weights are quantised once, at export); its value is
 what the header defines, and `chessbot/nn/core_reference.py` (`CoreIntNetworkEvaluator`) is bit-equal to it.
+
+A third kind, `CBK2` (the "kb2" network, `docs/kb2-network.md`, `core/nnue_kb2.*`): 8 king buckets with
+mirroring, 1,024 SCReLU units per view, 8 output heads by piece count. The loader checks header, size,
+weight bounds and the FNV-1a checksum and refuses a damaged file with the reason. Its value is defined by
+`chessbot/nn/kb2_reference.py` and equal to it for the portable, NEON and AVX2 kernels (AVX2 is chosen at
+run time on x86). A king move that changes the king's bucket or mirror side refreshes the mover's view
+through a per-(colour, bucket, mirror) accumulator cache that applies only the difference of piece sets.
 
 The adapter between the search and the networks (the clamp, the per-move state, and the choice of loader by
 the first four bytes) is `core/network_evaluator.hpp` and `.cpp`, shared by `main.cpp` and
