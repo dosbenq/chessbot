@@ -50,7 +50,7 @@ after(async () => {
 
 const read = (file) => readFileSync(join(folder, file), 'utf8');
 /** What a reader sees of a page, as plain text. */
-const textOf = (html) => html.slice(html.indexOf('<main'), html.indexOf('</main>')).replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ')
+const textOf = (html) => html.slice(html.indexOf('<main'), html.indexOf('</main>')).replace(/<svg.*?<\/svg>/gs, '').replace(/<\/?strong>/g, '').replace(/<[^>]+>/g, ' ')
   .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
 
 test('there is a page for every lesson, and the site check passes with them', () => {
@@ -98,14 +98,31 @@ test('an opening page says everything the lesson says', () => {
   }
 });
 
+test('what is said about another move names that move first', () => {
+  for (const lesson of LESSONS) {
+    const text = textOf(read(`openings/${lesson.id}.html`));
+    const game = new Chess();
+    for (const part of openingParts(lesson)) {
+      part.sans.slice(0, -1).forEach((san) => game.move(san));
+      for (const { move, text: said } of part.also) {
+        assert.ok(new Chess(game.fen()).move(move.split(' ').pop()), `${lesson.id}: ${move}`);
+        assert.ok(said.startsWith(move.replace(' ', '')) || text.includes(`Instead ${move}: ${said}`), `${lesson.id}: ${move}`);
+      }
+      if (part.sans.length) game.move(part.sans.at(-1));
+    }
+  }
+  assert.match(textOf(read('openings/caro-kann.html')), /Instead 4\.\.\. e6: That is the trap!/);
+});
+
 test('only words about the interactive page are left out', () => {
   assert.equal(forReading("Hello, I am your coach. Today's lesson is short."), "Today's lesson is short.");
   assert.equal(forReading('Black castles. Your turn. Take the pawn. Press Next to go on.'), 'Black castles. Take the pawn.');
   assert.equal(forReading('Your turn: strike in the centre!'), 'Strike in the centre!');
+  assert.equal(forReading('White will press on the kingside.'), 'White will press on the kingside.');
   assert.equal(forReading('Yes, 2.Nf3. It attacks e5.'), '2.Nf3. It attacks e5.');
   assert.equal(forReading('1.e4 takes space. 2.Nf3 comes next.'), '1.e4 takes space. 2.Nf3 comes next.');
   for (const lesson of LESSONS) {
-    assert.doesNotMatch(textOf(read(`openings/${lesson.id}.html`)), /\b(press|buttons?|your coach|your turn|welcome back|come back to the lesson)\b/i, lesson.id);
+    assert.doesNotMatch(textOf(read(`openings/${lesson.id}.html`)), /\b(press next|buttons?|your coach|your turn|welcome back|come back to the lesson)\b/i, lesson.id);
   }
 });
 
@@ -157,6 +174,6 @@ test('the button of a page opens its lesson on the board', { skip }, async () =>
   assert.equal(new URL(page.url()).hash, '#london-system');
   await page.goto(`${url}endgames/lucena.html`);
   await page.getByRole('link', { name: 'Play it against the engine' }).nth(1).click();
-  await page.getByText('A pawn on the b-file').first().waitFor();
+  await page.locator('[aria-pressed="true"]', { hasText: 'A pawn on the b-file' }).waitFor();
   await page.close();
 });

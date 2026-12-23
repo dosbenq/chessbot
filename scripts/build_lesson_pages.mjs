@@ -11,7 +11,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LESSONS } from '../site/js/lessons/catalog.js';
 import { compile, formatLine } from '../site/js/lessons/model.js';
 import { allLessons } from '../site/js/endgames/curriculum.js';
@@ -28,7 +28,7 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A lesson's text without what the coach says about the page itself: greetings, "Your turn", which button to press. */
 export function forReading(text) {
   return text.split(/(?<=[.!?])\s+(?=[A-Z0-9])/)
-    .filter((s) => !/^(Hello|Welcome back|Well done|Your turn)\b[^:]*[.!]$/.test(s) && !/\b(press|buttons?)\b/i.test(s))
+    .filter((s) => !/^(Hello|Welcome back|Well done|Your turn)\b[^:]*[.!]$/.test(s) && !/^Press\b|\bbuttons?\b|^This is the position where it starts\./.test(s))
     .map((s) => capital(s.replace(/^(Your turn: |Yes, (?=\d))/, '')))
     .join(' ');
 }
@@ -87,7 +87,8 @@ export function boardSvg(fen, { side = 'white', last = null, marks = [], label =
 
 /**
  * An opening lesson cut into parts to read, each ending at a position worth a picture: a question of the lesson, a
- * choice with side lines, or its end. A part is {moves: its heading, sans, text: [...], also: [...], board, sides: [...]}.
+ * choice with side lines, or its end. A part is {moves: its heading, sans, text: [...], also: [{move, text}], board, sides: [...]}.
+ * ``also`` holds what the lesson says about other moves in place of its own.
  */
 export function openingParts(lesson) {
   const walk = compile(lesson);
@@ -105,15 +106,15 @@ export function openingParts(lesson) {
       return;
     }
     if (!step.ask && !step.previews && !isLast) return;
+    const numbered = (list, before) => formatLine(list, { first: Math.floor(before / 2) + 1, black: before % 2 === 1 });
     const also = [];
     if (step.ask) {
       const [own, ...others] = step.ask.answers;
       text.push(forReading(own.say));
-      also.push(...others.map((a) => forReading(a.say)), ...Object.values(step.ask.nudges ?? {}).map(forReading));
+      for (const [san, say] of [...others.map((a) => [a.san, a.say]), ...Object.entries(step.ask.nudges ?? {})]) also.push({ move: numbered([san], at.arrived.length), text: forReading(say) });
     }
     const upTo = at.arrived.length + (step.ask ? 1 : 0);
     const sans = walk.sans.slice(from, upTo);
-    const numbered = (list, before) => formatLine(list, { first: Math.floor(before / 2) + 1, black: before % 2 === 1 });
     parts.push({
       moves: sans.length ? numbered(sans, from) : step.previews ? `What ${NAME[at.turn]} can play` : 'What to remember',
       sans,
@@ -122,7 +123,7 @@ export function openingParts(lesson) {
       board: sans.length ? { fen: at.after.fen, last: at.after.last, marks: (step.ask ? step.ask.marks : step.marks) ?? [], line: formatLine(walk.sans.slice(0, upTo)) } : null,
       sides: at.previews.map((p, k) => {
         const line = numbered(p.moves.map((m) => m.san), upTo);
-        return { moves: line, sans: p.moves.map((m) => m.san), text: forReading(step.previews[k].say), board: { ...p.at, marks: step.previews[k].marks ?? [], line } };
+        return { moves: line, sans: p.moves.map((m) => m.san), text: forReading(step.previews[k].say), board: { ...p.at, marks: step.previews[k].marks ?? [], line: formatLine([...walk.sans.slice(0, upTo), ...p.moves.map((m) => m.san)]) } };
       }),
     });
     text = [];
@@ -132,6 +133,8 @@ export function openingParts(lesson) {
 }
 
 const para = (text, cls = '') => `<p${cls ? ` class="${cls}"` : ''}>${esc(text)}</p>`;
+/** What is said about another move, with that move in front unless the text itself begins with it. */
+const otherMove = ({ move, text }) => `<p class="lp-also">${text.startsWith(move.replace(' ', '')) ? '' : `<strong>Instead ${esc(move)}:</strong> `}${esc(text)}</p>`;
 const picture = (board, side, coordinates = true) => `<figure class="lp-fig">${boardSvg(board.fen, { side, last: board.last, marks: board.marks, coordinates, label: `Board after ${board.line}.` })}</figure>`;
 
 function openingBody(lesson) {
@@ -141,7 +144,7 @@ function openingBody(lesson) {
     <div class="lp-text">
       <h2>${esc(p.moves)}</h2>
       ${p.text.map((t) => para(t)).join('\n      ')}
-      ${p.also.map((t) => para(t, 'lp-also')).join('\n      ')}
+      ${p.also.map(otherMove).join('\n      ')}
     </div>
   </section>${p.sides.map((s) => `
   <section class="lp-part lp-side">
@@ -317,6 +320,6 @@ export function buildInto(folder) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const folder = process.argv[2];
-  if (!folder || resolve(folder) === resolve('site')) throw new Error('name the built copy, such as _site: the pages are not kept in site/');
+  if (!folder || resolve(folder) === fileURLToPath(new URL('../site', import.meta.url))) throw new Error('name the built copy, such as _site: the pages are not kept in site/');
   console.log(`${folder}: ${buildInto(folder).length} lesson pages`);
 }
