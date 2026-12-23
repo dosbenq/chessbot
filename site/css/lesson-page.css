@@ -1,0 +1,74 @@
+/* A lesson as a page to read (#394): text beside pictures of the board. scripts/build_lesson_pages.mjs writes the
+   pages. They work without JavaScript; the board's colours come from board.css (.mb). */
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: var(--z-popover);
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+.skip:focus-visible { transform: none; }
+
+.lp {
+  max-width: calc(var(--space-16) * 15);
+  margin: 0 auto;
+  padding: var(--space-10) var(--gutter) var(--space-16);
+}
+.lp > .t-overline a { display: inline-block; padding: var(--space-4) 0; margin: calc(-1 * var(--space-4)) 0; }
+.lp > h1 { margin-top: var(--space-2); text-wrap: balance; }
+.lp > .t-lead { margin-top: var(--space-3); max-width: var(--prose-max); }
+.lp-play { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
+.lp-intro { margin-top: var(--space-4); max-width: var(--prose-max); }
+.lp-play + .lp-intro { margin-top: var(--space-8); }
+
+.lp-line {
+  margin-top: var(--space-6);
+  padding: var(--space-4);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  font-variant-numeric: var(--numeric);
+}
+.lp-line .t-overline { display: block; margin-bottom: var(--space-1); }
+
+.lp-part {
+  display: grid;
+  grid-template-columns: calc(var(--space-20) * 4) minmax(0, 1fr);
+  gap: var(--stage-gap);
+  align-items: start;
+  margin-top: var(--space-10);
+}
+.lp-text { grid-column: 2; display: grid; gap: var(--space-3); max-width: var(--prose-max); }
+.lp-text h2, .lp-text h3 { font-variant-numeric: var(--numeric); }
+.lp-also { color: var(--ink-muted); }
+.lp-side .lp-fig { width: 75%; justify-self: end; }
+
+.lp-fig { min-width: 0; }
+.lp-board { display: block; width: 100%; height: auto; }
+.lp-squares { clip-path: inset(0 round 0.12px); }
+.lp-light { fill: var(--cb-light); }
+.lp-dark { fill: var(--cb-dark); shape-rendering: crispEdges; }
+.lp-last { fill: var(--hl-last-move); shape-rendering: crispEdges; }
+.lp-board text { fill: var(--ink-muted); font: 500 0.32px var(--font-sans); text-anchor: middle; }
+.lp-mark { opacity: var(--arrow-opacity); stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.lp-green { color: var(--mark-green); }
+.lp-red { color: var(--mark-red); }
+.lp-amber { color: var(--mark-amber); }
+
+.lp-hint summary { width: fit-content; padding: var(--space-3) 0; color: var(--accent-ink); font-weight: var(--weight-medium); cursor: pointer; }
+
+.lp-next { margin-top: var(--space-16); padding: var(--space-6); }
+.lp-next p { margin-top: var(--space-2); max-width: var(--prose-max); }
+.lp-next .lp-play { margin-top: var(--space-4); }
+.lp-more { margin-top: var(--space-10); }
+.lp-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); margin-top: var(--space-2); }
+.lp-links a { padding: var(--space-3) 0; }
+.lp-foot { margin-top: var(--space-10); }
+
+@media (max-width: 760px) {
+  .lp { padding: var(--space-6) var(--space-4) var(--space-12); }
+  .lp > h1 { font-size: var(--text-3xl); line-height: var(--leading-3xl); }
+  .lp-part { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .lp-text { grid-column: 1; }
+  .lp-side .lp-fig { justify-self: start; }
+}
