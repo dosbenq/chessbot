@@ -2,12 +2,13 @@
 // It is not the arena: what a feature is worth is still reported from the arena's matches (AGENTS.md).
 //
 //   duel --openings FILE [--games N] [--seed S] [--threads T] [--nodes B | --ms M] [--eval-file PATH] [--hash MB]
-//        [--seconds S] [--a SPEC] [--b SPEC] [--tune ITERATIONS]
+//        [--seconds S] [--a SPEC] [--b SPEC] [--tune ITERATIONS [--first K]]
 //
 // SPEC is a comma-separated list: `old` (the search of search.hpp with the Lichess options; `old+` with DeepPrune too)
-// or `fast` (the default), then NAME=VALUE for parameters of fast_search.hpp, `nodes=B`, `ms=M` or `threads=T`. Each opening (a line
-// of UCI moves) is played twice with colours changed. Games end by the rules, or when both sides agree: 6 plies beyond
+// or `fast` (the default), then NAME=VALUE for parameters of fast_search.hpp, `nodes=B`, `ms=M` or `threads=T`. Each opening
+// (a line of UCI moves) is played twice with colours changed. Games end by the rules, or when both sides agree: 6 plies beyond
 // 800 centipawns, or 16 plies within 8 after move 40. `--tune` runs SPSA over all parameters, starting from side A's.
+// It writes the values so far every 500 pairs; `--first K` with side A set to them goes on from pair K.
 // Build: sh core/tools/build_duel.sh [output]
 #include "../fast_search.hpp"
 #include "../network_evaluator.hpp"
@@ -185,7 +186,7 @@ double elo(double score) { return -400.0 * std::log10(1.0 / std::clamp(score, 0.
 
 int main(int argc, char** argv) {
     std::string openings_path, eval_path, spec_a, spec_b;
-    int games = 400, threads = 4, hash = 8, tune = 0;
+    int games = 400, threads = 4, hash = 8, tune = 0, first = 0;
     double seconds = 1e9;
     std::uint64_t seed = 1;
     Setting a, b;
@@ -202,6 +203,7 @@ int main(int argc, char** argv) {
         else if (name == "--hash") hash = std::stoi(value);
         else if (name == "--seconds") seconds = std::stod(value);
         else if (name == "--tune") tune = std::stoi(value);
+        else if (name == "--first") first = std::stoi(value);
         else if (name == "--a") spec_a = value;
         else if (name == "--b") spec_b = value;
         else { std::fprintf(stderr, "unknown option %s\n", name.c_str()); return 2; }
@@ -224,7 +226,12 @@ int main(int argc, char** argv) {
         std::vector<double> values;
         for (const Field& f : fields()) values.push_back(a.params.*(f.member));
         std::mutex mutex;
-        std::atomic<int> next{0};
+        std::atomic<int> next{first};
+        const auto print = [&](std::FILE* out) {
+            for (std::size_t i = 0; i < fields().size(); ++i) std::fprintf(out, "%s%s=%.0f", i ? "," : "", fields()[i].name, values[i]);
+            std::fprintf(out, "\n");
+            std::fflush(out);
+        };
         const auto worker = [&](int id) {
             std::mt19937_64 local(seed * 1000 + static_cast<std::uint64_t>(id));
             Side one, two;
@@ -261,15 +268,17 @@ int main(int argc, char** argv) {
                     const Field& f = fields()[i];
                     values[i] = std::clamp(values[i] + 0.06 * rate * score * step[i], static_cast<double>(f.low), static_cast<double>(f.high));
                 }
-                if ((k + 1) % 2000 == 0) std::fprintf(stderr, "%d pairs, %.0f s\n", k + 1, elapsed());
+                if ((k + 1) % 500 == 0) {
+                    std::fprintf(stderr, "%d pairs, %.0f s\n", k + 1, elapsed());
+                    print(stderr);
+                }
             }
         };
         std::vector<std::thread> pool;
         for (int i = 0; i < threads; ++i) pool.emplace_back(worker, i);
         for (auto& t : pool) t.join();
         std::printf("pairs %d\n", std::min(next.load(), tune));
-        for (std::size_t i = 0; i < fields().size(); ++i) std::printf("%s%s=%.0f", i ? "," : "", fields()[i].name, values[i]);
-        std::printf("\n");
+        print(stdout);
         return 0;
     }
 

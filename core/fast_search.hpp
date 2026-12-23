@@ -122,7 +122,16 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
     X(lmr_captured, 44, 0, 160)            /* captures: the captured piece's value in the reduction, 1/64 */ \
     X(lmr_first, 5778, 2000, 9000)         /* first move: one ply less when the reduction exceeds n */ \
     X(lmr_window, 451, 0, 1500)            /* less reduction in a window as wide as the root's */ \
-    X(hist_start, 364, 0, 1500)            /* follow-up and pawn histories start at -n */
+    X(hist_start, 364, 0, 1500)            /* follow-up and pawn histories start at -n */ \
+    X(scale, 100, 60, 160)                 /* evaluation, in percent */ \
+    X(stat_main, 128, 0, 384)              /* weight of the from-to history in a move's history, 1/64 */ \
+    X(hind_margin, 170, 40, 400)           /* one ply less when both sides' evaluations add up to more */ \
+    X(quiet_floor, 9000, 2000, 20000)      /* quiet moves below -n wait until after the losing captures */ \
+    X(order_victim, 1024, 256, 3000)       /* captures: weight of the captured piece's value, 1/64 */ \
+    X(cut_bonus, 64, 0, 200)               /* bonus for the table move at a table cutoff, 1/128 */ \
+    X(rfp_correction, 64, 0, 256)          /* reverse futility: margin by the size of the correction, 1/128 */ \
+    X(lmp_growth, 64, 24, 160)             /* late move pruning: moves per depth squared, 1/64 */ \
+    X(lmr_bad, 0, -1000, 1500)             /* moves handed out last: more reduction */
 
 struct Params {
 #define CORE_FAST_FIELD(name, value, low, high) int name = value;

@@ -259,7 +259,7 @@ private:
         }
 #endif
         int value = state_ ? state_->evaluate(pos.board) : evaluator_->evaluate(pos.board);
-        if (unit_ != 100) value = value * 100 / unit_;
+        if (unit_ != p.scale) value = value * p.scale / unit_;
         if (p.material) {
             const Board& b = pos.board;
             const int material = 3 * __builtin_popcountll(b.pieces[KNIGHT] | b.pieces[BISHOP]) + 5 * __builtin_popcountll(b.pieces[ROOK])
@@ -362,7 +362,7 @@ public:
             stage_ = good_quiet;
             [[fallthrough]];
         case good_quiet:
-            while (!skip_quiets_ && current_ < end_ && moves_[static_cast<std::size_t>(current_)].score > good_limit) {
+            while (!skip_quiets_ && current_ < end_ && moves_[static_cast<std::size_t>(current_)].score > -worker_.p.quiet_floor) {
                 const Code m = moves_[static_cast<std::size_t>(current_++)].move;
                 if (m != table_move_) return m;
             }
@@ -393,7 +393,6 @@ private:
         Code move;
         int score;
     };
-    static constexpr int good_limit = -9'000;
 
     Scored select() {
         int best = current_;
@@ -410,7 +409,7 @@ private:
         const Learned& learned = *worker_.learned;
         for (Code m : list) {
             const int victim = pos_.captured(m);
-            int score = 16 * exchange_value[static_cast<std::size_t>(victim)]
+            int score = worker_.p.order_victim * exchange_value[static_cast<std::size_t>(victim)] / 64
                 + learned.noisy[slot_of(pos_.at[from_of(m)], to_of(m))][static_cast<std::size_t>(victim)];
             if (promotion_of(m)) score += 16 * exchange_value[QUEEN];
             moves_[static_cast<std::size_t>(end_++)] = {m, score};
@@ -760,7 +759,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         && pos.board.halfmove < 90) {
         if (table_score >= beta && table_move) {
             pos.prepare();
-            if (pos.legal(table_move) && !pos.noisy(table_move)) learn_quiet(pos, ply, table_move, bonus(depth) / 2);
+            if (pos.legal(table_move) && !pos.noisy(table_move)) learn_quiet(pos, ply, table_move, bonus(depth) * p.cut_bonus / 128);
             if (p.early_malus && last.move && !last.noisy && last.move_count <= 3) {
                 learn_after(ply - 1, slot_of(last.piece, to_of(last.move)), -malus(depth + 1));
             }
@@ -807,7 +806,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
     // A move that was reduced a lot and turns out to be better than thought gets some depth back, and vice versa.
     if (!excluded && !in_check && last.eval != no_score) {
         if (prior_reduction >= 3 && !worsening) ++depth;
-        else if (prior_reduction >= 1 && depth >= 2 && f.eval + last.eval > 170) --depth;
+        else if (prior_reduction >= 1 && depth >= 2 && f.eval + last.eval > p.hind_margin) --depth;
     }
 
     if (!pv && !in_check && !excluded) {
@@ -819,7 +818,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         }
         // --- reverse futility: so far ahead that one more move cannot matter
         if (!f.was_pv && depth <= p.rfp_depth && eval >= beta && !is_mate(beta) && !is_mate(eval) && (!table_move || table_noisy)
-            && eval - p.rfp_margin * depth + p.rfp_improving * improving + p.rfp_worsening * worsening - std::abs(correct) / 2 >= beta) {
+            && eval - p.rfp_margin * depth + p.rfp_improving * improving + p.rfp_worsening * worsening - std::abs(correct) * p.rfp_correction / 128 >= beta) {
             return (2 * beta + eval) / 3;
         }
         // --- null move: still ahead after passing
@@ -887,7 +886,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
         const std::size_t slot = slot_of(pos.at[from_of(m)], to_of(m));
         const int noisy_history = noisy ? learned->noisy[slot][static_cast<std::size_t>(pos.captured(m))] : 0;
         const int follow = noisy ? 0 : follow_history(ply, slot) + pawn_history(pos)[slot];
-        const int history = noisy ? 2 * noisy_history : follow + 2 * learned->quiet[quiet_side(pos, m)][butterfly(m)];
+        const int history = noisy ? 2 * noisy_history : follow + learned->quiet[quiet_side(pos, m)][butterfly(m)] * p.stat_main / 64;
         const auto& table = noisy ? noisy_reduction_ : quiet_reduction_;
         int reduction = table[static_cast<std::size_t>(std::min(depth, 63))][static_cast<std::size_t>(std::min(count, 63))];
         if (!improving) reduction += p.lmr_not_improving * !noisy;
@@ -895,7 +894,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
 
         // --- pruning at low depth
         if (!at_root && best > -mate_bound && pos.has_pieces(us)) {
-            if (count >= (p.lmp_base + depth * depth) / (2 - improving)) picker.skip_quiets();
+            if (count >= (p.lmp_base + p.lmp_growth * depth * depth / 64) / (2 - improving)) picker.skip_quiets();
             int low_depth = std::max(new_depth - reduction / 1024, 0);
             if (noisy) {
                 if (!check && !in_check && low_depth < 7 && promotion_of(m) == 0) {
@@ -957,6 +956,7 @@ int Worker::negamax(int ply, int alpha, int beta, int depth, bool cut) {
             if (table_noisy) reduction += p.lmr_tt_noisy;
             if (child.cutoffs > 2) reduction += p.lmr_cutoffs;
             if (check) reduction -= p.lmr_check;
+            if (picker.late()) reduction += p.lmr_bad;
             if (m == table_move) reduction -= 2048;
             reduction -= history * p.lmr_history / 1024;
             if (p.lmr_captured && noisy) reduction -= exchange_value[static_cast<std::size_t>(pos.captured(m))] * p.lmr_captured / 64;
@@ -1274,7 +1274,8 @@ Result search(const Board& board, const std::vector<Key>& history, int depth, st
         }
     }
     int score = chosen->score();
-    if (options.evaluator && !is_mate(score)) score = std::clamp(score * options.evaluator->unit() / 100, -max_static_score, max_static_score);
+    const int unit = (options.evaluator ? options.evaluator : &classic_evaluator())->unit();
+    if (!is_mate(score)) score = std::clamp(score * unit / chosen->p.scale, -max_static_score, max_static_score);
     Result result{unpack(chosen->best().move), score, chosen->completed_depth(), 0};
     for (const auto& worker : kept.workers) result.nodes += worker->nodes();
     return result;
