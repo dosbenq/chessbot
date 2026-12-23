@@ -11,6 +11,7 @@
 // Pair it with css/nav.css and css/settings.css. From 860 px up the sections sit in a row; below that
 // they fold into a menu button that opens a panel under the header.
 
+import { browser, RESULTS_KEY, CAUSES_KEY, SHUT } from '../app/store.js';
 import { openSettings, applySavedSettings } from '../settings/settings.js';
 import { svgElement } from './icons.js';
 
@@ -36,9 +37,6 @@ export const SECTIONS = [
   { id: 'review', label: 'Game review', href: 'review.html' },
   { id: 'analysis', label: 'Analysis board', href: 'analysis.html' },
 ];
-
-/** Where the player's results are (the contract of issue #230; report/results.js reads them in full). */
-const RESULTS_KEY = 'gapfinder.results.v1';
 
 /**
  * The button the Practice menu opens with: the player's biggest gap, by the report page's own ranking, going where
@@ -73,7 +71,16 @@ function leadButton() {
   let last; // the text the button shows
   async function refresh() {
     let stored = null;
-    try { stored = localStorage.getItem(RESULTS_KEY); } catch { /* blocked: as without results */ }
+    try {
+      await browser.load(RESULTS_KEY, CAUSES_KEY);
+      stored = browser.getItem(RESULTS_KEY);
+    } catch { /* blocked: as without results */ }
+    if (stored === null && browser.unread) { // not the same as no results: the report page says what is the matter
+      kicker.textContent = 'Could not be opened just now';
+      title.textContent = 'Your report';
+      a.href = 'report.html';
+      return;
+    }
     if (stored === last) return;
     last = stored;
     let lead;
@@ -84,6 +91,62 @@ function leadButton() {
     a.href = lead.href;
   }
   return { el: a, refresh };
+}
+
+/** The pages that are nothing without the player's analysis, or that would start a new one: hidden while it cannot be opened. */
+const HIDDEN = ['start', 'report', 'plan'];
+
+/**
+ * What every page shows when the player's saved analysis cannot be opened (``unread`` in ../app/store.js), instead of looking
+ * like the page of somebody without one: what happened, a way to try again, and, after a second press that says what it
+ * means, a way to go on without it for a browser whose database never opens again.
+ */
+function mountShut(host, current) {
+  const make = (tag, className, text) => { const e = document.createElement(tag); e.className = className; if (text) e.textContent = text; return e; };
+  const button = (text, className, press) => { const b = make('button', `btn ${className}`, text); b.type = 'button'; b.addEventListener('click', press); return b; };
+  browser.onUnread(() => {
+    if (document.querySelector('.nav-shut')) return;
+    let partly = false; // an analysis is in localStorage as well, and the page shows that one
+    try { partly = browser.getItem(RESULTS_KEY) !== null; } catch { /* blocked */ }
+    const main = document.querySelector('main#main');
+    const alone = !!main && HIDDEN.includes(current) && !(partly && current !== 'start');
+    if (alone) main.style.display = 'none';
+
+    const box = make('section', 'nav-shut');
+    box.setAttribute('role', 'alert');
+    Object.assign(box.style, { maxWidth: 'var(--page-max)', margin: '0 auto', padding: `var(--space-${alone ? 12 : 4}) var(--gutter)`, boxSizing: 'border-box' });
+    const card = make('div', '');
+    Object.assign(card.style, { border: 'var(--border-width) solid var(--border)', borderRadius: 'var(--radius-md)', background: 'var(--surface-raised)', padding: `var(--space-${alone ? 6 : 4})` });
+    const row = () => { const d = make('div', ''); Object.assign(d.style, { display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }); return d; };
+    const line = (text) => { const p = make('p', '', text); Object.assign(p.style, { margin: 'var(--space-2) 0 0', maxWidth: '68ch' }); return p; };
+    const title = (text) => { const h = make(alone ? 'h1' : 'h2', alone ? 't-h2' : 't-h3', text); h.style.margin = '0'; return h; };
+
+    function say(focus) {
+      const [what, kept] = SHUT.split(/(?<=now\.) /);
+      const head = partly ? 'Some of your saved data could not be opened just now.' : what;
+      const why = current === 'start' ? 'Until it opens, no new analysis can be started, so that none replaces it by mistake.'
+        : partly ? 'What this page shows may be older than your latest analysis.'
+          : alone ? 'If trying again does not help, close the other tabs of this site or restart the browser.'
+            : 'Until it opens, samples stand in for your own games here.';
+      const rest = `${kept} ${why}`;
+      const buttons = row();
+      const without = button('Go on without it', '', ask);
+      buttons.append(button('Try again', 'btn--primary', () => location.reload()), without);
+      card.replaceChildren(title(head), line(rest), buttons);
+      if (focus) without.focus();
+    }
+    function ask() {
+      const buttons = row();
+      const cancel = button('Cancel', '', () => say(true));
+      buttons.append(button('Go on without it', 'btn--primary', () => { browser.leave(); location.reload(); }), cancel);
+      card.replaceChildren(title('Go on without your saved analysis?'),
+        line('You can then analyse your games again, or restore a backup. If the saved analysis opens again later, one you made or restored in the meantime replaces it. Otherwise the saved one is back.'), buttons);
+      cancel.focus();
+    }
+    say(false);
+    box.append(card);
+    host.after(box);
+  });
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -195,6 +258,8 @@ export function removeStaleKeys(storage = null) {
 export function mountNav(host, { current = null, child = null, productName = 'Gapfinder', sections = SECTIONS } = {}) {
   applySavedSettings();
   removeStaleKeys();
+  mountShut(host, current);
+  browser.warm(); // open by the time the page or the Practice menu asks for the results
   // Loaded on the side, so a blocker that refuses the file cannot take the header with it (#390).
   import('../app/measure.js').then((m) => m.startMeasuring()).catch(() => {});
   const actions = [...host.querySelectorAll('[data-nav-actions]')];

@@ -2,10 +2,13 @@
 // The checking and writing are in ../app/backup.js; this is only the controls. Everything read
 // from a file is put on the page with textContent, never as HTML.
 
-import { MAX_BYTES, TOO_LARGE, makeBackup, parseBackup, readAll, describe, restore } from '../app/backup.js';
+import { MAX_BYTES, TOO_LARGE, makeBackup, parseBackup, readEverything, describe, restoreEverything } from '../app/backup.js';
+import { SHUT, ShutError } from '../app/store.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const BLOCKED = 'This browser is not letting the site use its storage.';
+const NO_BACKUP = `${SHUT} No file was made, because your analysis would be missing from it. Reload the page and try again.`;
+const NO_RESTORE = `${SHUT} The backup was not put back, and nothing was changed. Reload the page and try again.`;
 
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -88,10 +91,11 @@ export function dataSection() {
     panel.scrollIntoView({ block: 'nearest' });
   }
 
-  function onDownload() {
-    const storage = storageOf('localStorage');
+  async function onDownload() {
+    const mine = turn;
     let made;
-    try { made = makeBackup(storage); } catch { say(BLOCKED, true); return; }
+    try { made = makeBackup(await readEverything()); } catch (error) { say(error instanceof ShutError ? NO_BACKUP : BLOCKED, true); return; }
+    if (mine !== turn) return;
     if (!made.count) { say('There is nothing saved in this browser yet.'); return; }
     download(made.name, made.text);
     const left = made.skipped ? ` ${made.skipped === 1 ? '1 damaged item was' : `${made.skipped} damaged items were`} left out.` : '';
@@ -114,9 +118,11 @@ export function dataSection() {
     ask(result);
   });
 
-  function ask(backup) {
+  async function ask(backup) {
+    const mine = turn;
     let here = null;
-    try { here = readAll(storageOf('localStorage')); } catch { say(BLOCKED, true); return; }
+    try { here = await readEverything(); } catch (error) { say(error instanceof ShutError ? NO_RESTORE : BLOCKED, true); return; }
+    if (mine !== turn) return;
     const heading = el('h4', 'st-confirm-title', 'Replace your data with this backup?');
     const when = el('p', 'st-confirm-text', backup.savedAt ? `Saved ${savedText(backup.savedAt)}. It holds:` : 'It holds:');
     const list = el('ul', 'st-confirm-list');
@@ -131,10 +137,18 @@ export function dataSection() {
     cancel.focus({ preventScroll: true });
   }
 
-  function apply(backup) {
-    const done = restore(backup.keys, storageOf('localStorage'), storageOf('sessionStorage'));
+  let applying = false;
+  let left = false; // the panel was closed meanwhile
+  async function apply(backup) {
+    if (applying) return;
+    applying = true;
+    left = false;
+    for (const b of panel.querySelectorAll('button')) b.disabled = true;
+    const done = await restoreEverything(backup.keys, undefined, storageOf('sessionStorage'));
+    applying = false;
     if (done.ok) {
       restored = true;
+      if (left) { location.reload(); return; }
       const reload = button('Reload the page', 'btn--primary', () => location.reload());
       show(el('h4', 'st-confirm-title', 'Your data is restored'), el('p', 'st-confirm-text', 'Reload the page to see it.'), reload);
       reload.focus({ preventScroll: true });
@@ -142,7 +156,7 @@ export function dataSection() {
     }
     reset();
     if (done.intact) {
-      say('The browser could not store that backup, so your data is as it was.', true);
+      say(done.shut ? NO_RESTORE : 'The browser could not store that backup, so your data is as it was.', true);
       pick.focus();
       return;
     }
@@ -158,5 +172,12 @@ export function dataSection() {
   }
 
   // After a restore the page still holds the old data in memory and could write it back, so closing reloads.
-  return { node, closed: () => { if (restored) location.reload(); else if (!rescue) reset(); } };
+  return {
+    node,
+    closed() {
+      if (restored) location.reload();
+      else if (applying) left = true;
+      else if (!rescue) reset();
+    },
+  };
 }
